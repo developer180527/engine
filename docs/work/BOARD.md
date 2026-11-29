@@ -12,9 +12,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-074](WO-074-physics-on-the-world-api.md) **Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038)** — 4/7 done. Still open:
-  - `JoltPlugin` is the engine side over the table, with no Jolt include, and the existing physics tests pass unchanged:
-  - marked writes in use: only awake bodies' transforms are reported (WO-072's test, on the real plugin)
+- [WO-074](WO-074-physics-on-the-world-api.md) **Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038)** — 6/7 done. Still open:
   - the per-step cost on the 2 000-box pile measured before and after, and recorded
 
 ## Next up
@@ -27,7 +25,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | Providers & modules | L | **active** 4/7 | engine-plugin, physics-provider |
+| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | Providers & modules | L | **active** 6/7 | engine-plugin, physics-provider |
 | [WO-075](WO-075-renderer-contract-headers.md) | The renderer contract as headers, with a conformance suite the null renderer passes first | Renderer & RHI | M | **ready** | renderer |
 | [WO-052](WO-052-collision-events-v2.md) | CollisionEvents v2 — a plain-data view into an engine-owned contact stream | Providers & modules | M | **ready** | kit-abi, engine-plugin, script-services |
 | [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **ready** | cooker, kit-abi |

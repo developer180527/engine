@@ -97,6 +97,11 @@ typedef struct EnginePhysicsHostServices {
 typedef struct EnginePhysicsDesc {
     uint32_t structSize;
     float    gravity[3];   /* m/s^2; the engine passes {0, -9.81, 0} */
+    /* What the engine is about to create (a scene's bodies at Play), so a
+     * provider that sizes its world can size it once. Hints: 0 is none,
+     * allocation still waits for the first body, and more may come. */
+    uint32_t bodiesHint;
+    uint32_t movableHint;  /* dynamic + kinematic bodies, and characters */
 } EnginePhysicsDesc;
 
 /* ── Bodies ──────────────────────────────────────────────────────────────── */

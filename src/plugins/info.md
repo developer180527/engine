@@ -50,10 +50,29 @@ load*:
 Both run through the same `PluginRegistry` broadcasts.
 
 ## Implementations
-- **`JoltPlugin`** (`jolt_plugin.h`) — JoltPhysics. Creates bodies from
-  `RigidBody`/`CharacterController` components on sim start, steps at fixed
-  60 Hz, writes back transforms, queues collision events and flushes them in
-  `onPostPhysics`. Also implements `IPhysicsService` (raycasts for scripts).
+- **`JoltPlugin`** (`jolt_plugin.h`) — JoltPhysics, through
+  `EnginePhysicsProviderV1` since WO-074 part 2 (DR-0038). It is
+  `PhysicsPlugin` (`src/physics/physics_plugin.h`, the engine's side, with no
+  Jolt) bound to the Jolt provider (`src/physics/jolt_provider.cpp`, the
+  simulation, with no flecs). It adds only the Jolt capacity tiers, read
+  through the provider's stats.
+  - **What `PhysicsPlugin` does:**
+    - creates bodies and characters from `RigidBody` and
+      `CharacterController` at Play and mid-play;
+    - steps at a fixed 60 Hz;
+    - writes poses back as marked writes;
+    - publishes `CollisionEvents` in `onPostPhysics`;
+    - implements `IPhysicsService` for scripts.
+  - **The paragraphs below** describe behaviour that is unchanged. Where it now
+    lives:
+    - capacity, rebuilds, sleep state, the contact mutex and re-report
+      suppression: in the provider;
+    - `CollisionEvents` without churn, the sort scripts observe, and the
+      ordered maps: in `PhysicsPlugin`.
+
+    The contact sort is by the pair's entity ids now, a pair's ends before its
+    begins. The Jolt-side maps are keyed by provider handle, which is creation
+    order.
 
   **Every Jolt allocation goes through `mem::` at 16-byte alignment, grow
   included.** `JPH::Allocate` and `JPH::Reallocate` both land in the Physics
@@ -68,7 +87,7 @@ Both run through the same `PluginRegistry` broadcasts.
   then sized from the content (bodies, and contacts from the MOVABLE count: 8
   constraints and 16 pairs per movable body, 2x WO-048's measured pile
   density) and REBUILT larger when the content outgrows it, since Jolt cannot
-  resize a PhysicsSystem: bodies re-added in entity order with their
+  resize a PhysicsSystem: bodies re-added in creation order with their
   velocities and sleep state, characters re-created. Growth is proactive
   because Jolt asserts on any update error where asserts are on; where they
   are off, a step that still overflows grows the world for the next one. The
@@ -92,8 +111,9 @@ Both run through the same `PluginRegistry` broadcasts.
   **Contacts are SORTED before they reach scripts.** `OnContactAdded`/`Removed`
   run on Jolt's worker threads and push under a mutex, so arrival order is a
   race — and that order became the order of `CollisionEvents::entered`, which
-  scripts iterate. Sorted in `dispatchCollisionEvents` on a normalised
-  `(min, max, enter, a)` key, at the source and deliberately not in the
+  scripts iterate. Sorted in `PhysicsPlugin::flushCollisionEvents` on a normalised
+  `(min, max, began)` key of entity ids (and in the provider before it resolves
+  them), at the source and deliberately not in the
   determinism hasher: a defensively-sorting digest would have hidden this while
   gameplay still observed it (BUG-0054). `determinism_gate_test`'s physics tier
   pins it — removing the sort diverges at tick 0 on both comparisons.
@@ -108,12 +128,12 @@ Both run through the same `PluginRegistry` broadcasts.
   2026-09-08, correcting the claim `3dc1f47` made when it changed these). libc++'s
   `std::hash<uint64_t>` is unseeded identity, so the same keys inserted in the
   same order give the same iteration order, run to run and process to process.
-  `m_entityToBody` and `m_characters` are `std::map` anyway — an ordered map's
+  `PhysicsPlugin::m_bodies` and `m_chars` are `std::map` anyway — an ordered map's
   sequence is a function of the live key set rather than of insertion history,
   which is what Jolt's `Architecture.md` asks for around BodyID recycling — but
   that is prior art plus robustness, **not** something the gate measures.
-  Reverting either leaves it green. The lookup-only maps (`m_bodyToEntity`,
-  `m_charState`) stay hashed.
+  Reverting either leaves it green. The lookup-only maps (the provider's
+  `byJoltId`, the plugin's `m_charState`) stay hashed.
 
 - **`JoltJobsAdapter`** (`src/physics/jolt_jobs_adapter.h` since WO-074, reached through `EnginePhysicsHostServices`) — Jolt's `JobSystem` on the
   engine worker pool, so physics does not oversubscribe cores against
@@ -173,6 +193,11 @@ Both run through the same `PluginRegistry` broadcasts.
   reorder those two.
 - **`NullPhysicsPlugin` / `NullScriptPlugin`** — stand-ins that draw a
   "not installed" editor panel; useful as minimal plugin examples.
+  `NullPhysicsPlugin` is deliberately NOT `PhysicsPlugin` over the null
+  provider: that would publish a physics service and take ownership of every
+  dynamic body's pose, and a project that names "physics: none" must behave as
+  it always has (WO-074's contract). The null provider is the floor the
+  conformance suite holds providers to.
 
 ## Rules
 - `onAttach(RuntimeContext&)` — capture services, allocate global state.
@@ -202,8 +227,11 @@ Stage 3a of the command architecture closed three defects that a
 Transform-permission model could not have reached, because each was a *missing
 operation* rather than an unauthorised one.
 
-**`pushEcsToPhysics` runs once per Jolt SUBSTEP**, before `PhysicsSystem::Update`,
-and carries the two things physics does not own into the backend:
+**`pushEcsToPhysics` carries the two things physics does not own into the
+backend.** Since WO-074 part 2 it runs once a frame, before the substeps. The
+provider KEEPS a kinematic target until it changes and drives every substep to
+it, which is the per-substep push below moved inside the provider. The
+overshoot argument still holds there.
 
 - **Kinematic bodies are driven from the ECS `Transform`** via `MoveKinematic`
   (BUG-0058). Nothing in the tree had ever driven a kinematic pose — no

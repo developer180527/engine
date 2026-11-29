@@ -1,0 +1,674 @@
+#pragma once
+// ── PhysicsPlugin — the engine's side of EnginePhysicsProviderV1 ────────────
+// DR-0038; WO-074. The provider simulates and never sees the world. This keeps
+// the sync with the ECS, once, for every physics provider:
+//   * which entities have bodies and characters: spawned at Play and when
+//     gameplay clones them mid-play, removed when the entity dies;
+//   * the two spawns refused, loudly (a body inside a hierarchy; a RigidBody
+//     beside a CharacterController);
+//   * per frame, the kinematic targets and character headings in, the
+//     substeps, then the dynamic bodies' and characters' poses back as MARKED
+//     writes (WO-072), so a sleeping pile reports nothing;
+//   * CollisionEvents without archetype churn (WO-048), in a deterministic
+//     order (BUG-0054);
+//   * the scripts' physics verbs (IPhysicsService), published as
+//     PhysicsServiceRef at Play.
+// No provider header beyond engine_physics_provider.h, and no Jolt.
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <engine/engine_physics_provider.h>
+
+#include "components/change_stream.h"          // marked writes (WO-072)
+#include "components/character_controller.h"
+#include "components/collision_events.h"
+#include "components/rigid_body.h"
+#include "components/transform_hierarchy.h"
+#include "core/debug_draw.h"                   // the engine's line collector, not a renderer's
+#include "core/logger.h"
+#include "core/transform.h"
+#include "core/transform_utils.h"
+#include "physics/physics_host_services.h"
+#include "runtime/plugin.h"
+#include "runtime/provider_registry.h"         // ProviderContext (WO-087)
+#include "runtime/scripting/script_services.h"
+
+class PhysicsPlugin : public IEnginePlugin, public IPhysicsService {
+public:
+    // `provider` is a static table that outlives the plugin.
+    PhysicsPlugin(const EnginePhysicsProviderV1* provider, const char* version)
+        : m_t(provider), m_version(version) {}
+    PhysicsPlugin(const EnginePhysicsProviderV1* provider, const char* version,
+                  const providers::ProviderContext& c)
+        : m_t(provider), m_version(version), m_debugDraw(c.debugDraw) {}
+    ~PhysicsPlugin() override { endWorld(); releaseKeepAlive(); }
+
+    const char* name()    const override { return "Physics"; }
+    const char* version() const override { return m_version; }
+
+    // Body bounds as debug lines, each frame, into the ENGINE's collector:
+    // green awake, grey asleep (provider-abi.md rule 9).
+    void setDrawBodies(bool on) { m_drawBodies = on; }
+    bool drawBodies() const { return m_drawBodies; }
+
+    static constexpr float kFixedDt = 1.0f / 60.0f;
+    static constexpr float fixedTimestep() { return kFixedDt; }
+
+    // ── Lifecycle ──────────────────────────────────────────────────────────
+    void onAttach(RuntimeContext&) override {
+        // One instance for as long as the plugin is attached, holding the
+        // provider's process-wide setup (Jolt's factory and types) across
+        // Plays; each Play makes its own world beside it.
+        if (!m_keepAlive) {
+            const EnginePhysicsDesc d = desc(0, 0);
+            if (m_t->create(&d, &m_host, &m_keepAlive) != ENGINE_PHYSICS_OK) m_keepAlive = nullptr;
+        }
+        LOG_SUCCESS("Physics", "%s provider attached", m_t->name);
+    }
+    void onDetach() override {
+        endWorld();
+        releaseKeepAlive();
+        LOG_INFO("Physics", "%s provider detached", m_t->name);
+    }
+
+    void onSimulationStart(flecs::world& ecs) override {
+        m_simRunning = true;
+        ecs.set<PhysicsServiceRef>({this});   // publish to the script backend
+
+        // The provider is told what the scene holds, so it can size its world
+        // once; it allocates nothing until the first body.
+        uint32_t n = 0, movable = 0;
+        ecs.query_builder<const RigidBody>().build().each([&](const RigidBody& rb) {
+            ++n;
+            if (rb.bodyType != PhysicsBodyType::Static) ++movable;
+        });
+        ecs.query_builder<const CharacterController>().build().each([&](const CharacterController&) { ++n; ++movable; });
+        const EnginePhysicsDesc d = desc(n, movable);
+        if (m_t->create(&d, &m_host, &m_w) != ENGINE_PHYSICS_OK) {
+            LOG_ERROR("Physics", "the %s provider could not create a world: no physics this Play", m_t->name);
+            m_w = nullptr;
+        }
+
+        ecs.query_builder<const Transform, const RigidBody>().build()
+            .each([this](flecs::entity e, const Transform& t, const RigidBody& rb) { spawnBody(e, t, rb); });
+        ecs.query_builder<const Transform, const CharacterController>().build()
+            .each([this](flecs::entity e, const Transform& t, const CharacterController& cc) { spawnCharacter(e, t, cc); });
+
+        // Cached for the per-step runtime sync (clones and spawns during play).
+        m_bodySyncQ = ecs.query_builder<const Transform, const RigidBody>().build();
+        m_charSyncQ = ecs.query_builder<const Transform, const CharacterController>().build();
+        LOG_SUCCESS("Physics", "Simulation start — %d bodies%s", (int)m_bodies.size(),
+                    m_hasContent ? "" : " (no physics content: nothing allocated)");
+    }
+
+    void onSimulationStop() override {
+        m_simRunning = false;
+        endWorld();
+        m_bodySyncQ = {};   // queries must die before their world
+        m_charSyncQ = {};
+        LOG_INFO("Physics", "Simulation stop");
+    }
+
+    // ── The step ──────────────────────────────────────────────────────────
+    void onPhysicsStep(flecs::world& ecs, float dt) override {
+        if (!m_simRunning || !m_w) return;
+        syncRuntimeBodies(ecs);   // entities cloned or destroyed DURING play
+        if (!m_hasContent) { m_accumulator = 0.0f; return; }   // still no content
+        m_accumulator += dt;
+        // ECS -> physics. Kinematic targets are kept by the provider until
+        // changed, so writing them once a frame drives every substep (BUG-0058).
+        pushEcsToPhysics(ecs);
+        int steps = 0;
+        while (m_accumulator >= kFixedDt && steps < 4) {
+            m_t->step(m_w, kFixedDt);
+            m_accumulator -= kFixedDt;
+            ++steps;
+        }
+        // Back every call, a frame with no full substep included, as before
+        // the seam: physics owns a dynamic body's pose, and a gameplay write
+        // to it does not survive a frame (BUG-0057).
+        writeBackTransforms(ecs);
+        writeBackCharacters(ecs);
+    }
+
+    // Post-step: this frame's contacts as CollisionEvents. Runs before
+    // LuaScriptPlugin::onPostPhysics (Physics is registered first), so scripts
+    // read a fresh, complete set.
+    void onPostPhysics(flecs::world& ecs) override {
+        if (!m_w || !m_hasContent) return;
+        flushCollisionEvents(ecs);
+    }
+
+    void onFrame(flecs::world&, float) override {
+        if (!m_drawBodies || !m_debugDraw || !m_w) return;
+        EnginePhysicsBounds rows[256];
+        for (uint32_t n; (n = m_t->readBounds(m_w, rows, 256, sizeof rows[0])) > 0;) {
+            for (uint32_t i = 0; i < n; ++i) {
+                const EnginePhysicsBounds& b = rows[i];
+                m_debugDraw->box({(b.min[0] + b.max[0]) * 0.5f, (b.min[1] + b.max[1]) * 0.5f, (b.min[2] + b.max[2]) * 0.5f},
+                                 {(b.max[0] - b.min[0]) * 0.5f, (b.max[1] - b.min[1]) * 0.5f, (b.max[2] - b.min[2]) * 0.5f},
+                                 (b.flags & ENGINE_PHYSICS_STATE_F_ACTIVE) ? dbg::packRGBA(0.2f, 1.0f, 0.3f)
+                                                                         : dbg::packRGBA(0.5f, 0.5f, 0.5f));
+            }
+            if (n < 256) break;
+        }
+    }
+
+    // ── Stats (UI-free: the editor's Plugins panel reads these) ──────────────
+    bool simulationActive() const { return m_simRunning; }
+    int bodyCount() const { return (int)m_bodies.size(); }
+    // Steps whose update dropped contacts at a full cache.
+    uint64_t updateErrorSteps() const { return stats().overflowSteps; }
+    EnginePhysicsStats stats() const {
+        EnginePhysicsStats s{};
+        s.structSize = sizeof s;
+        if (m_w) m_t->getStats(m_w, &s);
+        return s;
+    }
+    const EnginePhysicsProviderV1* provider() const { return m_t; }
+
+    // ── IPhysicsService (scripts reach these through ScriptHost) ───────────
+    void applyImpulse(flecs::world&, flecs::entity_t e, float x, float y, float z) override {
+        EnginePhysicsBodyWrite w{};
+        if (!bodyRow(e, ENGINE_PHYSICS_WRITE_ADD_IMPULSE, w)) return;
+        w.vector[0] = x; w.vector[1] = y; w.vector[2] = z;
+        m_t->writeBodies(m_w, &w, 1, sizeof w);
+    }
+    void setVelocity(flecs::world&, flecs::entity_t e, float x, float y, float z) override {
+        EnginePhysicsBodyWrite w{};
+        if (!bodyRow(e, ENGINE_PHYSICS_WRITE_SET_VELOCITY, w)) return;
+        w.vector[0] = x; w.vector[1] = y; w.vector[2] = z;
+        m_t->writeBodies(m_w, &w, 1, sizeof w);
+    }
+    bool getVelocity(flecs::world&, flecs::entity_t e, float& x, float& y, float& z) override {
+        auto it = m_bodies.find(e);
+        if (!m_w || it == m_bodies.end()) return false;
+        EnginePhysicsBodyState s{};
+        m_t->getBodyState(m_w, &it->second, 1, &s, sizeof s);
+        if (!s.body) return false;
+        x = s.linearVelocity[0]; y = s.linearVelocity[1]; z = s.linearVelocity[2];
+        return true;
+    }
+    RaycastHit raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist) override {
+        RaycastHit out;
+        if (!m_w) return out;
+        EnginePhysicsRay r{{ox, oy, oz}, {dx, dy, dz}, maxDist};
+        EnginePhysicsRayHit h{};
+        if (m_t->raycast(m_w, &r, 1, sizeof r, &h, sizeof h) != ENGINE_PHYSICS_OK || !h.body) return out;
+        out.hit = true;
+        out.entity = h.userId;
+        out.distance = h.distance;
+        std::memcpy(out.point, h.point, sizeof out.point);
+        std::memcpy(out.normal, h.normal, sizeof out.normal);
+        return out;
+    }
+
+    // ── Teleport (BUG-0057's answer) ──────────────────────────────────────
+    // Moves the PROVIDER's pose only; the caller updates Transform and the
+    // interpolation history, which are ECS state this plugin must not be the
+    // second writer of. Velocity is cleared: momentum carried across a teleport
+    // is a bug, and a fall in progress must not resume at the destination.
+    bool teleport(flecs::world& w, flecs::entity_t e, float x, float y, float z, const float* q) override {
+        if (!m_w) return false;
+        if (auto ch = m_chars.find(e); ch != m_chars.end()) {
+            // The character's reference point is the FEET, footOffset below
+            // the render origin: the conversion spawnCharacter makes.
+            float foot = 0.0f;
+            if (const CharacterController* cc = w.entity(e).try_get<CharacterController>()) foot = cc->footOffset;
+            EnginePhysicsCharacterWrite cw{};
+            cw.character = ch->second;
+            cw.op = ENGINE_PHYSICS_CHAR_TELEPORT;
+            cw.vector[0] = x; cw.vector[1] = y - foot; cw.vector[2] = z;
+            return m_t->writeCharacters(m_w, &cw, 1, sizeof cw) == ENGINE_PHYSICS_OK;
+        }
+        auto it = m_bodies.find(e);
+        if (it == m_bodies.end()) return false;
+        EnginePhysicsBodyWrite bw{};
+        bw.body = it->second;
+        bw.op = ENGINE_PHYSICS_WRITE_TELEPORT;
+        bw.position[0] = x; bw.position[1] = y; bw.position[2] = z;
+        if (q) {
+            std::memcpy(bw.rotation, q, sizeof bw.rotation);
+        } else {
+            EnginePhysicsBodyState s{};
+            m_t->getBodyState(m_w, &it->second, 1, &s, sizeof s);
+            std::memcpy(bw.rotation, s.rotation, sizeof bw.rotation);
+        }
+        return m_t->writeBodies(m_w, &bw, 1, sizeof bw) == ENGINE_PHYSICS_OK;
+    }
+
+    // ── Character controller (scripts -> ScriptHost -> here) ───────────────
+    void charMove(flecs::world&, flecs::entity_t e, float vx, float vz) override {
+        EnginePhysicsCharacterWrite cw{};
+        if (!charRow(e, ENGINE_PHYSICS_CHAR_SET_MOVE, cw)) return;
+        cw.vector[0] = vx; cw.vector[2] = vz;
+        m_t->writeCharacters(m_w, &cw, 1, sizeof cw);
+    }
+    void charJump(flecs::world&, flecs::entity_t e, float speed) override {
+        EnginePhysicsCharacterWrite cw{};
+        if (!charRow(e, ENGINE_PHYSICS_CHAR_JUMP, cw)) return;
+        cw.vector[1] = speed;
+        m_t->writeCharacters(m_w, &cw, 1, sizeof cw);
+    }
+    bool charIsGrounded(flecs::world&, flecs::entity_t e) override {
+        auto it = m_charState.find(e);
+        return it != m_charState.end() && (it->second.flags & ENGINE_PHYSICS_CHAR_F_GROUNDED);
+    }
+
+    // Diagnostic: the rotation the provider's character ACTUALLY holds, the
+    // only way to see BUG-0059 from outside (a centred capsule turned or not
+    // collides the same). As of the last step; false without a character.
+    bool characterRotation(flecs::entity_t e, float qXYZW[4]) const {
+        auto it = m_charState.find(e);
+        if (it == m_charState.end()) return false;
+        std::memcpy(qXYZW, it->second.rotation, 4 * sizeof(float));
+        return true;
+    }
+
+protected:
+    const EnginePhysicsProviderV1* m_t;
+    const char* m_version;
+    void* m_w = nullptr;           // this Play's world
+    void* m_keepAlive = nullptr;   // the provider's process-wide setup, attach to detach
+
+    EnginePhysicsDesc desc(uint32_t bodies, uint32_t movable) const {
+        EnginePhysicsDesc d{};
+        d.structSize = sizeof d;
+        d.gravity[1] = -9.81f;
+        d.bodiesHint = bodies;
+        d.movableHint = movable;
+        return d;
+    }
+
+private:
+    EnginePhysicsHostServices m_host = physics::hostServices();   // outlives every instance
+    dbg::DebugDraw* m_debugDraw = nullptr;                      // ProviderContext
+    bool m_drawBodies = false;
+    bool m_simRunning = false;
+    bool m_hasContent = false;     // a body or character was ever created this Play
+    float m_accumulator = 0.0f;
+
+    flecs::query<const Transform, const RigidBody> m_bodySyncQ;
+    flecs::query<const Transform, const CharacterController> m_charSyncQ;
+    // ── std::map, NOT unordered_map: ITERATION order is observed ─────────
+    // syncRuntimeBodies destroys bodies in m_bodies' order, and a deterministic
+    // provider depends on the order of its add and remove calls (Jolt recycles
+    // BodyIDs into its contact sort). std::map's order is a function of the
+    // live key set alone; an unordered_map's of insertion history. Prior art
+    // plus robustness, not a measurement: the gate stays green either way.
+    std::map<flecs::entity_t, EnginePhysicsBodyId> m_bodies;
+    std::map<flecs::entity_t, EnginePhysicsCharacterId> m_chars;
+    // Lookup only, never iterated: hashed.
+    std::unordered_map<flecs::entity_t, EnginePhysicsCharacterState> m_charState;   // as of the last step
+    // Warn-once per entity for a refused spawn: syncRuntimeBodies retries every
+    // step while the entity exists.
+    std::unordered_set<flecs::entity_t> m_warnedSpawn;
+    std::vector<EnginePhysicsBodyState> m_rows;   // scratch for the write-back
+
+    void releaseKeepAlive() {
+        if (m_keepAlive) m_t->destroy(m_keepAlive);
+        m_keepAlive = nullptr;
+    }
+    void endWorld() {
+        if (m_w) m_t->destroy(m_w);   // drains its jobs first, while they can still run
+        m_w = nullptr;
+        m_bodies.clear();
+        m_chars.clear();
+        m_charState.clear();
+        m_warnedSpawn.clear();
+        m_hasContent = false;
+        m_accumulator = 0.0f;
+    }
+
+    bool bodyRow(flecs::entity_t e, uint32_t op, EnginePhysicsBodyWrite& w) const {
+        auto it = m_bodies.find(e);
+        if (!m_w || it == m_bodies.end()) return false;
+        w.body = it->second;
+        w.op = op;
+        return true;
+    }
+    bool charRow(flecs::entity_t e, uint32_t op, EnginePhysicsCharacterWrite& w) const {
+        auto it = m_chars.find(e);
+        if (!m_w || it == m_chars.end()) return false;
+        w.character = it->second;
+        w.op = op;
+        return true;
+    }
+
+    // ── Two spawns that are REFUSED, loudly, rather than half-working ──────
+    // A PHYSICS BODY INSIDE A HIERARCHY. The body lives at world root, so the
+    // moment the parent moves, the child's world pose would be decided by the
+    // parent and by the simulation at once, silently and continuously, with
+    // nothing able to see the disagreement. So it is a refusal, not a rule: the
+    // entity stays gameplay-owned and moves with its parent. Attachment belongs
+    // to a constraint, which is future work. A choice, not prior art: engines
+    // disagree (Godot allows a rigid body under a parent).
+    bool refuseSpawn(flecs::entity e, const char* what) {
+        flecs::entity par = e.target(flecs::ChildOf);
+        if (par && par.is_alive() && par.has<Transform>()) {
+            if (m_warnedSpawn.insert(e.id()).second)
+                LOG_WARN("Physics", "%s NOT created for entity %llu: it is a child of %llu. A simulated body must "
+                         "live at world root — while parented, its pose would be decided by the parent and by "
+                         "physics at the same time, with no way to detect the disagreement. Unparent it, or "
+                         "leave it gameplay-owned.",
+                         what, (unsigned long long)e.id(), (unsigned long long)par.id());
+            return true;
+        }
+        return false;
+    }
+
+    void spawnBody(flecs::entity e, const Transform& t, const RigidBody& rb) {
+        if (!m_w || refuseSpawn(e, "RigidBody")) return;
+        // BOTH COMPONENTS: the character controller wins, the more specific
+        // statement of intent; two write-backs over one Transform would fight
+        // in query order.
+        if (e.has<CharacterController>()) {
+            if (m_warnedSpawn.insert(e.id()).second)
+                LOG_WARN("Physics", "entity %llu has BOTH a RigidBody and a CharacterController; the body is "
+                         "refused and the controller owns it. Two write-backs over one Transform would fight "
+                         "in query order.", (unsigned long long)e.id());
+            return;
+        }
+        // The entity's scale applies to the shape, so physics matches what is
+        // drawn (a plane scaled (10,1,10) is not a 1x1x1 box).
+        const float sx = std::max(t.scale.x, 0.001f), sy = std::max(t.scale.y, 0.001f), sz = std::max(t.scale.z, 0.001f);
+        const float maxS = std::max({sx, sy, sz});
+        EnginePhysicsBodyDesc d{};
+        d.structSize = sizeof d;
+        switch (rb.shape) {
+        case PhysicsShape::Sphere:
+            d.shape = ENGINE_PHYSICS_SHAPE_SPHERE;
+            d.radius = rb.radius * maxS;
+            break;
+        case PhysicsShape::Capsule:
+            d.shape = ENGINE_PHYSICS_SHAPE_CAPSULE;
+            d.halfHeight = rb.halfHeight * sy;
+            d.radius = rb.radius * std::max(sx, sz);
+            break;
+        default:
+            d.shape = ENGINE_PHYSICS_SHAPE_BOX;
+            d.halfExtent[0] = rb.halfExtent.x * sx;
+            d.halfExtent[1] = rb.halfExtent.y * sy;
+            d.halfExtent[2] = rb.halfExtent.z * sz;
+            break;
+        }
+        d.motion = rb.bodyType == PhysicsBodyType::Static      ? ENGINE_PHYSICS_MOTION_STATIC
+                 : rb.bodyType == PhysicsBodyType::Kinematic   ? ENGINE_PHYSICS_MOTION_KINEMATIC
+                                                               : ENGINE_PHYSICS_MOTION_DYNAMIC;
+        d.mass = rb.mass;
+        d.restitution = rb.restitution;
+        d.friction = rb.friction;
+        d.gravityFactor = rb.useGravity ? 1.0f : 0.0f;
+        // The WORLD pose: Transform is local to the parent, if any.
+        float wm[16];
+        getWorldMatrix(e, wm);
+        const bx::Quaternion wr = quatFromMatrix(wm);
+        d.position[0] = wm[12]; d.position[1] = wm[13]; d.position[2] = wm[14];
+        d.rotation[0] = wr.x; d.rotation[1] = wr.y; d.rotation[2] = wr.z; d.rotation[3] = wr.w;
+        d.userId = e.id();
+        EnginePhysicsBodyId id = 0;
+        if (m_t->createBody(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
+            m_bodies[e.id()] = id;
+            m_hasContent = true;
+        } else {
+            LOG_WARN("Physics", "Body creation failed for entity %llu", (unsigned long long)e.id());
+        }
+    }
+
+    void spawnCharacter(flecs::entity e, const Transform&, const CharacterController& cc) {
+        if (!m_w || refuseSpawn(e, "CharacterController")) return;
+        if (!m_t->createCharacter) {
+            if (m_warnedSpawn.insert(e.id()).second)
+                LOG_WARN("Physics", "entity %llu has a CharacterController and the %s provider has no characters: "
+                         "it is left gameplay-owned", (unsigned long long)e.id(), m_t->name);
+            return;
+        }
+        float wm[16];
+        getWorldMatrix(e, wm);
+        EnginePhysicsCharacterDesc d{};
+        d.structSize = sizeof d;
+        d.radius = cc.radius;
+        d.height = cc.height;
+        d.maxSlopeDeg = cc.maxSlopeDeg;
+        d.stepHeight = cc.stepHeight;
+        d.mass = cc.mass;
+        d.gravityScale = cc.gravityScale;
+        // The entity's transform is the RENDER origin; the character's is the
+        // FEET, footOffset below it.
+        d.position[0] = wm[12]; d.position[1] = wm[13] - cc.footOffset; d.position[2] = wm[14];
+        d.userId = e.id();
+        EnginePhysicsCharacterId id = 0;
+        if (m_t->createCharacter(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
+            m_chars[e.id()] = id;
+            m_hasContent = true;
+        }
+    }
+
+    // Bodies are born at Play, but gameplay CLONES entities mid-play
+    // (spawners) and destroys them (deaths). Without this, runtime spawns are
+    // ghosts (raycasts pass through) and despawned entities leave invisible
+    // colliders behind.
+    void syncRuntimeBodies(flecs::world& ecs) {
+        m_bodySyncQ.each([this](flecs::entity e, const Transform& t, const RigidBody& rb) {
+            if (!m_bodies.count(e.id())) spawnBody(e, t, rb);
+        });
+        m_charSyncQ.each([this](flecs::entity e, const Transform& t, const CharacterController& cc) {
+            if (!m_chars.count(e.id())) spawnCharacter(e, t, cc);
+        });
+        for (auto it = m_bodies.begin(); it != m_bodies.end();) {
+            if (!ecs.entity(it->first).is_alive()) {
+                m_t->destroyBody(m_w, it->second);
+                it = m_bodies.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = m_chars.begin(); it != m_chars.end();) {
+            if (!ecs.entity(it->first).is_alive()) {
+                m_t->destroyCharacter(m_w, it->second);
+                m_charState.erase(it->first);
+                it = m_chars.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // ── ECS -> physics, for the two things physics does NOT own ─────────────
+    // BUG-0058: a KINEMATIC body is driven by the ECS Transform. Gameplay says
+    // where the platform should be; the provider carries it there with a real
+    // velocity, so bodies riding it are pushed (DR-0001).
+    // BUG-0059: a CHARACTER's heading is pushed in, never read back. The
+    // provider keeps only the turn about the character's up axis: pitch and
+    // roll belong to the camera, and the FPS kit writes both into its player's
+    // Transform.
+    void pushEcsToPhysics(flecs::world&) {
+        std::vector<EnginePhysicsBodyWrite> rows;
+        m_bodySyncQ.each([&](flecs::entity e, const Transform&, const RigidBody& rb) {
+            if (rb.bodyType != PhysicsBodyType::Kinematic) return;
+            auto it = m_bodies.find(e.id());
+            if (it == m_bodies.end()) return;
+            float wm[16];
+            getWorldMatrix(e, wm);
+            const bx::Quaternion wr = quatFromMatrix(wm);
+            EnginePhysicsBodyWrite w{};
+            w.body = it->second;
+            w.op = ENGINE_PHYSICS_WRITE_MOVE_KINEMATIC;
+            w.position[0] = wm[12]; w.position[1] = wm[13]; w.position[2] = wm[14];
+            w.rotation[0] = wr.x; w.rotation[1] = wr.y; w.rotation[2] = wr.z; w.rotation[3] = wr.w;
+            rows.push_back(w);
+        });
+        if (!rows.empty()) m_t->writeBodies(m_w, rows.data(), (uint32_t)rows.size(), sizeof rows[0]);
+        if (m_chars.empty()) return;
+        std::vector<EnginePhysicsCharacterWrite> crows;
+        m_charSyncQ.each([&](flecs::entity e, const Transform&, const CharacterController&) {
+            auto it = m_chars.find(e.id());
+            if (it == m_chars.end()) return;
+            float wm[16];
+            getWorldMatrix(e, wm);
+            const bx::Quaternion wr = quatFromMatrix(wm);
+            EnginePhysicsCharacterWrite w{};
+            w.character = it->second;
+            w.op = ENGINE_PHYSICS_CHAR_SET_ROTATION;
+            w.vector[0] = wr.x; w.vector[1] = wr.y; w.vector[2] = wr.z; w.vector[3] = wr.w;
+            crows.push_back(w);
+        });
+        if (!crows.empty()) m_t->writeCharacters(m_w, crows.data(), (uint32_t)crows.size(), sizeof crows[0]);
+    }
+
+    // ── Physics -> ECS: dynamic bodies, as a MARKED write (WO-072) ─────────
+    // Every dynamic body's pose is written back every step (READ_ALL), as
+    // before the seam: physics owns a dynamic body's pose, and a gameplay
+    // write to it is discarded even while the body sleeps (BUG-0057;
+    // transform_authority_test). Only the ones that MOVED are reported to the
+    // change stream, so a resting pile reports nothing and the renderer
+    // re-uploads nothing. Kinematic bodies are gameplay-owned and not written
+    // back: the round trip through a velocity would drift them by ULPs.
+    void writeBackTransforms(flecs::world& ecs) {
+        m_rows.resize(std::max<size_t>(m_bodies.size(), 1));
+        uint32_t n = 0;
+        for (;;) {
+            const uint32_t page = (uint32_t)m_rows.size() - n;
+            const uint32_t got = m_t->readBodies(m_w, ENGINE_PHYSICS_READ_ALL, m_rows.data() + n, page, sizeof m_rows[0]);
+            n += got;
+            if (got < page) break;
+            m_rows.resize(m_rows.size() * 2);
+        }
+        if (!n) return;
+        std::unordered_map<flecs::entity_t, uint32_t> at;
+        at.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) at[m_rows[i].userId] = i;
+        const changes::Marks<Transform> marks(ecs);
+        ecs.query_builder<Transform, const RigidBody>().build()
+            .each([&](flecs::entity e, Transform& t, const RigidBody& rb) {
+                if (rb.bodyType != PhysicsBodyType::Dynamic) return;
+                auto it = at.find(e.id());
+                if (it == at.end()) return;
+                const EnginePhysicsBodyState& s = m_rows[it->second];
+                const Transform was = t;
+                // The provider's pose is WORLD space and Transform is LOCAL:
+                // under a parent, convert, or the parent is applied twice.
+                flecs::entity par = e.target(flecs::ChildOf);
+                if (par && par.is_alive() && par.has<Transform>()) {
+                    float world[16];
+                    bx::mtxFromQuaternion(world, bx::Quaternion{s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]});
+                    world[12] = s.position[0]; world[13] = s.position[1]; world[14] = s.position[2];
+                    float parentWorld[16];
+                    getWorldMatrix(par, parentWorld);
+                    bx::Vec3 lp{0, 0, 0};
+                    bx::Quaternion lr{0, 0, 0, 1};
+                    // nullptr scale: the authored local scale is kept.
+                    worldToLocalPose(lp, lr, nullptr, world, parentWorld);
+                    t.position = lp;
+                    t.rotation = lr;
+                } else {
+                    t.position = {s.position[0], s.position[1], s.position[2]};
+                    t.rotation = {s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]};
+                }
+                if (marks.on() && (std::memcmp(&was.position, &t.position, sizeof t.position) != 0 ||
+                                   std::memcmp(&was.rotation, &t.rotation, sizeof t.rotation) != 0))
+                    marks.entity(e.id());
+            });
+    }
+
+    // Characters, also MARKED: one is reported only when its position moved.
+    // CharacterController's `grounded` is not reported: nothing that keeps a
+    // copy of the world reads it.
+    void writeBackCharacters(flecs::world& ecs) {
+        if (m_chars.empty()) return;
+        EnginePhysicsCharacterState rows[64];
+        for (uint32_t n; (n = m_t->readCharacters(m_w, rows, 64, sizeof rows[0])) > 0;) {
+            for (uint32_t i = 0; i < n; ++i) m_charState[rows[i].userId] = rows[i];
+            if (n < 64) break;
+        }
+        const changes::Marks<Transform> marks(ecs);
+        ecs.query_builder<Transform, CharacterController>().build()
+            .each([&](flecs::entity e, Transform& t, CharacterController& cc) {
+                auto it = m_charState.find(e.id());
+                if (it == m_charState.end() || !m_chars.count(e.id())) return;
+                const bx::Vec3 was = t.position;
+                // Lift the render origin back above the feet by footOffset.
+                const float rx = it->second.position[0];
+                const float ry = it->second.position[1] + cc.footOffset;
+                const float rz = it->second.position[2];
+                flecs::entity par = e.target(flecs::ChildOf);
+                if (par && par.is_alive() && par.has<Transform>()) {
+                    float world[16];
+                    bx::mtxIdentity(world);
+                    world[12] = rx; world[13] = ry; world[14] = rz;
+                    float parentWorld[16];
+                    getWorldMatrix(par, parentWorld);
+                    float local[16];
+                    // Clamps a singular parent instead of inverting to
+                    // identity (core/transform_utils.h).
+                    worldToLocalMatrix(local, world, parentWorld);
+                    t.position = {local[12], local[13], local[14]};
+                } else {
+                    t.position = {rx, ry, rz};
+                }
+                cc.grounded = (it->second.flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) != 0;
+                if (marks.on() && std::memcmp(&was, &t.position, sizeof was) != 0) marks.entity(e.id());
+            });
+    }
+
+    // ── CollisionEvents, with no structural change per tick (WO-048) ───────
+    // A body keeps its CollisionEvents once it has had a contact, and each
+    // tick its lists are CLEARED IN PLACE and refilled: adding and removing
+    // the component moved bodies between archetype tables every tick (Sim.post
+    // 9 us at 1 000 bodies, 443 us at 2 000). Scripts read the lists, never the
+    // component's presence. Contacts are SORTED here (BUG-0054): the order
+    // becomes the order of `entered` and `exited`, which scripts iterate. By
+    // the pair's entity ids (min, max), a pair's ends before its begins.
+    void flushCollisionEvents(flecs::world& ecs) {
+        std::vector<EnginePhysicsContact> cs;
+        EnginePhysicsContact buf[256];
+        for (uint32_t n; (n = m_t->readContacts(m_w, buf, 256, sizeof buf[0])) > 0;) {
+            cs.insert(cs.end(), buf, buf + n);
+            if (n < 256) break;
+        }
+        std::stable_sort(cs.begin(), cs.end(), [](const EnginePhysicsContact& x, const EnginePhysicsContact& y) {
+            const uint64_t xlo = std::min(x.userA, x.userB), xhi = std::max(x.userA, x.userB);
+            const uint64_t ylo = std::min(y.userA, y.userB), yhi = std::max(y.userA, y.userB);
+            if (xlo != ylo) return xlo < ylo;
+            if (xhi != yhi) return xhi < yhi;
+            return x.began < y.began;
+        });
+        ecs.query_builder<CollisionEvents>().build().each([](CollisionEvents& ce) {
+            ce.entered.clear();
+            ce.exited.clear();
+        });
+        struct Hit { flecs::entity_t self, other; bool enter; };
+        std::vector<Hit> hits;
+        hits.reserve(cs.size() * 2);
+        for (const EnginePhysicsContact& c : cs) {
+            hits.push_back({c.userA, c.userB, c.began != 0});
+            hits.push_back({c.userB, c.userA, c.began != 0});
+        }
+        // A body's FIRST contact gives it the component: the one structural
+        // change, once per body, in entity-id order, deferred and flushed
+        // before the fill so every pointer below is taken after the last move.
+        std::vector<flecs::entity_t> newcomers;
+        for (const Hit& h : hits) {
+            flecs::entity e = ecs.entity(h.self);
+            if (e.is_alive() && !e.has<CollisionEvents>()) newcomers.push_back(h.self);
+        }
+        if (!newcomers.empty()) {
+            std::sort(newcomers.begin(), newcomers.end());
+            newcomers.erase(std::unique(newcomers.begin(), newcomers.end()), newcomers.end());
+            ecs.defer_begin();
+            for (flecs::entity_t id : newcomers) ecs.entity(id).add<CollisionEvents>();
+            ecs.defer_end();
+        }
+        for (const Hit& h : hits) {
+            flecs::entity e = ecs.entity(h.self);
+            if (!e.is_alive()) continue;
+            if (CollisionEvents* ce = e.try_get_mut<CollisionEvents>())
+                (h.enter ? ce->entered : ce->exited).push_back(h.other);
+        }
+    }
+};

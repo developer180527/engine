@@ -16,7 +16,9 @@ Physics as a provider behind `EnginePhysicsProviderV1`
 
 | file | job |
 |---|---|
+| `physics_plugin.h` | the ENGINE's half: `PhysicsPlugin`, the sync with the ECS over any provider's table (flecs, by design) |
 | `physics_host_services.h` | the ENGINE's half: the Physics heap, the job pool and the log, as `EnginePhysicsHostServices` |
+| `jolt_capacity.h` | Jolt's capacity tiers (WO-050), shared by the provider and `JoltPlugin`'s stats |
 | `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header |
 | `jolt_jobs_adapter.h` | Jolt's `JobSystem` over the host's `submit` (moved from `src/plugins/`) |
 | `null_physics_provider.cpp` | the null provider: bodies kept and never moved, no contacts, rays miss, no characters |
@@ -39,11 +41,25 @@ teleports, then calls `step`. **Once a frame** it reads back:
 Raycasts are batched. The character controller is an optional group, NULL
 without `ENGINE_PHYSICS_CAP_CHARACTERS`.
 
-## State (2026-11-29, WO-074 part 1)
-The table, both providers and the conformance suite are in. The engine does
-not use them yet: `JoltPlugin` (`src/plugins/jolt_plugin.h`) still simulates
-in-process. It only shares the job adapter and the host services. Part 2
-makes `JoltPlugin` and `NullPhysicsPlugin` the engine side over the table.
+## State (2026-11-29, WO-074 part 2)
+The engine runs on it. `JoltPlugin` (`src/plugins/jolt_plugin.h`) is
+`PhysicsPlugin` bound to the Jolt provider, and includes no Jolt. Every
+existing physics test passes unchanged on it.
+
+`NullPhysicsPlugin` stays as it was, on purpose: over the null provider it
+would publish a physics service and own every dynamic body's pose, and
+"physics: none" must behave as it always has.
+
+What `PhysicsPlugin` keeps exactly as before the seam:
+- **Every dynamic body written back on every call** (`READ_ALL`), marked
+  only when it moved. A gameplay write to a dynamic body, asleep or not, is
+  discarded (BUG-0057, `transform_authority_test`). Moved-only reads are in
+  the table for a later decision.
+- **Writes once a frame.** Kinematic targets and character headings are
+  written once, before the substeps, since the provider keeps a target.
+- **Hints at Play.** The provider is told the scene's body and movable
+  counts, so Jolt sizes its world once, as JoltPlugin did. The broad phase is
+  optimised once, at the first step.
 
 ## What the Jolt provider keeps of JoltPlugin
 - **Capacity grows with content (WO-050).** Nothing is allocated before the

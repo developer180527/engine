@@ -4,7 +4,7 @@ id: DR-0010
 title: Jolt contact events are collected under one mutex
 date: 2026-10-01
 source:
-  - src/plugins/jolt_plugin.h
+  - src/physics/jolt_provider.cpp   # since WO-074; was src/plugins/jolt_plugin.h
 ---
 
 ## Decided

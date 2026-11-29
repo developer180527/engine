@@ -1,6 +1,6 @@
 {
-  "generated": "2026-11-29T02:42:23+00:00",
-  "commit": "b7c17e68f355a8dce516f10d0b4311dd4423e73c",
+  "generated": "2026-11-29T03:33:55+00:00",
+  "commit": "865a0f0ccb2d29f058f5e8c2ba52abeddf364a46",
   "note": "Accepted architectural debt. The gate fails on findings NOT listed here; shrinking this file is the cleanup, and nothing may be added to it without a reason in the commit.",
   "findings": {
     "LAYER-03": [
@@ -26,7 +26,9 @@
       "LAYER-03|src/editor -> src/render",
       "LAYER-03|src/editor -> src/runtime",
       "LAYER-03|src/editor -> src/scene",
+      "LAYER-03|src/physics -> src/components",
       "LAYER-03|src/physics -> src/core",
+      "LAYER-03|src/physics -> src/runtime",
       "LAYER-03|src/plugins -> src/audio",
       "LAYER-03|src/plugins -> src/components",
       "LAYER-03|src/plugins -> src/core",

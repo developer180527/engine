@@ -48,6 +48,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
+#include "physics/jolt_capacity.h"       // the tiers, shared with JoltPlugin
 #include "physics/jolt_jobs_adapter.h"   // Jolt's JobSystem over the host's pool
 
 namespace {
@@ -159,21 +160,13 @@ bool twistAbout(JPH::QuatArg q, JPH::Vec3Arg axis, JPH::Quat& out) {
 // ── The world ───────────────────────────────────────────────────────────────
 class JoltWorld {
 public:
-    // ── Capacity grows with content (WO-050; sizes from WO-048) ────────────
-    // bodies: the next power of two at least twice the count, min 1 024.
-    // Contacts from the MOVABLE bodies (two statics never touch), WO-048's
-    // worst measured case being ~4 constraints per box in dense piles: the plan
-    // is 8 constraints and 16 body pairs per movable body. Proactive, because
-    // Jolt asserts on overflow where asserts are on; where they are off, a step
-    // that still overflows grows the world for the next.
-    struct Capacity { uint32_t bodies = 0, pairs = 0, constraints = 0; };
-    static constexpr uint32_t kMinBodies = 1024, kMinPairs = 1024, kMinConstraints = 512;
-    static constexpr uint32_t kConstraintsPerMovable = 8, kPairsPerMovable = 16;
-    static constexpr uint32_t kBodyCeiling = 1u << 21, kPairCeiling = 1u << 21, kConstraintCeiling = 1u << 20;
-    static constexpr uint32_t kTempBytesPerConstraint = 1024, kMinTempBytes = 256u * 1024;
+    // Capacity grows with content: physics/jolt_capacity.h (WO-050).
+    using Capacity = jolt_capacity::Capacity;
 
     EnginePhysicsHostServices host{};
     JPH::Vec3 gravity{0, -9.81f, 0};
+    uint32_t hintBodies = 0, hintMovable = 0;   // EnginePhysicsDesc's, used by the first system
+    bool stepped = false;                       // the broad phase is optimised once, at the first step
 
     explicit JoltWorld(const EnginePhysicsHostServices& h) : host(h) {}
     ~JoltWorld() { shutdown(); }
@@ -187,17 +180,7 @@ public:
         host.log(host.userData, level, buf);
     }
 
-    static uint32_t pow2AtLeast(uint32_t n) { uint32_t p = 1; while (p < n && p < (1u << 31)) p <<= 1; return p; }
-    static Capacity capacityFor(uint32_t bodies, uint32_t movable) {
-        Capacity c;
-        c.bodies = std::min(kBodyCeiling, pow2AtLeast(std::max(kMinBodies, bodies * 2)));
-        c.pairs = std::min(kPairCeiling, pow2AtLeast(std::max(kMinPairs, movable * kPairsPerMovable)));
-        c.constraints = std::min(kConstraintCeiling, pow2AtLeast(std::max(kMinConstraints, movable * kConstraintsPerMovable)));
-        return c;
-    }
-    uint32_t plannedMovable() const {
-        return std::min(cap.constraints / kConstraintsPerMovable, cap.pairs / kPairsPerMovable);
-    }
+    uint32_t plannedMovable() const { return jolt_capacity::plannedMovableFor(cap); }
 
     // ── Bodies ─────────────────────────────────────────────────────────────
     struct Body {
@@ -293,7 +276,7 @@ public:
     void createSystem(Capacity c) {
         cap = c;
         temp = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(
-            std::max(kMinTempBytes, c.constraints * kTempBytesPerConstraint));
+            std::max(jolt_capacity::kMinTempBytes, c.constraints * jolt_capacity::kTempBytesPerConstraint));
         if (!jobs) jobs = std::make_unique<JoltJobsAdapter>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, &host);
         physics = std::make_unique<JPH::PhysicsSystem>();
         physics->Init(c.bodies, 0, c.pairs, c.constraints, bpInterface, objVsBP, objPair);
@@ -304,7 +287,13 @@ public:
 
     // The world exists and fits `n` bodies, `mov` of them movable.
     void ensureWorld(uint32_t n, uint32_t mov) {
-        if (!physics) { createSystem(capacityFor(n, mov)); return; }
+        using namespace jolt_capacity;
+        if (!physics) {
+            // The first system is sized for what the engine said is coming, so
+            // a scene's spawn at Play does not rebuild once per tier.
+            createSystem(capacityFor(std::max(n, hintBodies), std::max(mov, hintMovable)));
+            return;
+        }
         const bool needBodies = n > cap.bodies && cap.bodies < kBodyCeiling;
         const bool needContact = mov > plannedMovable() && cap.constraints < kConstraintCeiling;
         if (!needBodies && !needContact) return;
@@ -360,6 +349,7 @@ public:
     }
 
     void growForOverflow(JPH::EPhysicsUpdateError err) {
+        using namespace jolt_capacity;
         Capacity c = cap;
         if ((uint32_t)err & (uint32_t)JPH::EPhysicsUpdateError::BodyPairCacheFull) c.pairs = std::min(kPairCeiling, c.pairs * 4);
         if ((uint32_t)err & ((uint32_t)JPH::EPhysicsUpdateError::ManifoldCacheFull |
@@ -422,6 +412,9 @@ public:
 
     void step(float dt) {
         if (!physics) return;   // no content: nothing to step
+        // Once, after the bodies that exist before the first step: what
+        // JoltPlugin did at simulation start, after spawning the scene.
+        if (!stepped) { physics->OptimizeBroadPhase(); stepped = true; }
         auto& bi = physics->GetBodyInterface();
         for (auto& [h, b] : bodies)
             if (b.hasTarget) bi.MoveKinematic(b.id, b.targetPos, b.targetRot, dt);
@@ -535,6 +528,8 @@ EnginePhysicsResult create(const EnginePhysicsDesc* desc, const EnginePhysicsHos
     JoltWorld* w = new (std::nothrow) JoltWorld(h);
     if (!w) { joltRelease(); return ENGINE_PHYSICS_E_OUT_OF_MEMORY; }
     w->gravity = JPH::Vec3(d.gravity[0], d.gravity[1], d.gravity[2]);
+    w->hintBodies = d.bodiesHint;
+    w->hintMovable = d.movableHint;
     *out = w;
     return ENGINE_PHYSICS_OK;
 }

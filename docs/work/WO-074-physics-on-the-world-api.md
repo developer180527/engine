@@ -39,7 +39,7 @@ The world API is proven for providers by the renderer contract (WO-075).
 - [x] Jolt behind it, in its own file, with no flecs and no engine C++ header: the grown-with-content capacity (WO-050), the rebuild that reports no contact twice, sleeping kept, the job pool and the Physics heap through host services
 - [x] the null provider behind it too: bodies kept and never moved, no contacts, raycasts that miss, no character group
 - [x] a conformance suite (`physics_conformance_test`) run on both, each answer it may give named
-- [ ] `JoltPlugin` is the engine side over the table, with no Jolt include, and the existing physics tests pass unchanged:
+- [x] `JoltPlugin` is the engine side over the table, with no Jolt include, and the existing physics tests pass unchanged:
   - `physics_capacity_test`;
   - the determinism gate;
   - `collision_events_test`;
@@ -47,7 +47,7 @@ The world API is proven for providers by the renderer contract (WO-075).
   - `transform_authority_test`;
   - `sim_replay_test`;
   - `stress_physics`.
-- [ ] marked writes in use: only awake bodies' transforms are reported (WO-072's test, on the real plugin)
+- [x] marked writes in use: only awake bodies' transforms are reported (WO-072's test, on the real plugin)
 - [ ] the per-step cost on the 2 000-box pile measured before and after, and recorded
 
 ## Contract
@@ -118,3 +118,50 @@ Nothing: projects that name `jolt` or `none` behave as today.
     stays "every dynamic body every step" (`READ_ALL`) or becomes moved-only.
     That depends on what `transform_authority_test` expects of a sleeping
     body that gameplay moved.
+- 2026-11-29 — **Part 2 of 3: the engine on the table.**
+  - **`src/physics/physics_plugin.h`.** `PhysicsPlugin` is the engine's side
+    over any `EnginePhysicsProviderV1`, and includes no Jolt. It does what
+    `JoltPlugin` did, kept literally:
+    - spawns at Play and mid-play, with the two refusals;
+    - the world pose from the hierarchy, and scale applied to the shape;
+    - despawns in `std::map` order;
+    - kinematic targets and character headings in;
+    - 60 Hz substeps, at most 4;
+    - every dynamic body written back on every call (`READ_ALL`), marked only
+      when it moved;
+    - characters written back with the foot offset, and `grounded`;
+    - `CollisionEvents` without churn, sorted by the pair's entity ids;
+    - `IPhysicsService` (impulse, velocity, raycast, teleport with the feet
+      conversion, move, jump, grounded), and `characterRotation` from the
+      last step.
+  - **It lives in `src/physics/`, not `src/plugins/`.** It is the engine's
+    half, which by DR-0038 calls flecs, and KIT-01 rightly flagged it as
+    kit-facing code there.
+  - **`JoltPlugin`** is now `PhysicsPlugin` bound to the Jolt table, plus
+    Jolt's capacity tiers read through stats. The tiers are
+    `src/physics/jolt_capacity.h`, shared with the provider rather than copied.
+  - **Two additions to the table.**
+    - `EnginePhysicsDesc` gets `bodiesHint` and `movableHint`, so a scene's
+      spawn at Play sizes the world once, as the old pre-count did.
+    - The Jolt provider optimises its broad phase at the first step, where
+      JoltPlugin did it after the initial spawn.
+  - **`NullPhysicsPlugin` is unchanged, on purpose.** Over the null provider
+    it would publish a physics service and own dynamic bodies' poses, and the
+    contract says "none" behaves as today.
+  - **Tests.** All 25 physics-related tests pass unchanged:
+    - `physics_capacity_test`, `collision_events_test`, the determinism gate;
+    - `physics_authority_test`, `transform_authority_test`;
+    - `sim_replay_test`, `sim_command_exec_test`, `stress_physics`;
+    - `change_stream_test`, `provider_debug_draw_test`, `providers_test`.
+
+    The full unit lane (146) and fuzz-regress (11) pass. Two deliberate breaks
+    to `PhysicsPlugin` were caught:
+    - not pushing kinematic targets failed `physics_authority_test`;
+    - marking every dynamic body failed `change_stream_test`'s "sleeping
+      bodies not reported", which is this order's marked-write item on the
+      real plugin.
+  - **Audit.** New by-design edges, baselined: `src/physics -> src/runtime`
+    (the plugin interface, the script services) and `src/physics ->
+    src/components`. No KIT-01 finding is new.
+  - **Left for part 3:** the 2 000-box measurement before and after, the
+    contract to `frozen`, and the docs (provider-abi.md's status line).
