@@ -5,7 +5,9 @@ title: The C++ wrapper over the C world API — RAII handles, Result, typed comp
 program: providers
 priority: P1
 size: M
-state: active
+state: done
+done: 2026-11-29
+evidence: CI run 46213739776 (d0bc145), full matrix green incl. both MSVC legs; eng_cpp_test and cpp_kit_host_test (-fno-exceptions -fno-rtti) and HDR-02 on every leg
 depends: [WO-073]
 touches:
   - include/eng/
@@ -122,3 +124,7 @@ Porting the FPS and AI kits (WO-094 part 2 decides that, on this); the Python, S
   The prototype is now `::new (storage) T()` (zeroed, then the member
   initializers), and the test also pins a member with no initializer at
   zero. Still `active` until Windows is green.
+- 2026-11-29 — **Done.** CI 46213739776 on d0bc145 is green on every leg,
+  both MSVC legs included, so BUG-0088's fix holds where it failed. Next on
+  this: WO-094 part 2 (the C++ kits on eng.hpp) and WO-074 (physics on the
+  world API), which can now use the wrapper.
