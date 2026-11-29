@@ -8,5 +8,6 @@
   "sdk": [],
   "requires": ["engine.jobs.v1"],
   "capabilities": ["rigid_bodies", "character", "determinism.same_binary"],
-  "files": ["jolt_plugin.h", "jolt_jobs_adapter.h"]
+  "files": ["jolt_plugin.h", "../physics/jolt_provider.cpp", "../physics/jolt_jobs_adapter.h"],
+  "shares": ["../../include/engine/engine_physics_provider.h", "../physics/physics_host_services.h"]
 }

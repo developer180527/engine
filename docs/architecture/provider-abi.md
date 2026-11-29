@@ -183,6 +183,11 @@ miniaudio behind the ABI (rule 1).
 
 ### 4.2 Physics — next, and the data flow is the whole design
 
+**Decided 2026-11-29 (DR-0038):** this is physics's seam. A physics provider
+never sees the world, and the engine keeps the sync with the ECS. The header is
+`include/engine/engine_physics_provider.h` (WO-074), its contract
+[physics-provider](../contracts/physics-provider.md).
+
 Physics differs from audio in one way that drives everything: **the high-volume
 traffic is bidirectional.** The engine writes kinematic poses, forces and
 velocities; it reads back transforms and contacts. Both are per-body, both every

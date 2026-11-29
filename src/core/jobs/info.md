@@ -319,7 +319,7 @@ Default run is a CI smoke size (~0.5 s). `./stress_jobs 5000` is the soak.
 - **AnimatorSystem** — serial collect pass (query walk + context-map
   inserts), then `parallelFor("anim.sample")` over entities; each entity's
   ozz sampling/blending/palette is independent.
-- **Jolt physics** — `JoltJobsAdapter` (`plugins/jolt_jobs_adapter.h`)
+- **Jolt physics** — `JoltJobsAdapter` (`physics/jolt_jobs_adapter.h`)
   implements `JPH::JobSystemWithBarrier` over `jobs::run`, so Jolt spawns
   zero threads. `PhysicsSystem::Update`'s barrier wait executes queued jobs
   on the sim thread too; `Job::Execute`'s internal CAS makes double pickup

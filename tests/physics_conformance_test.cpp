@@ -1,0 +1,383 @@
+// physics_conformance_test — EnginePhysicsProviderV1, as an executable
+// specification (WO-074, DR-0038).
+//
+// Every provider built into the engine runs the same checks, through its table
+// alone: Jolt and the null provider today. What a provider must do follows from
+// what it claims:
+//   - every provider: the table's shape; refusals by name (E_INVALID,
+//     E_NOT_FOUND) with nothing changed; stale handles; rows walked by the
+//     stride it is given; paged reads that end with a short page; teleports
+//     and impulses; out-structs written only up to the caller's size; memory
+//     through the host's allocator;
+//   - ENGINE_PHYSICS_CAP_SIMULATES: a box falls onto a floor, touches it once,
+//     sleeps, and then reads back as unmoved; a kinematic body reaches its
+//     target and stays; a ray hits the floor; no contact is reported twice when
+//     the world is grown under it;
+//   - without it: nothing moves, no contact, every ray misses;
+//   - ENGINE_PHYSICS_CAP_DETERMINISTIC: two instances fed the same calls end
+//     bit-identical;
+//   - ENGINE_PHYSICS_CAP_CHARACTERS: a character stands on the floor, walks,
+//     and keeps only the turn about up (BUG-0059); without it the group is NULL.
+#include <engine/engine_physics_provider.h>
+
+#include "core/jobs/jobs.h"
+#include "physics/physics_host_services.h"
+
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace { int g_failures = 0; }
+#define CHECK(c, ...) do { if (!(c)) { std::printf("  FAIL  " __VA_ARGS__); std::printf("  (line %d)\n", __LINE__); ++g_failures; } \
+                           else { std::printf("  ok    " __VA_ARGS__); std::printf("\n"); } } while (0)
+
+namespace {
+
+// The engine's host services, counting the provider's allocations.
+std::atomic<uint64_t> g_allocs{0};
+EnginePhysicsHostServices g_real;
+EnginePhysicsHostServices countingHost() {
+    g_real = physics::hostServices();
+    EnginePhysicsHostServices h = g_real;
+    h.alloc = [](void* ud, uint64_t n, uint64_t a) { ++g_allocs; return g_real.alloc(ud, n, a); };
+    h.realloc = [](void* ud, void* p, uint64_t n, uint64_t a) { ++g_allocs; return g_real.realloc(ud, p, n, a); };
+    return h;
+}
+
+EnginePhysicsDesc worldDesc() {
+    EnginePhysicsDesc d{};
+    d.structSize = sizeof d;
+    d.gravity[1] = -9.81f;
+    return d;
+}
+
+EnginePhysicsBodyDesc box(uint32_t motion, float y, uint64_t user, float half = 0.5f) {
+    EnginePhysicsBodyDesc d{};
+    d.structSize = sizeof d;
+    d.motion = motion;
+    d.shape = ENGINE_PHYSICS_SHAPE_BOX;
+    d.halfExtent[0] = d.halfExtent[1] = d.halfExtent[2] = half;
+    d.mass = 1.0f;
+    d.restitution = 0.0f;
+    d.friction = 0.6f;
+    d.gravityFactor = 1.0f;
+    d.position[1] = y;
+    d.rotation[3] = 1.0f;
+    d.userId = user;
+    return d;
+}
+EnginePhysicsBodyDesc floorAt0(uint64_t user) {
+    EnginePhysicsBodyDesc d = box(ENGINE_PHYSICS_MOTION_STATIC, -0.5f, user);
+    d.halfExtent[0] = d.halfExtent[2] = 20.0f;
+    return d;
+}
+
+EnginePhysicsBodyState stateOf(const EnginePhysicsProviderV1* t, void* w, EnginePhysicsBodyId b) {
+    EnginePhysicsBodyState s{};
+    t->getBodyState(w, &b, 1, &s, sizeof s);
+    return s;
+}
+
+// Every row of a paged read, with the page size given.
+template <class Row, class F>
+std::vector<Row> readAll(F read, uint32_t page) {
+    std::vector<Row> out, buf(page);
+    for (int guard = 0; guard < 100000; ++guard) {
+        const uint32_t n = read(buf.data(), page);
+        out.insert(out.end(), buf.begin(), buf.begin() + n);
+        if (n < page) break;
+    }
+    return out;
+}
+std::vector<EnginePhysicsBodyState> moved(const EnginePhysicsProviderV1* t, void* w, uint32_t flags = 0, uint32_t page = 64) {
+    return readAll<EnginePhysicsBodyState>([&](EnginePhysicsBodyState* o, uint32_t m) {
+        return t->readBodies(w, flags, o, m, (uint32_t)sizeof *o); }, page);
+}
+std::vector<EnginePhysicsContact> contacts(const EnginePhysicsProviderV1* t, void* w) {
+    return readAll<EnginePhysicsContact>([&](EnginePhysicsContact* o, uint32_t m) {
+        return t->readContacts(w, o, m, (uint32_t)sizeof *o); }, 64);
+}
+void steps(const EnginePhysicsProviderV1* t, void* w, int n) { for (int i = 0; i < n; ++i) t->step(w, 1.0f / 60.0f); }
+
+uint32_t count(const std::vector<EnginePhysicsContact>& cs, uint64_t a, uint64_t b, uint32_t began) {
+    uint32_t n = 0;
+    for (const auto& c : cs)
+        if (c.began == began && ((c.userA == a && c.userB == b) || (c.userA == b && c.userB == a))) ++n;
+    return n;
+}
+
+void run(const EnginePhysicsProviderV1* t) {
+    std::printf("\n== %s ==\n", t ? t->name : "(null table)");
+    if (!t) { CHECK(false, "the table exists"); return; }
+    const bool sim = t->caps & ENGINE_PHYSICS_CAP_SIMULATES;
+    const bool chars = t->caps & ENGINE_PHYSICS_CAP_CHARACTERS;
+    const bool det = t->caps & ENGINE_PHYSICS_CAP_DETERMINISTIC;
+    std::printf("  caps:%s%s%s\n", sim ? " simulates" : "", chars ? " characters" : "", det ? " deterministic" : "");
+
+    std::printf("-- the table --\n");
+    CHECK(t->structSize == sizeof(EnginePhysicsProviderV1) && t->version == ENGINE_PHYSICS_PROVIDER_V && t->name,
+          "its size, version and name");
+    const bool allCore = t->create && t->destroy && t->createBody && t->destroyBody && t->writeBodies && t->step &&
+                         t->readBodies && t->readContacts && t->getBodyState && t->raycast && t->readBounds &&
+                         t->getStats && t->setParam;
+    CHECK(allCore, "every function of the core group");
+    const bool anyChar = t->createCharacter || t->destroyCharacter || t->writeCharacters || t->readCharacters;
+    const bool allChar = t->createCharacter && t->destroyCharacter && t->writeCharacters && t->readCharacters;
+    CHECK(chars ? allChar : !anyChar, "the character group: all there with the cap, all NULL without");
+    if (!allCore) return;
+
+    std::printf("-- create --\n");
+    const EnginePhysicsHostServices host = countingHost();
+    const EnginePhysicsDesc desc = worldDesc();
+    void* w = nullptr;
+    CHECK(t->create(nullptr, &host, &w) == ENGINE_PHYSICS_E_INVALID && !w, "no desc: E_INVALID");
+    CHECK(t->create(&desc, nullptr, &w) == ENGINE_PHYSICS_E_INVALID && !w, "no host: E_INVALID");
+    CHECK(t->create(&desc, &host, &w) == ENGINE_PHYSICS_OK && w, "made");
+    EnginePhysicsStats st{};
+    st.structSize = sizeof st;
+    t->getStats(w, &st);
+    CHECK(st.bodies == 0 && st.capacityBodies == 0, "nothing sized before any content (WO-050): capacity %u", st.capacityBodies);
+
+    std::printf("-- bodies --\n");
+    EnginePhysicsBodyId bad = 0;
+    EnginePhysicsBodyDesc wrong = box(7, 0, 1);
+    CHECK(t->createBody(w, &wrong, &bad) == ENGINE_PHYSICS_E_INVALID && bad == 0, "an unknown motion: E_INVALID");
+    const uint64_t allocsBefore = g_allocs.load();
+    EnginePhysicsBodyId floor = 0, cube = 0, kin = 0;
+    EnginePhysicsBodyDesc fd = floorAt0(100);
+    CHECK(t->createBody(w, &fd, &floor) == ENGINE_PHYSICS_OK && floor, "a static floor");
+    EnginePhysicsBodyDesc cd = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 3.0f, 101);
+    CHECK(t->createBody(w, &cd, &cube) == ENGINE_PHYSICS_OK && cube && cube != floor, "a dynamic box above it");
+    EnginePhysicsBodyDesc kd = box(ENGINE_PHYSICS_MOTION_KINEMATIC, 1.0f, 102);
+    kd.position[0] = 10.0f;
+    CHECK(t->createBody(w, &kd, &kin) == ENGINE_PHYSICS_OK && kin, "a kinematic box");
+    if (sim) CHECK(g_allocs.load() > allocsBefore, "its memory through the host's allocator (%llu calls)",
+                   (unsigned long long)(g_allocs.load() - allocsBefore));
+    t->getStats(w, &st);
+    CHECK(st.bodies == 3, "three bodies counted");
+    EnginePhysicsBodyState s0 = stateOf(t, w, cube);
+    CHECK(s0.body == cube && s0.userId == 101 && std::fabs(s0.position[1] - 3.0f) < 1e-5f, "its state: where it was made, its user id");
+    const EnginePhysicsBodyId ghost = 0xdead;
+    CHECK(stateOf(t, w, ghost).body == 0, "an unknown body's state row: body 0");
+    CHECK(t->destroyBody(w, ghost) == ENGINE_PHYSICS_E_NOT_FOUND, "destroying an unknown body: E_NOT_FOUND");
+    CHECK(t->step(w, 0.0f) == ENGINE_PHYSICS_E_INVALID, "a step of 0 s: E_INVALID");
+
+    std::printf("-- the first steps --\n");
+    (void)moved(t, w);
+    steps(t, w, 30);
+    const EnginePhysicsBodyState s1 = stateOf(t, w, cube);
+    const auto m1 = moved(t, w);
+    if (sim) {
+        CHECK(s1.position[1] < 2.9f, "the box falls: y %g", s1.position[1]);
+        bool cubeThere = false, onlyDynamic = true;
+        for (const auto& r : m1) { cubeThere |= r.body == cube; onlyDynamic &= r.body == cube; }
+        CHECK(cubeThere && onlyDynamic, "read back as moved, and only it (%zu rows)", m1.size());
+    } else {
+        CHECK(s1.position[1] == 3.0f && m1.empty(), "nothing falls, nothing reads back as moved");
+    }
+    steps(t, w, 400);
+    const EnginePhysicsBodyState s2 = stateOf(t, w, cube);
+    const auto c1 = contacts(t, w);
+    if (sim) {
+        CHECK(std::fabs(s2.position[1] - 0.5f) < 0.05f, "it rests on the floor: y %g", s2.position[1]);
+        CHECK(count(c1, 100, 101, 1) == 1, "the contact began once, by user ids (%zu contacts)", c1.size());
+        CHECK(!(s2.flags & ENGINE_PHYSICS_STATE_F_ACTIVE), "and it sleeps");
+        (void)moved(t, w);
+        steps(t, w, 10);
+        CHECK(moved(t, w).empty(), "asleep, it reads back as unmoved: nothing crosses for it");
+    } else {
+        CHECK(c1.empty(), "no contacts");
+    }
+
+    std::printf("-- writes --\n");
+    EnginePhysicsBodyWrite rows[3]{};
+    rows[0].body = ghost; rows[0].op = ENGINE_PHYSICS_WRITE_TELEPORT;
+    rows[1].body = cube; rows[1].op = ENGINE_PHYSICS_WRITE_TELEPORT;
+    rows[1].position[0] = 5.0f; rows[1].position[1] = 4.0f; rows[1].rotation[3] = 1.0f;
+    rows[2].body = kin; rows[2].op = 99;
+    const EnginePhysicsResult wr = t->writeBodies(w, rows, 3, sizeof(EnginePhysicsBodyWrite));
+    CHECK(wr != ENGINE_PHYSICS_OK, "an unknown body and an unknown op are reported (%d)", wr);
+    const EnginePhysicsBodyState s3 = stateOf(t, w, cube);
+    CHECK(s3.position[0] == 5.0f && s3.position[1] == 4.0f && s3.linearVelocity[1] == 0.0f,
+          "and the good row still applied: teleported, velocity zero");
+    const auto m3 = moved(t, w);
+    CHECK(m3.size() == 1 && m3[0].body == cube, "a teleport reads back as moved");
+
+    // A padded row: the provider walks by the stride, not its sizeof.
+    struct Padded { EnginePhysicsBodyWrite row; uint8_t future[24]; };
+    Padded pr[2]{};
+    pr[0].row.body = cube; pr[0].row.op = ENGINE_PHYSICS_WRITE_ADD_IMPULSE; pr[0].row.vector[0] = 2.0f;
+    std::memset(pr[0].future, 0xAB, sizeof pr[0].future);
+    pr[1].row.body = cube; pr[1].row.op = ENGINE_PHYSICS_WRITE_ADD_IMPULSE; pr[1].row.vector[2] = 3.0f;
+    CHECK(t->writeBodies(w, &pr[0].row, 2, sizeof(Padded)) == ENGINE_PHYSICS_OK, "rows with a larger stride");
+    const EnginePhysicsBodyState s4 = stateOf(t, w, cube);
+    CHECK(std::fabs(s4.linearVelocity[0] - 2.0f) < 1e-3f && std::fabs(s4.linearVelocity[2] - 3.0f) < 1e-3f,
+          "both impulses applied, by the stride: v (%g, %g)", s4.linearVelocity[0], s4.linearVelocity[2]);
+
+    EnginePhysicsBodyWrite target{};
+    target.body = kin; target.op = ENGINE_PHYSICS_WRITE_MOVE_KINEMATIC;
+    target.position[0] = 10.0f; target.position[1] = 2.0f; target.rotation[3] = 1.0f;
+    t->writeBodies(w, &target, 1, sizeof target);
+    steps(t, w, 1);
+    const EnginePhysicsBodyState k1 = stateOf(t, w, kin);
+    steps(t, w, 10);
+    const EnginePhysicsBodyState k2 = stateOf(t, w, kin);
+    CHECK(std::fabs(k1.position[1] - 2.0f) < 1e-3f && std::fabs(k2.position[1] - 2.0f) < 1e-3f,
+          "a kinematic target is reached in a step and kept: y %g, then %g", k1.position[1], k2.position[1]);
+
+    std::printf("-- queries --\n");
+    EnginePhysicsRay rays[3]{};
+    rays[0].origin[0] = -3.0f; rays[0].origin[1] = 5.0f; rays[0].direction[1] = -2.0f; rays[0].maxDistance = 50.0f;
+    rays[1].origin[1] = 5.0f; rays[1].maxDistance = 50.0f;   // no direction
+    rays[2].origin[0] = -3.0f; rays[2].origin[1] = 5.0f; rays[2].direction[1] = 1.0f; rays[2].maxDistance = 50.0f;
+    EnginePhysicsRayHit hits[3];
+    std::memset(hits, 0x5A, sizeof hits);
+    CHECK(t->raycast(w, rays, 3, sizeof(EnginePhysicsRay), hits, sizeof(EnginePhysicsRayHit)) == ENGINE_PHYSICS_OK, "three rays");
+    if (sim)
+        CHECK(hits[0].body == floor && hits[0].userId == 100 && std::fabs(hits[0].distance - 5.0f) < 1e-3f &&
+                  hits[0].normal[1] > 0.99f,
+              "down onto the floor: its user id, 5 m, the normal up (%g)", hits[0].distance);
+    else
+        CHECK(hits[0].body == 0 && hits[0].distance == 0.0f, "misses: no shapes");
+    CHECK(hits[1].body == 0 && hits[1].distance == 0.0f && hits[2].body == 0,
+          "a ray with no direction, and one into the sky, miss with a zeroed row");
+
+    std::printf("-- paging --\n");
+    std::vector<EnginePhysicsBodyId> many;
+    for (int i = 0; i < 10; ++i) {
+        EnginePhysicsBodyDesc d = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 2.0f + i, 200 + i, 0.2f);
+        d.position[0] = -10.0f;
+        EnginePhysicsBodyId b = 0;
+        t->createBody(w, &d, &b);
+        many.push_back(b);
+    }
+    const auto all = moved(t, w, ENGINE_PHYSICS_READ_ALL, 3);
+    CHECK(all.size() == 11, "READ_ALL in pages of 3: every dynamic body once (%zu of 11)", all.size());
+    const auto all2 = moved(t, w, ENGINE_PHYSICS_READ_ALL, 3);
+    CHECK(all2.size() == 11, "and a second pass starts again");
+
+    std::printf("-- stats --\n");
+    struct Guarded { EnginePhysicsStats s; uint32_t guard; } g{};
+    std::memset(&g, 0xCD, sizeof g);
+    g.s.structSize = 8;
+    t->getStats(w, &g.s);
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(&g.s);
+    bool untouched = true;
+    for (size_t i = 8; i < sizeof g; ++i) untouched &= raw[i] == 0xCD;
+    CHECK(untouched && g.s.bodies == 13, "an 8-byte stats struct: 8 bytes written, no more (%u bodies)", g.s.bodies);
+    const EnginePhysicsResult pr2 = t->setParam(w, 0, 0x12345678u, 1.0);
+    CHECK(pr2 == ENGINE_PHYSICS_OK || pr2 == ENGINE_PHYSICS_E_UNSUPPORTED, "an unknown param: OK or E_UNSUPPORTED");
+
+    std::printf("-- destroy --\n");
+    CHECK(t->destroyBody(w, many[3]) == ENGINE_PHYSICS_OK, "a body destroyed");
+    CHECK(t->destroyBody(w, many[3]) == ENGINE_PHYSICS_E_NOT_FOUND && stateOf(t, w, many[3]).body == 0,
+          "its handle, stale: E_NOT_FOUND, an empty state row");
+    EnginePhysicsBodyWrite stale{};
+    stale.body = many[3]; stale.op = ENGINE_PHYSICS_WRITE_SET_VELOCITY;
+    CHECK(t->writeBodies(w, &stale, 1, sizeof stale) == ENGINE_PHYSICS_E_NOT_FOUND, "a write to it: E_NOT_FOUND");
+
+    if (sim) {
+        std::printf("-- the world grown under a contact --\n");
+        // A box resting on the floor, then enough bodies to grow the world:
+        // the rebuild re-adds everything, and must report no contact twice.
+        EnginePhysicsBodyId rest = 0;
+        EnginePhysicsBodyDesc rd = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 0.6f, 300);
+        rd.position[0] = 12.0f;
+        t->createBody(w, &rd, &rest);
+        steps(t, w, 20);
+        const auto before = contacts(t, w);
+        CHECK(count(before, 100, 300, 1) == 1, "the new box touches the floor");
+        t->getStats(w, &st);
+        const uint32_t rebuildsBefore = st.rebuilds;
+        for (int i = 0; i < 1100; ++i) {
+            EnginePhysicsBodyDesc d = box(ENGINE_PHYSICS_MOTION_STATIC, 50.0f, 1000 + i, 0.1f);
+            d.position[0] = 100.0f + (float)i;
+            EnginePhysicsBodyId b = 0;
+            t->createBody(w, &d, &b);
+        }
+        t->getStats(w, &st);
+        steps(t, w, 20);
+        const auto after = contacts(t, w);
+        CHECK(st.rebuilds > rebuildsBefore, "the world was grown (%u rebuilds, %u bodies)", st.rebuilds, st.capacityBodies);
+        CHECK(count(after, 100, 300, 1) == 0 && count(after, 100, 300, 0) == 0,
+              "and the resting contact was not reported again, begun or ended (%zu contacts)", after.size());
+    }
+
+    if (chars) {
+        std::printf("-- characters --\n");
+        EnginePhysicsCharacterDesc chd{};
+        chd.structSize = sizeof chd;
+        chd.radius = 0.3f; chd.height = 1.8f; chd.maxSlopeDeg = 45; chd.stepHeight = 0.3f; chd.mass = 70; chd.gravityScale = 1;
+        chd.position[0] = -6.0f; chd.position[1] = 0.5f; chd.userId = 400;
+        EnginePhysicsCharacterId ch = 0;
+        CHECK(t->createCharacter(w, &chd, &ch) == ENGINE_PHYSICS_OK && ch, "a character");
+        steps(t, w, 60);
+        EnginePhysicsCharacterState cs[4]{};
+        uint32_t n = t->readCharacters(w, cs, 4, sizeof cs[0]);
+        CHECK(n == 1 && cs[0].userId == 400 && (cs[0].flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) &&
+                  std::fabs(cs[0].position[1]) < 0.05f,
+              "it stands on the floor, grounded: feet at y %g", n ? cs[0].position[1] : -1.0f);
+        EnginePhysicsCharacterWrite cw[2]{};
+        cw[0].character = ch; cw[0].op = ENGINE_PHYSICS_CHAR_SET_MOVE; cw[0].vector[0] = 2.0f;
+        // Yaw 90 degrees and pitch 45: only the yaw is kept.
+        const float s45 = std::sin(0.3926991f), c45 = std::cos(0.3926991f), s90 = std::sin(0.7853982f), c90 = std::cos(0.7853982f);
+        // q = yaw(90) * pitch(45)
+        const float qx = c90 * s45, qy = s90 * c45, qz = -s90 * s45, qw = c90 * c45;
+        cw[1].character = ch; cw[1].op = ENGINE_PHYSICS_CHAR_SET_ROTATION;
+        cw[1].vector[0] = qx; cw[1].vector[1] = qy; cw[1].vector[2] = qz; cw[1].vector[3] = qw;
+        CHECK(t->writeCharacters(w, cw, 2, sizeof cw[0]) == ENGINE_PHYSICS_OK, "walk, and turn with a pitch in it");
+        steps(t, w, 30);
+        n = t->readCharacters(w, cs, 4, sizeof cs[0]);
+        CHECK(n == 1 && cs[0].position[0] > -5.2f, "it walked: x %g after 0.5 s at 2 m/s", cs[0].position[0]);
+        CHECK(std::fabs(cs[0].rotation[0]) < 1e-4f && std::fabs(cs[0].rotation[2]) < 1e-4f &&
+                  std::fabs(std::fabs(cs[0].rotation[1]) - s90) < 1e-3f,
+              "it holds only the turn about up (%g %g %g %g)", cs[0].rotation[0], cs[0].rotation[1], cs[0].rotation[2], cs[0].rotation[3]);
+        CHECK(t->destroyCharacter(w, ch) == ENGINE_PHYSICS_OK && t->destroyCharacter(w, ch) == ENGINE_PHYSICS_E_NOT_FOUND,
+              "destroyed, then stale");
+    }
+    t->destroy(w);
+
+    if (det) {
+        std::printf("-- determinism --\n");
+        auto scene = [&](void*& world) {
+            t->create(&desc, &host, &world);
+            EnginePhysicsBodyDesc f2 = floorAt0(1);
+            EnginePhysicsBodyId id;
+            t->createBody(world, &f2, &id);
+            for (int i = 0; i < 40; ++i) {
+                EnginePhysicsBodyDesc d = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 1.0f + i * 0.9f, 10 + i, 0.4f);
+                d.position[0] = (float)(i % 3) * 0.3f;
+                d.position[2] = (float)(i % 5) * 0.2f;
+                t->createBody(world, &d, &id);
+            }
+            steps(t, world, 240);
+        };
+        void* a = nullptr;
+        void* b = nullptr;
+        scene(a);
+        scene(b);
+        const auto ra = moved(t, a, ENGINE_PHYSICS_READ_ALL), rb = moved(t, b, ENGINE_PHYSICS_READ_ALL);
+        bool same = ra.size() == rb.size() && ra.size() == 40;
+        for (size_t i = 0; same && i < ra.size(); ++i)
+            same = std::memcmp(ra[i].position, rb[i].position, sizeof ra[i].position) == 0 &&
+                   std::memcmp(ra[i].rotation, rb[i].rotation, sizeof ra[i].rotation) == 0;
+        CHECK(same, "two instances, the same 41 bodies and 240 steps: bit-identical poses");
+        t->destroy(a);
+        t->destroy(b);
+    }
+}
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("physics_conformance_test: EnginePhysicsProviderV1 (WO-074)\n");
+    jobs::init();
+    run(enginePhysicsNullProvider());
+    run(enginePhysicsJoltProvider());
+    jobs::shutdown();
+    std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

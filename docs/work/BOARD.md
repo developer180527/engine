@@ -12,20 +12,22 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-Nothing. Start the first order under **Next up**.
-
+- [WO-074](WO-074-physics-on-the-world-api.md) **Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038)** — 4/7 done. Still open:
+  - `JoltPlugin` is the engine side over the table, with no Jolt include, and the existing physics tests pass unchanged:
+  - marked writes in use: only awake bodies' transforms are reported (WO-072's test, on the real plugin)
+  - the per-step cost on the 2 000-box pile measured before and after, and recorded
 
 ## Next up
 
-1. [WO-074](WO-074-physics-on-the-world-api.md) **Physics as the first provider on the world API** · P1 · size M — Physics is the one provider that reaches into flecs directly (`jolt_plugin.h` takes `flecs::world`). (The provider registry that was part of this order is WO-076, which does not need the world API.) Physics is the smallest real provider, so it proves the world API for providers before the renderer contract does.
-2. [WO-075](WO-075-renderer-contract-headers.md) **The renderer contract as headers, with a conformance suite the null renderer passes first** · P1 · size M — `IRenderer` is shaped like bgfx (it takes the engine's bgfx-handle registries, asks for `homogeneousDepth`, returns `gpu::TextureHandle`s), and `runtime_boot.cpp` picks a renderer in code. The librhi renderer and a web renderer both need a contract that names no GPU API; it should be written and proven before either is built on it.
-3. [WO-052](WO-052-collision-events-v2.md) **CollisionEvents v2 — a plain-data view into an engine-owned contact stream** · P1 · size M — `CollisionEvents` carries two `std::vector`s across the kit boundary, and "no contact this tick" is only an empty list, which kits must know to check.
+1. [WO-075](WO-075-renderer-contract-headers.md) **The renderer contract as headers, with a conformance suite the null renderer passes first** · P1 · size M — `IRenderer` is shaped like bgfx (it takes the engine's bgfx-handle registries, asks for `homogeneousDepth`, returns `gpu::TextureHandle`s), and `runtime_boot.cpp` picks a renderer in code. The librhi renderer and a web renderer both need a contract that names no GPU API; it should be written and proven before either is built on it.
+2. [WO-052](WO-052-collision-events-v2.md) **CollisionEvents v2 — a plain-data view into an engine-owned contact stream** · P1 · size M — `CollisionEvents` carries two `std::vector`s across the kit boundary, and "no contact this tick" is only an empty list, which kits must know to check.
+3. [WO-053](WO-053-bone-maps-per-section.md) **Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128** · P1 · size L — WO-040 made 128 bones per skinned mesh a hard limit, and production rigs (facial, full body) exceed it, so those characters now fail to cook.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as the first provider on the world API | Providers & modules | M | **ready** | engine-plugin |
+| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | Providers & modules | L | **active** 4/7 | engine-plugin, physics-provider |
 | [WO-075](WO-075-renderer-contract-headers.md) | The renderer contract as headers, with a conformance suite the null renderer passes first | Renderer & RHI | M | **ready** | renderer |
 | [WO-052](WO-052-collision-events-v2.md) | CollisionEvents v2 — a plain-data view into an engine-owned contact stream | Providers & modules | M | **ready** | kit-abi, engine-plugin, script-services |
 | [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **ready** | cooker, kit-abi |

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-28
+verified: 2026-11-29
 covers:
   - src/plugins/
 tests:
@@ -115,7 +115,7 @@ Both run through the same `PluginRegistry` broadcasts.
   Reverting either leaves it green. The lookup-only maps (`m_bodyToEntity`,
   `m_charState`) stay hashed.
 
-- **`JoltJobsAdapter`** (`jolt_jobs_adapter.h`) — Jolt's `JobSystem` on the
+- **`JoltJobsAdapter`** (`src/physics/jolt_jobs_adapter.h` since WO-074, reached through `EnginePhysicsHostServices`) — Jolt's `JobSystem` on the
   engine worker pool, so physics does not oversubscribe cores against
   animation and loading. Three things about it are load-bearing:
   - **`jobs::run` is not always asynchronous.** (The native scheduler has the

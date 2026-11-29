@@ -26,7 +26,8 @@
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
-#include "plugins/jolt_jobs_adapter.h"   // physics on the engine job pool
+#include "physics/jolt_jobs_adapter.h"   // physics on the engine job pool
+#include "physics/physics_host_services.h"   // the pool, through the provider's host services
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -287,7 +288,7 @@ public:
         // spawns no threads of its own.
         if (!m_jobSystem)
             m_jobSystem = std::make_unique<JoltJobsAdapter>(
-                JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers);
+                JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, &m_host);
         m_physics = std::make_unique<JPH::PhysicsSystem>();
         m_physics->Init(c.bodies, 0, c.pairs, c.constraints,
             m_bpInterface, m_objVsBP, m_objPairFilter);
@@ -683,6 +684,7 @@ public:
     std::set<std::pair<flecs::entity_t, flecs::entity_t>> m_touchingAtRebuild;
     bool                                    m_suppressReadds = false;
     uint32_t                                m_stepsSinceRebuild = 0;
+    EnginePhysicsHostServices               m_host = physics::hostServices();   // outlives m_jobSystem
     std::unique_ptr<JoltJobsAdapter>        m_jobSystem;
     std::unique_ptr<JPH::PhysicsSystem>       m_physics;
     float                                      m_accumulator = 0.0f;

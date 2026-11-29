@@ -8,5 +8,6 @@
   "sdk": [],
   "requires": [],
   "capabilities": [],
-  "files": ["null_physics_plugin.h"]
+  "files": ["null_physics_plugin.h", "../physics/null_physics_provider.cpp"],
+  "shares": ["../../include/engine/engine_physics_provider.h", "../physics/physics_host_services.h"]
 }

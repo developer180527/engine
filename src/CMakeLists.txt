@@ -525,9 +525,13 @@ add_library(engine_runtime_server STATIC
 # and engine_providers_apply() decides, per target, whether it is built here.
 # See cmake/EngineProviders.cmake. Applied after the server target copies the
 # runtime's sources, so each target gets the providers once.
+# Physics behind EnginePhysicsProviderV1 (DR-0038, WO-074): each provider's
+# table is compiled where the provider is built.
 engine_provider(MANIFEST plugins/physics-jolt.provider.json
+    SOURCES physics/jolt_provider.cpp
     LINKS Jolt INCLUDES ${CMAKE_SOURCE_DIR}/third_party/JoltPhysics)
-engine_provider(MANIFEST plugins/physics-none.provider.json)
+engine_provider(MANIFEST plugins/physics-none.provider.json
+    SOURCES physics/null_physics_provider.cpp)
 engine_provider(MANIFEST plugins/scripting-lua.provider.json)
 engine_provider(MANIFEST plugins/scripting-none.provider.json)
 # miniaudio behind EngineAudioProviderV1. Compiled INTO the engine (no dlopen in

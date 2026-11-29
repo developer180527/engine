@@ -1,7 +1,9 @@
 #pragma once
 // ── JoltJobsAdapter — Jolt physics on the engine worker pool ────────────────
-// JPH::JobSystem implementation that schedules through engine::jobs instead
-// of spawning Jolt's own thread pool. ONE pool for the whole engine: physics
+// JPH::JobSystem implementation that schedules through the engine's job pool
+// instead of spawning Jolt's own thread pool, reached through the physics
+// provider's host services (EnginePhysicsHostServices::submit and workerCount,
+// DR-0038), so the Jolt provider needs no engine header. ONE pool for the whole engine: physics
 // no longer oversubscribes cores against animation/loading, and thread count
 // stays constant from boot (syscall minimization).
 //
@@ -35,11 +37,13 @@
 #include <Jolt/Core/FixedSizeFreeList.h>
 #include <Jolt/Core/JobSystemWithBarrier.h>
 
-#include "core/jobs/jobs.h"
+#include <engine/engine_physics_provider.h>
 
 class JoltJobsAdapter final : public JPH::JobSystemWithBarrier {
 public:
-    JoltJobsAdapter(JPH::uint maxJobs, JPH::uint maxBarriers) {
+    // `host` must outlive the adapter.
+    JoltJobsAdapter(JPH::uint maxJobs, JPH::uint maxBarriers, const EnginePhysicsHostServices* host)
+        : m_host(host) {
         JobSystemWithBarrier::Init(maxBarriers);
         m_jobs.Init(maxJobs, maxJobs);
     }
@@ -121,7 +125,7 @@ public:
     }
 
     int GetMaxConcurrency() const override {
-        return (int)jobs::workerCount();
+        return (int)m_host->workerCount(m_host->userData);
     }
 
     // ── Am I already inside a Jolt job on THIS thread? ──────────────────────
@@ -226,18 +230,24 @@ protected:
         // ran this job.
         job->AddRef();
         m_queued.fetch_add(1, std::memory_order_relaxed);
-        jobs::run("physics.job", [this, job] {
-            job->Execute();
-            job->Release();
-            // depth() is back to 0 here — the scope lives inside the job
-            // FUNCTION, so it has already unwound — which makes this the first
-            // safe moment to hand any jobs deferred during it to the pool.
-            if (depth() == 0) flushDeferred();
-            // RELEASED LAST, and after Release: the destructor treats zero as
-            // "no lambda can still touch m_jobs", so decrementing any earlier
-            // would reopen the window it exists to close.
-            m_queued.fetch_sub(1, std::memory_order_release);
-        });
+        // The job is the context: its job system is this adapter, so the
+        // submission carries one pointer and allocates nothing of its own.
+        m_host->submit(m_host->userData, "physics.job", &runJob, job);
+    }
+
+    static void runJob(void* ctx) {
+        Job* job = static_cast<Job*>(ctx);
+        JoltJobsAdapter* self = static_cast<JoltJobsAdapter*>(job->GetJobSystem());
+        job->Execute();
+        job->Release();
+        // depth() is back to 0 here — the scope lives inside the job
+        // FUNCTION, so it has already unwound — which makes this the first
+        // safe moment to hand any jobs deferred during it to the pool.
+        if (depth() == 0) self->flushDeferred();
+        // RELEASED LAST, and after Release: the destructor treats zero as
+        // "no lambda can still touch m_jobs", so decrementing any earlier
+        // would reopen the window it exists to close.
+        self->m_queued.fetch_sub(1, std::memory_order_release);
     }
 
     // Move anything deferred while nested onto the pool. Called from the
@@ -246,7 +256,7 @@ protected:
     // the step barrier as the backstop if none does.
     //
     // ── ITERATIVE, AND THE RE-ENTRY GUARD IS WHY ────────────────────────────
-    // submit() -> jobs::run can run the job INLINE on this thread — the very
+    // submit() -> the host's submit (jobs::run) can run the job INLINE on this thread — the very
     // behaviour that made QueueJob defer in the first place — and that
     // inline job ends by calling flushDeferred() again. Written as a plain
     // loop, this therefore recursed into itself once per still-deferred job,
@@ -265,7 +275,7 @@ protected:
     static bool& flushing() { static thread_local bool f = false; return f; }
 
     // RAII, NOT `busy = false` at the end, and the difference is not stylistic.
-    // submit() -> jobs::run can allocate (a job block when the thread's cache
+    // submit() -> the host's submit (jobs::run) can allocate (a job block when the thread's cache
     // is empty), exceptions are on in this build, and nothing here catches.
     // A single bad_alloc escaping the loop would leave the flag SET
     // for the life of the thread, turning every later flushDeferred() on it
@@ -310,6 +320,7 @@ protected:
     }
 
 private:
+    const EnginePhysicsHostServices* m_host;
     using AvailableJobs = JPH::FixedSizeFreeList<Job>;
     AvailableJobs m_jobs;
     // Jobs handed to the engine pool that have not finished. The destructor's

@@ -199,6 +199,9 @@ engine_test(render_scene_test)
 # nothing; a body arriving mid-play creates the world; outgrowing it rebuilds
 # it, and bodies resting through the rebuild see no spurious collision event.
 engine_test(physics_capacity_test)
+# EnginePhysicsProviderV1 as an executable specification, run on every
+# provider built in: Jolt and the null provider (WO-074, DR-0038).
+engine_test(physics_conformance_test)
 # WO-072: the change stream. Subscribe, read, unsubscribe per component; free
 # with no subscriber; merged per read; ids not reused under a reader; declared
 # writes (a whole column, or marked rows). Then the production writers in a

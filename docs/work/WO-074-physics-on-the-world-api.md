@@ -1,27 +1,120 @@
 ---
 status: plan
 id: WO-074
-title: Physics as the first provider on the world API
+title: Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038)
 program: providers
 priority: P1
 rank: 6
-size: M
-state: todo
+size: L
+state: active
 depends: [WO-073, WO-076]
-contracts: [engine-plugin]
+contracts: [engine-plugin, physics-provider]
 touches:
+  - include/engine/engine_physics_provider.h
+  - src/physics/
   - src/plugins/jolt_plugin.h
+  - src/plugins/null_physics_plugin.h
   - src/plugins/stock_plugins.h
-source: docs/plans/engine-architecture.md §8 steps 5 and 7; roadmap §2.8; DR-0029, DR-0035
+  - tests/physics_conformance_test.cpp
+source: docs/plans/engine-architecture.md §8 steps 5 and 7; provider-abi.md §4.2; roadmap §2.8; DR-0029, DR-0035, DR-0038
 ---
 ## Why
-Physics is the one provider that reaches into flecs directly (`jolt_plugin.h` takes `flecs::world`). (The provider registry that was part of this order is WO-076, which does not need the world API.) Physics is the smallest real provider, so it proves the world API for providers before the renderer contract does.
+Physics is the one provider that reaches into flecs directly (`jolt_plugin.h` takes `flecs::world`). It is the smallest real provider, so it is the first moved behind a contract.
+
+**What it sees: DR-0038 (2026-11-29).** This order first said physics would read and write bodies through the world API. provider-abi.md §4.2 says a bulk-array seam, the engine keeping the sync. The owner chose the seam:
+- `RigidBody`, `CharacterController` and `CollisionEvents` cannot cross a C boundary as they are (`bool`, `enum class`, `bx::Vec3`, `std::vector`);
+- every provider would otherwise reimplement the same ECS sync.
+
+The world API is proven for providers by the renderer contract (WO-075).
 
 ## Done when
-- [ ] the Jolt plugin reads and writes bodies through the world API and the change stream, with no flecs include; `physics_capacity_test`, the determinism gate and the collision-event tests pass unchanged
+- [x] `include/engine/engine_physics_provider.h`: `EnginePhysicsProviderV1`, by provider-abi.md's rules (fixed-width types, `structSize`, strides, handles, results)
+  - bodies created from descriptions;
+  - one array of writes and one `step` per substep;
+  - only moved bodies and only begun or ended contacts read back;
+  - batched raycasts;
+  - capabilities, including determinism;
+  - the character controller as an optional group;
+  - stats.
+- [x] Jolt behind it, in its own file, with no flecs and no engine C++ header: the grown-with-content capacity (WO-050), the rebuild that reports no contact twice, sleeping kept, the job pool and the Physics heap through host services
+- [x] the null provider behind it too: bodies kept and never moved, no contacts, raycasts that miss, no character group
+- [x] a conformance suite (`physics_conformance_test`) run on both, each answer it may give named
+- [ ] `JoltPlugin` is the engine side over the table, with no Jolt include, and the existing physics tests pass unchanged:
+  - `physics_capacity_test`;
+  - the determinism gate;
+  - `collision_events_test`;
+  - `physics_authority_test`;
+  - `transform_authority_test`;
+  - `sim_replay_test`;
+  - `stress_physics`.
 - [ ] marked writes in use: only awake bodies' transforms are reported (WO-072's test, on the real plugin)
-- [ ] the null physics provider passes the same conformance tests
 - [ ] the per-step cost on the 2 000-box pile measured before and after, and recorded
 
 ## Contract
 Nothing: projects that name `jolt` or `none` behave as today.
+
+## Log
+- 2026-11-29 — **Re-planned (DR-0038), in three parts:**
+  1. **The table, Jolt and null behind it, the conformance suite.** Nothing
+     in the engine uses it yet.
+  2. **The switch.** `JoltPlugin` and `NullPhysicsPlugin` become the engine
+     side over the table, and every existing physics test passes unchanged.
+  3. **Closing out.** The marked-write test on the real plugin, the
+     2 000-box measurement, the audit baselines, the docs.
+- 2026-11-29 — **Part 1 of 3: the table, both providers, the conformance
+  suite.**
+  - **The header.** `include/engine/engine_physics_provider.h`, with its
+    contract doc `docs/contracts/physics-provider.md` (provisional until
+    part 2).
+    - Fixed-width types; `structSize` on what is passed by pointer, read up
+      to the caller's size; strides on every array.
+    - Handles plus the engine's `userId` on every body, so poses and contacts
+      come back keyed to entities.
+    - Kinematic targets are kept until changed.
+    - `readBodies` returns only the bodies that may have moved (awake before
+      or after a step); `READ_ALL` returns every dynamic body. Reads are paged.
+    - Contacts are begin and end rows.
+    - Raycasts are batched.
+    - Characters are an optional group.
+    - Caps: SIMULATES, CHARACTERS, DETERMINISTIC.
+  - **`src/physics/`.**
+    - **`jolt_provider.cpp`** is JoltPlugin's simulation, moved: capacity
+      growth (WO-050), the rebuild with sleep state and re-report
+      suppression, the contact sort (BUG-0054), real-velocity kinematic
+      moves (BUG-0058), twist-only character turns (BUG-0059). It includes
+      no flecs and no engine C++ header; memory, jobs and the log come
+      through host services.
+    - **`null_physics_provider.cpp`** is the null provider.
+    - **`physics_host_services.h`** is the engine's half.
+    - **`jolt_jobs_adapter.h`** moved here from `src/plugins/`. It now
+      submits through `EnginePhysicsHostServices`; the Job is the context, so
+      a submission allocates nothing. `JoltPlugin` uses the same adapter and
+      host services, and is otherwise unchanged in this part. All 22
+      physics-related tests pass on it.
+  - **Tests.** `physics_conformance_test` (unit) runs the same checks on
+    both providers, held to their caps:
+    - the table's shape;
+    - refusals and stale handles;
+    - stride-padded rows;
+    - paging, and moved-only reads (a box falls, sleeps, then reads as
+      unmoved);
+    - teleports, impulses, kinematic targets kept;
+    - raycasts;
+    - no contact twice across a rebuild of 1 100 bodies;
+    - bit-identical poses from two instances;
+    - an 8-byte stats struct written to 8 bytes;
+    - characters grounded, walking, holding only yaw.
+
+    Breaking the re-report suppression, or pushing a character's full
+    rotation, each failed it.
+  - **Audit.** Moving the adapter removed a `src/physics <-> src/plugins`
+    cycle. The edges `src/physics -> src/core` (host services over `mem`,
+    `jobs` and the log) and `src/plugins -> src/physics` (the plugin uses the
+    provider's files) are by design and baselined. The provider manifests
+    list their new files and share the header.
+  - **Next, part 2.** `JoltPlugin` becomes the engine side over the table and
+    `NullPhysicsPlugin` the same over the null provider, with no Jolt
+    include in `src/plugins/`. Open question for it: whether write-back
+    stays "every dynamic body every step" (`READ_ALL`) or becomes moved-only.
+    That depends on what `transform_authority_test` expects of a sleeping
+    body that gameplay moved.
