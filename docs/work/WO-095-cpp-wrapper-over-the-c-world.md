@@ -105,3 +105,10 @@ Porting the FPS and AI kits (WO-094 part 2 decides that, on this); the Python, S
     through) and an allowlist of standard headers. It was checked by
     planting `<flecs.h>`, `<map>`, a `../../src` path to a real file, and
     `<eng/../../src/…>`: each was caught, and the header was restored.
+- 2026-11-29 — **CI on 1499998: green except Windows (x64 and arm64, MSVC).**
+  One check in `eng_cpp_test` failed there: a default-added `Kinds` read back
+  without its fixed string or its `uint32_t[4]` defaults. The combined check
+  did not say which part, and the message it printed was a stale last error.
+  It is now split: the prototype's values first (the compiler), then add and
+  get, then a byte-by-byte comparison with the prototype (the engine), each
+  printing what it saw. Still `active` until Windows says which one.

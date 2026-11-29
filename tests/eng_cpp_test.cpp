@@ -149,9 +149,29 @@ int main() {
     auto child = w.createEntity();
     CHECK(child->setParent(*e).ok() && child->parent() == *e, "a parent");
     CHECK(w.find("hero") == *e, "found by name");
-    CHECK(child->add(*kinds).ok() && std::strcmp(child->get(*kinds)->label, "kinds") == 0
-              && child->get(*kinds)->ids[3] == 4,
-          "a fixed string and an array, by default");
+    {
+        // The type's own default first, then what the engine gives: apart, so
+        // a failure says whether the compiler or the engine is wrong.
+        const Kinds& proto = eng::detail::prototype<Kinds>();
+        CHECK(std::strcmp(proto.label, "kinds") == 0 && proto.ids[3] == 4 && proto.color[1] == 0.5f
+                  && proto.small == -2 && proto.flags == 7,
+              "the prototype holds the type's defaults: '%s', ids[3] %u, small %d, flags %u",
+              proto.label, proto.ids[3], (int)proto.small, (unsigned)proto.flags);
+        const auto added = child->add(*kinds);
+        CHECK(added.ok(), "Kinds added with its default: %s", added ? "" : added.error().message.c_str());
+        const auto k = child->get(*kinds);
+        CHECK(k.ok(), "and read back: %s", k ? "" : k.error().message.c_str());
+        if (k.ok()) {
+            const unsigned char* a = reinterpret_cast<const unsigned char*>(&*k);
+            const unsigned char* b = reinterpret_cast<const unsigned char*>(&proto);
+            uint32_t firstDiff = (uint32_t)sizeof(Kinds);
+            for (uint32_t i = 0; i < sizeof(Kinds); ++i) if (a[i] != b[i]) { firstDiff = i; break; }
+            CHECK(firstDiff == sizeof(Kinds),
+                  "the engine's default is the prototype's bytes: first difference at byte %u of %u "
+                  "('%s', ids[3] %u, small %d, flags %u)",
+                  firstDiff, (uint32_t)sizeof(Kinds), k->label, k->ids[3], (int)k->small, (unsigned)k->flags);
+        }
+    }
     CHECK(e->remove(*health).ok() && !e->has(*health), "removed");
     auto missing = e->get(*health);
     CHECK(!missing && missing.code() != ENG_OK, "a get of what is not there: an error, with its message: %s",
