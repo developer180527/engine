@@ -12,8 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-094](WO-094-c-kits-in-the-editor-and-player.md) **C kits in the editor and engine_player — the manifest loads C modules, and Play is a C world** — 4/5 done. Still open:
-  - the C combat kit replaces the C++ CombatKit in a project, and the FPS and AI kits deal damage through the C components (or the order records why they cannot yet)
+Nothing. Start the first order under **Next up**.
+
 
 ## Next up
 
@@ -36,7 +36,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-063](WO-063-shutdown-leak-cook-help-boot-twice.md) | Small idle-cost bugs: a program reference leaked at shutdown, `engine_cook --help` cooks, boot does work twice | Providers & modules | S | **ready** | — |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | blocked by WO-075 | renderer, gpu-seam |
-| [WO-094](WO-094-c-kits-in-the-editor-and-player.md) | C kits in the editor and engine_player — the manifest loads C modules, and Play is a C world | Providers & modules | L | **active** 4/5 | kit-abi |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -58,6 +57,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
+| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | blocked by WO-074 | kit-abi |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -86,6 +86,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | order | title | done | evidence |
 |---|---|---|---|
 | [WO-095](WO-095-cpp-wrapper-over-the-c-world.md) | The C++ wrapper over the C world API — RAII handles, Result, typed components — so C++ kits and providers stop reaching into flecs | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green incl. both MSVC legs; eng_cpp_test and cpp_kit_host_test (-fno-exceptions -fno-rtti) and HDR-02 on every leg |
+| [WO-094](WO-094-c-kits-in-the-editor-and-player.md) | C kits in the editor and engine_player — the manifest loads C modules, and Play is a C world | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green; c_kit_host_test and cpp_kit_host_test on every leg. The last item closed as "cannot yet", recorded below and carried by WO-096 |
 | [WO-092](WO-092-cooked-scene-loads-as-fast-as-the-fixed-record.md) | The cooked scene loads as fast as the fixed record did — a schema-driven binary payload, read straight into components | 2026-11-28 | CI push run 45951559897 and nightly 45984556986 (e3d375d) green on every leg; 50 000 cooked entities load in 29.7–31.3 ms against format 3's 32 ms (tests/scene_load_bench.cpp, release, this Mac) |
 | [WO-073](WO-073-world-c-api.md) | The world through the C API — entities, components, queries, systems, blobs — and flecs off the boundary | 2026-11-28 | CI run 46092514201 (38f4e72), full matrix green; eng_world_test, eng_systems_test and eng_module_test (plain C) and KIT-01 on every leg |
 | [WO-072](WO-072-change-stream.md) | One change stream per registered component — free without subscribers, merged per read | 2026-11-28 | CI run 46061007680 (6760c49) green on the full matrix, sanitizers included; change_stream_test (38 checks) mutation-checked four ways; diff mode green on the 50 000-object fuzz scene for 900 frames with its spinners turning and 1 500 with 12 506 falling bodies |

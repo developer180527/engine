@@ -5,7 +5,9 @@ title: C kits in the editor and engine_player — the manifest loads C modules, 
 program: providers
 priority: P1
 size: L
-state: active
+state: done
+done: 2026-11-29
+evidence: CI run 46213739776 (d0bc145), full matrix green; c_kit_host_test and cpp_kit_host_test on every leg. The last item closed as "cannot yet", recorded below and carried by WO-096
 depends: [WO-073]
 contracts: [kit-abi]
 touches:
@@ -28,7 +30,7 @@ WO-073 ported the combat kit to the C API (`samples/combat_c/`), but a C kit run
 - [x] the manifest loader recognises a C module (an exported `engModuleEntry` returning an `EngModuleDesc`) and loads it beside C++ kits, refusing a version mismatch by name (2026-11-28: part 1; the description is checked by the same function as `EngEngineDesc.modules`)
 - [x] the module reaches the engine by name (`get_proc`, engine-api.md §4), not by resolving the host's symbols, so a kit built with only `include/eng/` loads into a host that hides its C++ symbols (2026-11-28: `engGetProc` and the generated `eng_client.h`; the combat module exports only `engModuleEntry` and imports only the C library)
 - [x] the editor's Play world and engine_player's world are C worlds for modules: `on_world_start` at each Play, `on_world_stop` at each Stop, hot reload stopping and starting the module (2026-11-28: in place and Snapshot, in `c_kit_host_test`; the editor and engine_player install the loader)
-- [ ] the C combat kit replaces the C++ CombatKit in a project, and the FPS and AI kits deal damage through the C components (or the order records why they cannot yet)
+- [x] the C combat kit replaces the C++ CombatKit in a project, and the FPS and AI kits deal damage through the C components (or the order records why they cannot yet) (2026-11-29: cannot yet, measured; see the log. Carried by WO-096)
 - [x] `kit_lifecycle_test` covers a C module: unloaded mid-play and loaded again, the world surviving (2026-11-28: in `c_kit_host_test` instead, which CI runs; `kit_lifecycle_test` needs the CombatKit repository's build, which CI does not have)
 
 ## Contract
@@ -75,3 +77,30 @@ Nothing: until this lands, a project's `kits` load as C++ plugins only, and a C 
     they are ported too.
 
 - 2026-11-28, review: part 2's question (give the C++ kits an `EngWorld*`, or port them) has the plan's answer in DR-0028 and engine-api.md §8, a C++ wrapper over the C world, which no order built. That is WO-095; part 2 is written on it. Also fixed in review: a kit's queries created at a second Play were not destroyed at its stop (BUG-0086).
+
+- 2026-11-29 — **Closed. The last item is "cannot yet", measured.**
+  - **What works now.**
+    - C modules load from the manifest and run in the editor's and
+      engine_player's Play worlds (part 1).
+    - A C++ kit written against `eng.hpp` loads the same way, beside the C
+      combat kit, and reads and writes `combat.Health` through it
+      (`cpp_kit_host_test`, WO-095).
+  - **Why the FPS and AI kits cannot move yet.** They are flecs C++ plugins
+    in their own repositories, and their damage never reaches the C kit. A
+    probe against `engine_capi` showed:
+    - the C API's `combat.DamageInbox` is the flecs entity
+      `::combat.DamageInbox`;
+    - the kits' `combat::DamageInbox` is the entity `::combat::DamageInbox`;
+    - a C++ write of 34 damage is ENG_ERROR_NOT_FOUND to `engGetComponent`.
+
+    Replacing the C++ CombatKit in a project would therefore silently drop
+    every hit.
+  - **Why they cannot be ported yet.** Read from their headers, they use what
+    the C API does not expose:
+    - `Camera`, `CharacterController`, `Light`, `MeshRenderer` and `Name`;
+    - physics raycasts;
+    - input actions;
+    - the primitive library.
+  - **Carried by WO-096**, after WO-074. It also records the bridge that was
+    considered and rejected: sharing C components by flecs path with
+    unported C++ types.
