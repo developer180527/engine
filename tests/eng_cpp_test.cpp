@@ -40,7 +40,7 @@ ENG_COMPONENT(Health, "cpptest.Health",
               eng::field("pad", &Health::pad),
               eng::field("target", &Health::target, ENG_FIELD_ENTITY))
 
-struct Tag { uint32_t v = 0; };
+struct Tag { uint32_t v; };   // no initializer: its default must be zero, not garbage
 ENG_COMPONENT(Tag, "cpptest.Tag", eng::field("v", &Tag::v))
 
 struct Frozen { uint32_t v = 0; };
@@ -152,6 +152,7 @@ int main() {
     {
         // The type's own default first, then what the engine gives: apart, so
         // a failure says whether the compiler or the engine is wrong.
+        CHECK(eng::detail::prototype<Tag>().v == 0, "a member with no initializer defaults to zero");
         const Kinds& proto = eng::detail::prototype<Kinds>();
         CHECK(std::strcmp(proto.label, "kinds") == 0 && proto.ids[3] == 4 && proto.color[1] == 0.5f
                   && proto.small == -2 && proto.flags == 7,

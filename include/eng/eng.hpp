@@ -162,7 +162,19 @@ template <std::size_t N> struct FieldOf<char[N]> {
 namespace detail {
 // The one value of T that field offsets are measured on and that is
 // registered as T's defaults.
-template <class T> const T& prototype() { static const T v{}; return v; }
+//
+// Value-initialized with parentheses (`new T()`: zeroed, then the implicit
+// default constructor runs the member initializers), not `T v{}`, which is
+// aggregate initialization: MSVC (19.4x, x64 and arm64) aggregate-initializes `static const T
+// v{}` without a `char label[16] = "kinds"` member's initializer, leaving the
+// string empty while other members get theirs (WO-095, CI 46211795338). Built
+// once in static storage and never destroyed: T is trivially copyable plain
+// data, and kits may read it until their module unloads.
+template <class T> const T& prototype() {
+    alignas(T) static unsigned char storage[sizeof(T)];
+    static const T* const v = ::new (static_cast<void*>(storage)) T();
+    return *v;
+}
 }  // namespace detail
 
 // eng::field("name", &T::member): the type from the member's C++ type.

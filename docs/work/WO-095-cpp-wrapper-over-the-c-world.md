@@ -112,3 +112,13 @@ Porting the FPS and AI kits (WO-094 part 2 decides that, on this); the Python, S
   It is now split: the prototype's values first (the compiler), then add and
   get, then a byte-by-byte comparison with the prototype (the engine), each
   printing what it saw. Still `active` until Windows says which one.
+- 2026-11-29 — **Found: the compiler, not the engine (BUG-0088).** CI
+  46211795338, on both MSVC jobs, showed:
+  - the prototype's `label` was already empty ('', while ids[3] = 4 and the
+    others were right);
+  - the engine's value matched the prototype byte for byte.
+
+  So MSVC drops a `char[N] = "…"` member initializer in `static const T v{}`.
+  The prototype is now `::new (storage) T()` (zeroed, then the member
+  initializers), and the test also pins a member with no initializer at
+  zero. Still `active` until Windows is green.
