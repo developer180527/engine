@@ -22,6 +22,18 @@ touches:
   - include/eng/eng_engine.h
   - src/capi/eng_play.cpp
   - tests/eng_play_test.cpp
+  - include/eng/eng_audio.h
+  - include/eng/eng_nav.h
+  - src/scene/dynamic_schema.h
+  - src/capi/eng_kits.cpp
+  - src/capi/eng_internal.h
+  - src/runtime/runtime.h
+  - src/editor/panels/inspector_panel/kit_component_section.h
+  - src/editor/panels/inspector_panel/add_component.h
+  - src/editor/panels/inspector_panel/panel.h
+  - samples/combat_c/combat.c
+  - tests/c_kit_host_test.cpp
+  - tests/eng_components_test.c
 source: WO-094's last item, closed as "cannot yet" (2026-11-29)
 ---
 ## Why
@@ -58,9 +70,9 @@ In three parts:
 - [x] a kit's component can be runtime-only (`ENG_COMPONENT_TRANSIENT`), as `SerdeTransient` is for C++ ones
 - [x] input actions read through the C API, from a kit's system (`eng_input.h`: action state, look delta, cursor capture)
 - [x] a physics raycast and the character's move, jump and grounded through the C API (`eng_physics.h`; grounded is `core.CharacterController`'s)
-- [ ] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (debug draw and `engLog` done; UI text, sound and navigation left)
-- [ ] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext`
-- [ ] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed
+- [x] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (`eng_debug.h`, `engLog`, `eng_audio.h`, `eng_nav.h`; UI text recorded as not needed: the kits call it only from their editor panel, which a C module has no hook for)
+- [x] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext` (`engGetPrimitiveMesh`)
+- [x] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed (`ENG_COMPONENT_EDITOR_ADDABLE`; the inspector draws C components from their fields)
 - [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load.
 - [ ] the bridge rejected below stays rejected, or this order records why it was needed
 
@@ -150,3 +162,50 @@ A bridge that registers C components at the flecs path of a C++ type of the same
     `eng_header_check` lists the three new structs. 74 functions now.
   - **Left for part 2:** UI text, a sound, a navigation path, a primitive
     mesh handle, and the editor's Add Component for C components.
+- 2026-11-30 — **Part 2, second half: sound, navigation, a mesh, C
+  components in the editor.** Part 2 is done.
+  - **Found first: BUG-0089.** A scene holding a C kit's component aborted
+    the editor at the second Play, and the first Play never got the data.
+    The process's scene schema kept the flecs id of the first world that
+    registered the component, and every snapshot Play is a fresh world. The
+    schema now finds the component by name in each world
+    (`DynamicComponentIds`). A world that has not registered it keeps the
+    data and saves it back unchanged, and gets it when the kit registers
+    there.
+  - **C components in the editor.** A C kit runs only in the Play's world,
+    so when it starts, its components are registered in the edited world too
+    (`engInternalMirrorComponents`), as a C++ kit's `onAttach` registers its
+    own. The inspector draws them from their registered fields
+    (`kit_component_section.h`), and Add Component lists the ones a kit
+    marks `ENG_COMPONENT_EDITOR_ADDABLE`, added with the kit's defaults.
+    `ENG_EDITOR_COMPONENT` is the `eng.hpp` spelling. The flag is not part of
+    a component's identity: one registrant saying so is enough, and it is
+    refused with `ENG_COMPONENT_TRANSIENT`. The combat sample marks
+    `combat.Health` addable, not its inbox or death mark.
+  - **`eng_audio.h`.** `engPlaySound`, `engPlaySoundAt`, `engStopSound`,
+    through the host's audio service. With none, nothing plays and the call
+    succeeds (sound 0).
+  - **`eng_nav.h`.** `engNavReady`, `engNavFindPath` (into the caller's
+    points, cut at its capacity), `engNavProject`. Nothing bakes the
+    runtime's navigation mesh yet, so today there is no path, as with the old
+    table, and the AI kit steers straight.
+  - **`engGetPrimitiveMesh`** (`eng_components.h`): the cube, plane and sphere
+    handles for `EngMeshRenderer.mesh`. A headless host has none, and says so.
+    Asked through `EngineRuntime::primitiveMesh`, so the C API takes no new
+    dependency on `src/render` (the audit's LAYER-03 caught the first try).
+  - **UI text: not needed.** The kits call it only from `onEditorUI`, a C++
+    kit's panel in the Plug-in Manager. A C module has no editor hook.
+  - **Tests.** `c_kit_host_test`: a crate's Health through two snapshot
+    Plays (this aborted before the fix), and the editor's path: a scene's
+    Health kept before any Play, reaching Play 1, a component in the edited
+    world afterwards, Add Component on a barrel with the defaults, both at
+    Play 2, both saved. `eng_play_test`: sound with no service and with one,
+    a path around a wall on a baked mesh, a capacity of 2 with a canary
+    after it, the three meshes. `eng_components_test`: the flag rules.
+    Breaks each caught: no handing back of kept data (5 checks), no mirror
+    (6), sphere and cube swapped, a path one past capacity, a placed sound
+    played unplaced. 81 functions.
+  - **Not seen running:** the editor's new inspector section and Add Component
+    entries are built but were not opened in the editor here; the logic under
+    them is what the tests cover.
+  - **Left: part 3**, the port, in the kits' own repositories.

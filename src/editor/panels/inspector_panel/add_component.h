@@ -26,6 +26,7 @@
 #include "components/script_component.h"
 #include "components/editor_addable.h"
 #include "scene/reflected_serde.h"
+#include "capi/eng_internal.h"
 
 namespace inspector_detail {
 
@@ -118,6 +119,21 @@ inline void drawAddComponentButton(EngineContext& ctx, flecs::entity e) {
                 if (ImGui::Selectable(path.c_str())) {
                     ecs_add_id(e.world(), e, comp);      // default-constructed
                     ctx.editor.sceneDirty = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+        }
+        // ── C kits' components marked ENG_COMPONENT_EDITOR_ADDABLE ─────────
+        // Registered in the edited world once their kit has run in a Play
+        // (kit_component_section.h). Added with the kit's defaults.
+        {
+            flecs::world w = e.world();
+            for (const EngInternalKitComponent& k : engInternalKitComponents(w)) {
+                if (!(k.flags & ENG_COMPONENT_EDITOR_ADDABLE)) continue;
+                if (ecs_has_id(w, e, k.id) || !matchesFilter(k.name, filter)) continue;
+                any = true;
+                if (ImGui::Selectable(k.name)) {
+                    if (engInternalAddKitComponent(w, e, k.id)) ctx.editor.sceneDirty = true;
                     ImGui::CloseCurrentPopup();
                 }
             }

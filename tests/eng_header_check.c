@@ -14,6 +14,8 @@
 #include <eng/eng_input.h>
 #include <eng/eng_physics.h>
 #include <eng/eng_debug.h>
+#include <eng/eng_audio.h>
+#include <eng/eng_nav.h>
 #include <eng/eng_module.h>
 #include <eng/engine.h>
 

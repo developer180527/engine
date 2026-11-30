@@ -5,7 +5,9 @@
 // the description checked, on_load run, and the module wrapped as a plugin:
 //
 //   onSimulationStart  the simulation world's C world (shared by every C kit
-//                      and the program's handle) + on_world_start
+//                      and the program's handle) + on_world_start; then the
+//                      components it registered, in the edited world too
+//                      (a snapshot Play's world is not the edited one)
 //   onSimulationStop   on_world_stop, then whatever systems and queries the
 //                      module made are destroyed, and the world let go
 //   onDetach           on_unload
@@ -19,6 +21,7 @@
 #include "runtime/kit_host.h"
 #include "runtime/plugin.h"
 #include "runtime/runtime.h"
+#include "runtime/runtime_context.h"
 
 #include <memory>
 #include <string>
@@ -47,7 +50,12 @@ public:
         const void* was = engInternalSetOwner(m_world, this);
         const EngResult r = m_d.on_world_start(m_world, m_state);
         engInternalSetOwner(m_world, was);
-        if (r == ENG_OK) return;
+        if (r == ENG_OK) {
+            // A snapshot Play runs in a world of its own; the edited world gets
+            // the kit's components too, as a C++ kit's onAttach gives it its own.
+            engInternalMirrorComponents(w, m_rt->ctx().ecs);
+            return;
+        }
         // Nothing of it stays running: what it made is destroyed, its world
         // let go. The kit stays listed, and does nothing this session.
         LOG_ERROR("Kit", "module '%s': on_world_start failed (%d): %s", m_name.c_str(), (int)r,

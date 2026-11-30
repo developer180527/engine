@@ -75,12 +75,22 @@ typedef struct EngLight {
 } EngLight;
 
 /* ── core.MeshRenderer ── draws a mesh at the entity's Transform. 8 bytes.
- * Handles are the engine's asset registries' ids; 0 is none. This version
- * has no call that makes one: copy them from an entity that has them. */
+ * Handles are the engine's asset registries' ids; 0 is none. Get a mesh from
+ * engGetPrimitiveMesh, or copy one from an entity that has it. */
 typedef struct EngMeshRenderer {
     uint32_t mesh;
     uint32_t material_override;  /* 0: the mesh's own material */
 } EngMeshRenderer;
+
+/* The engine's built-in meshes: a unit cube (-1 to 1), a unit plane on XZ
+ * (-0.5 to 0.5, facing +Y) and a unit sphere (radius 1). Scale them with the
+ * entity's Transform. */
+typedef uint32_t EngPrimitive;
+enum { ENG_PRIMITIVE_CUBE = 0, ENG_PRIMITIVE_PLANE = 1, ENG_PRIMITIVE_SPHERE = 2 };
+/* The mesh handle of a built-in mesh, for EngMeshRenderer.mesh. The same for
+ * the engine's life. ENG_ERROR_UNSUPPORTED in a host that draws nothing
+ * (headless): it has no meshes, and *out_mesh is 0. */
+ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
 
 ENG_EXTERN_C_END
 #endif /* ENG_COMPONENTS_H */

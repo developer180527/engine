@@ -1,6 +1,7 @@
 // ── eng_play — the calls a kit makes beyond the world (WO-096 part 2) ────────
-// include/eng/eng_input.h, eng_physics.h, eng_debug.h and engLog
-// (eng_engine.h) are the contract; this is their implementation.
+// include/eng/eng_input.h, eng_physics.h, eng_debug.h, eng_audio.h,
+// eng_nav.h, engGetPrimitiveMesh (eng_components.h) and engLog (eng_engine.h)
+// are the contract; this is their implementation.
 //
 // Each goes through what the old table (include/engine/engine_api.h) goes
 // through, the runtime's ScriptHost and InputManager, so a kit ported from it
@@ -21,6 +22,7 @@
 
 #include <flecs.h>
 
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <exception>
@@ -203,6 +205,100 @@ EngResult engDrawBox(EngWorld* w, EngVec3 center, EngVec3 half, EngVec3 c) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (dbg::DebugDraw* d = drawOf(w)) d->box({center.x, center.y, center.z}, {half.x, half.y, half.z}, color(c));
+        return ENG_OK;
+    });
+}
+
+// ── Sound ────────────────────────────────────────────────────────────────────
+EngResult engPlaySound(EngWorld* w, const char* path, EngSound* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!path || !*path) return fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+        ScriptHost* h = hostOf(w);
+        if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+        const EngSound s = h->playSound(path);
+        if (out) *out = s;
+        return ENG_OK;
+    });
+}
+
+EngResult engPlaySoundAt(EngWorld* w, const char* path, EngVec3 at, EngSound* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!path || !*path) return fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+        if (!finite(at)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the position is not finite");
+        ScriptHost* h = hostOf(w);
+        if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+        const EngSound s = h->playSoundAt(path, at.x, at.y, at.z);
+        if (out) *out = s;
+        return ENG_OK;
+    });
+}
+
+EngResult engStopSound(EngWorld* w, EngSound sound) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!sound) return ENG_OK;
+        if (ScriptHost* h = hostOf(w)) h->stopSound(sound);
+        return ENG_OK;
+    });
+}
+
+// ── Navigation ───────────────────────────────────────────────────────────────
+static_assert(sizeof(EngVec3) == 3 * sizeof(float), "EngVec3 is three packed floats, as a waypoint is");
+
+EngBool engNavReady(EngWorld* w) {
+    return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
+        ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
+        return h && h->navReady() ? ENG_TRUE : ENG_FALSE;
+    });
+}
+
+EngResult engNavFindPath(EngWorld* w, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* count) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (count) *count = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!count) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_count is NULL");
+        if (capacity && !points) return fail(ENG_ERROR_INVALID_ARGUMENT, "capacity is not zero but points is NULL");
+        if (!finite(from) || !finite(to)) return fail(ENG_ERROR_INVALID_ARGUMENT, "from or to is not finite");
+        if (!capacity) return ENG_OK;
+        const int cap = capacity > (uint32_t)INT32_MAX ? INT32_MAX : (int)capacity;
+        ScriptHost* h = hostOf(w);
+        const int n = h ? h->navFindPath(from.x, from.y, from.z, to.x, to.y, to.z, &points[0].x, cap) : 0;
+        *count = n > 0 ? (uint32_t)n : 0;
+        return ENG_OK;
+    });
+}
+
+EngResult engNavProject(EngWorld* w, EngVec3 p, EngVec3* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (!finite(p)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the point is not finite");
+        ScriptHost* h = hostOf(w);
+        float q[3];
+        if (!h || !h->navProject(p.x, p.y, p.z, q)) return fail(ENG_ERROR_NOT_FOUND, "no walkable ground near the point");
+        *out = {q[0], q[1], q[2]};
+        return ENG_OK;
+    });
+}
+
+// ── Built-in meshes ──────────────────────────────────────────────────────────
+EngResult engGetPrimitiveMesh(EngWorld* w, EngPrimitive kind, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_mesh is NULL");
+        if (kind > ENG_PRIMITIVE_SPHERE) return fail(ENG_ERROR_INVALID_ARGUMENT, "primitive " + std::to_string(kind) + " is not an EngPrimitive");
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        const MeshHandle m = rt ? rt->primitiveMesh(kind == ENG_PRIMITIVE_CUBE    ? "cube"
+                                                    : kind == ENG_PRIMITIVE_PLANE ? "plane"
+                                                                                  : "sphere")
+                                : MeshHandle{};
+        if (!m.valid()) return fail(ENG_ERROR_UNSUPPORTED, "this host draws nothing: it has no meshes");
+        *out = m.id;
         return ENG_OK;
     });
 }

@@ -13,15 +13,25 @@
 //   - an action reads pressed and held from the live device, an axis its
 //     value, an unknown action as up, and a short EngActionState is written
 //     only up to its struct_size;
-//   - engLog lines reach the engine's log under the kit's category.
+//   - engLog lines reach the engine's log under the kit's category;
+//   - a sound reaches the host's audio service, and with none plays nothing
+//     and still succeeds;
+//   - a path goes around a wall on a navigation mesh, is cut at the caller's
+//     capacity, and with no mesh is empty;
+//   - a built-in mesh's handle is the primitive library's, and a headless
+//     host without them says so.
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
 #include "components/entity_id_util.h"
+#include "components/mesh_renderer.h"
 #include "components/rigid_body.h"
 #include "core/debug_draw.h"
 #include "core/logger.h"
 #include "core/transform.h"
+#include "render/primitive_library.h"
+#include "runtime/scripting/script_services.h"
+#include "runtime/services/nav_service.h"
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_sources.h"
 #include "runtime/runtime.h"
@@ -35,6 +45,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 static int g_failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("  FAIL  " __VA_ARGS__); std::printf("  (line %d: %s)\n", __LINE__, engGetLastErrorMessage()); ++g_failures; } \
@@ -60,6 +71,19 @@ static void steer(const EngSystemContext* c, const EngQueryBatch*) {
         s->jump = false;
     }
 }
+
+// What a kit's sound calls reach, standing in for the audio plugin.
+struct FakeAudio final : IAudioService {
+    std::string last;
+    float at[3] = {0, 0, 0};
+    uint32_t next = 41, stopped = 0;
+    uint32_t play(const char* p) override { last = p; return ++next; }
+    uint32_t playAt(const char* p, float x, float y, float z) override {
+        last = p; at[0] = x; at[1] = y; at[2] = z;
+        return ++next;
+    }
+    void stop(uint32_t h) override { stopped = h; }
+};
 
 static void steps(EngEngine* e, int n) {
     for (int i = 0; i < n; ++i) {
@@ -235,6 +259,97 @@ int main() {
         CHECK(engGetActionState(world, "Jump", nullptr) == ENG_ERROR_INVALID_ARGUMENT, "out NULL: refused");
         float dx = 9, dy = 9;
         CHECK(engReadLookDelta(world, &dx, &dy) == ENG_OK && dx == 0.0f && dy == 0.0f, "no mouse movement: a look delta of zero");
+    }
+
+    std::printf("-- sound --\n");
+    {
+        ScriptHost* host = rt->ctx().scriptHost;
+        EngSound none = 7;
+        CHECK(engPlaySound(world, "pistol.wav", &none) == ENG_OK && none == 0,
+              "no audio in this host: it plays nothing, and succeeds (sound 0)");
+        FakeAudio audio;
+        host->setAudioService(&audio);
+        EngSound a = 0, b = 0;
+        CHECK(engPlaySound(world, "pistol.wav", &a) == ENG_OK && a == 42 && audio.last == "pistol.wav",
+              "with audio: the host's service plays it (sound %u)", a);
+        CHECK(engPlaySoundAt(world, "impact.wav", {1, 2, 3}, &b) == ENG_OK && b == 43 && audio.last == "impact.wav" &&
+                  audio.at[0] == 1.0f && audio.at[2] == 3.0f,
+              "heard from a place");
+        CHECK(engStopSound(world, a) == ENG_OK && audio.stopped == a, "and stopped");
+        CHECK(engPlaySound(world, "x.wav", nullptr) == ENG_OK, "out may be NULL");
+        CHECK(engPlaySound(world, "", &a) == ENG_ERROR_INVALID_ARGUMENT && a == 0, "an empty path is refused");
+        CHECK(engPlaySoundAt(world, "x.wav", {std::nanf(""), 0, 0}, nullptr) == ENG_ERROR_INVALID_ARGUMENT,
+              "a position that is not a number is refused");
+        host->setAudioService(nullptr);
+    }
+
+    std::printf("-- navigation --\n");
+    {
+        ScriptHost* host = rt->ctx().scriptHost;
+        EngVec3 pts[16];
+        uint32_t n = 99;
+        CHECK(engNavReady(world) == ENG_FALSE, "no navigation mesh in this host");
+        CHECK(engNavFindPath(world, {-8, 0, -8}, {8, 0, 8}, pts, 16, &n) == ENG_OK && n == 0, "so no path: 0 points");
+        EngVec3 snapped{};
+        CHECK(engNavProject(world, {0, 1, 0}, &snapped) == ENG_ERROR_NOT_FOUND, "and nothing projects");
+
+        // A floor with a wall across most of it, a gap at x 2 to 10.
+        std::vector<float> verts = {-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10};
+        std::vector<int> tris = {0, 2, 1, 0, 3, 2};
+        const float x0 = -10, y0 = 0, z0 = -0.5f, x1 = 2, y1 = 3, z1 = 0.5f;
+        const int b = (int)verts.size() / 3;
+        const float corners[8][3] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1},
+                                     {x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1}};
+        for (const auto& c : corners) verts.insert(verts.end(), {c[0], c[1], c[2]});
+        const int faces[12][3] = {{0, 1, 2}, {0, 2, 3}, {4, 6, 5}, {4, 7, 6}, {0, 4, 5}, {0, 5, 1},
+                                  {1, 5, 6}, {1, 6, 2}, {2, 6, 7}, {2, 7, 3}, {3, 7, 4}, {3, 4, 0}};
+        for (const auto& f : faces) tris.insert(tris.end(), {b + f[0], b + f[1], b + f[2]});
+        nav::NavService nav;
+        CHECK(nav.build(verts.data(), (int)verts.size() / 3, tris.data(), (int)tris.size() / 3), "a navigation mesh, baked");
+        host->setNavService(&nav);
+        CHECK(engNavReady(world) == ENG_TRUE, "ready");
+        CHECK(engNavFindPath(world, {-8, 0, -8}, {8, 0, 8}, pts, 16, &n) == ENG_OK && n >= 3,
+              "a path from one side of the wall to the other: %u points", n);
+        bool throughGap = false;
+        for (uint32_t i = 0; i < n; ++i)
+            if (pts[i].x >= 1.5f && std::fabs(pts[i].z) < 1.5f) throughGap = true;
+        CHECK(throughGap && std::fabs(pts[n - 1].x - 8.0f) < 0.5f && std::fabs(pts[n - 1].z - 8.0f) < 0.5f,
+              "around the wall, through the gap, ending at the target (%g, %g)", pts[n - 1].x, pts[n - 1].z);
+        struct { EngVec3 p[2]; float canary; } two;
+        two.canary = 123.0f;
+        uint32_t m = 0;
+        CHECK(engNavFindPath(world, {-8, 0, -8}, {8, 0, 8}, two.p, 2, &m) == ENG_OK && m == 2 && two.canary == 123.0f,
+              "a capacity of 2: two points, nothing written past them");
+        CHECK(engNavProject(world, {3, 1, 3}, &snapped) == ENG_OK && snapped.y < 1.0f, "a point above the floor projects onto it");
+        CHECK(engNavFindPath(world, {0, 0, 0}, {1, 0, 1}, nullptr, 4, &m) == ENG_ERROR_INVALID_ARGUMENT,
+              "points NULL with a capacity: refused");
+        host->setNavService(nullptr);
+    }
+
+    std::printf("-- built-in meshes --\n");
+    {
+        uint32_t mesh = 7;
+        CHECK(engGetPrimitiveMesh(world, ENG_PRIMITIVE_SPHERE, &mesh) == ENG_ERROR_UNSUPPORTED && mesh == 0,
+              "a headless host has no meshes: unsupported, and 0");
+        // Built with no GPU device it is a registry entry and no buffers,
+        // which is all a handle needs (runtime_boot.cpp).
+        rt->primitives().init(rt->ctx().assets);
+        uint32_t cube = 0, plane = 0, sphere = 0;
+        CHECK(engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cube) == ENG_OK &&
+                  engGetPrimitiveMesh(world, ENG_PRIMITIVE_PLANE, &plane) == ENG_OK &&
+                  engGetPrimitiveMesh(world, ENG_PRIMITIVE_SPHERE, &sphere) == ENG_OK,
+              "with them: each of the three");
+        CHECK(sphere == rt->primitives().sphere().id && cube == rt->primitives().cube().id &&
+                  plane == rt->primitives().plane().id && sphere && sphere != cube,
+              "the primitive library's own handles (sphere %u)", sphere);
+        EngEntity spark = 0;
+        engCreateEntity(world, "spark", &spark);
+        const EngComponent mr = engFindComponent(world, "core.MeshRenderer");
+        EngMeshRenderer r{sphere, 0};
+        CHECK(engAddComponent(world, spark, mr, &r) == ENG_OK &&
+                  flecs::entity(w, spark).get<MeshRenderer>().mesh == rt->primitives().sphere(),
+              "on a MeshRenderer, it is the engine's sphere");
+        CHECK(engGetPrimitiveMesh(world, 3, &mesh) == ENG_ERROR_INVALID_ARGUMENT, "a primitive that is not one: refused");
     }
 
     engDestroySystem(world, sys);

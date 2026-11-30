@@ -1,0 +1,11 @@
+## BUG-0089 — A C component's scene data aborted the second snapshot Play, and never reached the first
+- found:     2026-11-30
+- status:    fixed
+- class:     logic
+- where:     src/scene/dynamic_schema.h, src/capi/eng_world.cpp
+- symptom:   in the editor, a scene holding a C kit's component (`combat.Health` on a crate) aborted at the second Play with a flecs assert in `ecs_set_id` (`dst_ptr != NULL`, entity.c:871). The first Play did not abort, and did not give the crate its Health either: the component was missing in the game world.
+- cause:     a C component's scene schema is registered once per process, and it captured the flecs id of the component in the first world that registered it. Every snapshot Play is a fresh world, and the edited world is another, so a later load wrote with an id that is not that world's component. Flecs asserted. The first Play loads the scene before kits start, so the data was kept as an unknown component, and nothing handed it back once the kit registered.
+- fix:       the schema holds no id. It looks the component up by name in the entity's world (`DynamicComponentIds`, a singleton the C API keeps). In a world that has not registered it, the data is kept as an unknown component with its revision marked, and saved back unchanged. Registering it in a world hands that world's kept data back, read as a load reads it.
+- pinned-by: tests/c_kit_host_test.cpp
+- lane:      unit
+- proof:     the "two snapshot Plays" section aborted in `ecs_set_id` before the fix. With the per-world id but not the handing back, Play 1 and Play 2 each found the crate without its Health (ENG_ERROR_NOT_FOUND), 5 checks failing in all.

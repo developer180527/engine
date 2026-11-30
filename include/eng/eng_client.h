@@ -29,8 +29,12 @@ ENG_EXTERN_C_BEGIN
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null);
 
 #ifdef ENG_CLIENT_IMPLEMENTATION
+typedef EngResult (*EngClientFn_engPlaySound)(EngWorld* world, const char* path, EngSound* out_or_null);
+typedef EngResult (*EngClientFn_engPlaySoundAt)(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null);
+typedef EngResult (*EngClientFn_engStopSound)(EngWorld* world, EngSound sound);
 typedef const char* (*EngClientFn_engGetLastErrorMessage)(void);
 typedef uint32_t (*EngClientFn_engGetApiVersion)(void);
+typedef EngResult (*EngClientFn_engGetPrimitiveMesh)(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
 typedef EngResult (*EngClientFn_engDrawLine)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawSphere)(EngWorld* world, EngVec3 center, float radius, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color);
@@ -49,6 +53,9 @@ typedef EngResult (*EngClientFn_engReadLookDelta)(EngWorld* world, float* out_dx
 typedef EngResult (*EngClientFn_engSetCursorCaptured)(EngWorld* world, EngBool captured);
 typedef EngBool (*EngClientFn_engIsCursorCaptured)(EngWorld* world);
 typedef EngProc (*EngClientFn_engGetProc)(const char* function_name);
+typedef EngBool (*EngClientFn_engNavReady)(EngWorld* world);
+typedef EngResult (*EngClientFn_engNavFindPath)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count);
+typedef EngResult (*EngClientFn_engNavProject)(EngWorld* world, EngVec3 point, EngVec3* out);
 typedef EngResult (*EngClientFn_engRaycast)(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits);
 typedef EngResult (*EngClientFn_engMoveCharacter)(EngWorld* world, EngEntity character, float vx, float vz);
 typedef EngResult (*EngClientFn_engJumpCharacter)(EngWorld* world, EngEntity character, float speed);
@@ -105,8 +112,12 @@ typedef void (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStre
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
 
 static struct {
+    EngClientFn_engPlaySound engPlaySound;
+    EngClientFn_engPlaySoundAt engPlaySoundAt;
+    EngClientFn_engStopSound engStopSound;
     EngClientFn_engGetLastErrorMessage engGetLastErrorMessage;
     EngClientFn_engGetApiVersion engGetApiVersion;
+    EngClientFn_engGetPrimitiveMesh engGetPrimitiveMesh;
     EngClientFn_engDrawLine engDrawLine;
     EngClientFn_engDrawSphere engDrawSphere;
     EngClientFn_engDrawBox engDrawBox;
@@ -125,6 +136,9 @@ static struct {
     EngClientFn_engSetCursorCaptured engSetCursorCaptured;
     EngClientFn_engIsCursorCaptured engIsCursorCaptured;
     EngClientFn_engGetProc engGetProc;
+    EngClientFn_engNavReady engNavReady;
+    EngClientFn_engNavFindPath engNavFindPath;
+    EngClientFn_engNavProject engNavProject;
     EngClientFn_engRaycast engRaycast;
     EngClientFn_engMoveCharacter engMoveCharacter;
     EngClientFn_engJumpCharacter engJumpCharacter;
@@ -181,8 +195,12 @@ static struct {
     EngClientFn_engReadChanges engReadChanges;
 } eng_client_procs;
 
+ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { return eng_client_procs.engPlaySound(world, path, out_or_null); }
+ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
+ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { return eng_client_procs.engStopSound(world, sound); }
 ENG_API const char* engGetLastErrorMessage(void) { return eng_client_procs.engGetLastErrorMessage(); }
 ENG_API uint32_t engGetApiVersion(void) { return eng_client_procs.engGetApiVersion(); }
+ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
 ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { return eng_client_procs.engDrawLine(world, from, to, color); }
 ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { return eng_client_procs.engDrawSphere(world, center, radius, color); }
 ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { return eng_client_procs.engDrawBox(world, center, half_extents, color); }
@@ -201,6 +219,9 @@ ENG_API EngResult engReadLookDelta(EngWorld* world, float* out_dx, float* out_dy
 ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { return eng_client_procs.engSetCursorCaptured(world, captured); }
 ENG_API EngBool engIsCursorCaptured(EngWorld* world) { return eng_client_procs.engIsCursorCaptured(world); }
 ENG_API EngProc engGetProc(const char* function_name) { return eng_client_procs.engGetProc(function_name); }
+ENG_API EngBool engNavReady(EngWorld* world) { return eng_client_procs.engNavReady(world); }
+ENG_API EngResult engNavFindPath(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count) { return eng_client_procs.engNavFindPath(world, from, to, points, capacity, out_count); }
+ENG_API EngResult engNavProject(EngWorld* world, EngVec3 point, EngVec3* out) { return eng_client_procs.engNavProject(world, point, out); }
 ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits) { return eng_client_procs.engRaycast(world, rays, count, hits); }
 ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
 ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { return eng_client_procs.engJumpCharacter(world, character, speed); }
@@ -264,8 +285,12 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
         if (missing_or_null) *missing_or_null = #n; \
         return ENG_ERROR_NOT_FOUND; \
     }
+    ENG_CLIENT_LOAD(engPlaySound)
+    ENG_CLIENT_LOAD(engPlaySoundAt)
+    ENG_CLIENT_LOAD(engStopSound)
     ENG_CLIENT_LOAD(engGetLastErrorMessage)
     ENG_CLIENT_LOAD(engGetApiVersion)
+    ENG_CLIENT_LOAD(engGetPrimitiveMesh)
     ENG_CLIENT_LOAD(engDrawLine)
     ENG_CLIENT_LOAD(engDrawSphere)
     ENG_CLIENT_LOAD(engDrawBox)
@@ -284,6 +309,9 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSetCursorCaptured)
     ENG_CLIENT_LOAD(engIsCursorCaptured)
     ENG_CLIENT_LOAD(engGetProc)
+    ENG_CLIENT_LOAD(engNavReady)
+    ENG_CLIENT_LOAD(engNavFindPath)
+    ENG_CLIENT_LOAD(engNavProject)
     ENG_CLIENT_LOAD(engRaycast)
     ENG_CLIENT_LOAD(engMoveCharacter)
     ENG_CLIENT_LOAD(engJumpCharacter)

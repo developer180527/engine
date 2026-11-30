@@ -84,7 +84,12 @@ typedef struct EngFieldDesc {
 enum {
     /* Runtime state, never saved with a scene: an AI's current plan, a
      * cooldown. Still simulation state (hashed, replayed); only not on disk. */
-    ENG_COMPONENT_TRANSIENT = 1u << 0
+    ENG_COMPONENT_TRANSIENT = 1u << 0,
+    /* A designer can add it to an entity in the editor (Add Component), with
+     * its defaults, and edit its fields in the inspector. Listed there once
+     * the kit has run in a Play. Not with ENG_COMPONENT_TRANSIENT: what is
+     * never saved cannot be authored. */
+    ENG_COMPONENT_EDITOR_ADDABLE = 1u << 1
 };
 
 typedef struct EngComponentDesc {

@@ -412,6 +412,9 @@ public:
     AnimClipRegistry& clips()      { return m_clips; }
     ClipLibrary&      clipLibrary();   // standalone-clip loader + bind cache
     PrimitiveLibrary& primitives() { return m_primitives; }
+    // A built-in mesh by name ("cube", "plane", "sphere"); invalid when there
+    // is none (headless, or no such name). For callers outside src/render.
+    MeshHandle primitiveMesh(const std::string& name) const { return m_primitives.byName(name); }
     // Per-frame transient allocator — reset at the start of every frame.
     // Memory is valid ONLY within the current frame (see core/frame_arena.h).
     mem::FrameArena&  frameArena() { return m_frameArena; }

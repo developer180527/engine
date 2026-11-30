@@ -50,9 +50,10 @@ static void applyDamage(const EngSystemContext* ctx, const EngQueryBatch* batch)
 }
 
 static EngResult registerOne(EngWorld* w, const char* name, uint32_t size, const EngFieldDesc* fields,
-                             uint32_t count, const void* defaults, EngComponent* out) {
+                             uint32_t count, const void* defaults, uint32_t flags, EngComponent* out) {
     EngComponentDesc d = ENG_INIT(EngComponentDesc);
     d.name = name;
+    d.flags = flags;
     d.size = size;
     d.align = 4;
     d.fields = fields;
@@ -94,9 +95,12 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
     EngSystemDesc sd = ENG_INIT(EngSystemDesc);
     EngResult r;
 
-    if ((r = registerOne(w, COMBAT_HEALTH, sizeof(CombatHealth), healthFields, 2, &fullHealth, &s->health)) != ENG_OK ||
-        (r = registerOne(w, COMBAT_DAMAGE_INBOX, sizeof(CombatDamageInbox), inboxFields, 1, NULL, &s->inbox)) != ENG_OK ||
-        (r = registerOne(w, COMBAT_DIED, sizeof(CombatDied), diedFields, 1, NULL, &s->died)) != ENG_OK)
+    /* Health is what a designer puts on things; the inbox and the death mark
+     * are the kit's own traffic, never authored. */
+    if ((r = registerOne(w, COMBAT_HEALTH, sizeof(CombatHealth), healthFields, 2, &fullHealth,
+                         ENG_COMPONENT_EDITOR_ADDABLE, &s->health)) != ENG_OK ||
+        (r = registerOne(w, COMBAT_DAMAGE_INBOX, sizeof(CombatDamageInbox), inboxFields, 1, NULL, 0, &s->inbox)) != ENG_OK ||
+        (r = registerOne(w, COMBAT_DIED, sizeof(CombatDied), diedFields, 1, NULL, 0, &s->died)) != ENG_OK)
         return r;
 
     term.component = s->inbox;

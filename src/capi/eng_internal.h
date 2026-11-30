@@ -54,3 +54,24 @@ const void* engInternalSetOwner(EngWorld* world, const void* owner);
 uint32_t engInternalDropOwned(EngWorld* world, const void* owner);
 // C modules from a project's manifest: installs the loader on rt's kit host.
 void engInternalHostCModules(EngineRuntime* rt);
+
+// ── C components in the editor (WO-096 part 2) ───────────────────────────────
+// A C kit runs in the simulation world only; the editor edits another. After a
+// kit starts, its components are registered in the edited world too, as a C++
+// kit's onAttach registers its own there, so a designer can add and edit them.
+#include <vector>
+namespace EntitySerde { struct DynamicField; }
+// Registers in `to` every C component `from` has and `to` has not (engine
+// ones aside), and hands `to`'s kept scene data to each. Returns how many.
+uint32_t engInternalMirrorComponents(flecs::world& from, flecs::world& to);
+// The C components registered in w, engine ones aside. Valid while w lives.
+struct EngInternalKitComponent {
+    const char* name;
+    uint64_t id;
+    uint32_t size, flags;   // flags: EngComponentDesc.flags
+    const std::vector<EntitySerde::DynamicField>* fields;
+};
+std::vector<EngInternalKitComponent> engInternalKitComponents(flecs::world& w);
+// Adds C component `component` to `entity` with its registered defaults.
+// False if it is not one, or the entity has it already.
+bool engInternalAddKitComponent(flecs::world& w, uint64_t entity, uint64_t component);

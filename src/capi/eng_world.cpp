@@ -535,8 +535,11 @@ bool sameSchema(const CompEntry& c, const EngComponentDesc& d, const std::vector
         why = "registered at revision " + std::to_string(c.revision) + ", now " + std::to_string(d.revision);
         return false;
     }
-    if (c.flags != d.flags) {
-        why = "registered with flags " + std::to_string(c.flags) + ", now " + std::to_string(d.flags);
+    // Transient changes what is saved, so it must agree. Editor-addable is how
+    // the editor lists it, not what it is: one registrant saying so is enough.
+    if ((c.flags ^ d.flags) & ENG_COMPONENT_TRANSIENT) {
+        why = std::string("registered ") + (c.flags & ENG_COMPONENT_TRANSIENT ? "transient" : "not transient") +
+              ", now " + (d.flags & ENG_COMPONENT_TRANSIENT ? "transient" : "not");
         return false;
     }
     if (c.fields.size() != fields.size()) {
@@ -555,6 +558,79 @@ bool sameSchema(const CompEntry& c, const EngComponentDesc& d, const std::vector
         }
     }
     if (c.defaults != defaults) { why = "its defaults differ"; return false; }
+    return true;
+}
+
+// What a world keeps of its run-time components for the scene schemas: name
+// to flecs id (scene/dynamic_schema.h). The schema is the process's; the id is
+// this world's.
+EntitySerde::DynamicComponentIds& dynamicIdsOf(flecs::world& w) {
+    if (!w.has<EntitySerde::DynamicComponentIds>()) {
+        simhash::exemptId(w, w.component<EntitySerde::DynamicComponentIds>(),
+                          "C API bookkeeping — which flecs id each C component has in this world; never simulated");
+        w.set<EntitySerde::DynamicComponentIds>({});
+    }
+    return w.get_mut<EntitySerde::DynamicComponentIds>();
+}
+
+// Scene data kept for `c` while this world had not registered it (an
+// unknown component: a scene loaded before the kit started, as every
+// snapshot Play does) becomes the component now, read as a load reads it.
+void adoptKept(flecs::world& w, const CompEntry& c) {
+    const EntitySerde::ComponentSchema* s = EntitySerde::schemas().byName(c.name);
+    if (!s) return;
+    std::vector<std::pair<flecs::entity, std::string>> kept;
+    w.query_builder<const UnknownComponents>().build().each([&](flecs::entity e, const UnknownComponents& u) {
+        if (auto it = u.blobs.find(c.name); it != u.blobs.end()) kept.emplace_back(e, it->second);
+    });
+    for (auto& [e, text] : kept) {
+        UnknownComponents& u = e.get_mut<UnknownComponents>();
+        u.blobs.erase(c.name);
+        if (u.blobs.empty()) e.remove<UnknownComponents>();
+        const nlohmann::json value = nlohmann::json::parse(text, nullptr, false);
+        if (value.is_discarded()) continue;
+        EntitySerde::SerdeContext ctx;
+        ctx.mode = EntitySerde::SerdeMode::Memory;
+        const bool own = EntitySerde::beginEntityRefs(ctx);
+        EntitySerde::loadComponentJson(e, *s, value, ctx);
+        EntitySerde::endEntityRefs(ctx, w, own);
+    }
+}
+
+// A run-time component into world w's table, as engRegisterComponent checked
+// it: the flecs component, its blobs, its sim hash, its scene schema, and the
+// scene data this world kept for it. False, with why, when the scene schemas
+// refuse it.
+bool installComponent(flecs::world& w, CompEntry c, std::string& why) {
+    // The flecs component: plain bytes, no hooks. Named for diagnostics
+    // only; the C API finds it through this table, never by flecs path.
+    ecs_entity_t id = ecs_new(w.c_ptr());
+    ecs_set_name(w.c_ptr(), id, c.name.c_str());
+    ecs_component_desc_t cd{};
+    cd.entity = id;
+    cd.type.size = (ecs_size_t)c.size;
+    cd.type.alignment = (ecs_size_t)c.align;
+    ecs_component_init(w.c_ptr(), &cd);
+    c.id = id;
+    if (!c.blobOffsets.empty()) c.blobs = blobsOf(w).get();
+    CapiComponents* t = tableOf(w);
+    t->comps.push_back(std::move(c));
+    const CompEntry& kept = t->comps.back();
+    // Blob fields own their blobs: taken on every set, freed on remove.
+    if (!kept.blobOffsets.empty()) watchBlobs(w, kept);
+    // Simulation state: a kit's component is gameplay unless it says
+    // otherwise, and a hash over each field never reads padding.
+    simhash::declareIdWithContext(w, flecs::entity(w, id), hashFields, &kept);
+    // Saved and loaded with scenes, field by field, under its name. The
+    // registry is the process's: an identical schema again is a no-op.
+    // A transient one is runtime state, and never reaches a scene.
+    if (kept.flags & ENG_COMPONENT_TRANSIENT) return true;
+    if (!EntitySerde::schemas().add(EntitySerde::dynamicSchema(kept.name, kept.revision, kept.size, kept.fields, kept.defaults))) {
+        why = "could not be added to the scene schemas (see the log)";
+        return false;
+    }
+    dynamicIdsOf(w).byName.emplace_back(kept.name, id);
+    adoptKept(w, kept);
     return true;
 }
 
@@ -989,9 +1065,12 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
             return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.Name\")");
         if (name.rfind("core.", 0) == 0)
             return fail(ENG_ERROR_REFUSED, "'" + name + "' is the engine's namespace: use engFindComponent");
-        if (d.flags & ~uint32_t(ENG_COMPONENT_TRANSIENT))
+        if (d.flags & ~uint32_t(ENG_COMPONENT_TRANSIENT | ENG_COMPONENT_EDITOR_ADDABLE))
             return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": flags has bits this version does not know (" +
                                                     std::to_string(d.flags) + ")");
+        if ((d.flags & ENG_COMPONENT_TRANSIENT) && (d.flags & ENG_COMPONENT_EDITOR_ADDABLE))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": ENG_COMPONENT_EDITOR_ADDABLE with ENG_COMPONENT_TRANSIENT "
+                                                    "(a component never saved cannot be authored)");
         if (d.migrate) return fail(ENG_ERROR_UNSUPPORTED, name + ": migrate is not in this version");
         if (!d.size) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size is 0 (a tag is not a component here)");
         if (!d.align || (d.align & (d.align - 1)) || d.align > 64 || d.size % d.align)
@@ -1016,25 +1095,15 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
             std::string why;
             if (!sameSchema(c, d, fields, defaults, why))
                 return fail(ENG_ERROR_REFUSED, "'" + name + "' is already registered differently: " + why);
+            w->table->comps[i].flags |= d.flags & ENG_COMPONENT_EDITOR_ADDABLE;
             *out = (EngComponent)(i + 1);
             return ENG_OK;
         }
         if (const auto* s = EntitySerde::schemas().byName(name); s && s->key != name)
             return fail(ENG_ERROR_REFUSED, "'" + name + "' is already a scene schema of the engine's");
 
-        // The flecs component: plain bytes, no hooks. Named for diagnostics
-        // only; the C API finds it through this table, never by flecs path.
-        ecs_entity_t id = ecs_new(raw(w));
-        ecs_set_name(raw(w), id, name.c_str());
-        ecs_component_desc_t cd{};
-        cd.entity = id;
-        cd.type.size = (ecs_size_t)d.size;
-        cd.type.alignment = (ecs_size_t)d.align;
-        ecs_component_init(raw(w), &cd);
-
         CompEntry c;
         c.name = name;
-        c.id = id;
         c.size = d.size;
         c.align = d.align;
         c.revision = d.revision;
@@ -1042,19 +1111,8 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         c.fields = fields;
         c.defaults = defaults;
         c.blobOffsets = blobOffsets;
-        if (!blobOffsets.empty()) c.blobs = blobsOf(*w->w).get();
-        w->table->comps.push_back(std::move(c));
-        const CompEntry& kept = w->table->comps.back();
-        // Blob fields own their blobs: taken on every set, freed on remove.
-        if (!kept.blobOffsets.empty()) watchBlobs(*w->w, kept);
-        // Simulation state: a kit's component is gameplay unless it says
-        // otherwise, and a hash over each field never reads padding.
-        simhash::declareIdWithContext(*w->w, flecs::entity(*w->w, id), hashFields, &kept);
-        // Saved and loaded with scenes, field by field, under its name. The
-        // registry is the process's: an identical schema again is a no-op.
-        // A transient one is runtime state, and never reaches a scene.
-        if (!(d.flags & ENG_COMPONENT_TRANSIENT) && !EntitySerde::schemas().add(EntitySerde::dynamicSchema(name, d.revision, id, d.size, fields, defaults)))
-            return fail(ENG_ERROR_REFUSED, "'" + name + "' could not be added to the scene schemas (see the log)");
+        std::string why;
+        if (!installComponent(*w->w, std::move(c), why)) return fail(ENG_ERROR_REFUSED, "'" + name + "' " + why);
         *out = (EngComponent)w->table->comps.size();
         return ENG_OK;
     });
@@ -1500,3 +1558,67 @@ EngResult engReadChanges(EngWorld* w, EngChangeStream s, EngChange* out, uint32_
 }
 
 } // extern "C"
+
+// ── C components beyond the world that registered them (WO-096 part 2) ──────
+namespace {
+bool sameEntry(const CompEntry& a, const CompEntry& b) {
+    if (a.size != b.size || a.align != b.align || a.revision != b.revision ||
+        ((a.flags ^ b.flags) & ENG_COMPONENT_TRANSIENT) ||
+        a.defaults != b.defaults || a.fields.size() != b.fields.size())
+        return false;
+    for (size_t i = 0; i < a.fields.size(); ++i)
+        if (a.fields[i].name != b.fields[i].name || a.fields[i].type != b.fields[i].type ||
+            a.fields[i].offset != b.fields[i].offset || a.fields[i].count != b.fields[i].count)
+            return false;
+    return true;
+}
+} // namespace
+
+uint32_t engInternalMirrorComponents(flecs::world& from, flecs::world& to) {
+    return guard<uint32_t>(0, [&]() -> uint32_t {
+        if (from.c_ptr() == to.c_ptr() || !from.has<CapiComponents>()) return 0;
+        CapiComponents* src = tableOf(from);
+        CapiComponents* dst = tableOf(to);
+        uint32_t n = 0;
+        for (const CompEntry& c : src->comps) {
+            if (c.engine) continue;
+            const CompEntry* have = nullptr;
+            for (const CompEntry& d : dst->comps) if (d.name == c.name) { have = &d; break; }
+            if (have) {
+                if (sameEntry(*have, c)) const_cast<CompEntry*>(have)->flags |= c.flags & ENG_COMPONENT_EDITOR_ADDABLE;
+                else
+                    LOG_WARN("Kit", "'%s' changed since it was registered in the edited world: the editor keeps the "
+                             "first (reopen the project to edit the new one)", c.name.c_str());
+                continue;
+            }
+            CompEntry copy = c;
+            copy.id = 0;
+            copy.blobs = nullptr;
+            std::string why;
+            if (installComponent(to, std::move(copy), why)) ++n;
+            else LOG_WARN("Kit", "'%s' not registered in the edited world: %s", c.name.c_str(), why.c_str());
+        }
+        return n;
+    });
+}
+
+std::vector<EngInternalKitComponent> engInternalKitComponents(flecs::world& w) {
+    std::vector<EngInternalKitComponent> out;
+    if (!w.has<CapiComponents>()) return out;
+    for (const CompEntry& c : tableOf(w)->comps)
+        if (!c.engine) out.push_back({c.name.c_str(), c.id, c.size, c.flags, &c.fields});
+    return out;
+}
+
+bool engInternalAddKitComponent(flecs::world& w, uint64_t entity, uint64_t component) {
+    return guard<bool>(false, [&]() -> bool {
+        if (!w.has<CapiComponents>() || !ecs_is_alive(w.c_ptr(), entity)) return false;
+        for (const CompEntry& c : tableOf(w)->comps) {
+            if (c.engine || c.id != component) continue;
+            if (ecs_has_id(w.c_ptr(), entity, c.id)) return false;
+            ecs_set_id(w.c_ptr(), entity, c.id, c.size, c.defaults.data());
+            return true;
+        }
+        return false;
+    });
+}

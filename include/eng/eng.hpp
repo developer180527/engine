@@ -255,6 +255,9 @@ std::vector<EngFieldDesc> describe(const FieldMaker<T, Ms>&... fs) {
 // Runtime state, never saved with a scene (ENG_COMPONENT_TRANSIENT).
 #define ENG_TRANSIENT_COMPONENT(Type, Name, ...) \
     ENG_COMPONENT_FLAGS(Type, Name, 0, ENG_COMPONENT_TRANSIENT, __VA_ARGS__)
+// One a designer adds in the editor (ENG_COMPONENT_EDITOR_ADDABLE).
+#define ENG_EDITOR_COMPONENT(Type, Name, ...) \
+    ENG_COMPONENT_FLAGS(Type, Name, 0, ENG_COMPONENT_EDITOR_ADDABLE, __VA_ARGS__)
 
 // A registered component of type T in one world.
 template <class T>

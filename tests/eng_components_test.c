@@ -7,7 +7,8 @@
  * 0 or 1, and an enum outside its values is refused with nothing changed.
  * Names are read into a buffer (cut short and asked for by length), set and
  * removed. A kit's component with an unknown flag is refused, and the same
- * name registered with other flags is refused naming both. */
+ * name registered transient and not is refused naming both. Editor-addable
+ * is not part of the component's identity, and never goes with transient. */
 #include <eng/engine.h>
 
 #include <math.h>
@@ -158,8 +159,23 @@ int main(void) {
     CHECK(engRegisterComponent(world, &d, &cd) == ENG_OK && cd, "transient, registered");
     d.flags = 0;
     EngComponent again = 0;
-    CHECK(engRegisterComponent(world, &d, &again) == ENG_ERROR_REFUSED && strstr(engGetLastErrorMessage(), "flags 1, now 0"),
+    CHECK(engRegisterComponent(world, &d, &again) == ENG_ERROR_REFUSED &&
+              strstr(engGetLastErrorMessage(), "registered transient, now not"),
           "the same name without the flag is refused, naming both: %s", engGetLastErrorMessage());
+
+    /* Editor-addable is how the editor lists it, not what it is (part 2). */
+    d.name = "test.Armor";
+    d.flags = ENG_COMPONENT_TRANSIENT | ENG_COMPONENT_EDITOR_ADDABLE;
+    CHECK(engRegisterComponent(world, &d, &cd) == ENG_ERROR_INVALID_ARGUMENT && strstr(engGetLastErrorMessage(), "never saved"),
+          "addable and transient together is refused: %s", engGetLastErrorMessage());
+    d.flags = 0;
+    EngComponent armor = 0, armor2 = 0, armor3 = 0;
+    CHECK(engRegisterComponent(world, &d, &armor) == ENG_OK, "test.Armor, not addable");
+    d.flags = ENG_COMPONENT_EDITOR_ADDABLE;
+    CHECK(engRegisterComponent(world, &d, &armor2) == ENG_OK && armor2 == armor,
+          "again, addable: the same component (one registrant saying so is enough)");
+    d.flags = 0;
+    CHECK(engRegisterComponent(world, &d, &armor3) == ENG_OK && armor3 == armor, "and again without: still the same");
 
     engDestroyWorld(world);
     engDestroyEngine(engine);

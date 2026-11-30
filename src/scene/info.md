@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-28
+verified: 2026-11-30
 parses-external-input: true
 covers:
   - src/scene/
@@ -90,7 +90,13 @@ way. Scene save, the Play snapshot and the undo stack all walk the registry.
   and asset. A C API component's BLOB field (`dynamic_schema.h`) is saved as a
   base64 string. It is loaded into a new blob from the world's
   `DynamicBlobStore`, which the world names through its `DynamicBlobsRef`
-  singleton, because the schema is the process's and the store is the world's. Each schema states its fields with their types, and its defaults as
+  singleton, because the schema is the process's and the store is the world's.
+  The same holds for the component itself: a C component's flecs id is each
+  world's, so the schema finds it by name in the entity's world
+  (`DynamicComponentIds`). A world that has not registered it (every snapshot
+  Play loads before kits start) keeps the data as an unknown component, saved
+  back unchanged, and registering it there hands the data back (BUG-0089).
+  Each schema states its fields with their types, and its defaults as
   saved. An entity field saves the stable id of the entity it names and is set
   once every entity of the scene exists: a loader passes `SerdeContext::entityRefs`
   and calls `resolveEntityRefs` after the last one; a lone entity resolves its own.

@@ -10,8 +10,16 @@
 //     system behind still counts once a step after Play again, and after a
 //     hot reload.
 #include "capi/eng_internal.h"
+#include "components/name.h"
+#include "core/transform.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
+#include "runtime/runtime_context.h"
+#include "scene/entity_serializer.h"
+#include "scene/unknown_components.h"
+
+#include <flecs.h>
+#include <nlohmann/json.hpp>
 
 #include "combat.h"
 
@@ -185,7 +193,133 @@ int main() {
     engInternalReleaseKitWorld(snap);
     rt.stopSimulation();
     CHECK(rt.simWorld().c_ptr() == inPlace, "Stop: back to the edited world");
+
+    std::printf("\n-- a C kit's component in the edited scene, through two snapshot Plays --\n");
+    {
+        // What a designer does after a first Play: an entity in the edited
+        // world, with the kit's component on it. Then Play, Stop, Play: each
+        // Play is a world of its own, with ids of its own.
+        EngWorld* edit = engInternalAcquireKitWorld(&rt, rt.simWorld());
+        const EngComponent editHealth = engFindComponent(edit, COMBAT_HEALTH);
+        EngEntity crate = 0;
+        engCreateEntity(edit, "crate", &crate);
+        const CombatHealth worn{40.0f, 100.0f};
+        CHECK(editHealth && engAddComponent(edit, crate, engFindComponent(edit, "core.Transform"), nullptr) == ENG_OK &&
+                  engAddComponent(edit, crate, editHealth, &worn) == ENG_OK,
+              "a crate in the edited world, worn to 40");
+        engInternalReleaseKitWorld(edit);
+        for (int play = 1; play <= 2; ++play) {
+            CHECK(rt.startSimulation(EngineRuntime::SimMode::Snapshot), "Play %d in Snapshot mode", play);
+            EngWorld* sw = engInternalAcquireKitWorld(&rt, rt.simWorld());
+            const EngEntity c = engFindEntity(sw, "crate");
+            CombatHealth got{};
+            const EngResult r = c ? engGetComponent(sw, c, engFindComponent(sw, COMBAT_HEALTH), &got, sizeof got)
+                                  : ENG_ERROR_NOT_FOUND;
+            CHECK(c && r == ENG_OK && got.current == 40.0f && got.max == 100.0f,
+                  "Play %d: the crate's Health came with the scene (%s, %d, %g)", play, c ? "found" : "no crate",
+                  (int)r, got.current);
+            engInternalReleaseKitWorld(sw);
+            rt.stopSimulation();
+        }
+        EngWorld* back = engInternalAcquireKitWorld(&rt, rt.simWorld());
+        CombatHealth after{};
+        CHECK(engGetComponent(back, engFindEntity(back, "crate"), engFindComponent(back, COMBAT_HEALTH), &after,
+                              sizeof after) == ENG_OK && after.current == 40.0f,
+              "and the edited world's crate is as it was (%g)", after.current);
+        engInternalReleaseKitWorld(back);
+    }
     rt.shutdown();
+
+    std::printf("\n-- the editor: a scene with a C kit's component, Play twice, Add Component --\n");
+    {
+        // The editor plays in snapshot worlds only, so a C kit never runs in
+        // the edited world. A scene saved with combat.Health on a crate is
+        // opened there before any Play.
+        EngineRuntime ed;
+        CHECK(boot(ed, root), "the project opens in a second host");
+        engInternalHostCModules(&ed);
+        flecs::world& edit = ed.ctx().ecs;
+        const char* crateJson = R"({"id": 7001, "combat.Health": {"current": 40.0, "max": 100.0}})";
+        {
+            flecs::entity proto = edit.entity().set<Name>({"crate"}).set<Transform>({});
+            EntitySerde::SerdeContext sc;
+            sc.mode = EntitySerde::SerdeMode::Memory;
+            nlohmann::json je = EntitySerde::saveEntity(proto, sc);
+            proto.destruct();
+            const nlohmann::json extra = nlohmann::json::parse(crateJson);
+            je["id"] = extra["id"];
+            je["combat.Health"] = extra["combat.Health"];
+            EntitySerde::SerdeContext lc;
+            lc.mode = EntitySerde::SerdeMode::Memory;
+            EntitySerde::createEntity(edit, je, lc, EntitySerde::IdPolicy::Preserve);
+        }
+        flecs::entity crate;
+        edit.each([&](flecs::entity e, const Name& n) { if (n.value == "crate") crate = e; });
+        const UnknownComponents* kept = crate ? crate.try_get<UnknownComponents>() : nullptr;
+        CHECK(kept && kept->blobs.count(COMBAT_HEALTH), "opened before any Play: the crate's Health is kept as it was");
+        CHECK(engInternalKitComponents(edit).empty(), "and the edited world has no C component yet");
+
+        auto healthIn = [](flecs::world& fw, flecs::entity e, CombatHealth& out) {
+            for (const EngInternalKitComponent& k : engInternalKitComponents(fw))
+                if (std::string(k.name) == COMBAT_HEALTH)
+                    if (const void* p = ecs_get_id(fw.c_ptr(), e, k.id)) { std::memcpy(&out, p, sizeof out); return true; }
+            return false;
+        };
+        auto findNamed = [](flecs::world& fw, const char* name) {
+            flecs::entity found;
+            fw.each([&](flecs::entity e, const Name& n) { if (n.value == name) found = e; });
+            return found;
+        };
+
+        CHECK(ed.startSimulation(EngineRuntime::SimMode::Snapshot), "Play 1");
+        CombatHealth hp{};
+        flecs::world& game1 = ed.simWorld();
+        CHECK(healthIn(game1, findNamed(game1, "crate"), hp) && hp.current == 40.0f,
+              "Play 1: the kept Health became the crate's when the kit registered it (%g)", hp.current);
+        ed.stopSimulation();
+
+        // After a Play, the edited world has the kit's components, as a C++
+        // kit's onAttach gives it its own: the kept data is the component now.
+        bool listed = false, addable = false, inboxAddable = true;
+        for (const EngInternalKitComponent& k : engInternalKitComponents(edit)) {
+            if (std::string(k.name) == COMBAT_HEALTH) { listed = true; addable = k.flags & ENG_COMPONENT_EDITOR_ADDABLE; }
+            if (std::string(k.name) == COMBAT_DAMAGE_INBOX) inboxAddable = k.flags & ENG_COMPONENT_EDITOR_ADDABLE;
+        }
+        CHECK(listed && addable && !inboxAddable,
+              "after Play the edited world lists combat.Health, addable; the inbox is not");
+        hp = {};
+        CHECK(healthIn(edit, crate, hp) && hp.current == 40.0f && !crate.has<UnknownComponents>(),
+              "the crate's Health is a component in the edited world now (%g), nothing kept", hp.current);
+
+        // Add Component, as the inspector does it: defaults.
+        flecs::entity barrel = edit.entity().set<Name>({"barrel"}).set<Transform>({});
+        uint64_t healthId = 0;
+        for (const EngInternalKitComponent& k : engInternalKitComponents(edit))
+            if (std::string(k.name) == COMBAT_HEALTH) healthId = k.id;
+        CHECK(engInternalAddKitComponent(edit, barrel, healthId), "Add Component: combat.Health on a barrel");
+        CHECK(!engInternalAddKitComponent(edit, barrel, healthId), "not twice");
+        hp = {};
+        CHECK(healthIn(edit, barrel, hp) && hp.current == 100.0f && hp.max == 100.0f,
+              "with the kit's defaults (%g / %g)", hp.current, hp.max);
+
+        CHECK(ed.startSimulation(EngineRuntime::SimMode::Snapshot), "Play 2");
+        flecs::world& game2 = ed.simWorld();
+        CombatHealth c2{}, b2{};
+        CHECK(healthIn(game2, findNamed(game2, "crate"), c2) && healthIn(game2, findNamed(game2, "barrel"), b2) &&
+                  c2.current == 40.0f && b2.current == 100.0f,
+              "Play 2, a world with ids of its own: the crate at 40, the barrel at 100 (%g, %g)", c2.current, b2.current);
+        ed.stopSimulation();
+
+        // What a scene save writes of each entity (SceneSerializer).
+        int saved = 0;
+        EntitySerde::SerdeContext sc;
+        sc.mode = EntitySerde::SerdeMode::Disk;
+        edit.each([&](flecs::entity e, const Name&, const Transform&) {
+            if (EntitySerde::saveEntity(e, sc).contains(COMBAT_HEALTH)) ++saved;
+        });
+        CHECK(saved == 2, "the edited scene saves both Healths (%d)", saved);
+        ed.shutdown();
+    }
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

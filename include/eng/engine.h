@@ -10,5 +10,7 @@
 #include "eng_input.h"
 #include "eng_physics.h"
 #include "eng_debug.h"
+#include "eng_audio.h"
+#include "eng_nav.h"
 #include "eng_module.h"
 #endif

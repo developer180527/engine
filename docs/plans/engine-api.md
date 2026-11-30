@@ -470,6 +470,36 @@ first C kit (§10d).
 4. **Input is the live device**, as in the old table. The intent half of
    the draft's `eng_input.h` (replayable, per fixed step) is still to come.
 
+## 10h. What the rest of part 2 taught (WO-096, 2026-11-30)
+
+1. **A C component's flecs id is each world's, and the scene schema was
+   not.** The schema registry is the process's, and it kept the id of the
+   first world that registered the component. In the editor, every Play is a
+   fresh world, so the second Play with a C component in the scene aborted
+   in flecs (BUG-0089), and the first never got the data. The schema now
+   finds the component by name in the entity's world. Where it is not
+   registered yet, the data is kept and saved back unchanged, and it is
+   handed back when the kit registers there.
+2. **A C kit never runs in the edited world.** The editor plays in snapshot
+   worlds, and a C kit's `on_world_start` runs only there. So after a kit
+   starts, its components are registered in the edited world too, as a C++
+   kit's `onAttach` registers its own there. The inspector then draws a C
+   component from the field list it was registered with, and Add Component
+   lists the ones marked `ENG_COMPONENT_EDITOR_ADDABLE`.
+3. **Editor-addable is not identity.** Two kits describe `combat.Health`,
+   and only one says a designer adds it. So the flag merges, and only
+   `ENG_COMPONENT_TRANSIENT`, which changes what is saved, must agree.
+4. **Sound and navigation are no-ops today, and so are the calls.** No audio
+   service is attached in a plain host, and nothing bakes the runtime's
+   navigation mesh. `eng_audio.h` and `eng_nav.h` go where the old table
+   goes, so a ported kit does exactly what it did: the AI steers straight.
+   The tests plug in a navigation mesh and an audio service to see the calls
+   work.
+5. **UI text is the editor's, not the kit's.** The kits call it only from
+   `onEditorUI`, a C++ kit's panel in the Plug-in Manager. A C module has no
+   editor hook, so it is not in the C API. The AI kit's two lines (its name,
+   and whether a navigation mesh is there) can be a log line.
+
 ## 11. Questions for the owner
 
 1. ~~**One C API for everything, with C++ as a wrapper?**~~ **Answered

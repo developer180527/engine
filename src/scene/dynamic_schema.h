@@ -16,6 +16,13 @@
 // before this is reached. A blob field holds a handle into the world's
 // DynamicBlobStore (below): saved as its bytes in base64, loaded into a new
 // blob whose handle the field then holds.
+//
+// The schema is the process's, and a component's flecs id is each world's
+// own: every Play in the editor is a fresh world, and the edited world is
+// another. So the schema never holds an id. It looks the component up by name
+// in the entity's world (DynamicComponentIds), and in a world that has not
+// registered it, the data is kept as an unknown component, saved back
+// unchanged, and handed back when the component is registered there.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -30,6 +37,7 @@
 #include <nlohmann/json.hpp>
 
 #include "scene/component_schema.h"
+#include "scene/unknown_components.h"
 
 namespace EntitySerde {
 
@@ -45,6 +53,21 @@ public:
     virtual uint64_t create(const uint8_t* p, uint32_t n) = 0;
 };
 struct DynamicBlobsRef { std::shared_ptr<DynamicBlobStore> store; };
+
+// Which run-time component each name is in this world, a singleton the C API
+// (src/capi/eng_world.cpp) keeps. Not there: not registered in this world.
+struct DynamicComponentIds {
+    std::vector<std::pair<std::string, flecs::entity_t>> byName;
+    flecs::entity_t find(const std::string& name) const {
+        for (const auto& [n, id] : byName) if (n == name) return id;
+        return 0;
+    }
+};
+inline flecs::entity_t dynamicIdIn(flecs::world_t* w, const std::string& name) {
+    const flecs::world fw(w);
+    const DynamicComponentIds* d = fw.try_get<DynamicComponentIds>();
+    return d ? d->find(name) : 0;
+}
 
 struct DynamicField {
     std::string name;
@@ -193,10 +216,10 @@ inline void loadValue(uint32_t t, uint8_t* p, const nlohmann::json& v) {
 }
 } // namespace dyn
 
-// The schema for component `id` of `size` bytes, saved under `name` (also its
-// key on disk). `defaults` (size bytes, or empty: zero) is what a load starts
+// The schema for the component `name` of `size` bytes, saved under `name`
+// (also its key on disk). `defaults` (size bytes, or empty: zero) is what a load starts
 // from when the entity does not have the component yet.
-inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision, flecs::entity_t id,
+inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision,
                                      uint32_t size, std::vector<DynamicField> fields,
                                      std::vector<uint8_t> defaults) {
     ComponentSchema s;
@@ -211,10 +234,16 @@ inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision,
         fi.count = f.type == dyn::FixedString ? 1 : f.count;
         s.fields.push_back(fi);
     }
-    s.has    = [id](flecs::entity e) { return ecs_has_id(e.world().c_ptr(), e.id(), id); };
-    s.remove = [id](flecs::entity e) { ecs_remove_id(e.world().c_ptr(), e.id(), id); };
+    s.has = [name](flecs::entity e) {
+        const flecs::entity_t id = dynamicIdIn(e.world().c_ptr(), name);
+        return id && ecs_has_id(e.world().c_ptr(), e.id(), id);
+    };
+    s.remove = [name](flecs::entity e) {
+        if (const flecs::entity_t id = dynamicIdIn(e.world().c_ptr(), name)) ecs_remove_id(e.world().c_ptr(), e.id(), id);
+    };
 
-    s.save = [id, size, fields](flecs::entity e, nlohmann::json& out, const SerdeContext&) {
+    s.save = [name, size, fields](flecs::entity e, nlohmann::json& out, const SerdeContext&) {
+        const flecs::entity_t id = dynamicIdIn(e.world().c_ptr(), name);
         const uint8_t* b = static_cast<const uint8_t*>(ecs_get_id(e.world().c_ptr(), e.id(), id));
         out = nlohmann::json::object();
         if (!b) return;
@@ -245,9 +274,19 @@ inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision,
         }
     };
 
-    s.load = [id, size, fields, defaults](flecs::entity e, const nlohmann::json& in, SerdeContext& ctx) {
+    s.load = [name, revision, size, fields, defaults](flecs::entity e, const nlohmann::json& in, SerdeContext& ctx) {
         if (!in.is_object()) throw std::runtime_error("not an object");
         flecs::world_t* w = e.world().c_ptr();
+        const flecs::entity_t id = dynamicIdIn(w, name);
+        if (!id) {
+            // Not registered in this world yet: kept as it would be saved, its
+            // revision marked again (the load above took the marker off).
+            nlohmann::json kept = in;
+            if (revision) kept[kRevisionKey] = revision;
+            if (!e.has<UnknownComponents>()) e.set<UnknownComponents>({});
+            e.get_mut<UnknownComponents>().blobs[name] = kept.dump();
+            return;
+        }
         std::vector<uint8_t> b = defaults;
         if (const void* have = ecs_get_id(w, e.id(), id)) std::memcpy(b.data(), have, size);
         for (const DynamicField& f : fields) {

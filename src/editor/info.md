@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-11-28
+verified: 2026-11-30
 covers:
   - src/editor/
 tests:
@@ -237,7 +237,15 @@ only layer that links ImGui/ImGuizmo — the runtime stays UI-free.
   it works for dynamically-loaded kits too.
 - **Add Component** (`panels/inspector_panel/add_component.h`) — one searchable
   menu over a small addable-component registry (the manual stand-in for the
-  coming reflection system).
+  coming reflection system), then reflected kit components tagged
+  `EditorAddable`, then C kits' components marked
+  `ENG_COMPONENT_EDITOR_ADDABLE`, added with the kit's defaults.
+- **C kits' components** (`panels/inspector_panel/kit_component_section.h`) —
+  drawn from the field list the kit registered, since they have no flecs meta.
+  A C kit runs only in the Play's world; when it starts, its components are
+  registered in the edited world too (`engInternalMirrorComponents`), so they
+  appear after the first Play, as a C++ kit's do. Until then a scene's data
+  for them is listed under "Kept components", read-only. No undo yet.
 
 ## Play Mode
 Play calls `m_rt.startSimulation(SimMode::Snapshot)` — the runtime snapshots
