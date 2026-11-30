@@ -243,7 +243,14 @@ public:
     size_t contactsRead = 0;
 
     // Dynamic bodies whose pose may have changed since the last readBodies.
+    // Tracked only once a moved-only read has been asked for: a caller that
+    // reads with READ_ALL (the engine does) pays nothing for it. The first
+    // moved-only read returns every dynamic body, which "may have moved".
+    bool trackMoved = false;
     std::set<EnginePhysicsBodyId> moved;
+    // Kinematic bodies with a target, in handle order: a step drives these,
+    // not a walk over every body.
+    std::set<EnginePhysicsBodyId> targeted;
     std::vector<EnginePhysicsBodyId> movedPage;      // the pass being paged out
     size_t movedPageAt = 0;
     EnginePhysicsBodyId allCursor = 0;
@@ -400,6 +407,7 @@ public:
 
     // ── Steps ──────────────────────────────────────────────────────────────
     void collectActive(JPH::BodyIDVector& scratch) {
+        if (!trackMoved) return;
         scratch.clear();
         physics->GetActiveBodies(JPH::EBodyType::RigidBody, scratch);
         for (const JPH::BodyID& id : scratch) {
@@ -416,8 +424,10 @@ public:
         // JoltPlugin did at simulation start, after spawning the scene.
         if (!stepped) { physics->OptimizeBroadPhase(); stepped = true; }
         auto& bi = physics->GetBodyInterface();
-        for (auto& [h, b] : bodies)
-            if (b.hasTarget) bi.MoveKinematic(b.id, b.targetPos, b.targetRot, dt);
+        for (EnginePhysicsBodyId h : targeted) {
+            const Body& b = bodies.at(h);
+            bi.MoveKinematic(b.id, b.targetPos, b.targetRot, dt);
+        }
         // A body that goes to sleep in this step moved in it, and is no longer
         // active after it: both ends are collected.
         collectActive(m_active);
@@ -596,6 +606,7 @@ EnginePhysicsResult destroyBody(void* p, EnginePhysicsBodyId h) {
     bi.RemoveBody(it->second.id);
     bi.DestroyBody(it->second.id);
     w->moved.erase(h);
+    w->targeted.erase(h);
     w->bodies.erase(it);
     return ENGINE_PHYSICS_OK;
 }
@@ -617,6 +628,7 @@ EnginePhysicsResult writeBodies(void* p, const EnginePhysicsBodyWrite* rows, uin
         case ENGINE_PHYSICS_WRITE_MOVE_KINEMATIC:
             if (b.motion != ENGINE_PHYSICS_MOTION_KINEMATIC) break;
             b.hasTarget = true;
+            w->targeted.insert(wr.body);
             b.targetPos = pos;
             b.targetRot = rot;
             break;
@@ -643,7 +655,7 @@ EnginePhysicsResult writeBodies(void* p, const EnginePhysicsBodyWrite* rows, uin
                 bi.SetAngularVelocity(b.id, JPH::Vec3::sZero());
             }
             if (b.hasTarget) { b.targetPos = pos; b.targetRot = rot; }
-            if (b.motion == ENGINE_PHYSICS_MOTION_DYNAMIC) w->moved.insert(wr.body);
+            if (w->trackMoved && b.motion == ENGINE_PHYSICS_MOTION_DYNAMIC) w->moved.insert(wr.body);
             break;
         default:
             r = ENGINE_PHYSICS_E_INVALID;
@@ -673,6 +685,11 @@ uint32_t readBodies(void* p, uint32_t flags, EnginePhysicsBodyState* out, uint32
     }
     // A pass over what moved, paged: taken whole at its first page, so bodies
     // that move between pages wait for the next pass.
+    if (!w->trackMoved) {
+        w->trackMoved = true;
+        for (const auto& [h, b] : w->bodies)
+            if (b.motion == ENGINE_PHYSICS_MOTION_DYNAMIC) w->moved.insert(h);
+    }
     if (w->movedPageAt == 0 && w->movedPage.empty()) {
         w->movedPage.assign(w->moved.begin(), w->moved.end());
         w->moved.clear();

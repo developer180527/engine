@@ -5,11 +5,13 @@ covers:
 ---
 # Replaceable subsystems: the provider ABI contract
 
-> **Status: one header written, nothing live.** `EngineAudioProviderV1` exists and
-> has a conformance suite; no host loads it yet, and miniaudio is still wired
-> directly into a C++ plugin. This document is the contract every provider ABI
-> follows, the shape each subsystem's seam has to take, and the two rules that
-> stop a seam from rotting. Written to be argued with before physics copies audio.
+> **Status (2026-11-30): two providers live behind seam B.** Audio runs through
+> `EngineAudioProviderV1` (miniaudio behind it), and physics through
+> `EnginePhysicsProviderV1` (Jolt and the null provider behind it; DR-0038,
+> WO-074), each with a conformance suite and a frozen contract. The renderer is
+> §7 step 5. This document is the contract every provider ABI follows, the shape
+> each subsystem's seam has to take, and the two rules that stop a seam from
+> rotting. §0 is the finding as it was made, before either moved.
 
 ## 0. The finding that reorders everything
 
@@ -181,12 +183,20 @@ frame rate; emitters batch with a stride; geometry is data; `setParam` is the
 escape hatch. Remaining work is entirely on our side: a host loader, and moving
 miniaudio behind the ABI (rule 1).
 
-### 4.2 Physics — next, and the data flow is the whole design
+### 4.2 Physics — done, and the data flow is the whole design
 
 **Decided 2026-11-29 (DR-0038):** this is physics's seam. A physics provider
 never sees the world, and the engine keeps the sync with the ECS. The header is
 `include/engine/engine_physics_provider.h` (WO-074), its contract
 [physics-provider](../contracts/physics-provider.md).
+
+**Done (WO-074, 2026-11-30).** The engine's `PhysicsPlugin` drives any provider
+through the table. On the 2 000-box pile (`stress_physics`, Release, Apple M4 Pro,
+7 alternating runs) the step costs the same as the direct Jolt calls it replaced:
+1.52 ms before, 1.46 ms after (medians). The first cut was 0.19 ms slower. Bookkeeping, not the boundary, explained it:
+the provider tracked moved bodies that nobody asked for, and the plugin rebuilt
+an entity-to-row map every step. The 2 000-row array crossing the boundary is not
+the cost: §1's "physics bulk sync" row holds.
 
 Physics differs from audio in one way that drives everything: **the high-volume
 traffic is bidirectional.** The engine writes kinematic poses, forces and

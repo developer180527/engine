@@ -309,6 +309,10 @@ private:
     // step while the entity exists.
     std::unordered_set<flecs::entity_t> m_warnedSpawn;
     std::vector<EnginePhysicsBodyState> m_rows;   // scratch for the write-back
+    std::unordered_map<flecs::entity_t, uint32_t> m_rowOf;   // entity -> row in m_rows, checked on use
+    uint64_t m_bodySetVersion = 0;                 // bumped on every spawn and despawn
+    uint64_t m_rowOfVersion = ~0ull;
+    uint32_t m_rowOfCount = 0;
 
     void releaseKeepAlive() {
         if (m_keepAlive) m_t->destroy(m_keepAlive);
@@ -318,6 +322,7 @@ private:
         if (m_w) m_t->destroy(m_w);   // drains its jobs first, while they can still run
         m_w = nullptr;
         m_bodies.clear();
+        ++m_bodySetVersion;
         m_chars.clear();
         m_charState.clear();
         m_warnedSpawn.clear();
@@ -414,6 +419,7 @@ private:
         EnginePhysicsBodyId id = 0;
         if (m_t->createBody(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
             m_bodies[e.id()] = id;
+            ++m_bodySetVersion;
             m_hasContent = true;
         } else {
             LOG_WARN("Physics", "Body creation failed for entity %llu", (unsigned long long)e.id());
@@ -464,6 +470,7 @@ private:
             if (!ecs.entity(it->first).is_alive()) {
                 m_t->destroyBody(m_w, it->second);
                 it = m_bodies.erase(it);
+                ++m_bodySetVersion;
             } else {
                 ++it;
             }
@@ -540,16 +547,34 @@ private:
             m_rows.resize(m_rows.size() * 2);
         }
         if (!n) return;
-        std::unordered_map<flecs::entity_t, uint32_t> at;
-        at.reserve(n);
-        for (uint32_t i = 0; i < n; ++i) at[m_rows[i].userId] = i;
+        // Entity -> row, kept across steps and checked on use: the rows come
+        // in the same order while the set of bodies does not change, so a
+        // steady scene rebuilds nothing (rebuilding it each step cost 2 000
+        // allocations at the 2 000-box pile). A wrong or missing entry
+        // rebuilds it, at most once a call; a missing one is trusted only
+        // while no body was spawned or destroyed since it was built.
+        bool rebuilt = false;
+        auto rowOf = [&](flecs::entity_t id) -> const EnginePhysicsBodyState* {
+            auto it = m_rowOf.find(id);
+            if (it != m_rowOf.end() && it->second < n && m_rows[it->second].userId == id)
+                return &m_rows[it->second];
+            if (rebuilt || (it == m_rowOf.end() && m_rowOfVersion == m_bodySetVersion && m_rowOfCount == n))
+                return nullptr;
+            m_rowOf.clear();
+            for (uint32_t i = 0; i < n; ++i) m_rowOf[m_rows[i].userId] = i;
+            m_rowOfVersion = m_bodySetVersion;
+            m_rowOfCount = n;
+            rebuilt = true;
+            it = m_rowOf.find(id);
+            return it != m_rowOf.end() ? &m_rows[it->second] : nullptr;
+        };
         const changes::Marks<Transform> marks(ecs);
         ecs.query_builder<Transform, const RigidBody>().build()
             .each([&](flecs::entity e, Transform& t, const RigidBody& rb) {
                 if (rb.bodyType != PhysicsBodyType::Dynamic) return;
-                auto it = at.find(e.id());
-                if (it == at.end()) return;
-                const EnginePhysicsBodyState& s = m_rows[it->second];
+                const EnginePhysicsBodyState* row = rowOf(e.id());
+                if (!row) return;
+                const EnginePhysicsBodyState& s = *row;
                 const Transform was = t;
                 // The provider's pose is WORLD space and Transform is LOCAL:
                 // under a parent, convert, or the parent is applied twice.

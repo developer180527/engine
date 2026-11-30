@@ -1,12 +1,13 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-29
+verified: 2026-11-30
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
 tests:
   - tests/physics_conformance_test.cpp
+  - tests/physics_authority_test.cpp
 ---
 # src/physics — physics behind a C table
 
@@ -41,8 +42,8 @@ teleports, then calls `step`. **Once a frame** it reads back:
 Raycasts are batched. The character controller is an optional group, NULL
 without `ENGINE_PHYSICS_CAP_CHARACTERS`.
 
-## State (2026-11-29, WO-074 part 2)
-The engine runs on it. `JoltPlugin` (`src/plugins/jolt_plugin.h`) is
+## State (2026-11-30, WO-074 done)
+The engine runs on it, and the contract is frozen. `JoltPlugin` (`src/plugins/jolt_plugin.h`) is
 `PhysicsPlugin` bound to the Jolt provider, and includes no Jolt. Every
 existing physics test passes unchanged on it.
 
@@ -57,6 +58,10 @@ What `PhysicsPlugin` keeps exactly as before the seam:
   the table for a later decision.
 - **Writes once a frame.** Kinematic targets and character headings are
   written once, before the substeps, since the provider keeps a target.
+- **The cost.** The 2 000-box pile steps at the speed of the direct Jolt
+  calls it replaced (1.52 ms before, 1.46 ms after, Release; provider-abi.md
+  §4.2). The write-back's entity-to-row index is kept across steps and
+  checked on use, rebuilt when a body is spawned or destroyed.
 - **Hints at Play.** The provider is told the scene's body and movable
   counts, so Jolt sizes its world once, as JoltPlugin did. The broad phase is
   optimised once, at the first step.
@@ -75,11 +80,21 @@ What `PhysicsPlugin` keeps exactly as before the seam:
   without being written every substep.
 - **A character's capsule** turns only about its up axis (BUG-0059).
 - **What counts as moved.** The dynamic bodies awake before or after a step,
-  so a body that goes to sleep in a step is reported for it.
+  so a body that goes to sleep in a step is reported for it. Tracked only
+  from the first moved-only read, which returns every dynamic body: the
+  engine reads `READ_ALL` and pays for none of it.
+- **Kinematic targets** are driven from a set of the bodies that have one,
+  not a walk over every body.
 
 ## Tests
 `physics_conformance_test` runs the same checks on every provider built in,
-held to what its caps claim. Two deliberate breaks were caught on
-2026-11-29:
+held to what its caps claim. Deliberate breaks it caught:
 - dropping the re-report suppression after a rebuild;
-- pushing a character's full rotation.
+- pushing a character's full rotation;
+- a first moved-only read that misses what moved in untracked steps;
+- a kinematic target left out of the driven set (2026-11-30).
+
+`physics_authority_test` §6 holds the write-back's index: a body spawned
+mid-play, and one spawned in the frame another was destroyed, both fall in the
+ECS. Never rebuilding the index failed both; trusting a miss whenever the row
+count was unchanged (no spawn counter) failed the second.

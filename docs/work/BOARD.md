@@ -12,8 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-074](WO-074-physics-on-the-world-api.md) **Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038)** — 6/7 done. Still open:
-  - the per-step cost on the 2 000-box pile measured before and after, and recorded
+Nothing. Start the first order under **Next up**.
+
 
 ## Next up
 
@@ -25,7 +25,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | Providers & modules | L | **active** 6/7 | engine-plugin, physics-provider |
 | [WO-075](WO-075-renderer-contract-headers.md) | The renderer contract as headers, with a conformance suite the null renderer passes first | Renderer & RHI | M | **ready** | renderer |
 | [WO-052](WO-052-collision-events-v2.md) | CollisionEvents v2 — a plain-data view into an engine-owned contact stream | Providers & modules | M | **ready** | kit-abi, engine-plugin, script-services |
 | [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **ready** | cooker, kit-abi |
@@ -57,7 +56,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
-| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | blocked by WO-074 | kit-abi |
+| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **ready** | kit-abi |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -85,6 +84,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | 2026-11-30 | CI run 46223062795 (6856256), full matrix green incl. Windows arm64; stress_physics 1.52 -> 1.46 ms/step (Release, 7 alternating runs); physics_conformance_test and physics_authority_test section 6 each caught their deliberate breaks |
 | [WO-095](WO-095-cpp-wrapper-over-the-c-world.md) | The C++ wrapper over the C world API — RAII handles, Result, typed components — so C++ kits and providers stop reaching into flecs | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green incl. both MSVC legs; eng_cpp_test and cpp_kit_host_test (-fno-exceptions -fno-rtti) and HDR-02 on every leg |
 | [WO-094](WO-094-c-kits-in-the-editor-and-player.md) | C kits in the editor and engine_player — the manifest loads C modules, and Play is a C world | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green; c_kit_host_test and cpp_kit_host_test on every leg. The last item closed as "cannot yet", recorded below and carried by WO-096 |
 | [WO-092](WO-092-cooked-scene-loads-as-fast-as-the-fixed-record.md) | The cooked scene loads as fast as the fixed record did — a schema-driven binary payload, read straight into components | 2026-11-28 | CI push run 45951559897 and nightly 45984556986 (e3d375d) green on every leg; 50 000 cooked entities load in 29.7–31.3 ms against format 3's 32 ms (tests/scene_load_bench.cpp, release, this Mac) |

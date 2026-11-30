@@ -165,7 +165,17 @@ void run(const EnginePhysicsProviderV1* t) {
     CHECK(t->step(w, 0.0f) == ENGINE_PHYSICS_E_INVALID, "a step of 0 s: E_INVALID");
 
     std::printf("-- the first steps --\n");
-    (void)moved(t, w);
+    // Steps before any moved-only read, as the engine runs (it reads with
+    // READ_ALL): the first moved-only read still includes what moved. A
+    // provider may track nothing until asked, and answer that read with
+    // every dynamic body, which "may have moved".
+    steps(t, w, 5);
+    const auto m0 = moved(t, w);
+    bool cubeInFirst = false, noStatic = true;
+    for (const auto& r : m0) { cubeInFirst |= r.body == cube; noStatic &= r.body != floor && r.body != kin; }
+    if (sim) CHECK(cubeInFirst && noStatic, "the first moved-only read, after untracked steps, has the falling box "
+                                            "and no static or kinematic body (%zu rows)", m0.size());
+    else CHECK(noStatic, "the first moved-only read has no static or kinematic body (%zu rows)", m0.size());
     steps(t, w, 30);
     const EnginePhysicsBodyState s1 = stateOf(t, w, cube);
     const auto m1 = moved(t, w);

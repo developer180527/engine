@@ -2,7 +2,7 @@
 status: as-built
 contract: physics-provider
 kind: c-abi
-state: provisional
+state: frozen
 owner: include/engine
 header: include/engine/engine_physics_provider.h
 implementations:
@@ -13,7 +13,7 @@ tests:
 covers:
   - include/engine/engine_physics_provider.h
   - src/physics/
-verified: 2026-11-29
+verified: 2026-11-30
 ---
 
 # physics-provider — physics, replaceable behind a C table
@@ -23,8 +23,8 @@ Jolt is the real one and the null provider the floor; PhysX, Havok and Rapier
 are the intended others. The provider never sees the world. The engine's physics
 plugin keeps the sync with the ECS and hands the provider bodies as
 descriptions. `tests/physics_conformance_test.cpp` is an executable
-specification, run on every provider built in. Provisional until WO-074 part 2
-puts the engine on it; frozen after.
+specification, run on every provider built in. Frozen since WO-074 put the
+engine on it (2026-11-30): it changes only by adding or by a V2.
 
 ## Nothing
 The null provider is "physics: none":
@@ -63,6 +63,10 @@ NULL and its cap clear. A feature a provider does not have answers
 - **Once a frame:** `readBodies` (only bodies that may have moved, or
   `READ_ALL`) and `readContacts` (only begins and ends). Both are paged,
   continuing where the last call stopped, and a short page ends the pass.
+- "May have moved" allows a superset, never a subset. A provider may track
+  nothing until the first moved-only read and answer it with every dynamic
+  body; Jolt does, so a caller that only reads `READ_ALL` (the engine) pays
+  for no tracking.
 - Kinematic targets are kept until changed.
 - Everything is synchronous: nothing is pending after a call returns.
 

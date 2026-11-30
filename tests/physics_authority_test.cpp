@@ -273,6 +273,33 @@ int main() {
               (double)t.position.y);
     }
 
+    // ── 6. A body spawned DURING play is physics-owned too ─────────────────
+    // A spawner clones a dynamic body mid-play: its Transform must follow the
+    // simulation like the ones spawned at Play. The write-back finds each
+    // body's row through an index kept across steps (WO-074), so this also
+    // covers a swap, one body destroyed and another spawned in the same frame,
+    // which leaves the number of rows unchanged.
+    {
+        std::printf("\n-- 6. bodies spawned mid-play --\n");
+        flecs::entity late =
+            w.entity().set<Transform>({{30.f, 5.f, 0.f},{0,0,0,1},{1,1,1}})
+                      .set<RigidBody>(dyn);
+        for (int i = 0; i < 30; ++i) jolt.onPhysicsStep(w, kDt);
+        CHECK(late.get<Transform>().position.y < 4.5f,
+              "a box spawned mid-play falls in the ECS (y=%.3f, from 5)",
+              (double)late.get<Transform>().position.y);
+
+        late.destruct();
+        flecs::entity swapped =
+            w.entity().set<Transform>({{-30.f, 5.f, 0.f},{0,0,0,1},{1,1,1}})
+                      .set<RigidBody>(dyn);
+        for (int i = 0; i < 30; ++i) jolt.onPhysicsStep(w, kDt);
+        CHECK(swapped.get<Transform>().position.y < 4.5f,
+              "so does one spawned in the frame another was destroyed "
+              "(y=%.3f, from 5)",
+              (double)swapped.get<Transform>().position.y);
+    }
+
     jolt.onSimulationStop();
     jolt.onDetach();
     jobs::shutdown();
