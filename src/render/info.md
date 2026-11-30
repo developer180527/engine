@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-28
+verified: 2026-11-30
 covers:
   - src/render/
 tests:
@@ -130,6 +130,12 @@ Two layers:
 `renderer_interface.h` is what `EngineRuntime` drives; `Renderer` and
 `NullRenderer` (`renderer_null.h`) are its two implementations, and
 `runtime_boot.cpp` is the only runtime TU that names either.
+
+Its successor in shape is the renderer contract, `include/eng/eng_renderer.h`
+(DR-0039, `docs/contracts/renderer-provider.md`): a C table that names no GPU
+API. `null_renderer_provider.cpp` is the null renderer behind it, the first to
+pass `tests/renderer_conformance/`. Nothing in the runtime drives it yet: the
+bgfx renderer keeps `IRenderer` until it moves behind the table.
 
 **It is not a performance seam.** All 26 methods through a virtual is ~18 ns a
 tick — 0.00005% of a 30 Hz server tick, and most of them are boot-time (`docs/rhi/headless.md` §1). It exists

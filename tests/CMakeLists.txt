@@ -331,6 +331,15 @@ target_include_directories(eng_world_scene_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # One entity per stable id, and ids a simulation mints the same on a replay (WO-097).
 engine_test(stable_id_test LIB engine_capi)
 target_include_directories(stable_id_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# The renderer contract's conformance suite (DR-0039, WO-075): a library on the
+# C API alone, so a renderer in its own repository runs the same checks; the
+# null renderer passes it here.
+add_library(renderer_conformance STATIC renderer_conformance/renderer_conformance.cpp)
+target_link_libraries(renderer_conformance PUBLIC engine_capi)
+target_include_directories(renderer_conformance PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+engine_test(renderer_conformance_test LIB renderer_conformance)
+target_include_directories(renderer_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
 add_executable(eng_query_bench eng_query_bench.cpp)

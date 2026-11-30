@@ -542,7 +542,8 @@ engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
     INCLUDES ${CMAKE_SOURCE_DIR}/third_party/miniaudio)
 engine_provider(MANIFEST plugins/audio-none.provider.json)
 engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
-engine_provider(MANIFEST runtime/renderer-none.provider.json)
+engine_provider(MANIFEST runtime/renderer-none.provider.json
+    SOURCES render/null_renderer_provider.cpp)   # the contract's null renderer (DR-0039)
 engine_providers_apply(engine_runtime FLAVOUR client
     WRITE_LIST ${CMAKE_BINARY_DIR}/providers.json)
 engine_providers_apply(engine_runtime_server FLAVOUR server)

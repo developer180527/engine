@@ -1,0 +1,287 @@
+/* UNSTABLE (0.x): see eng_base.h. And PROVISIONAL besides: this contract
+ * changes with its version until three renderers have held it (DR-0039).
+ * It is a versioned C contract, not a frozen ABI (DR-0006 stands).
+ *
+ * eng_renderer.h: what a renderer implements, and what the engine gives it.
+ *
+ * THE ENGINE OWNS THE WORLD AND THE FRAME; A RENDERER OWNS EVERYTHING ON THE
+ * GPU. This header names no graphics API, no GPU handle, no mesh layout and no
+ * render pass. A renderer never writes the world.
+ *
+ *   selection    a renderer is a provider, chosen by name in project.json per
+ *                target ("renderer": {"default": "forward-bgfx", "web": "web",
+ *                "server": "none"}), declared in its manifest and resolved
+ *                before the game runs (DR-0037). One renderer runs at a time.
+ *   input        the world, read through this API (eng_world.h) during
+ *                extract only, with change streams for what it keeps; and a
+ *                frame packet with what every renderer shares: the views, the
+ *                display transform, time, the debug lines.
+ *   assets       the engine owns cooked CPU assets and their lifetime; the
+ *                renderer acquires the bytes cooked for its profile, and owns
+ *                what it uploads.
+ *   output       surfaces the engine gives: the window, offscreen targets,
+ *                and (with ENG_RENDERER_CAP_EDITOR) editor viewports. A
+ *                renderer never creates a window.
+ *   optional     picking, statistics, pixel capture and shader reload, each
+ *                found by query_interface. The editor's viewport image is
+ *                settled by its own study (WO-075) before it is added.
+ *
+ * ── The frame ──
+ *   extract   on the frame thread, after the frame's simulation steps and
+ *             before the next. The ONLY time the renderer may call into the
+ *             world. Return quickly: the engine's profiler reports its time.
+ *   present   on the frame thread, after extract. Draws and presents what
+ *             extract captured, or hands it to the renderer's own threads.
+ *             The world may already be changing again; do not read it.
+ * Exactly one present follows each extract. Two extracts in a row, or a
+ * present with no extract before it, is ENG_ERROR_REFUSED.
+ *
+ * ── Rules for every function in a table here ──
+ *   - Called on the frame thread: the thread that called create. Any other
+ *     thread gets ENG_ERROR_WRONG_THREAD. The renderer may run its own
+ *     threads, or use the engine's jobs, but must not block the frame thread
+ *     past extract.
+ *   - A struct with struct_size smaller than this version's, a reserved field
+ *     that is not zero, or an unknown flag bit is ENG_ERROR_INVALID_ARGUMENT.
+ *   - A surface that was destroyed is ENG_ERROR_STALE_HANDLE, and a new one
+ *     never has its value while the renderer lives. Zero is never a surface.
+ *   - Any failure leaves a reason, by name, that last_error returns.
+ *   - ENG_ERROR_DEVICE_LOST from any call means the renderer cannot go on:
+ *     every later call but destroy returns it too. The engine then destroys
+ *     it and decides, and says which: fall back to the null renderer, or stop.
+ *   - Nothing unwinds out of a call: no exception, no panic.
+ *
+ * tests/renderer_conformance/ checks every rule above; each renderer passes
+ * it (docs/contracts/renderer-provider.md). */
+#ifndef ENG_RENDERER_H
+#define ENG_RENDERER_H
+#include "eng_base.h"
+#include "eng_components.h" /* EngProjection */
+
+ENG_EXTERN_C_BEGIN
+
+/* The version this header describes. A renderer refuses a create desc whose
+ * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
+#define ENG_RENDERER_CONTRACT_VERSION 1u
+
+/* ── What a renderer can do, reported in its table ──
+ * They must agree with its manifest (the conformance suite checks): a
+ * renderer built for server targets runs HEADLESS, and a manifest that lets
+ * the editor run on it needs EDITOR. A project asking for what the chosen
+ * renderer cannot do is refused at startup, by name. */
+typedef uint32_t EngRendererCaps;
+enum {
+    ENG_RENDERER_CAP_WINDOW     = 1u << 0, /* draws into window surfaces */
+    ENG_RENDERER_CAP_HEADLESS   = 1u << 1, /* runs with no display: offscreen surfaces, servers, tests */
+    ENG_RENDERER_CAP_EDITOR     = 1u << 2, /* the editor runs on it: editor-viewport surfaces */
+    ENG_RENDERER_CAP_HDR_OUTPUT = 1u << 3, /* honours ENG_SURFACE_F_HDR on a window */
+    ENG_RENDERER_CAP_DEBUG_DRAW = 1u << 4  /* draws the packet's debug lines */
+};
+
+/* ── Surfaces: where views are drawn, made by the engine's request ── */
+typedef uint32_t EngSurface;
+typedef uint32_t EngSurfaceKind;
+enum {
+    ENG_SURFACE_WINDOW = 0,          /* needs ENG_RENDERER_CAP_WINDOW */
+    ENG_SURFACE_OFFSCREEN = 1,       /* needs WINDOW or HEADLESS: tests, thumbnails, servers */
+    ENG_SURFACE_EDITOR_VIEWPORT = 2  /* needs ENG_RENDERER_CAP_EDITOR */
+};
+/* A kind the renderer's caps do not include is ENG_ERROR_UNSUPPORTED. */
+typedef uint32_t EngSurfaceFlags;
+enum {
+    ENG_SURFACE_F_HDR = 1u << 0      /* ask for extended range; honoured only with CAP_HDR_OUTPUT */
+};
+typedef struct EngSurfaceDesc {
+    uint32_t struct_size;
+    EngSurfaceKind kind;
+    uint32_t width;          /* pixels; neither may be 0 */
+    uint32_t height;
+    EngSurfaceFlags flags;
+    uint32_t reserved;       /* must be zero */
+    /* WINDOW only, else NULL: the platform's window (NSView or CAMetalLayer,
+     * HWND, an X11 Window, a wl_surface, or the canvas's CSS selector on the
+     * web) and, on X11 and Wayland, the display connection. */
+    void* native_window;
+    void* native_display;
+} EngSurfaceDesc;
+
+/* ── The frame packet: what the engine shares with every renderer ── */
+typedef uint32_t EngToneMapper;
+enum { ENG_TONE_MAPPER_NONE = 0, ENG_TONE_MAPPER_PBR_NEUTRAL = 1 };
+typedef uint32_t EngViewFlags;
+enum {
+    ENG_VIEW_F_CLEAR = 1u << 0       /* clear to clear_color first */
+};
+/* One view to draw. Passed as an array, so it can never grow: its reserved
+ * words are where a later version adds. The renderer builds its own
+ * projection from the lens, in its own depth convention. */
+typedef struct EngRenderView {
+    EngEntity camera;        /* the entity it renders from, for its other components; 0: none */
+    EngSurface surface;
+    EngViewFlags flags;
+    uint32_t viewport[4];    /* x, y, width, height in the surface's pixels; all 0: the whole surface */
+    float view[16];          /* world to view, column-major; right-handed, looking down -Z */
+    EngProjection projection;
+    float fov_y_degrees;     /* perspective */
+    float ortho_height;      /* orthographic: world units, top to bottom */
+    float near_plane;
+    float far_plane;
+    float clear_color[4];    /* linear RGBA */
+    float exposure;          /* linear gain, already resolved from the camera */
+    EngToneMapper tone_mapper;
+    EngAsset grade_lut;      /* applied after tone mapping, to display-encoded colour; 0: none */
+    uint32_t reserved[4];    /* must be zero */
+} EngRenderView;
+
+/* One line for one frame. Passed as an array, so it can never grow. */
+typedef struct EngDebugLine {
+    EngVec3 from;
+    EngVec3 to;
+    EngVec3 color;           /* linear RGB, 0 to 1 */
+    uint32_t reserved;       /* must be zero */
+} EngDebugLine;
+
+typedef struct EngFramePacket {
+    uint32_t struct_size;
+    uint32_t view_count;     /* 0 is a frame that draws nothing */
+    uint64_t frame_index;    /* one more than the last packet's */
+    double time_seconds;     /* the simulation's clock */
+    const EngRenderView* views;
+    const EngDebugLine* debug_lines;   /* drawn only with CAP_DEBUG_DRAW */
+    const EngAsset* reloaded_assets;   /* changed on disk since the last packet: acquire them again */
+    uint32_t debug_line_count;
+    uint32_t reloaded_asset_count;
+    float interpolation_alpha;         /* 0 to 1, between the last two fixed steps */
+    uint32_t reserved;                 /* must be zero */
+} EngFramePacket;
+
+typedef struct EngPresentInfo {
+    uint32_t struct_size;    /* set by the engine */
+    EngBool presented;       /* a frame reached a window: the engine's pacing counts it */
+    uint64_t gpu_time_ns;    /* the last finished frame's GPU time; 0: not known */
+} EngPresentInfo;
+
+/* ── Assets: the engine's CPU bytes, cooked for the renderer's profile ── */
+typedef uint32_t EngAssetKind;
+enum {
+    ENG_ASSET_KIND_MESH = 0,
+    ENG_ASSET_KIND_TEXTURE = 1,
+    ENG_ASSET_KIND_MATERIAL = 2,
+    ENG_ASSET_KIND_SKELETON = 3,
+    ENG_ASSET_KIND_OTHER = 4
+};
+typedef struct EngAssetBytes {
+    uint32_t struct_size;    /* set by the renderer */
+    EngAssetKind kind;
+    uint64_t size;
+    const void* bytes;       /* valid until release_asset */
+    uint32_t revision;       /* bumps each time the asset is reloaded */
+    uint32_t reserved;
+    const char* profile;     /* the cook profile they were made for: one the renderer declared */
+    const char* name;        /* the asset's path, for messages */
+} EngAssetBytes;
+
+/* What the engine gives a renderer, besides the world. Valid until destroy. */
+typedef struct EngRendererHost {
+    uint32_t struct_size;
+    uint32_t reserved;
+    void* user;              /* passed back to each function */
+    /* Never blocks. ENG_NOT_READY while it loads (ask again next frame);
+     * ENG_ERROR_NOT_FOUND for no such asset. ENG_OK: hold the bytes, and each
+     * acquire needs its release. */
+    EngResult (*acquire_asset)(void* user, EngAsset asset, EngAssetBytes* out);
+    void (*release_asset)(void* user, EngAsset asset);
+} EngRendererHost;
+
+typedef struct EngRendererCreateDesc {
+    uint32_t struct_size;
+    uint32_t contract_version;     /* ENG_RENDERER_CONTRACT_VERSION the engine speaks */
+    EngWorld* world;               /* read during extract only, never written */
+    const EngRendererHost* host;
+    const char* cache_dir;         /* the renderer may keep its caches here; NULL: none */
+    const char* config_json;       /* its own block from project.json, verbatim; NULL: none */
+} EngRendererCreateDesc;
+
+/* ── The table a renderer gives ──
+ * Static, never freed. Renderers are linked into the engine and registered
+ * from the build's generated list (DR-0037); loading one from a shared
+ * library is not in this version. */
+typedef struct EngRendererProvider {
+    uint32_t struct_size;
+    uint32_t contract_version;     /* ENG_RENDERER_CONTRACT_VERSION it was built with */
+    const char* name;              /* its manifest's name: "forward-bgfx", "none" */
+    EngRendererCaps caps;
+    uint32_t cook_profile_count;
+    const char* const* cook_profiles;  /* the cook profiles it reads; none for a renderer that loads nothing */
+
+    /* On failure *out_self stays NULL and reason holds why, terminated and
+     * cut to reason_capacity. reason may be NULL with capacity 0. */
+    EngResult (*create)(const EngRendererCreateDesc* desc, void** out_self,
+                        char* reason_or_null, uint32_t reason_capacity);
+    /* Frees everything, surfaces included. Also after DEVICE_LOST. */
+    void (*destroy)(void* self);
+    /* The last failure's reason; its length in bytes without the terminator,
+     * whatever the capacity (as engGetEntityName). "" when none. */
+    uint32_t (*last_error)(void* self, char* buffer_or_null, uint32_t capacity);
+
+    EngResult (*create_surface)(void* self, const EngSurfaceDesc* desc, EngSurface* out);
+    EngResult (*resize_surface)(void* self, EngSurface surface, uint32_t width, uint32_t height);
+    void (*destroy_surface)(void* self, EngSurface surface);
+
+    EngResult (*extract)(void* self, const EngFramePacket* packet);
+    /* out may be NULL. */
+    EngResult (*present)(void* self, EngPresentInfo* out_or_null);
+
+    /* An optional part by name and version, or NULL when the renderer does
+     * not offer that version of it. The table is static, like this one. */
+    const void* (*query_interface)(void* self, const char* name, uint32_t version);
+} EngRendererProvider;
+
+/* ── Optional parts ── */
+
+/* "picking" 1: the entity drawn at a pixel of a surface's last presented
+ * frame, or 0. ENG_NOT_READY while the answer is still on the GPU: ask again
+ * next frame. */
+#define ENG_RENDERER_PICKING "picking"
+typedef struct EngRendererPicking {
+    uint32_t struct_size;
+    uint32_t version;              /* 1 */
+    EngResult (*pick)(void* self, EngSurface surface, uint32_t x, uint32_t y, EngEntity* out);
+} EngRendererPicking;
+
+/* "stats" 1: what the last finished frame cost, for the profiler. */
+#define ENG_RENDERER_STATS "stats"
+typedef struct EngRendererFrameStats {
+    uint32_t struct_size;          /* set by the engine */
+    uint32_t draws;
+    uint64_t triangles;
+    uint64_t gpu_time_ns;          /* 0: not known */
+    uint64_t gpu_memory_bytes;     /* 0: not known */
+} EngRendererFrameStats;
+typedef struct EngRendererStats {
+    uint32_t struct_size;
+    uint32_t version;              /* 1 */
+    EngResult (*get)(void* self, EngRendererFrameStats* out);
+} EngRendererStats;
+
+/* "capture" 1: a surface's last presented frame as 8-bit sRGB RGBA, rows top
+ * first, width * height * 4 bytes. ENG_ERROR_BUFFER_TOO_SMALL and *size the
+ * bytes needed when capacity is short; ENG_NOT_READY until a frame has been
+ * presented to it. What golden-image tests read. */
+#define ENG_RENDERER_CAPTURE "capture"
+typedef struct EngRendererCapture {
+    uint32_t struct_size;
+    uint32_t version;              /* 1 */
+    EngResult (*read_pixels)(void* self, EngSurface surface, void* rgba8, uint64_t* size);
+} EngRendererCapture;
+
+/* "reload" 1: rebuild shaders from source, keeping every resource. */
+#define ENG_RENDERER_RELOAD "reload"
+typedef struct EngRendererReload {
+    uint32_t struct_size;
+    uint32_t version;              /* 1 */
+    EngResult (*reload_shaders)(void* self);
+} EngRendererReload;
+
+ENG_EXTERN_C_END
+#endif /* ENG_RENDERER_H */

@@ -6,7 +6,12 @@ covers:
 ---
 # The renderer contract — many renderers, one engine
 
-> **Status: plan, 2026-10-25. Nothing here is built.** It replaces
+> **Decided 2026-11-30 (DR-0039), with one change: the contract is a versioned
+> C table (`include/eng/eng_renderer.h`), not the C++ source contract §4
+> proposed, since DR-0028 came after this plan. §6 is answered there. Steps 1
+> and 2 of §5 are built (WO-075); the rest is not.**
+>
+> **Status: plan, 2026-10-25.** It replaces
 > `IRenderer` (a null-object seam, by its own comment "not a swap point") with
 > a contract any renderer can implement: the bgfx one today, the librhi AAA
 > renderer, a WebGPU renderer for the web, and later voxel, terrain, 2D or
@@ -134,11 +139,14 @@ Each step leaves a working engine; none ships half-built.
 
 ## 6. Questions for the owner
 
+Answered 2026-11-30 (DR-0039): per target with a default; one renderer at a
+time in v1; the editor on desktop renderers only.
+
 1. The renderer name in `project.json` per project, or per platform (a project
    that uses the AAA renderer on desktop and the web renderer in the browser)?
-   Recommended: **per platform, with a default**.
+   Recommended: **per platform, with a default**. *Chosen.*
 2. Should a project be able to use two renderers at once (the game in one,
-   the editor's tool views in another)? Recommended: **not in v1**.
+   the editor's tool views in another)? Recommended: **not in v1**. *Chosen.*
 3. Is the editor itself required to run on every renderer, or only on the
    desktop ones? Recommended: **desktop ones only**; the web renderer is for
-   shipped games.
+   shipped games. *Chosen.*

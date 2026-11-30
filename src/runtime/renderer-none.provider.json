@@ -8,5 +8,6 @@
   "sdk": [],
   "requires": [],
   "capabilities": [],
-  "files": ["../render/renderer_null.h"]
+  "files": ["../render/renderer_null.h", "../render/null_renderer_provider.cpp", "../render/null_renderer_provider.h"],
+  "shares": ["../../include/eng/eng_renderer.h"]
 }

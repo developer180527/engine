@@ -18,6 +18,7 @@
 #include <eng/eng_nav.h>
 #include <eng/eng_anim.h>
 #include <eng/eng_module.h>
+#include <eng/eng_renderer.h>
 #include <eng/engine.h>
 
 int eng_header_check_anchor(void);
@@ -52,5 +53,19 @@ int eng_header_check_anchor(void) {
         + sizeof(EngActionState)
         + sizeof(EngRay)
         + sizeof(EngRayHit)
-        + sizeof(EngModuleDesc));
+        + sizeof(EngModuleDesc)
+        + sizeof(EngSurfaceDesc)
+        + sizeof(EngRenderView)
+        + sizeof(EngDebugLine)
+        + sizeof(EngFramePacket)
+        + sizeof(EngPresentInfo)
+        + sizeof(EngAssetBytes)
+        + sizeof(EngRendererHost)
+        + sizeof(EngRendererCreateDesc)
+        + sizeof(EngRendererProvider)
+        + sizeof(EngRendererPicking)
+        + sizeof(EngRendererFrameStats)
+        + sizeof(EngRendererStats)
+        + sizeof(EngRendererCapture)
+        + sizeof(EngRendererReload));
 }

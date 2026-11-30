@@ -1,0 +1,620 @@
+// ── The renderer conformance suite: renderer_conformance.h ───────────────
+// Sections, in order (each is a rule from include/eng/eng_renderer.h):
+//   1. the table           version, name, caps, every function present
+//   2. the manifest        the table agrees with the renderer's provider.json
+//   3. create              bad descs refused with a reason; a version mismatch named
+//   4. threads             a call off the frame thread is WRONG_THREAD
+//   5. surfaces            kinds by caps, argument checks, staleness, no reuse
+//   6. the frame           extract then present, once each; bad packets refused
+//   7. read-only           thirty frames leave the world's bytes as they were
+//   8. optional parts      by name and version only, and each well-formed
+//   9. errors              last_error's length and truncation
+//  10. assets              every acquire released by destroy
+#include "renderer_conformance.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+int g_failures = 0;
+bool g_verbose = true;
+
+#define CHECK(cond, ...)                                                   \
+    do {                                                                   \
+        const bool ok_ = (cond);                                           \
+        if (!ok_) ++g_failures;                                            \
+        if (!ok_ || g_verbose) {                                           \
+            std::printf(ok_ ? "  ok    " : "  FAIL  ");                    \
+            std::printf(__VA_ARGS__);                                      \
+            std::printf("\n");                                             \
+        }                                                                  \
+    } while (0)
+
+const EngRendererProvider* P = nullptr;
+
+std::string lastError(void* self) {
+    char buf[512];
+    P->last_error(self, buf, sizeof buf);
+    return buf;
+}
+
+// ── The host: a few assets, every acquire counted ──
+struct FakeHost {
+    EngRendererHost host{};
+    int outstanding = 0;     // acquired and not yet released
+    int acquires = 0;
+    std::vector<unsigned char> mesh = std::vector<unsigned char>(64, 0x5a);
+};
+EngResult acquireAsset(void* user, EngAsset a, EngAssetBytes* out) {
+    auto* h = static_cast<FakeHost*>(user);
+    if (!out || out->struct_size < sizeof(EngAssetBytes)) return ENG_ERROR_INVALID_ARGUMENT;
+    if (a == 2) return ENG_NOT_READY;   // still loading, every time
+    if (a != 1) return ENG_ERROR_NOT_FOUND;
+    out->kind = ENG_ASSET_KIND_MESH;
+    out->size = h->mesh.size();
+    out->bytes = h->mesh.data();
+    out->revision = 1;
+    out->profile = P->cook_profile_count ? P->cook_profiles[0] : "";
+    out->name = "conformance/triangle.mesh";
+    ++h->outstanding;
+    ++h->acquires;
+    return ENG_OK;
+}
+void releaseAsset(void* user, EngAsset a) {
+    if (a == 1) --static_cast<FakeHost*>(user)->outstanding;
+}
+
+EngRendererCreateDesc goodDesc(EngWorld* w, const EngRendererHost* h) {
+    EngRendererCreateDesc d{};
+    d.struct_size = sizeof d;
+    d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
+    d.world = w;
+    d.host = h;
+    return d;
+}
+
+EngSurfaceDesc offscreen(uint32_t w = 64, uint32_t h = 32) {
+    EngSurfaceDesc d{};
+    d.struct_size = sizeof d;
+    d.kind = ENG_SURFACE_OFFSCREEN;
+    d.width = w;
+    d.height = h;
+    return d;
+}
+
+EngRenderView viewOf(EngSurface s, EngEntity camera) {
+    EngRenderView v{};
+    v.camera = camera;
+    v.surface = s;
+    v.flags = ENG_VIEW_F_CLEAR;
+    for (int i = 0; i < 16; ++i) v.view[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+    v.view[14] = -5.0f;
+    v.projection = ENG_PROJECTION_PERSPECTIVE;
+    v.fov_y_degrees = 60;
+    v.ortho_height = 10;
+    v.near_plane = 0.1f;
+    v.far_plane = 100;
+    v.clear_color[3] = 1;
+    v.exposure = 1;
+    v.tone_mapper = ENG_TONE_MAPPER_PBR_NEUTRAL;
+    return v;
+}
+
+EngFramePacket packetOf(const EngRenderView* views, uint32_t n, uint64_t frame) {
+    EngFramePacket f{};
+    f.struct_size = sizeof f;
+    f.view_count = n;
+    f.views = views;
+    f.frame_index = frame;
+    f.time_seconds = (double)frame / 60.0;
+    f.interpolation_alpha = 0.5f;
+    return f;
+}
+
+// ── The world's bytes, through the C API ──
+struct Snapshot {
+    std::vector<std::vector<unsigned char>> bytes;
+    uint64_t entities = 0;
+    uint64_t hash = 0;
+    bool operator==(const Snapshot& o) const { return bytes == o.bytes && entities == o.entities && hash == o.hash; }
+};
+struct Content {
+    std::vector<EngEntity> entities;
+    std::vector<std::pair<EngComponent, uint32_t>> components;   // id, size
+    EngComponent transform = 0;
+    EngEntity camera = 0;
+};
+
+uint64_t countWith(EngWorld* w, EngComponent c) {
+    EngQueryTerm t{};
+    t.component = c;
+    t.access = ENG_ACCESS_WITH;
+    EngQueryDesc qd{};
+    qd.struct_size = sizeof qd;
+    qd.term_count = 1;
+    qd.terms = &t;
+    EngQuery q = 0;
+    if (engCreateQuery(w, &qd, &q) != ENG_OK) return ~0ull;
+    uint64_t n = 0;
+    EngQueryIter* it = nullptr;
+    if (engQueryBegin(w, q, &it) == ENG_OK) {
+        EngQueryBatch b{};
+        b.struct_size = sizeof b;
+        while (engQueryNext(it, &b)) n += b.count;
+        engQueryEnd(it);
+    }
+    engDestroyQuery(w, q);
+    return n;
+}
+
+Snapshot snapshot(const RendererConformance& c, const Content& k) {
+    Snapshot s;
+    for (EngEntity e : k.entities)
+        for (auto [comp, size] : k.components) {
+            std::vector<unsigned char> b(size + 1, 0);
+            if (engHasComponent(c.world, e, comp)) {
+                b[size] = 1;
+                engGetComponent(c.world, e, comp, b.data(), size);
+            }
+            s.bytes.push_back(std::move(b));
+        }
+    s.entities = countWith(c.world, k.transform);
+    if (c.hash_world) s.hash = c.hash_world(c.hash_user);
+    return s;
+}
+
+struct Marker { float value[4]; uint32_t count; uint32_t reserved; };
+
+Content addContent(EngWorld* w) {
+    Content k;
+    const char* names[] = {"core.Transform", "core.Camera", "core.MeshRenderer", "core.Light"};
+    const uint32_t sizes[] = {sizeof(EngTransform), sizeof(EngCamera), sizeof(EngMeshRenderer), sizeof(EngLight)};
+    EngComponent ids[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        ids[i] = engFindComponent(w, names[i]);
+        if (ids[i]) k.components.push_back({ids[i], sizes[i]});
+    }
+    k.transform = ids[0];
+    static const EngFieldDesc fields[] = {{"value", ENG_FIELD_VEC4, 0, 1, 0}, {"count", ENG_FIELD_U32, 16, 1, 0}};
+    EngComponentDesc cd{};
+    cd.struct_size = sizeof cd;
+    cd.name = "conformance.Marker";
+    cd.size = sizeof(Marker);
+    cd.align = alignof(Marker);
+    cd.fields = fields;
+    cd.field_count = 2;
+    EngComponent marker = 0;
+    if (engRegisterComponent(w, &cd, &marker) == ENG_OK) k.components.push_back({marker, (uint32_t)sizeof(Marker)});
+
+    auto make = [&](const char* name, float x) {
+        EngEntity e = 0;
+        engCreateEntity(w, name, &e);
+        EngTransform t{{x, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}};
+        if (ids[0]) engAddComponent(w, e, ids[0], &t);
+        k.entities.push_back(e);
+        return e;
+    };
+    k.camera = make("conformance.camera", 0);
+    if (ids[1]) engAddComponent(w, k.camera, ids[1], nullptr);
+    for (int i = 0; i < 3; ++i) {
+        EngEntity e = make("conformance.mesh", (float)i * 2);
+        if (ids[2]) engAddComponent(w, e, ids[2], nullptr);
+        Marker m{{(float)i, 2, 3, 4}, (uint32_t)i, 0};
+        if (marker) engAddComponent(w, e, marker, &m);
+    }
+    EngEntity light = make("conformance.light", -3);
+    if (ids[3]) engAddComponent(w, light, ids[3], nullptr);
+    return k;
+}
+
+bool hasCap(EngRendererCaps c) { return (P->caps & c) != 0; }
+
+// ── 1. The table ──
+void checkTable() {
+    std::printf("1. the table\n");
+    CHECK(P->struct_size >= sizeof(EngRendererProvider), "struct_size %u covers this version's %zu", P->struct_size,
+          sizeof(EngRendererProvider));
+    CHECK(P->contract_version == ENG_RENDERER_CONTRACT_VERSION, "built for contract %u (this header: %u)",
+          P->contract_version, ENG_RENDERER_CONTRACT_VERSION);
+    CHECK(P->name && *P->name, "it has a name (%s)", P->name ? P->name : "NULL");
+    const EngRendererCaps known = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_EDITOR |
+                                  ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW;
+    CHECK((P->caps & ~known) == 0, "no unknown capability bits (0x%x)", P->caps);
+    CHECK(hasCap(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS),
+          "it draws somewhere: WINDOW or HEADLESS (so offscreen surfaces work)");
+    CHECK(!hasCap(ENG_RENDERER_CAP_HDR_OUTPUT) || hasCap(ENG_RENDERER_CAP_WINDOW), "HDR output only with windows");
+    bool profiles = (P->cook_profile_count == 0) == (P->cook_profiles == nullptr);
+    for (uint32_t i = 0; profiles && i < P->cook_profile_count; ++i) profiles = P->cook_profiles[i] && *P->cook_profiles[i];
+    CHECK(profiles, "%u cook profile(s), each named", P->cook_profile_count);
+    CHECK(P->create && P->destroy && P->last_error && P->create_surface && P->resize_surface && P->destroy_surface &&
+              P->extract && P->present && P->query_interface,
+          "every function is present");
+}
+
+// ── 2. The manifest ──
+bool contains(const nlohmann::json& j, const char* key, const char* value) {
+    if (!j.contains(key) || !j[key].is_array()) return false;
+    for (auto& v : j[key])
+        if (v.is_string() && v.get<std::string>() == value) return true;
+    return false;
+}
+void checkManifest(const char* path) {
+    std::printf("2. the manifest (%s)\n", path ? path : "none given");
+    std::ifstream f(path ? path : "");
+    nlohmann::json m = nlohmann::json::parse(f, nullptr, false);
+    CHECK(!m.is_discarded() && m.is_object(), "it reads as JSON");
+    if (m.is_discarded() || !m.is_object()) return;
+    CHECK(m.value("kind", "") == "renderer" && m.value("contract", "") == "renderer",
+          "kind and contract are 'renderer' (%s, %s)", m.value("kind", "?").c_str(), m.value("contract", "?").c_str());
+    CHECK(m.value("name", "") == P->name, "the same name: table '%s', manifest '%s'", P->name, m.value("name", "?").c_str());
+    if (contains(m, "flavours", "server"))
+        CHECK(hasCap(ENG_RENDERER_CAP_HEADLESS), "built for servers, so HEADLESS");
+    if (contains(m, "needs", "display"))
+        CHECK(hasCap(ENG_RENDERER_CAP_WINDOW), "it needs a display, so it draws into windows (WINDOW)");
+    CHECK(contains(m, "capabilities", "editor") == hasCap(ENG_RENDERER_CAP_EDITOR),
+          "the editor runs on it in both or neither (manifest capability 'editor', CAP_EDITOR)");
+    std::set<std::string> want, have;
+    if (m.contains("cook_profiles"))
+        for (auto& v : m["cook_profiles"]) want.insert(v.get<std::string>());
+    for (uint32_t i = 0; i < P->cook_profile_count; ++i) have.insert(P->cook_profiles[i]);
+    CHECK(want == have, "the same cook profiles (%zu in the manifest, %zu in the table)", want.size(), have.size());
+}
+
+// ── 3. Create ──
+void* checkCreate(EngWorld* w, const EngRendererHost* host) {
+    std::printf("3. create\n");
+    char reason[256];
+    void* self = reinterpret_cast<void*>(0x1);
+    EngResult r = P->create(nullptr, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr && *reason, "a NULL desc: INVALID_ARGUMENT, no object, and why (%s)", reason);
+
+    EngRendererCreateDesc d = goodDesc(w, host);
+    d.struct_size = 0;
+    self = reinterpret_cast<void*>(0x1);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr && *reason, "struct_size 0: INVALID_ARGUMENT (%s)", reason);
+
+    d = goodDesc(w, host);
+    d.contract_version = ENG_RENDERER_CONTRACT_VERSION + 1;
+    r = P->create(&d, &self, reason, sizeof reason);
+    char theirs[16], ours[16];
+    std::snprintf(theirs, sizeof theirs, "%u", ENG_RENDERER_CONTRACT_VERSION + 1);
+    std::snprintf(ours, sizeof ours, "%u", ENG_RENDERER_CONTRACT_VERSION);
+    CHECK(r == ENG_ERROR_ABI_MISMATCH && self == nullptr && std::strstr(reason, theirs) && std::strstr(reason, ours),
+          "another contract version: ABI_MISMATCH, naming both (%s)", reason);
+
+    d = goodDesc(nullptr, host);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "no world: INVALID_ARGUMENT (%s)", reason);
+    d = goodDesc(w, nullptr);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "no host: INVALID_ARGUMENT (%s)", reason);
+
+    char tiny[8];
+    std::memset(tiny, 'x', sizeof tiny);
+    d = goodDesc(w, host);
+    d.contract_version = 0;
+    P->create(&d, &self, tiny, sizeof tiny);
+    CHECK(tiny[sizeof tiny - 1] == '\0' && std::strlen(tiny) == sizeof tiny - 1, "a reason is cut to its capacity, terminated");
+    CHECK(P->create(&d, &self, nullptr, 0) != ENG_OK && self == nullptr, "a reason buffer may be NULL");
+
+    d = goodDesc(w, host);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_OK && self != nullptr, "a good desc: OK (%s)", r == ENG_OK ? "made" : reason);
+    if (self) CHECK(lastError(self).empty(), "and no error yet");
+    return r == ENG_OK ? self : nullptr;
+}
+
+// ── 4. Threads ──
+void checkThreads(void* self) {
+    std::printf("4. threads\n");
+    EngResult a = ENG_OK, b = ENG_OK, c = ENG_OK;
+    std::thread t([&] {
+        EngSurfaceDesc d = offscreen();
+        EngSurface s = 0;
+        a = P->create_surface(self, &d, &s);
+        EngFramePacket f = packetOf(nullptr, 0, 1);
+        b = P->extract(self, &f);
+        c = P->present(self, nullptr);
+    });
+    t.join();
+    CHECK(a == ENG_ERROR_WRONG_THREAD && b == ENG_ERROR_WRONG_THREAD && c == ENG_ERROR_WRONG_THREAD,
+          "create_surface, extract and present off the frame thread: WRONG_THREAD (%d %d %d)", a, b, c);
+    CHECK(!lastError(self).empty(), "and why (%s)", lastError(self).c_str());
+    EngFramePacket f = packetOf(nullptr, 0, 1);
+    CHECK(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+          "the refused extract did not count: the frame thread extracts and presents");
+}
+
+// ── 5. Surfaces ──
+EngSurface checkSurfaces(const RendererConformance& c, void* self) {
+    std::printf("5. surfaces\n");
+    EngSurface s = 0;
+    EngSurfaceDesc d = offscreen();
+    CHECK(P->create_surface(self, &d, &s) == ENG_OK && s != 0, "an offscreen surface (%u)", s);
+    EngSurface s2 = 0;
+    CHECK(P->create_surface(self, &d, &s2) == ENG_OK && s2 != 0 && s2 != s, "a second one, its own (%u)", s2);
+
+    auto refused = [&](EngSurfaceDesc bad, EngResult want, const char* what) {
+        EngSurface out = 77;
+        const EngResult r = P->create_surface(self, &bad, &out);
+        CHECK(r == want && out == 0 && !lastError(self).empty(), "%s: %d, no surface, and why (%s)", what, r, lastError(self).c_str());
+    };
+    EngSurfaceDesc bad = offscreen(0, 32);
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "width 0");
+    bad = offscreen();
+    bad.struct_size = 4;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "struct_size too small");
+    bad = offscreen();
+    bad.flags = 1u << 31;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "an unknown flag");
+    bad = offscreen();
+    bad.reserved = 1;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "reserved not zero");
+    bad = offscreen();
+    bad.native_window = &bad;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a native window on an offscreen surface");
+    bad = offscreen();
+    bad.kind = 9;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "kind 9");
+
+    EngSurfaceDesc ed = offscreen();
+    ed.kind = ENG_SURFACE_EDITOR_VIEWPORT;
+    if (!hasCap(ENG_RENDERER_CAP_EDITOR)) refused(ed, ENG_ERROR_UNSUPPORTED, "an editor viewport, without CAP_EDITOR");
+    else {
+        EngSurface v = 0;
+        CHECK(P->create_surface(self, &ed, &v) == ENG_OK && v, "an editor viewport, with CAP_EDITOR");
+        P->destroy_surface(self, v);
+    }
+    EngSurfaceDesc wd = offscreen();
+    wd.kind = ENG_SURFACE_WINDOW;
+    if (!hasCap(ENG_RENDERER_CAP_WINDOW)) {
+        wd.native_window = &wd;
+        refused(wd, ENG_ERROR_UNSUPPORTED, "a window, without CAP_WINDOW");
+    } else {
+        refused(wd, ENG_ERROR_INVALID_ARGUMENT, "a window surface with no native window");
+        if (c.native_window) {
+            wd.native_window = c.native_window;
+            wd.native_display = c.native_display;
+            EngSurface v = 0;
+            CHECK(P->create_surface(self, &wd, &v) == ENG_OK && v, "a window surface on the given window");
+            P->destroy_surface(self, v);
+        } else if (g_verbose) {
+            std::printf("  skip  a real window surface: no window given\n");
+        }
+    }
+
+    CHECK(P->resize_surface(self, s2, 128, 128) == ENG_OK, "resized");
+    CHECK(P->resize_surface(self, s2, 0, 128) == ENG_ERROR_INVALID_ARGUMENT, "resized to 0: INVALID_ARGUMENT");
+    P->destroy_surface(self, s2);
+    CHECK(P->resize_surface(self, s2, 64, 64) == ENG_ERROR_STALE_HANDLE, "destroyed, then resized: STALE_HANDLE");
+    P->destroy_surface(self, s2);   // twice: nothing happens
+    CHECK(P->resize_surface(self, 0, 64, 64) != ENG_OK, "surface 0 is never one");
+
+    std::set<EngSurface> seen = {s, s2};
+    bool reused = false;
+    for (int i = 0; i < 64; ++i) {
+        EngSurface n = 0;
+        P->create_surface(self, &d, &n);
+        reused = reused || !seen.insert(n).second;
+        P->destroy_surface(self, n);
+    }
+    CHECK(!reused, "64 made and destroyed: no value used twice");
+    return s;
+}
+
+// ── 6. The frame ──
+void checkFrame(void* self, EngSurface s, EngEntity camera) {
+    std::printf("6. the frame\n");
+    CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "present with nothing extracted: REFUSED (%s)", lastError(self).c_str());
+    EngRenderView v = viewOf(s, camera);
+    EngFramePacket f = packetOf(&v, 1, 2);
+    CHECK(P->extract(self, &f) == ENG_OK, "extract");
+    CHECK(P->extract(self, &f) == ENG_ERROR_REFUSED, "extract again before present: REFUSED");
+    EngPresentInfo info{};
+    info.struct_size = sizeof info;
+    info.presented = 7;
+    CHECK(P->present(self, &info) == ENG_OK, "present");
+    CHECK(info.presented == ENG_FALSE, "an offscreen-only frame never reached a window: presented is false");
+    CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "present again: REFUSED");
+
+    auto refused = [&](EngFramePacket bad, const char* what) {
+        const EngResult r = P->extract(self, &bad);
+        CHECK(r == ENG_ERROR_INVALID_ARGUMENT || r == ENG_ERROR_STALE_HANDLE, "%s: refused (%d, %s)", what, r,
+              lastError(self).c_str());
+    };
+    CHECK(P->extract(self, nullptr) == ENG_ERROR_INVALID_ARGUMENT, "a NULL packet: INVALID_ARGUMENT");
+    EngFramePacket bad = f;
+    bad.struct_size = 8;
+    refused(bad, "struct_size too small");
+    bad = f;
+    bad.reserved = 1;
+    refused(bad, "the packet's reserved word");
+    bad = f;
+    bad.views = nullptr;
+    refused(bad, "one view, and views NULL");
+    bad = f;
+    bad.debug_line_count = 2;
+    refused(bad, "two debug lines, and the array NULL");
+    EngRenderView bv = v;
+    bad = packetOf(&bv, 1, 3);
+    bv.flags = 1u << 20;
+    refused(bad, "a view's unknown flag");
+    bv = v;
+    bv.reserved[2] = 1;
+    refused(bad, "a view's reserved word");
+    bv = v;
+    bv.projection = 7;
+    refused(bad, "projection 7");
+    bv = v;
+    bv.tone_mapper = 9;
+    refused(bad, "tone mapper 9");
+    bv = v;
+    bv.viewport[0] = 60;
+    bv.viewport[1] = 0;
+    bv.viewport[2] = 10;
+    bv.viewport[3] = 10;
+    refused(bad, "a viewport past the surface's edge");
+    bv = v;
+    bv.surface = 0;
+    refused(bad, "surface 0");
+    EngDebugLine line{{0, 0, 0}, {1, 1, 1}, {1, 0, 0}, 1};
+    bad = f;
+    bad.debug_lines = &line;
+    bad.debug_line_count = 1;
+    refused(bad, "a debug line's reserved word");
+    CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "a refused extract does not count: present is still REFUSED");
+
+    EngPresentInfo small{};
+    small.struct_size = 4;
+    CHECK(P->extract(self, &f) == ENG_OK && P->present(self, &small) == ENG_ERROR_INVALID_ARGUMENT,
+          "present into a too-small info: INVALID_ARGUMENT");
+    CHECK(P->present(self, nullptr) == ENG_OK, "and that frame still presents");
+
+    EngFramePacket empty = packetOf(nullptr, 0, 4);
+    CHECK(P->extract(self, &empty) == ENG_OK && P->present(self, nullptr) == ENG_OK, "a frame with no views");
+
+    EngSurfaceDesc d = offscreen();
+    EngSurface gone = 0;
+    P->create_surface(self, &d, &gone);
+    P->destroy_surface(self, gone);
+    EngRenderView gv = viewOf(gone, camera);
+    EngFramePacket gf = packetOf(&gv, 1, 5);
+    CHECK(P->extract(self, &gf) == ENG_ERROR_STALE_HANDLE, "a view into a destroyed surface: STALE_HANDLE (%s)",
+          lastError(self).c_str());
+    EngRenderView two[2] = {viewOf(s, camera), viewOf(s, camera)};
+    two[1].viewport[2] = 32;
+    two[1].viewport[3] = 16;
+    EngFramePacket tf = packetOf(two, 2, 6);
+    CHECK(P->extract(self, &tf) == ENG_OK && P->present(self, nullptr) == ENG_OK, "two views into one surface, one a corner");
+}
+
+// ── 7. Read-only, with 10's assets in the packets ──
+void checkReadOnly(const RendererConformance& c, void* self, EngSurface s, const Content& k) {
+    std::printf("7. read-only\n");
+    const Snapshot before = snapshot(c, k);
+    CHECK(!before.bytes.empty() && before.entities >= k.entities.size(), "the suite's content is there (%zu values, %llu entities)",
+          before.bytes.size(), (unsigned long long)before.entities);
+    const EngAsset reloaded[] = {1, 2, 99};
+    EngDebugLine line{{0, 0, 0}, {1, 2, 3}, {0, 1, 0}, 0};
+    bool ok = true;
+    for (uint64_t i = 0; i < 30; ++i) {
+        EngRenderView v = viewOf(s, k.camera);
+        EngFramePacket f = packetOf(&v, 1, 100 + i);
+        f.debug_lines = &line;
+        f.debug_line_count = 1;
+        if (i % 10 == 0) {
+            f.reloaded_assets = reloaded;
+            f.reloaded_asset_count = 3;
+        }
+        ok = ok && P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK;
+    }
+    CHECK(ok, "thirty frames, with debug lines and reloaded assets (one loaded, one loading, one unknown)");
+    const Snapshot after = snapshot(c, k);
+    CHECK(after.bytes == before.bytes, "every component the suite placed holds the same bytes");
+    CHECK(after.entities == before.entities, "the same entities (%llu)", (unsigned long long)after.entities);
+    if (c.hash_world)
+        CHECK(after.hash == before.hash, "the same simulation hash (%016llx)", (unsigned long long)after.hash);
+}
+
+// ── 8. Optional parts ──
+void checkOptional(void* self, EngSurface s) {
+    std::printf("8. optional parts\n");
+    CHECK(P->query_interface(self, "no.such.part", 1) == nullptr, "an unknown name: NULL");
+    CHECK(P->query_interface(self, nullptr, 1) == nullptr, "a NULL name: NULL");
+    const char* names[] = {ENG_RENDERER_PICKING, ENG_RENDERER_STATS, ENG_RENDERER_CAPTURE, ENG_RENDERER_RELOAD};
+    for (const char* n : names) {
+        CHECK(P->query_interface(self, n, 0) == nullptr && P->query_interface(self, n, 999) == nullptr,
+              "'%s' at versions 0 and 999: NULL", n);
+        const void* part = P->query_interface(self, n, 1);
+        if (!part) {
+            if (g_verbose) std::printf("  --    '%s' 1: not offered\n", n);
+            continue;
+        }
+        const uint32_t* head = static_cast<const uint32_t*>(part);
+        CHECK(head[1] == 1, "'%s' 1: says version 1", n);
+        if (std::strcmp(n, ENG_RENDERER_STATS) == 0) {
+            auto* st = static_cast<const EngRendererStats*>(part);
+            EngRendererFrameStats fs{};
+            fs.struct_size = sizeof fs;
+            CHECK(st->struct_size >= sizeof *st && st->get, "'stats' is well-formed");
+            CHECK(st->get(self, nullptr) == ENG_ERROR_INVALID_ARGUMENT && st->get(self, &fs) == ENG_OK,
+                  "stats: NULL refused; read (%u draws)", fs.draws);
+        } else if (std::strcmp(n, ENG_RENDERER_PICKING) == 0) {
+            auto* pk = static_cast<const EngRendererPicking*>(part);
+            EngEntity e = 1;
+            CHECK(pk->struct_size >= sizeof *pk && pk->pick, "'picking' is well-formed");
+            const EngResult r = pk->pick(self, s, 0, 0, &e);
+            CHECK(r == ENG_OK || r == ENG_NOT_READY, "picking a pixel: OK or NOT_READY (%d)", r);
+        } else if (std::strcmp(n, ENG_RENDERER_CAPTURE) == 0) {
+            auto* cp = static_cast<const EngRendererCapture*>(part);
+            uint64_t size = 0;
+            CHECK(cp->struct_size >= sizeof *cp && cp->read_pixels, "'capture' is well-formed");
+            const EngResult r = cp->read_pixels(self, s, nullptr, &size);
+            CHECK(r == ENG_ERROR_BUFFER_TOO_SMALL && size == 64u * 32u * 4u, "capture with no room: BUFFER_TOO_SMALL and the size (%llu)",
+                  (unsigned long long)size);
+        } else {
+            auto* rl = static_cast<const EngRendererReload*>(part);
+            CHECK(rl->struct_size >= sizeof *rl && rl->reload_shaders, "'reload' is well-formed");
+        }
+    }
+}
+
+// ── 9. Errors ──
+void checkErrors(void* self) {
+    std::printf("9. errors\n");
+    P->present(self, nullptr);   // REFUSED: leaves a reason
+    const uint32_t n = P->last_error(self, nullptr, 0);
+    char four[4] = {'x', 'x', 'x', 'x'};
+    const uint32_t m = P->last_error(self, four, sizeof four);
+    CHECK(n > 3 && m == n && four[3] == '\0' && std::strlen(four) == 3,
+          "last_error: the whole length (%u) whatever the capacity, cut and terminated", n);
+}
+
+}  // namespace
+
+int runRendererConformance(const RendererConformance& c) {
+    g_failures = 0;
+    g_verbose = c.verbose;
+    P = c.provider;
+    if (!P || !c.world) {
+        std::printf("  FAIL  no renderer, or no world\n");
+        return 1;
+    }
+    std::printf("renderer conformance: '%s'\n", P->name ? P->name : "?");
+    checkTable();
+    if (g_failures) return g_failures;   // the rest would call through a broken table
+    checkManifest(c.manifest_path);
+
+    FakeHost fake;
+    fake.host.struct_size = sizeof fake.host;
+    fake.host.user = &fake;
+    fake.host.acquire_asset = acquireAsset;
+    fake.host.release_asset = releaseAsset;
+    const Content content = addContent(c.world);
+
+    void* self = checkCreate(c.world, &fake.host);
+    if (!self) return g_failures;
+    checkThreads(self);
+    const EngSurface s = checkSurfaces(c, self);
+    checkFrame(self, s, content.camera);
+    checkReadOnly(c, self, s, content);
+    checkOptional(self, s);
+    checkErrors(self);
+
+    std::printf("10. assets\n");
+    P->destroy(self);   // with a surface still alive: it frees it
+    CHECK(fake.outstanding == 0, "every acquire was released by destroy (%d acquired, %d outstanding)", fake.acquires,
+          fake.outstanding);
+    std::printf(g_failures ? "renderer conformance: %d FAILED\n" : "renderer conformance: passed\n", g_failures);
+    return g_failures;
+}
