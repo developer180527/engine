@@ -1,0 +1,230 @@
+// ── eng_play — the calls a kit makes beyond the world (WO-096 part 2) ────────
+// include/eng/eng_input.h, eng_physics.h, eng_debug.h and engLog
+// (eng_engine.h) are the contract; this is their implementation.
+//
+// Each goes through what the old table (include/engine/engine_api.h) goes
+// through, the runtime's ScriptHost and InputManager, so a kit ported from it
+// behaves the same: a character's move is a contribution submitted to the
+// step's command window, input is the live device, a ray asks the physics
+// service. What differs is the handle: the world, which is all a kit in a
+// project has (eng_module.h).
+#include <eng/engine.h>
+
+#include "capi/eng_internal.h"
+#include "components/character_controller.h"
+#include "core/debug_draw.h"
+#include "core/logger.h"
+#include "runtime/input/input_manager.h"
+#include "runtime/runtime.h"
+#include "runtime/runtime_context.h"
+#include "runtime/scripting/script_host.h"
+
+#include <flecs.h>
+
+#include <cmath>
+#include <cstring>
+#include <exception>
+#include <new>
+#include <string>
+
+namespace {
+
+EngResult fail(EngResult code, std::string msg) {
+    engInternalSetError(std::move(msg));
+    return code;
+}
+template <class R, class F>
+R guard(R onError, F&& f) noexcept {
+    try {
+        return f();
+    } catch (const std::bad_alloc&) {
+        engInternalSetError("out of memory inside the engine");
+    } catch (const std::exception& e) {
+        engInternalSetError(std::string("internal error: ") + e.what());
+    } catch (...) {
+        engInternalSetError("internal error: an exception reached the C boundary");
+    }
+    return onError;
+}
+
+EngResult checkWorld(EngWorld* w) {
+    if (!w || !engInternalWorldFlecs(w)) return fail(ENG_ERROR_INVALID_ARGUMENT, "world is NULL");
+    return ENG_OK;
+}
+
+// The runtime's script surface, when it is bound to THIS world: the
+// simulation that is running. Null between Plays, and in a host with none.
+ScriptHost* hostOf(EngWorld* w) {
+    EngineRuntime* rt = engInternalWorldRuntime(w);
+    if (!rt) return nullptr;
+    ScriptHost* h = rt->ctx().scriptHost;
+    return h && h->world() == engInternalWorldFlecs(w) ? h : nullptr;
+}
+input::InputManager* inputOf(EngWorld* w) {
+    EngineRuntime* rt = engInternalWorldRuntime(w);
+    return rt ? &rt->inputManager() : nullptr;
+}
+dbg::DebugDraw* drawOf(EngWorld* w) {
+    ScriptHost* h = hostOf(w);
+    return h ? h->debugDraw() : nullptr;
+}
+dbg::Color color(EngVec3 c) { return dbg::packRGBA(c.x, c.y, c.z); }
+bool finite(EngVec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+// A character to steer: alive, with a CharacterController, in a running
+// simulation.
+EngResult character(EngWorld* w, EngEntity e, ScriptHost** out) {
+    if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+    flecs::entity en(*engInternalWorldFlecs(w), e);
+    if (!en.has<CharacterController>())
+        return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(e) + " has no core.CharacterController");
+    *out = hostOf(w);
+    if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+    return ENG_OK;
+}
+
+}  // namespace
+
+// ── Input ────────────────────────────────────────────────────────────────────
+EngResult engGetActionState(EngWorld* w, const char* action, EngActionState* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!action || !*action) return fail(ENG_ERROR_INVALID_ARGUMENT, "action is NULL or empty");
+        if (!out || out->struct_size < sizeof(uint32_t))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL or has no struct_size (start it with ENG_INIT)");
+        EngActionState s{};
+        s.struct_size = sizeof s;
+        if (input::InputManager* in = inputOf(w)) {
+            s.held = in->actionDown(action) ? ENG_TRUE : ENG_FALSE;
+            s.pressed = in->actionPressed(action) ? ENG_TRUE : ENG_FALSE;
+            s.released = in->actionReleased(action) ? ENG_TRUE : ENG_FALSE;
+            in->axis2(action, &s.x, &s.y);
+        }
+        // Up to the caller's size: a newer header's fields stay theirs.
+        const uint32_t n = out->struct_size < sizeof s ? out->struct_size : (uint32_t)sizeof s;
+        const uint32_t theirs = out->struct_size;
+        std::memcpy(out, &s, n);
+        out->struct_size = theirs;
+        return ENG_OK;
+    });
+}
+
+EngResult engReadLookDelta(EngWorld* w, float* dx, float* dy) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!dx || !dy) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_dx or out_dy is NULL");
+        *dx = *dy = 0.0f;
+        if (input::InputManager* in = inputOf(w)) in->consumeLook(dx, dy);
+        return ENG_OK;
+    });
+}
+
+EngResult engSetCursorCaptured(EngWorld* w, EngBool captured) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (ScriptHost* h = hostOf(w)) h->setCursorCaptured(captured != ENG_FALSE);
+        return ENG_OK;
+    });
+}
+
+EngBool engIsCursorCaptured(EngWorld* w) {
+    return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
+        ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
+        return h && h->cursorCaptured() ? ENG_TRUE : ENG_FALSE;
+    });
+}
+
+// ── Physics ──────────────────────────────────────────────────────────────────
+EngResult engRaycast(EngWorld* w, const EngRay* rays, uint32_t count, EngRayHit* hits) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (count && (!rays || !hits)) return fail(ENG_ERROR_INVALID_ARGUMENT, "count is not zero but rays or hits is NULL");
+        ScriptHost* h = hostOf(w);
+        for (uint32_t i = 0; i < count; ++i) {
+            const EngRay& ray = rays[i];
+            EngRayHit& out = hits[i];
+            std::memset(&out, 0, sizeof out);
+            if (!h || !finite(ray.origin) || !finite(ray.direction) || !(ray.max_distance > 0.0f)) continue;
+            const float len = std::sqrt(ray.direction.x * ray.direction.x + ray.direction.y * ray.direction.y +
+                                        ray.direction.z * ray.direction.z);
+            if (!(len > 0.0f)) continue;
+            const RaycastHit r = h->raycast(ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x / len,
+                                            ray.direction.y / len, ray.direction.z / len, ray.max_distance);
+            if (!r.hit) continue;
+            out.hit = ENG_TRUE;
+            out.entity = (EngEntity)r.entity;
+            out.point = {r.point[0], r.point[1], r.point[2]};
+            out.normal = {r.normal[0], r.normal[1], r.normal[2]};
+            out.distance = r.distance;
+        }
+        return ENG_OK;
+    });
+}
+
+EngResult engMoveCharacter(EngWorld* w, EngEntity e, float vx, float vz) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!std::isfinite(vx) || !std::isfinite(vz)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the velocity is not finite");
+        ScriptHost* h = nullptr;
+        if (EngResult r = character(w, e, &h); r != ENG_OK) return r;
+        h->charMove(flecs::entity(*engInternalWorldFlecs(w), e), vx, vz);
+        return ENG_OK;
+    });
+}
+
+EngResult engJumpCharacter(EngWorld* w, EngEntity e, float speed) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!std::isfinite(speed)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the speed is not finite");
+        ScriptHost* h = nullptr;
+        if (EngResult r = character(w, e, &h); r != ENG_OK) return r;
+        h->charJump(flecs::entity(*engInternalWorldFlecs(w), e), speed);
+        return ENG_OK;
+    });
+}
+
+// ── Debug draw ───────────────────────────────────────────────────────────────
+EngResult engDrawLine(EngWorld* w, EngVec3 from, EngVec3 to, EngVec3 c) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (dbg::DebugDraw* d = drawOf(w)) d->line({from.x, from.y, from.z}, {to.x, to.y, to.z}, color(c));
+        return ENG_OK;
+    });
+}
+
+EngResult engDrawSphere(EngWorld* w, EngVec3 center, float radius, EngVec3 c) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!(radius >= 0.0f)) return fail(ENG_ERROR_INVALID_ARGUMENT, "radius is negative or not a number");
+        if (dbg::DebugDraw* d = drawOf(w)) d->sphere({center.x, center.y, center.z}, radius, color(c));
+        return ENG_OK;
+    });
+}
+
+EngResult engDrawBox(EngWorld* w, EngVec3 center, EngVec3 half, EngVec3 c) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (dbg::DebugDraw* d = drawOf(w)) d->box({center.x, center.y, center.z}, {half.x, half.y, half.z}, color(c));
+        return ENG_OK;
+    });
+}
+
+// ── The log ──────────────────────────────────────────────────────────────────
+void engLog(EngLogLevel level, const char* category, const char* message) {
+    guard<int>(0, [&] {
+        if (!message) return 0;
+        elog::Level l;
+        switch (level) {
+        case ENG_LOG_TRACE: l = elog::Level::Trace; break;
+        case ENG_LOG_DEBUG: l = elog::Level::Debug; break;
+        case ENG_LOG_INFO: l = elog::Level::Info; break;
+        case ENG_LOG_SUCCESS: l = elog::Level::Success; break;
+        case ENG_LOG_WARN: l = elog::Level::Warning; break;
+        default: l = elog::Level::Error; break;
+        }
+#if !defined(ENGINE_LOG_TRACE)
+        if (l == elog::Level::Trace) return 0;
+#endif
+        elog::Category* c = elog::categoryCopied(category);   // a kit's string need not outlive the call
+        if (elog::enabled(c, l)) elog::write(c, l, "%s", message);
+        return 0;
+    });
+}

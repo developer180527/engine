@@ -239,6 +239,10 @@ engine_test(component_abi_test)
 # padding; eng_exports checks the shared library exports eng* and nothing else.
 engine_test(eng_step_test LIB engine_capi)
 target_include_directories(eng_step_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# WO-096 part 2: what a kit calls beyond the world (input, rays, characters,
+# debug draw, the log), from a C system, on a program engine.
+engine_test(eng_play_test LIB engine_capi)
+target_include_directories(eng_play_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
 set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX

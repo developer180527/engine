@@ -11,6 +11,9 @@
 #include <eng/eng_engine.h>
 #include <eng/eng_window.h>
 #include <eng/eng_world.h>
+#include <eng/eng_input.h>
+#include <eng/eng_physics.h>
+#include <eng/eng_debug.h>
 #include <eng/eng_module.h>
 #include <eng/engine.h>
 
@@ -42,5 +45,8 @@ int eng_header_check_anchor(void) {
         + sizeof(EngSystemContext)
         + sizeof(EngSystemDesc)
         + sizeof(EngChange)
+        + sizeof(EngActionState)
+        + sizeof(EngRay)
+        + sizeof(EngRayHit)
         + sizeof(EngModuleDesc));
 }

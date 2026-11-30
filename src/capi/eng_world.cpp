@@ -760,6 +760,10 @@ void engInternalDestroyWorld(EngWorld* w) {
     destroyIfUnheld(w);
 }
 
+EngineRuntime* engInternalWorldRuntime(EngWorld* w) { return w ? w->rt : nullptr; }
+flecs::world* engInternalWorldFlecs(EngWorld* w) { return w ? w->w : nullptr; }
+EngResult engInternalCheckEntity(EngWorld* w, EngEntity e) { return checkEntity(w, e); }
+
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& fw) {
     auto it = worlds().find(fw.c_ptr());
     EngWorld* w = it != worlds().end() ? it->second : makeWorld(rt, fw);

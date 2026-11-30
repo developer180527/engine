@@ -34,6 +34,12 @@ enum {
 };
 typedef void (*EngLogFn)(void* user, EngLogLevel level,
                          const char* category, const char* message);
+/* A line in the engine's log, under category ("AI", "FPSKit"): filtered,
+ * shown and written like the engine's own. Callable from anywhere, any
+ * thread, with no engine or world. A NULL or empty category is "?"; a NULL
+ * message logs nothing. ENG_LOG_TRACE is dropped unless the engine was built
+ * with trace logging. */
+ENG_API void engLog(EngLogLevel level, const char* category, const char* message);
 
 typedef struct EngEngineDesc {
     uint32_t struct_size;

@@ -22,6 +22,12 @@ void engInternalDestroyWorld(EngWorld* world);
 void engInternalSetError(std::string message);
 // The flecs id behind a component handle, for tests and benches; 0 if none.
 uint64_t engInternalComponentId(EngWorld* world, EngComponent component);
+// For the calls beyond the world (eng_input.h, eng_physics.h, eng_debug.h;
+// eng_play.cpp): the runtime and flecs world under a world handle, and its
+// entity check (setting the error as every eng* call does).
+EngineRuntime* engInternalWorldRuntime(EngWorld* world);
+flecs::world* engInternalWorldFlecs(EngWorld* world);
+EngResult engInternalCheckEntity(EngWorld* world, EngEntity entity);
 
 // ── Modules (eng_module.h, WO-073 part 3) ────────────────────────────────────
 // Reads and checks a module's description; at names it in the message.

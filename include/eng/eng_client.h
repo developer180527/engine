@@ -31,6 +31,10 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
 #ifdef ENG_CLIENT_IMPLEMENTATION
 typedef const char* (*EngClientFn_engGetLastErrorMessage)(void);
 typedef uint32_t (*EngClientFn_engGetApiVersion)(void);
+typedef EngResult (*EngClientFn_engDrawLine)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color);
+typedef EngResult (*EngClientFn_engDrawSphere)(EngWorld* world, EngVec3 center, float radius, EngVec3 color);
+typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color);
+typedef void (*EngClientFn_engLog)(EngLogLevel level, const char* category, const char* message);
 typedef EngResult (*EngClientFn_engCreateEngine)(const EngEngineDesc* desc, EngEngine** out);
 typedef void (*EngClientFn_engDestroyEngine)(EngEngine* engine);
 typedef EngBool (*EngClientFn_engIsRunning)(const EngEngine* engine);
@@ -40,7 +44,14 @@ typedef EngResult (*EngClientFn_engWaitEvents)(EngEngine* engine, double timeout
 typedef EngResult (*EngClientFn_engStep)(EngEngine* engine, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engStepWithDelta)(EngEngine* engine, double delta_seconds, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engRun)(EngEngine* engine, EngFrameFn frame_fn, void* user);
+typedef EngResult (*EngClientFn_engGetActionState)(EngWorld* world, const char* action, EngActionState* out);
+typedef EngResult (*EngClientFn_engReadLookDelta)(EngWorld* world, float* out_dx, float* out_dy);
+typedef EngResult (*EngClientFn_engSetCursorCaptured)(EngWorld* world, EngBool captured);
+typedef EngBool (*EngClientFn_engIsCursorCaptured)(EngWorld* world);
 typedef EngProc (*EngClientFn_engGetProc)(const char* function_name);
+typedef EngResult (*EngClientFn_engRaycast)(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits);
+typedef EngResult (*EngClientFn_engMoveCharacter)(EngWorld* world, EngEntity character, float vx, float vz);
+typedef EngResult (*EngClientFn_engJumpCharacter)(EngWorld* world, EngEntity character, float speed);
 typedef void (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
 typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out);
@@ -96,6 +107,10 @@ typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream
 static struct {
     EngClientFn_engGetLastErrorMessage engGetLastErrorMessage;
     EngClientFn_engGetApiVersion engGetApiVersion;
+    EngClientFn_engDrawLine engDrawLine;
+    EngClientFn_engDrawSphere engDrawSphere;
+    EngClientFn_engDrawBox engDrawBox;
+    EngClientFn_engLog engLog;
     EngClientFn_engCreateEngine engCreateEngine;
     EngClientFn_engDestroyEngine engDestroyEngine;
     EngClientFn_engIsRunning engIsRunning;
@@ -105,7 +120,14 @@ static struct {
     EngClientFn_engStep engStep;
     EngClientFn_engStepWithDelta engStepWithDelta;
     EngClientFn_engRun engRun;
+    EngClientFn_engGetActionState engGetActionState;
+    EngClientFn_engReadLookDelta engReadLookDelta;
+    EngClientFn_engSetCursorCaptured engSetCursorCaptured;
+    EngClientFn_engIsCursorCaptured engIsCursorCaptured;
     EngClientFn_engGetProc engGetProc;
+    EngClientFn_engRaycast engRaycast;
+    EngClientFn_engMoveCharacter engMoveCharacter;
+    EngClientFn_engJumpCharacter engJumpCharacter;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
     EngClientFn_engGetMonitors engGetMonitors;
     EngClientFn_engGetMonitorInfo engGetMonitorInfo;
@@ -161,6 +183,10 @@ static struct {
 
 ENG_API const char* engGetLastErrorMessage(void) { return eng_client_procs.engGetLastErrorMessage(); }
 ENG_API uint32_t engGetApiVersion(void) { return eng_client_procs.engGetApiVersion(); }
+ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { return eng_client_procs.engDrawLine(world, from, to, color); }
+ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { return eng_client_procs.engDrawSphere(world, center, radius, color); }
+ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { return eng_client_procs.engDrawBox(world, center, half_extents, color); }
+ENG_API void engLog(EngLogLevel level, const char* category, const char* message) { eng_client_procs.engLog(level, category, message); }
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out) { return eng_client_procs.engCreateEngine(desc, out); }
 ENG_API void engDestroyEngine(EngEngine* engine) { eng_client_procs.engDestroyEngine(engine); }
 ENG_API EngBool engIsRunning(const EngEngine* engine) { return eng_client_procs.engIsRunning(engine); }
@@ -170,7 +196,14 @@ ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds) { ret
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { return eng_client_procs.engStep(engine, out); }
 ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { return eng_client_procs.engRun(engine, frame_fn, user); }
+ENG_API EngResult engGetActionState(EngWorld* world, const char* action, EngActionState* out) { return eng_client_procs.engGetActionState(world, action, out); }
+ENG_API EngResult engReadLookDelta(EngWorld* world, float* out_dx, float* out_dy) { return eng_client_procs.engReadLookDelta(world, out_dx, out_dy); }
+ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { return eng_client_procs.engSetCursorCaptured(world, captured); }
+ENG_API EngBool engIsCursorCaptured(EngWorld* world) { return eng_client_procs.engIsCursorCaptured(world); }
 ENG_API EngProc engGetProc(const char* function_name) { return eng_client_procs.engGetProc(function_name); }
+ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits) { return eng_client_procs.engRaycast(world, rays, count, hits); }
+ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
+ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { return eng_client_procs.engJumpCharacter(world, character, speed); }
 ENG_API void engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { eng_client_procs.engGetWindowCapabilities(engine, out); }
 ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { return eng_client_procs.engGetMonitors(engine, out, count); }
 ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
@@ -233,6 +266,10 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     }
     ENG_CLIENT_LOAD(engGetLastErrorMessage)
     ENG_CLIENT_LOAD(engGetApiVersion)
+    ENG_CLIENT_LOAD(engDrawLine)
+    ENG_CLIENT_LOAD(engDrawSphere)
+    ENG_CLIENT_LOAD(engDrawBox)
+    ENG_CLIENT_LOAD(engLog)
     ENG_CLIENT_LOAD(engCreateEngine)
     ENG_CLIENT_LOAD(engDestroyEngine)
     ENG_CLIENT_LOAD(engIsRunning)
@@ -242,7 +279,14 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engStep)
     ENG_CLIENT_LOAD(engStepWithDelta)
     ENG_CLIENT_LOAD(engRun)
+    ENG_CLIENT_LOAD(engGetActionState)
+    ENG_CLIENT_LOAD(engReadLookDelta)
+    ENG_CLIENT_LOAD(engSetCursorCaptured)
+    ENG_CLIENT_LOAD(engIsCursorCaptured)
     ENG_CLIENT_LOAD(engGetProc)
+    ENG_CLIENT_LOAD(engRaycast)
+    ENG_CLIENT_LOAD(engMoveCharacter)
+    ENG_CLIENT_LOAD(engJumpCharacter)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)
     ENG_CLIENT_LOAD(engGetMonitors)
     ENG_CLIENT_LOAD(engGetMonitorInfo)

@@ -451,6 +451,25 @@ first C kit (§10d).
    FPS and AI kits call through the old table, need calls that take the
    world. That is WO-096 part 2.
 
+## 10g. What the calls beyond the world taught (WO-096 part 2, 2026-11-30)
+
+1. **They take the world.** A kit in a project has only its `EngWorld*`, so
+   `eng_input.h`, `eng_physics.h` and `eng_debug.h` take it, against the
+   draft's `EngEngine*`. `engLog` takes nothing: logging is the process's.
+2. **Under them is what the old table uses.** The runtime's `ScriptHost` and
+   `InputManager`, found through the world's runtime and used only while the
+   host is bound to that world. So a ported kit keeps its behaviour, the
+   composing of character moves included. A test showed why that matters:
+   without a stable id the host falls back to its direct path, where the last
+   caller in a step wins, and two systems walking one character went half as
+   far.
+3. **Physics is not a service yet.** §5 says gameplay features are services,
+   and physics the worked example. Module services are refused in this
+   version, so rays and character moves are world calls. When services come,
+   these calls can forward to one.
+4. **Input is the live device**, as in the old table. The intent half of
+   the draft's `eng_input.h` (replayable, per fixed step) is still to come.
+
 ## 11. Questions for the owner
 
 1. ~~**One C API for everything, with C++ as a wrapper?**~~ **Answered

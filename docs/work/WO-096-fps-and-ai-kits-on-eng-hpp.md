@@ -16,6 +16,12 @@ touches:
   - src/capi/eng_world.cpp
   - src/capi/eng_procs.inc
   - tests/eng_components_test.c
+  - include/eng/eng_input.h
+  - include/eng/eng_physics.h
+  - include/eng/eng_debug.h
+  - include/eng/eng_engine.h
+  - src/capi/eng_play.cpp
+  - tests/eng_play_test.cpp
 source: WO-094's last item, closed as "cannot yet" (2026-11-29)
 ---
 ## Why
@@ -50,9 +56,9 @@ In three parts:
 
 - [x] the engine components the two kits use are found through `engFindComponent` as bytes (`core.Camera`, `core.CharacterController`, `core.Light`, `core.MeshRenderer`), each pinned field by field like `core.Transform` now is; `core.Name` is not bytes (a `std::string`) and is `engGetEntityName` / `engSetEntityName` instead
 - [x] a kit's component can be runtime-only (`ENG_COMPONENT_TRANSIENT`), as `SerdeTransient` is for C++ ones
-- [ ] input actions read through the C API, from a kit's system
-- [ ] a physics raycast and the character's move, jump and grounded through the C API (on the provider's table, WO-074)
-- [ ] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port
+- [x] input actions read through the C API, from a kit's system (`eng_input.h`: action state, look delta, cursor capture)
+- [x] a physics raycast and the character's move, jump and grounded through the C API (`eng_physics.h`; grounded is `core.CharacterController`'s)
+- [ ] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (debug draw and `engLog` done; UI text, sound and navigation left)
 - [ ] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext`
 - [ ] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed
 - [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load.
@@ -113,3 +119,34 @@ A bridge that registers C components at the flecs path of a C++ type of the same
     The editor's Add Component lists only reflected C++ components, so a C
     kit's component cannot be added by a designer yet. And the port is the
     kits' repositories', which this repository does not edit.
+- 2026-11-30 — **Part 2, first half: input, rays, characters, debug draw,
+  the log.** Plain calls that take the world, as recommended at part 1 and
+  taken up by the owner's "start part 2": a project's kit has no `EngEngine`,
+  and module services are refused in this version.
+  - **`eng_input.h`.** `engGetActionState` (the draft's `EngActionState`
+    layout, by action name, written up to the caller's `struct_size`),
+    `engReadLookDelta`, `engSetCursorCaptured`, `engIsCursorCaptured`. This
+    is the live device, as the old table's: replayable intents stay later.
+  - **`eng_physics.h`.** `engRaycast`, batched (`EngRay`, `EngRayHit`; a ray
+    of no direction or length misses). `engMoveCharacter` and
+    `engJumpCharacter` refuse an entity with no `core.CharacterController`.
+    `grounded` needs no call: part 1 exposed it.
+  - **`eng_debug.h`.** `engDrawLine`, `engDrawSphere`, `engDrawBox`, into the
+    frame's collector.
+  - **`engLog`** (`eng_engine.h`), under the kit's category, copied so the
+    kit's string need not outlive the call. No handle.
+  - **The same path as the old table.** `src/capi/eng_play.cpp` goes through
+    the runtime's `ScriptHost` and `InputManager`, bound to this world, so a
+    ported kit behaves the same: a move is a contribution to the step's
+    command window, and two in one step add up. With no simulation running
+    in the world, rays miss and a move is refused (`ENG_ERROR_UNSUPPORTED`).
+  - **Tests.** `eng_play_test` on a program engine, the calls made from a C
+    system each fixed step: rays hit, miss and refuse; a character settles,
+    walks, two walks add up, it jumps; refusals; debug draw reaches the
+    collector; a log line under a copied category; cursor; input from a
+    replayed device. Breaks each caught: no stable id on the character (two
+    walks then give half the distance), a write past `struct_size`, a
+    category kept by pointer, no host found (seven checks).
+    `eng_header_check` lists the three new structs. 74 functions now.
+  - **Left for part 2:** UI text, a sound, a navigation path, a primitive
+    mesh handle, and the editor's Add Component for C components.

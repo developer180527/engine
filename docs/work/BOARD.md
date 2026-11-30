@@ -12,10 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 2/9 done. Still open:
-  - input actions read through the C API, from a kit's system
-  - a physics raycast and the character's move, jump and grounded through the C API (on the provider's table, WO-074)
-  - debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port
+- [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 4/9 done. Still open:
+  - debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (debug draw and `engLog` done; UI text, sound and navigation left)
   - a mesh handle a kit can get (the primitive sphere) without `RuntimeContext`
   - a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed
   - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load.
@@ -62,7 +60,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
-| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **active** 2/9 | kit-abi |
+| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **active** 4/9 | kit-abi |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
