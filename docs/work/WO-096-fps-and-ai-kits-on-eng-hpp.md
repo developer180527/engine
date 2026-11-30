@@ -34,6 +34,12 @@ touches:
   - samples/combat_c/combat.c
   - tests/c_kit_host_test.cpp
   - tests/eng_components_test.c
+  - include/eng/eng_anim.h
+  - tests/eng_world_scene_test.cpp
+  - samples/combat_c/combat.h
+  - samples/combat_c/CMakeLists.txt
+  - src/tools/engine_player.cpp
+  - scripts/shipped_player_check.py
 source: WO-094's last item, closed as "cannot yet" (2026-11-29)
 ---
 ## Why
@@ -73,7 +79,7 @@ In three parts:
 - [x] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (`eng_debug.h`, `engLog`, `eng_audio.h`, `eng_nav.h`; UI text recorded as not needed: the kits call it only from their editor panel, which a C module has no hook for)
 - [x] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext` (`engGetPrimitiveMesh`)
 - [x] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed (`ENG_COMPONENT_EDITOR_ADDABLE`; the inspector draws C components from their fields)
-- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load.
+- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
 - [ ] the bridge rejected below stays rejected, or this order records why it was needed
 
 ## Contract
@@ -209,3 +215,53 @@ A bridge that registers C components at the flecs path of a C++ type of the same
     entries are built but were not opened in the editor here; the logic under
     them is what the tests cover.
   - **Left: part 3**, the port, in the kits' own repositories.
+- 2026-11-30 — **Part 3: the port.** The owner allowed editing `Kits/` and
+  `fps_shooter/` in place for it (nothing of them enters this repository).
+  - **Found first: the game is a third kit.** `fps_shooter`'s game module
+    read and wrote `combat::Health`, `combat::Died`, `ai::AiAgent` as C++
+    flecs types, so the swap needs all three ported together. And it used
+    what the C API did not have, so this repository gained:
+    - `core.RigidBody` as bytes (`EngRigidBody`, 44 bytes, pinned field by
+      field; enums refused, the gravity flag 0 or 1);
+    - `engCloneEntity`: every component and value, but a stable id of its
+      own, no children, and no interpolation history (the runtime starts
+      one from the placed pose, so no teleport streak). A blob field gets a
+      blob of its own. Refused inside a query's iteration;
+    - `eng_anim.h`: `engPlayAnimation` (with a fade), `engSetAnimationLooping`,
+      `engGetAnimationDuration`, through the host's animator;
+    - `engLoadMaterial`: a material by its authored name;
+    - `eng.hpp` knows `EngRigidBody`; 86 functions.
+  - **The baseline did not play.** Run headless with fixed steps on a copy of
+    the project with its committed scene, the unported game spawned zombies
+    that never moved. A probe printed their stable ids: all the template's,
+    because flecs' `clone()` copies `EntityId`, and a character move goes to
+    the entity the id resolves to. WO-097 makes the engine notice.
+  - **The ports.** `AIKit`, `FPSPlayerControllerKit` and the game module
+    build with only `include/eng/` and the kits' contracts on their include
+    paths (`combat.h` from `samples/combat_c`, `ai_contract.h`), and link
+    nothing of the engine's. The C++ CombatKit is no longer used:
+    `project.json` names `samples/combat_c`'s module, which now has a build
+    file of its own. The AI components are `ai.Faction` and `ai.AiAgent`
+    (editor-addable) and `ai.AiState`, `ai.AiPerception` (transient). The C
+    combat kit's inbox is transient now, as the C++ one's was.
+  - **The eye without post-physics.** The FPS kit lifted the camera from
+    feet to eye height in `onPostPhysics`, a write the engine already
+    reported and discarded (`[Authority] onPostPhysics wrote position ...
+    which physics owns`). The C API has no post-physics phase, and needs
+    none: the kit raises the camera's `foot_offset` by the eye height for
+    the session (and gives it back at stop), so physics writes the eye
+    itself. Same rest pose (1.60, grounded), and the warning is gone.
+  - **`engine_player --fixed-step`.** Headless, each frame one 1/60 s step.
+    Stepped by the clock a headless run is a few seconds of game, different
+    each run. The shipped-player check runs it too.
+  - **Run headless, 3 600 fixed steps** on the copy with the committed
+    scene: zombies spawn on schedule, each with its own stable id and name,
+    walk to their 2 m attack range and hit for 8 (the game's tuning); the C
+    combat kit applies it, and the game logs every hit, the death at 0 and
+    the respawn, 9 times in the minute. The real project, with its current
+    scene (no zombie template), loads every module and runs.
+  - **Not run:** shooting, the impact marker, the muzzle flash, pickup and
+    the viewmodel's bob (a headless run has no input), and hot reload. They
+    are the box's last part, to play in the editor.
+  - **Scenes:** fps_shooter's scenes hold no kit component (the game adds
+    them at run time), so none needs moving from the C++ names.

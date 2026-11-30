@@ -285,6 +285,63 @@ EngResult engNavProject(EngWorld* w, EngVec3 p, EngVec3* out) {
     });
 }
 
+// ── Animation ────────────────────────────────────────────────────────────────
+namespace {
+// An entity to animate, in a running simulation.
+EngResult animated(EngWorld* w, EngEntity e, ScriptHost** out) {
+    if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+    *out = hostOf(w);
+    if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+    return ENG_OK;
+}
+} // namespace
+
+EngResult engPlayAnimation(EngWorld* w, EngEntity e, const char* clip, float fade) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!clip || !*clip) return fail(ENG_ERROR_INVALID_ARGUMENT, "clip is NULL or empty");
+        if (!std::isfinite(fade) || fade < 0.0f) return fail(ENG_ERROR_INVALID_ARGUMENT, "fade_seconds is negative or not a number");
+        ScriptHost* h = nullptr;
+        if (EngResult r = animated(w, e, &h); r != ENG_OK) return r;
+        if (!h->animPlay(flecs::entity(*engInternalWorldFlecs(w), e), clip, fade))
+            return fail(ENG_ERROR_NOT_FOUND, std::string("'") + clip + "' does not play on entity " + std::to_string(e) +
+                                                 " now (no animator, the clip does not load, or the skeleton has not loaded yet)");
+        return ENG_OK;
+    });
+}
+
+EngResult engSetAnimationLooping(EngWorld* w, EngEntity e, EngBool looping) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = animated(w, e, &h); r != ENG_OK) return r;
+        h->animSetLooping(flecs::entity(*engInternalWorldFlecs(w), e), looping != ENG_FALSE);
+        return ENG_OK;
+    });
+}
+
+float engGetAnimationDuration(EngWorld* w, EngEntity e) {
+    return guard<float>(0.0f, [&]() -> float {
+        ScriptHost* h = nullptr;
+        if (animated(w, e, &h) != ENG_OK) return 0.0f;
+        return h->animDuration(flecs::entity(*engInternalWorldFlecs(w), e));
+    });
+}
+
+// ── Materials ────────────────────────────────────────────────────────────────
+EngResult engLoadMaterial(EngWorld* w, const char* name, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_material is NULL");
+        if (!name || !*name) return fail(ENG_ERROR_INVALID_ARGUMENT, "name is NULL or empty");
+        ScriptHost* h = hostOf(w);
+        if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+        const uint32_t m = h->assetLoadMaterial(name);
+        if (!m) return fail(ENG_ERROR_NOT_FOUND, std::string("no material named '") + name + "' in this project");
+        *out = m;
+        return ENG_OK;
+    });
+}
+
 // ── Built-in meshes ──────────────────────────────────────────────────────────
 EngResult engGetPrimitiveMesh(EngWorld* w, EngPrimitive kind, uint32_t* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {

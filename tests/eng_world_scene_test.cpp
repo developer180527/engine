@@ -16,6 +16,8 @@
 
 #include "capi/eng_internal.h"
 #include "components/entity_id_util.h"
+#include "components/name.h"
+#include "components/prev_transform.h"
 #include "runtime/runtime.h"
 #include "runtime/sim_hash.h"
 #include "scene/entity_serializer.h"
@@ -254,6 +256,51 @@ int main() {
             CHECK(dropped == 1 && r == ENG_ERROR_STALE_HANDLE,
                   "play %d: the kit's query is destroyed at its stop (dropped %u)", play, dropped);
         }
+    }
+
+    // ── A clone: a spawner's template (WO-096 part 3) ───────────────────────
+    {
+        flecs::entity src(w, a);
+        src.set<PrevTransform>({});   // as the runtime gives a moving entity
+        const EngComponent tf = engFindComponent(world, "core.Transform");
+        EngTransform pose = {{3, 0, 4}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(world, a, tf, &pose);
+        uint64_t sidA[2] = {0, 0};
+        engGetEntityStableId(world, a, sidA);
+        EngEntity c = 0;
+        CHECK(engCloneEntity(world, a, "lander copy", &c) == ENG_OK && c && c != a, "a clone of the lander");
+        Thruster ct{};
+        Route cr{}, ar{};
+        Plan cp{};
+        EngCamera cc{};
+        EngTransform ctf{};
+        CHECK(engGetComponent(world, c, thruster, &ct, sizeof ct) == ENG_OK && ct.thrust == t.thrust && ct.target == b &&
+                  engGetComponent(world, c, plan, &cp, sizeof cp) == ENG_OK && cp.step == pl.step &&
+                  engGetComponent(world, c, camera, &cc, sizeof cc) == ENG_OK && cc.fov_degrees == 75.0f &&
+                  engGetComponent(world, c, tf, &ctf, sizeof ctf) == ENG_OK && ctf.position.x == 3.0f,
+              "every component copied, values included: a kit's, a transient one, the engine's");
+        engGetComponent(world, a, route, &ar, sizeof ar);
+        engGetComponent(world, c, route, &cr, sizeof cr);
+        const void* p1 = nullptr; const void* p2 = nullptr;
+        uint32_t n1 = 0, n2 = 0;
+        CHECK(cr.points && cr.points != ar.points && engGetBlob(world, cr.points, &p2, &n2) == ENG_OK &&
+                  engGetBlob(world, ar.points, &p1, &n1) == ENG_OK && n1 == n2 && std::memcmp(p1, p2, n1) == 0,
+              "a blob field gets a blob of its own, the same bytes");
+        uint64_t sidC[2] = {0, 0};
+        engGetEntityStableId(world, c, sidC);
+        CHECK(sidC[0] && sidC[0] != sidA[0], "a stable id of its own");
+        CHECK(!flecs::entity(w, c).has<PrevTransform>(), "no interpolation history: drawn where it is placed");
+        char nm[32];
+        CHECK(engGetEntityName(world, c, nm, sizeof nm, &n1) == ENG_OK && std::strcmp(nm, "lander copy") == 0,
+              "named as asked");
+        EngEntity c2 = 0;
+        CHECK(engCloneEntity(world, a, nullptr, &c2) == ENG_OK && engGetEntityName(world, c2, nm, sizeof nm, &n1) == ENG_OK &&
+                  std::strcmp(nm, "lander") == 0,
+              "with no name, the source's");
+        engDestroyEntity(world, c2);
+        engDestroyEntity(world, a);
+        CHECK(engGetBlob(world, cr.points, &p2, &n2) == ENG_OK && n2 == sizeof pts, "the source destroyed: the copy's blob lives on");
+        CHECK(engCloneEntity(world, a, nullptr, &c2) == ENG_ERROR_STALE_HANDLE, "a destroyed source is refused");
     }
 
     engDestroyWorld(world);

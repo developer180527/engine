@@ -19,7 +19,10 @@
 //   - a path goes around a wall on a navigation mesh, is cut at the caller's
 //     capacity, and with no mesh is empty;
 //   - a built-in mesh's handle is the primitive library's, and a headless
-//     host without them says so.
+//     host without them says so;
+//   - an animation plays, loops and reports its length through the host's
+//     animation service, and one that cannot play is NOT_FOUND;
+//   - a material loads by its authored name, the same handle twice.
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
@@ -32,6 +35,13 @@
 #include "render/primitive_library.h"
 #include "runtime/scripting/script_services.h"
 #include "runtime/services/nav_service.h"
+#include "runtime/services/asset_service.h"
+#include "render/asset_registry.h"
+#include "render/material_registry.h"
+#include "render/texture_registry.h"
+
+#include <assetlib/material_asset.h>
+#include <filesystem>
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_sources.h"
 #include "runtime/runtime.h"
@@ -83,6 +93,25 @@ struct FakeAudio final : IAudioService {
         return ++next;
     }
     void stop(uint32_t h) override { stopped = h; }
+};
+
+// What a kit's animation calls reach, standing in for the animator.
+struct FakeAnim final : IAnimService {
+    flecs::entity_t who = 0;
+    std::string clip;
+    float fade = -1.0f, length = 0.0f;
+    bool looping = false;
+    bool play(flecs::world&, flecs::entity_t e, const char* c, float f) override {
+        if (std::string(c) == "missing.fbx") return false;
+        who = e; clip = c; fade = f; length = 2.5f;
+        return true;
+    }
+    void setSpeed(flecs::world&, flecs::entity_t, float) override {}
+    void setLooping(flecs::world&, flecs::entity_t, bool l) override { looping = l; }
+    void setPlaying(flecs::world&, flecs::entity_t, bool) override {}
+    bool isPlaying(flecs::world&, flecs::entity_t) const override { return length > 0.0f; }
+    float time(flecs::world&, flecs::entity_t) const override { return 0.0f; }
+    float duration(flecs::world&, flecs::entity_t) const override { return length; }
 };
 
 static void steps(EngEngine* e, int n) {
@@ -350,6 +379,59 @@ int main() {
                   flecs::entity(w, spark).get<MeshRenderer>().mesh == rt->primitives().sphere(),
               "on a MeshRenderer, it is the engine's sphere");
         CHECK(engGetPrimitiveMesh(world, 3, &mesh) == ENG_ERROR_INVALID_ARGUMENT, "a primitive that is not one: refused");
+    }
+
+    std::printf("-- animation --\n");
+    {
+        ScriptHost* host = rt->ctx().scriptHost;
+        EngEntity zombie = 0;
+        engCreateEntity(world, "zombie", &zombie);
+        CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND && engGetAnimationDuration(world, zombie) == 0.0f,
+              "no animator in this host: it cannot play, and the length is 0");
+        FakeAnim anim;
+        host->setAnimService(&anim);
+        CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.2f) == ENG_OK && anim.who == zombie && anim.clip == "walk.fbx" &&
+                  anim.fade == 0.2f,
+              "with one: the clip plays on the entity, with its fade");
+        CHECK(engSetAnimationLooping(world, zombie, ENG_TRUE) == ENG_OK && anim.looping, "looping");
+        CHECK(engGetAnimationDuration(world, zombie) == 2.5f, "and its length (%g)", engGetAnimationDuration(world, zombie));
+        CHECK(engPlayAnimation(world, zombie, "missing.fbx", 0.0f) == ENG_ERROR_NOT_FOUND && std::strstr(engGetLastErrorMessage(), "missing.fbx"),
+              "a clip that does not play: NOT_FOUND, naming it");
+        CHECK(engPlayAnimation(world, zombie, "walk.fbx", -1.0f) == ENG_ERROR_INVALID_ARGUMENT, "a negative fade is refused");
+        EngEntity gone = 0;
+        engCreateEntity(world, nullptr, &gone);
+        engDestroyEntity(world, gone);
+        CHECK(engPlayAnimation(world, gone, "walk.fbx", 0.0f) == ENG_ERROR_STALE_HANDLE, "a destroyed entity too");
+        host->setAnimService(nullptr);
+    }
+
+    std::printf("-- materials --\n");
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "engine_eng_play_test_materials";
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root / ".cache" / "materials", ec);
+        assetlib::MaterialAsset m;
+        m.name = "zombie_sickly";
+        m.shaderName = "standard";
+        m.uniforms.push_back({"u_params", {0.0f, 0.5f, 0.0f, 0.0f}});
+        CHECK(assetlib::saveMaterial(m, root / ".cache" / "materials" / "a-uuid.cooked"), "a cooked material named zombie_sickly");
+        AssetRegistry meshes;
+        TextureRegistry textures;
+        MaterialRegistry materials;
+        AssetService svc({meshes, textures, materials});
+        svc.setProjectRoot(root);
+        ScriptHost* host = rt->ctx().scriptHost;
+        host->setAssetService(&svc);
+        uint32_t mat = 0, again = 0, none = 7;
+        CHECK(engLoadMaterial(world, "zombie_sickly", &mat) == ENG_OK && mat && engLoadMaterial(world, "zombie_sickly", &again) == ENG_OK &&
+                  again == mat,
+              "loaded by name, the same handle twice (%u)", mat);
+        CHECK(engLoadMaterial(world, "rust", &none) == ENG_ERROR_NOT_FOUND && none == 0, "a name the project has not: NOT_FOUND, and 0");
+        CHECK(engLoadMaterial(world, "", &none) == ENG_ERROR_INVALID_ARGUMENT, "an empty name is refused");
+        host->setAssetService(nullptr);
+        fs::remove_all(root, ec);
     }
 
     engDestroySystem(world, sys);

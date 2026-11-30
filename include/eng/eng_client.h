@@ -29,12 +29,16 @@ ENG_EXTERN_C_BEGIN
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null);
 
 #ifdef ENG_CLIENT_IMPLEMENTATION
+typedef EngResult (*EngClientFn_engPlayAnimation)(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds);
+typedef EngResult (*EngClientFn_engSetAnimationLooping)(EngWorld* world, EngEntity entity, EngBool looping);
+typedef float (*EngClientFn_engGetAnimationDuration)(EngWorld* world, EngEntity entity);
 typedef EngResult (*EngClientFn_engPlaySound)(EngWorld* world, const char* path, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engPlaySoundAt)(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engStopSound)(EngWorld* world, EngSound sound);
 typedef const char* (*EngClientFn_engGetLastErrorMessage)(void);
 typedef uint32_t (*EngClientFn_engGetApiVersion)(void);
 typedef EngResult (*EngClientFn_engGetPrimitiveMesh)(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
+typedef EngResult (*EngClientFn_engLoadMaterial)(EngWorld* world, const char* name, uint32_t* out_material);
 typedef EngResult (*EngClientFn_engDrawLine)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawSphere)(EngWorld* world, EngVec3 center, float radius, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color);
@@ -82,6 +86,7 @@ typedef void (*EngClientFn_engDestroyWorld)(EngWorld* world);
 typedef EngResult (*EngClientFn_engCreateEntity)(EngWorld* world, const char* name_or_null, EngEntity* out);
 typedef void (*EngClientFn_engDestroyEntity)(EngWorld* world, EngEntity entity);
 typedef EngBool (*EngClientFn_engIsEntityAlive)(EngWorld* world, EngEntity entity);
+typedef EngResult (*EngClientFn_engCloneEntity)(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out);
 typedef EngEntity (*EngClientFn_engFindEntity)(EngWorld* world, const char* name);
 typedef EngResult (*EngClientFn_engGetEntityName)(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length);
 typedef EngResult (*EngClientFn_engSetEntityName)(EngWorld* world, EngEntity entity, const char* name_or_null);
@@ -112,12 +117,16 @@ typedef void (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStre
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
 
 static struct {
+    EngClientFn_engPlayAnimation engPlayAnimation;
+    EngClientFn_engSetAnimationLooping engSetAnimationLooping;
+    EngClientFn_engGetAnimationDuration engGetAnimationDuration;
     EngClientFn_engPlaySound engPlaySound;
     EngClientFn_engPlaySoundAt engPlaySoundAt;
     EngClientFn_engStopSound engStopSound;
     EngClientFn_engGetLastErrorMessage engGetLastErrorMessage;
     EngClientFn_engGetApiVersion engGetApiVersion;
     EngClientFn_engGetPrimitiveMesh engGetPrimitiveMesh;
+    EngClientFn_engLoadMaterial engLoadMaterial;
     EngClientFn_engDrawLine engDrawLine;
     EngClientFn_engDrawSphere engDrawSphere;
     EngClientFn_engDrawBox engDrawBox;
@@ -165,6 +174,7 @@ static struct {
     EngClientFn_engCreateEntity engCreateEntity;
     EngClientFn_engDestroyEntity engDestroyEntity;
     EngClientFn_engIsEntityAlive engIsEntityAlive;
+    EngClientFn_engCloneEntity engCloneEntity;
     EngClientFn_engFindEntity engFindEntity;
     EngClientFn_engGetEntityName engGetEntityName;
     EngClientFn_engSetEntityName engSetEntityName;
@@ -195,12 +205,16 @@ static struct {
     EngClientFn_engReadChanges engReadChanges;
 } eng_client_procs;
 
+ENG_API EngResult engPlayAnimation(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds) { return eng_client_procs.engPlayAnimation(world, entity, clip, fade_seconds); }
+ENG_API EngResult engSetAnimationLooping(EngWorld* world, EngEntity entity, EngBool looping) { return eng_client_procs.engSetAnimationLooping(world, entity, looping); }
+ENG_API float engGetAnimationDuration(EngWorld* world, EngEntity entity) { return eng_client_procs.engGetAnimationDuration(world, entity); }
 ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { return eng_client_procs.engPlaySound(world, path, out_or_null); }
 ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
 ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { return eng_client_procs.engStopSound(world, sound); }
 ENG_API const char* engGetLastErrorMessage(void) { return eng_client_procs.engGetLastErrorMessage(); }
 ENG_API uint32_t engGetApiVersion(void) { return eng_client_procs.engGetApiVersion(); }
 ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
+ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material) { return eng_client_procs.engLoadMaterial(world, name, out_material); }
 ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { return eng_client_procs.engDrawLine(world, from, to, color); }
 ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { return eng_client_procs.engDrawSphere(world, center, radius, color); }
 ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { return eng_client_procs.engDrawBox(world, center, half_extents, color); }
@@ -248,6 +262,7 @@ ENG_API void engDestroyWorld(EngWorld* world) { eng_client_procs.engDestroyWorld
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCreateEntity(world, name_or_null, out); }
 ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity) { eng_client_procs.engDestroyEntity(world, entity); }
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity) { return eng_client_procs.engIsEntityAlive(world, entity); }
+ENG_API EngResult engCloneEntity(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCloneEntity(world, source, name_or_null, out); }
 ENG_API EngEntity engFindEntity(EngWorld* world, const char* name) { return eng_client_procs.engFindEntity(world, name); }
 ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length) { return eng_client_procs.engGetEntityName(world, entity, buffer_or_null, capacity, out_length); }
 ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null) { return eng_client_procs.engSetEntityName(world, entity, name_or_null); }
@@ -285,12 +300,16 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
         if (missing_or_null) *missing_or_null = #n; \
         return ENG_ERROR_NOT_FOUND; \
     }
+    ENG_CLIENT_LOAD(engPlayAnimation)
+    ENG_CLIENT_LOAD(engSetAnimationLooping)
+    ENG_CLIENT_LOAD(engGetAnimationDuration)
     ENG_CLIENT_LOAD(engPlaySound)
     ENG_CLIENT_LOAD(engPlaySoundAt)
     ENG_CLIENT_LOAD(engStopSound)
     ENG_CLIENT_LOAD(engGetLastErrorMessage)
     ENG_CLIENT_LOAD(engGetApiVersion)
     ENG_CLIENT_LOAD(engGetPrimitiveMesh)
+    ENG_CLIENT_LOAD(engLoadMaterial)
     ENG_CLIENT_LOAD(engDrawLine)
     ENG_CLIENT_LOAD(engDrawSphere)
     ENG_CLIENT_LOAD(engDrawBox)
@@ -338,6 +357,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engCreateEntity)
     ENG_CLIENT_LOAD(engDestroyEntity)
     ENG_CLIENT_LOAD(engIsEntityAlive)
+    ENG_CLIENT_LOAD(engCloneEntity)
     ENG_CLIENT_LOAD(engFindEntity)
     ENG_CLIENT_LOAD(engGetEntityName)
     ENG_CLIENT_LOAD(engSetEntityName)

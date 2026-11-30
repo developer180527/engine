@@ -28,6 +28,8 @@
 #include "components/light.h"
 #include "components/mesh_renderer.h"
 #include "components/name.h"
+#include "components/prev_transform.h"
+#include "components/rigid_body.h"
 #include "components/transform_hierarchy.h"
 #include "core/transform.h"
 #include "core/logger.h"
@@ -99,6 +101,20 @@ static_assert((uint32_t)LightType::Directional == ENG_LIGHT_DIRECTIONAL && (uint
 ENG_SAME_SIZE(EngMeshRenderer, MeshRenderer);
 ENG_SAME_FIELD(EngMeshRenderer, mesh, MeshRenderer, mesh);
 ENG_SAME_FIELD(EngMeshRenderer, material_override, MeshRenderer, materialOverride);
+ENG_SAME_SIZE(EngRigidBody, RigidBody);
+ENG_SAME_FIELD(EngRigidBody, body_type, RigidBody, bodyType);
+ENG_SAME_FIELD(EngRigidBody, shape, RigidBody, shape);
+ENG_SAME_FIELD(EngRigidBody, mass, RigidBody, mass);
+ENG_SAME_FIELD(EngRigidBody, restitution, RigidBody, restitution);
+ENG_SAME_FIELD(EngRigidBody, friction, RigidBody, friction);
+ENG_SAME_FIELD(EngRigidBody, use_gravity, RigidBody, useGravity);
+ENG_SAME_FIELD(EngRigidBody, half_extent, RigidBody, halfExtent);
+ENG_SAME_FIELD(EngRigidBody, radius, RigidBody, radius);
+ENG_SAME_FIELD(EngRigidBody, half_height, RigidBody, halfHeight);
+static_assert((uint32_t)PhysicsBodyType::Static == ENG_BODY_STATIC && (uint32_t)PhysicsBodyType::Kinematic == ENG_BODY_KINEMATIC &&
+              (uint32_t)PhysicsBodyType::Dynamic == ENG_BODY_DYNAMIC, "EngBodyType is PhysicsBodyType");
+static_assert((uint32_t)PhysicsShape::Box == ENG_SHAPE_BOX && (uint32_t)PhysicsShape::Sphere == ENG_SHAPE_SPHERE &&
+              (uint32_t)PhysicsShape::Capsule == ENG_SHAPE_CAPSULE, "EngBodyShape is PhysicsShape");
 #undef ENG_SAME_FIELD
 #undef ENG_SAME_SIZE
 static_assert(sizeof(EngEntity) == sizeof(flecs::entity_t), "an EngEntity is a flecs id");
@@ -483,6 +499,13 @@ CapiComponents* tableOf(flecs::world& w) {
             return {};
         }));
         comps.push_back(engineEntry<MeshRenderer>(w, "core.MeshRenderer", nullptr));
+        comps.push_back(engineEntry<RigidBody>(w, "core.RigidBody", [](uint8_t* b) -> std::string {
+            auto* r = reinterpret_cast<EngRigidBody*>(b);
+            if (r->body_type > ENG_BODY_DYNAMIC) return "body_type " + std::to_string(r->body_type) + " is not an EngBodyType";
+            if (r->shape > ENG_SHAPE_CAPSULE) return "shape " + std::to_string(r->shape) + " is not an EngBodyShape";
+            r->use_gravity = r->use_gravity ? 1 : 0;
+            return {};
+        }));
     }
     return &w.get_mut<CapiComponents>();
 }
@@ -974,6 +997,39 @@ EngBool engIsEntityAlive(EngWorld* w, EngEntity e) {
     });
 }
 
+EngResult engCloneEntity(EngWorld* w, EngEntity src, const char* name, EngEntity* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkEntity(w, src); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        // Inside a query's iteration changes are deferred, and the copy could
+        // not be read back; a system with no query runs undeferred.
+        if (w->openIters)
+            return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd (a system with no query may clone)");
+        flecs::world& fw = *w->w;
+        // The ids first: setting the copy's components never moves the source.
+        const ecs_type_t* type = ecs_get_type(fw.c_ptr(), src);
+        std::vector<ecs_id_t> ids(type ? type->array : nullptr, type ? type->array + type->count : nullptr);
+        const ecs_id_t skipId = fw.id<EntityId>(), skipPrev = fw.id<PrevTransform>();
+        flecs::entity copy = fw.entity();
+        for (ecs_id_t id : ids) {
+            // Not copied: the stable id (its own, below), the interpolation
+            // history (the runtime starts one from the placed pose), the flecs
+            // name (unique among siblings), and prefab links.
+            if (id == skipId || id == skipPrev) continue;
+            if (ECS_IS_PAIR(id) && (ECS_PAIR_FIRST(id) == ecs_id(EcsIdentifier) || ECS_PAIR_FIRST(id) == EcsIsA)) continue;
+            if (id == EcsPrefab) continue;
+            const ecs_type_info_t* ti = ecs_get_type_info(fw.c_ptr(), id);
+            if (ti && ti->size) ecs_set_id(fw.c_ptr(), copy, id, (size_t)ti->size, ecs_get_id(fw.c_ptr(), src, id));
+            else ecs_add_id(fw.c_ptr(), copy, id);
+        }
+        ensureEntityId(copy);
+        if (name) copy.set<Name>({name});
+        *out = copy.id();
+        return ENG_OK;
+    });
+}
+
 EngEntity engFindEntity(EngWorld* w, const char* name) {
     return guard<EngEntity>(0, [&]() -> EngEntity {
         if (checkWorld(w) != ENG_OK || !name) return 0;
@@ -1127,7 +1183,7 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
         engInternalSetError(std::string("no component '") + name + "' in this world" +
                             (std::string(name).rfind("core.", 0) == 0
                                  ? " (this version exposes core.Transform, core.Camera, "
-                                   "core.CharacterController, core.Light and core.MeshRenderer as bytes; "
+                                   "core.CharacterController, core.Light, core.MeshRenderer and core.RigidBody as bytes; "
                                    "an entity's name is engGetEntityName)" : ""));
         return 0;
     });

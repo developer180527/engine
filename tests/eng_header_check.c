@@ -16,6 +16,7 @@
 #include <eng/eng_debug.h>
 #include <eng/eng_audio.h>
 #include <eng/eng_nav.h>
+#include <eng/eng_anim.h>
 #include <eng/eng_module.h>
 #include <eng/engine.h>
 
@@ -29,6 +30,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngCharacterController)
         + sizeof(EngLight)
         + sizeof(EngMeshRenderer)
+        + sizeof(EngRigidBody)
         + sizeof(EngProviderChoice)
         + sizeof(EngEngineDesc)
         + sizeof(EngStepInfo)

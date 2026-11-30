@@ -96,10 +96,12 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
     EngResult r;
 
     /* Health is what a designer puts on things; the inbox and the death mark
-     * are the kit's own traffic, never authored. */
+     * are the kit's own traffic, never authored. The inbox is a message in
+     * flight: runtime state, never saved with a scene. */
     if ((r = registerOne(w, COMBAT_HEALTH, sizeof(CombatHealth), healthFields, 2, &fullHealth,
                          ENG_COMPONENT_EDITOR_ADDABLE, &s->health)) != ENG_OK ||
-        (r = registerOne(w, COMBAT_DAMAGE_INBOX, sizeof(CombatDamageInbox), inboxFields, 1, NULL, 0, &s->inbox)) != ENG_OK ||
+        (r = registerOne(w, COMBAT_DAMAGE_INBOX, sizeof(CombatDamageInbox), inboxFields, 1, NULL,
+                         ENG_COMPONENT_TRANSIENT, &s->inbox)) != ENG_OK ||
         (r = registerOne(w, COMBAT_DIED, sizeof(CombatDied), diedFields, 1, NULL, 0, &s->died)) != ENG_OK)
         return r;
 

@@ -35,6 +35,13 @@ ENG_API void engDestroyWorld(EngWorld* world);
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out);
 ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity);
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity);
+/* A new entity with a copy of every component `source` has, values
+ * included: a spawner's template. Not copied: its stable id (the copy gets
+ * its own), its children, and its render interpolation, so it is drawn where
+ * it is placed from the first frame. name_or_null names the copy; NULL keeps
+ * the source's name. ENG_ERROR_REFUSED during a query's iteration (a system
+ * that clones has no query of its own, and runs one after). */
+ENG_API EngResult engCloneEntity(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out);
 /* The first entity with this name, or 0. A scan: for one-off lookups. */
 ENG_API EngEntity engFindEntity(EngWorld* world, const char* name);
 /* The entity's name, as the editor shows it and scenes save it. *out_length

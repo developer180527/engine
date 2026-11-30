@@ -83,6 +83,33 @@ int main(void) {
     CHECK(engGetComponent(world, e, light, &lb, sizeof lb) == ENG_OK && lb.type == ENG_LIGHT_POINT, "and nothing changed");
     cam.projection = 2;
     CHECK(engSetComponent(world, e, camera, &cam, sizeof cam) == ENG_ERROR_INVALID_ARGUMENT, "so is a projection outside its values");
+    {
+        /* core.RigidBody (WO-096 part 3) */
+        const EngComponent body = engFindComponent(world, "core.RigidBody");
+        EngEntity crate = 0;
+        EngRigidBody rb, rb2;
+        engCreateEntity(world, "crate", &crate);
+        CHECK(body && engAddComponent(world, crate, body, NULL) == ENG_OK &&
+                  engGetComponent(world, crate, body, &rb, sizeof rb) == ENG_OK && rb.body_type == ENG_BODY_DYNAMIC &&
+                  rb.shape == ENG_SHAPE_BOX && rb.mass == 1.0f && rb.use_gravity == 1 && rb.half_extent.x == 0.5f &&
+                  rb.half_height == 0.5f,
+              "a rigid body: dynamic box, 1 kg, gravity, half extent 0.5");
+        rb.body_type = ENG_BODY_STATIC;
+        rb.shape = ENG_SHAPE_CAPSULE;
+        rb.use_gravity = 9;
+        CHECK(engSetComponent(world, crate, body, &rb, sizeof rb) == ENG_OK &&
+                  engGetComponent(world, crate, body, &rb2, sizeof rb2) == ENG_OK && rb2.body_type == ENG_BODY_STATIC &&
+                  rb2.shape == ENG_SHAPE_CAPSULE && rb2.use_gravity == 1,
+              "a static capsule set and read back, its gravity flag 9 stored as 1");
+        rb.shape = 3;
+        CHECK(engSetComponent(world, crate, body, &rb, sizeof rb) == ENG_ERROR_INVALID_ARGUMENT &&
+                  strstr(engGetLastErrorMessage(), "EngBodyShape"),
+              "a shape outside its values is refused: %s", engGetLastErrorMessage());
+        rb.shape = ENG_SHAPE_BOX;
+        rb.body_type = 7;
+        CHECK(engSetComponent(world, crate, body, &rb, sizeof rb) == ENG_ERROR_INVALID_ARGUMENT, "so is a body type");
+        CHECK(engRemoveComponent(world, crate, body) == ENG_OK && !engHasComponent(world, crate, body), "and it is removed");
+    }
     EngEntity other = 0;
     engCreateEntity(world, NULL, &other);
     EngCamera bad = cam;

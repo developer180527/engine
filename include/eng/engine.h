@@ -12,5 +12,6 @@
 #include "eng_debug.h"
 #include "eng_audio.h"
 #include "eng_nav.h"
+#include "eng_anim.h"
 #include "eng_module.h"
 #endif

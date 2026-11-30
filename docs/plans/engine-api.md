@@ -500,6 +500,21 @@ first C kit (§10d).
    editor hook, so it is not in the C API. The AI kit's two lines (its name,
    and whether a navigation mesh is there) can be a log line.
 
+## 10i. What the port taught (WO-096 part 3, 2026-11-30)
+
+1. **A game is a kit too.** fps_shooter's own module used the kits'
+   components as flecs types, so the swap was three ports, not two, and the
+   game needed what kits had not: animation, cloning a template, a material
+   by name, removing a rigid body.
+2. **A clone is not a copy of bytes.** A template's copy needs a stable id of
+   its own, or every command for it goes to the template. And it should have
+   no interpolation history, or it is drawn sliding from the template's
+   place. `engCloneEntity` does both, so a game never touches engine
+   internals to spawn.
+3. **No post-physics phase is needed** for an eye above a capsule: the
+   controller's `foot_offset` is that, and physics then writes it itself.
+4. **A headless comparison needs fixed steps.** `engine_player --fixed-step`.
+
 ## 11. Questions for the owner
 
 1. ~~**One C API for everything, with C++ as a wrapper?**~~ **Answered

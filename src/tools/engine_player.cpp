@@ -3,6 +3,7 @@
 //   engine_player [project-dir]        (default: auto-detect from cwd)
 //   engine_player --list-providers [--json]   the providers this build has
 //   engine_player [project-dir] --headless --frames N   no window: a smoke run
+//                  ... --fixed-step   each frame one 1/60 s step: N/60 s of game
 //   engine_player --conformance <kind> [--mutate]   only in players CI builds to
 //                                    test (ENGINE_PLAYER_CONFORMANCE, WO-093)
 //
@@ -52,6 +53,7 @@ int main(int argc, char** argv) {
     bool gpuStats   = false;  // --gpu-stats: VRAM / draws / handle churn
     const char* budgetTier = nullptr;   // --budget low|mid|high: PASS/OVER
     bool headless   = false;  // --headless: no window; with --frames, a smoke run (WO-088)
+    bool fixedStep  = false;  // --fixed-step: headless, one 1/60 s step per frame (repeatable runs)
     std::string projectArg;
     // --list-providers [--json]: the providers this build has, by kind, and
     // nothing else (WO-076). No project, no window.
@@ -85,6 +87,7 @@ int main(int argc, char** argv) {
         else if (a == "--gpu-stats")          gpuStats   = true;
         else if (a == "--budget" && i + 1 < argc) { budgetTier = argv[++i]; gpuStats = true; }
         else if (a == "--headless")           headless   = true;
+        else if (a == "--fixed-step")         fixedStep  = true;
         else if (projectArg.empty() && a[0] != '-') projectArg = a;
     }
 
@@ -132,16 +135,21 @@ int main(int argc, char** argv) {
             engDestroyEngine(engine);
             return 2;
         }
+        // --fixed-step: each frame one simulation step of 1/60 s, whatever the
+        // wall clock says. Headless frames run as fast as the machine goes, so
+        // stepped by the clock N frames are a few seconds of game at most, and
+        // a different few each run.
         long frame = 0;
         while (engIsRunning(engine) && frame < frameLimit) {
-            if (engStep(engine, nullptr) != ENG_OK) {
+            const EngResult stepped = fixedStep ? engStepWithDelta(engine, 1.0 / 60.0, nullptr) : engStep(engine, nullptr);
+            if (stepped != ENG_OK) {
                 std::fprintf(stderr, "engine_player: %s\n", engGetLastErrorMessage());
                 engDestroyEngine(engine);
                 return 1;
             }
             ++frame;
         }
-        std::printf("engine_player: %ld frames headless, no errors\n", frame);
+        std::printf("engine_player: %ld frames headless%s, no errors\n", frame, fixedStep ? " (fixed steps)" : "");
         engDestroyEngine(engine);
         return 0;
     }

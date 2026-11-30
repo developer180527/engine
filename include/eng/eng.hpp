@@ -215,6 +215,7 @@ template <> struct EngineComponent<EngCamera> { static constexpr const char* nam
 template <> struct EngineComponent<EngCharacterController> { static constexpr const char* name = "core.CharacterController"; };
 template <> struct EngineComponent<EngLight> { static constexpr const char* name = "core.Light"; };
 template <> struct EngineComponent<EngMeshRenderer> { static constexpr const char* name = "core.MeshRenderer"; };
+template <> struct EngineComponent<EngRigidBody> { static constexpr const char* name = "core.RigidBody"; };
 
 namespace detail {
 template <class T, class... Ms>

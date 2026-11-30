@@ -249,7 +249,14 @@ def main() -> int:
             if not ran:
                 failures.append(f"{name}: the packaged player did not run 120 frames headless "
                                 f"(exit {r.returncode}):\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
-            run_note = "120 frames" if ran else "FAILED"
+            # And stepped by a fixed 1/60 s rather than the clock (WO-096):
+            # what a headless comparison of two builds of a game runs.
+            r = run([player, dist, "--headless", "--frames", "120", "--fixed-step"], cwd=dist)
+            fixed = r.returncode == 0 and "120 frames headless (fixed steps)" in r.stdout
+            if not fixed:
+                failures.append(f"{name}: the packaged player did not run 120 fixed steps headless "
+                                f"(exit {r.returncode}):\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
+            run_note = ("120 frames, and 120 fixed steps" if fixed else "fixed steps FAILED") if ran else "FAILED"
         else:
             r = run([player, dist, "--headless", "--frames", "1"], cwd=dist)
             refused = r.returncode != 0 and "needs a display" in (r.stdout + r.stderr)

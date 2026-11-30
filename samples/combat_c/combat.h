@@ -20,7 +20,8 @@ ENG_EXTERN_C_BEGIN
 #define COMBAT_HEALTH "combat.Health"
 typedef struct CombatHealth { float current, max; } CombatHealth;   /* default 100 / 100 */
 
-/* Raw damage waiting for the kit; removed when the kit has applied it. */
+/* Raw damage waiting for the kit; removed when the kit has applied it.
+ * Runtime state (ENG_COMPONENT_TRANSIENT): never saved with a scene. */
 #define COMBAT_DAMAGE_INBOX "combat.DamageInbox"
 typedef struct CombatDamageInbox { float pending; } CombatDamageInbox;
 

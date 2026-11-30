@@ -9,6 +9,7 @@
  *   "core.CharacterController"  EngCharacterController
  *   "core.Light"                EngLight
  *   "core.MeshRenderer"         EngMeshRenderer
+ *   "core.RigidBody"            EngRigidBody
  *
  * Each struct is the engine component's exact bytes, checked field by field
  * where the engine is built. They are part of this API and versioned with it.
@@ -91,6 +92,32 @@ enum { ENG_PRIMITIVE_CUBE = 0, ENG_PRIMITIVE_PLANE = 1, ENG_PRIMITIVE_SPHERE = 2
  * the engine's life. ENG_ERROR_UNSUPPORTED in a host that draws nothing
  * (headless): it has no meshes, and *out_mesh is 0. */
 ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
+
+/* A material by the name authored in its .material file ("zombie_sickly"),
+ * for EngMeshRenderer.material_override. Loaded once and shared: asking again
+ * gives the same handle. ENG_ERROR_NOT_FOUND when the project has no such
+ * material; ENG_ERROR_UNSUPPORTED with no simulation running in this world. */
+ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material);
+
+/* ── core.RigidBody ── a body the physics provider moves (dynamic), moves to
+ * its Transform (kinematic) or never moves (static). An entity has this or a
+ * core.CharacterController, not both. 44 bytes. */
+typedef uint32_t EngBodyType;
+enum { ENG_BODY_STATIC = 0, ENG_BODY_KINEMATIC = 1, ENG_BODY_DYNAMIC = 2 };
+typedef uint32_t EngBodyShape;
+enum { ENG_SHAPE_BOX = 0, ENG_SHAPE_SPHERE = 1, ENG_SHAPE_CAPSULE = 2 };
+typedef struct EngRigidBody {
+    EngBodyType body_type;   /* default ENG_BODY_DYNAMIC */
+    EngBodyShape shape;      /* default ENG_SHAPE_BOX */
+    float mass;              /* default 1 */
+    float restitution;       /* default 0.3 */
+    float friction;          /* default 0.6 */
+    uint8_t use_gravity;     /* default 1 */
+    uint8_t reserved[3];
+    EngVec3 half_extent;     /* box; default 0.5 each */
+    float radius;            /* sphere and capsule; default 0.5 */
+    float half_height;       /* capsule, the cylinder's half; default 0.5 */
+} EngRigidBody;
 
 ENG_EXTERN_C_END
 #endif /* ENG_COMPONENTS_H */
