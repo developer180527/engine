@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -45,6 +46,10 @@ ENG_COMPONENT(Tag, "cpptest.Tag", eng::field("v", &Tag::v))
 
 struct Frozen { uint32_t v = 0; };
 ENG_COMPONENT(Frozen, "cpptest.Frozen", eng::field("v", &Frozen::v))
+
+// Runtime state (WO-096): registered with ENG_COMPONENT_TRANSIENT.
+struct Cooldown { float left = 1.5f; };
+ENG_TRANSIENT_COMPONENT(Cooldown, "cpptest.Cooldown", eng::field("left", &Cooldown::left))
 
 // Every kind of field the type deduces, and an array stated.
 struct Kinds {
@@ -181,6 +186,37 @@ int main() {
     CHECK(!child->alive(), "destroyed");
     auto bad = w.entity(child->id()).add(*tag);
     CHECK(!bad, "a stale entity: refused: %s", bad.error().message.c_str());
+
+    std::printf("\n-- engine components, names, flags (WO-096) --\n");
+    {
+        auto cam = w.component<EngCamera>();
+        auto cc = w.component<EngCharacterController>();
+        auto tr = w.component<EngTransform>();
+        CHECK(cam.ok() && cc.ok() && tr.ok() && w.component<EngLight>().ok() && w.component<EngMeshRenderer>().ok(),
+              "component<EngCamera>() and the others: found by name, never registered");
+        CHECK(cam->id == engFindComponent(w.get(), "core.Camera"), "the same id engFindComponent gives");
+        CHECK(e->add(*cam).ok() && e->get(*cam)->fov_degrees == 60.0f, "added with the engine's default (fov 60)");
+        auto nf = w.findComponent<EngCamera>("core.Name");
+        CHECK(!nf && nf.error().message.find("engGetEntityName") != std::string::npos,
+              "a missing one's error is the engine's message: %s", nf.error().message.c_str());
+        auto n = e->name();
+        CHECK(n.ok() && *n == "hero", "name(): \"%s\"", n ? n->c_str() : "");
+        const std::string longName(300, 'x');
+        CHECK(e->setName(longName.c_str()).ok() && e->name().value() == longName, "a 300-byte name, set and read whole");
+        CHECK(e->setName("").ok() && e->name().value().empty(), "setName(\"\") removes it");
+        CHECK(e->setName("hero").ok() && w.find("hero") == *e, "named again, and found");
+        auto cd = w.component<Cooldown>();
+        CHECK(cd.ok() && e->add(*cd).ok() && e->get(*cd)->left == 1.5f, "ENG_TRANSIENT_COMPONENT registers, with its default");
+        EngComponentDesc d = ENG_INIT(EngComponentDesc);
+        const EngFieldDesc f[] = {{"left", ENG_FIELD_F32, 0, 1, 0}};
+        d.name = "cpptest.Cooldown"; d.size = 4; d.align = 4; d.fields = f; d.field_count = 1;
+        d.defaults = &eng::detail::prototype<Cooldown>();
+        EngComponent plain = 0;
+        CHECK(engRegisterComponent(w.get(), &d, &plain) == ENG_ERROR_REFUSED,
+              "and it was registered transient: the same name without the flag is refused (%s)", engGetLastErrorMessage());
+        e->remove(*cd);
+        e->remove(*cam);
+    }
 
     std::printf("\n-- queries --\n");
     e->add(*health);

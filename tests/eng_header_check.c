@@ -7,6 +7,7 @@
  * the structs a translation unit uses. the eng_exports test
  * (scripts/check_eng_exports.py) fails if a header gains a struct this list lacks. */
 #include <eng/eng_base.h>
+#include <eng/eng_components.h>
 #include <eng/eng_engine.h>
 #include <eng/eng_window.h>
 #include <eng/eng_world.h>
@@ -19,6 +20,10 @@ int eng_header_check_anchor(void) {
         + sizeof(EngVec3)
         + sizeof(EngQuat)
         + sizeof(EngTransform)
+        + sizeof(EngCamera)
+        + sizeof(EngCharacterController)
+        + sizeof(EngLight)
+        + sizeof(EngMeshRenderer)
         + sizeof(EngProviderChoice)
         + sizeof(EngEngineDesc)
         + sizeof(EngStepInfo)

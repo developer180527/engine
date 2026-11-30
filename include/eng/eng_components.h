@@ -1,0 +1,86 @@
+/* UNSTABLE (0.x): see eng_base.h.
+ *
+ * eng_components.h: the engine's own components that a world exposes as bytes.
+ *
+ * Find one by name with engFindComponent and use it like any component:
+ *
+ *   "core.Transform"            EngTransform (eng_base.h)
+ *   "core.Camera"               EngCamera
+ *   "core.CharacterController"  EngCharacterController
+ *   "core.Light"                EngLight
+ *   "core.MeshRenderer"         EngMeshRenderer
+ *
+ * Each struct is the engine component's exact bytes, checked field by field
+ * where the engine is built. They are part of this API and versioned with it.
+ *
+ * The rules for every one of them:
+ *   - a flag byte (uint8_t) is 0 or 1. engAddComponent and engSetComponent
+ *     store any nonzero value as 1; through a query's WRITE column, write 0
+ *     or 1 only.
+ *   - an enum field outside its listed values is refused by engAddComponent
+ *     and engSetComponent (ENG_ERROR_INVALID_ARGUMENT).
+ *   - reserved bytes are ignored when written and undefined when read.
+ *   - engAddComponent with NULL gives the values the editor gives a new one.
+ *
+ * An entity's name is not a component here: see engGetEntityName. */
+#ifndef ENG_COMPONENTS_H
+#define ENG_COMPONENTS_H
+#include "eng_base.h"
+
+ENG_EXTERN_C_BEGIN
+
+/* ── core.Camera ── what a view renders from. 40 bytes. */
+typedef uint32_t EngProjection;
+enum { ENG_PROJECTION_PERSPECTIVE = 0, ENG_PROJECTION_ORTHOGRAPHIC = 1 };
+typedef struct EngCamera {
+    EngProjection projection;
+    float fov_degrees;     /* vertical; perspective only. Default 60 */
+    float ortho_size;      /* world units; orthographic only. Default 10 */
+    float near_plane;      /* default 0.1 */
+    float far_plane;       /* default 1000 */
+    float clear_color[4];  /* RGBA, linear */
+    uint8_t is_primary;    /* the game view renders from the primary camera */
+    uint8_t reserved[3];
+} EngCamera;
+
+/* ── core.CharacterController ── a capsule moved by the physics provider's
+ * character group. The pose lives in core.Transform: the render origin, which
+ * is foot_offset above the capsule's feet. 32 bytes. */
+typedef struct EngCharacterController {
+    float radius;             /* default 0.3 */
+    float height;             /* the whole capsule, both caps included. Default 1.8 */
+    float max_slope_degrees;  /* the steepest walkable slope. Default 45 */
+    float step_height;        /* the highest stair it climbs. Default 0.3 */
+    float mass;               /* used when it pushes dynamic bodies. Default 70 */
+    float gravity_scale;      /* times the world's gravity. Default 1 */
+    float foot_offset;        /* render origin above the feet. Default 0 */
+    uint8_t grounded;         /* written by physics each step; read it, do not write it */
+    uint8_t reserved[3];
+} EngCharacterController;
+
+/* ── core.Light ── 40 bytes. */
+typedef uint32_t EngLightType;
+enum { ENG_LIGHT_DIRECTIONAL = 0, ENG_LIGHT_POINT = 1, ENG_LIGHT_SPOT = 2 };
+typedef struct EngLight {
+    EngLightType type;
+    EngVec3 color;              /* linear RGB; times the temperature's colour when use_temperature */
+    float intensity;            /* default 3 */
+    float range;                /* point and spot falloff, world units. Default 15 */
+    float spot_inner_degrees;   /* half-angle. Default 25 */
+    float spot_outer_degrees;   /* half-angle. Default 35 */
+    uint8_t cast_shadows;
+    uint8_t use_temperature;
+    uint8_t reserved[2];
+    float temperature_kelvin;   /* 1500 to 15000. Default 6500 */
+} EngLight;
+
+/* ── core.MeshRenderer ── draws a mesh at the entity's Transform. 8 bytes.
+ * Handles are the engine's asset registries' ids; 0 is none. This version
+ * has no call that makes one: copy them from an entity that has them. */
+typedef struct EngMeshRenderer {
+    uint32_t mesh;
+    uint32_t material_override;  /* 0: the mesh's own material */
+} EngMeshRenderer;
+
+ENG_EXTERN_C_END
+#endif /* ENG_COMPONENTS_H */

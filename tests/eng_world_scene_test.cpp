@@ -95,6 +95,31 @@ int main() {
     Route r{blob, 1.5f, 0};
     CHECK(engAddComponent(world, a, route, &r) == ENG_OK, "holding a blob of five bytes, a NUL and 0xFF among them");
 
+    // A transient component: runtime state, never saved, still simulated.
+    struct Plan { float until; uint32_t step; };
+    const EngFieldDesc planFields[] = {
+        {"until", ENG_FIELD_F32, offsetof(Plan, until), 1, 0},
+        {"step", ENG_FIELD_U32, offsetof(Plan, step), 1, 0},
+    };
+    EngComponentDesc pd = ENG_INIT(EngComponentDesc);
+    pd.name = "apollo.Plan";
+    pd.size = sizeof(Plan);
+    pd.align = alignof(Plan);
+    pd.fields = planFields;
+    pd.field_count = 2;
+    pd.flags = ENG_COMPONENT_TRANSIENT;
+    EngComponent plan = 0;
+    CHECK(engRegisterComponent(world, &pd, &plan) == ENG_OK, "a transient component (ENG_COMPONENT_TRANSIENT)");
+    Plan pl{3.0f, 2};
+    CHECK(engAddComponent(world, a, plan, &pl) == ENG_OK, "on the same entity");
+    // An engine component set through the C API is the engine's, saved as such.
+    const EngComponent camera = engFindComponent(world, "core.Camera");
+    EngCamera cam{};
+    CHECK(engAddComponent(world, a, camera, nullptr) == ENG_OK && engGetComponent(world, a, camera, &cam, sizeof cam) == ENG_OK,
+          "a core.Camera, with the engine's defaults");
+    cam.fov_degrees = 75.0f;
+    CHECK(engSetComponent(world, a, camera, &cam, sizeof cam) == ENG_OK, "its field of view set to 75");
+
     flecs::world& w = engInternalRuntime(engine)->simWorld();
     assignMissingIds(w);   // as every scene save does first
     SerdeContext ctx;
@@ -102,6 +127,13 @@ int main() {
     const json savedA = saveEntity(flecs::entity(w, a), ctx);
     const json savedB = saveEntity(flecs::entity(w, b), ctx);
     const json& th = savedA["apollo.Thruster"];
+    CHECK(!savedA.contains("apollo.Plan"), "the transient component is not saved: %s", savedA.dump().c_str());
+    {
+        bool fov75 = false;
+        for (const auto& [k, v] : savedA.items())
+            if (v.is_object() && v.contains("fov") && v["fov"] == 75.0) fov75 = true;
+        CHECK(fov75, "the camera is saved by the engine, its fov 75: %s", savedA.dump().c_str());
+    }
     const uint64_t bStable = ensureEntityId(flecs::entity(w, b));
     CHECK(th.is_object() && th["thrust"] == 2500.0 && th["armed"] == true && th["label"] == "descent"
           && th["dir"] == json::array({0.0, 1.0, 0.0, 0.5}) && th["target"] == bStable,
@@ -167,6 +199,12 @@ int main() {
     r.points = same;   // a new handle with the first bytes; the changed one is freed
     engSetComponent(world, a, route, &r, sizeof r);
     CHECK(h2 != h0 && simhash::hashWorld(w) == h0, "a blob's bytes reach the hash; its handle does not");
+    pl.step = 3;
+    engSetComponent(world, a, plan, &pl, sizeof pl);
+    const uint64_t h3 = simhash::hashWorld(w);
+    pl.step = 2;
+    engSetComponent(world, a, plan, &pl, sizeof pl);
+    CHECK(h3 != h0 && simhash::hashWorld(w) == h0, "a transient component is still simulation state: it reaches the hash");
 
 
     // ── A vector read as SchemaBuilder reads one (review, 2026-11-28) ───────

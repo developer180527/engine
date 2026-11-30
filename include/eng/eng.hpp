@@ -204,8 +204,17 @@ FieldMaker<T, M> field(const char* name, M T::*member, EngFieldType type) {
     return {name, member, type, count};
 }
 
-// What ENG_COMPONENT specializes: a component's name, revision and fields.
+// What ENG_COMPONENT specializes: a component's name, revision, flags and fields.
 template <class T> struct ComponentInfo;   // not defined: describe T with ENG_COMPONENT
+
+// The engine's own components (eng_components.h): World::component<T>() finds
+// them by name, and never registers them.
+template <class T> struct EngineComponent { static constexpr const char* name = nullptr; };
+template <> struct EngineComponent<EngTransform> { static constexpr const char* name = "core.Transform"; };
+template <> struct EngineComponent<EngCamera> { static constexpr const char* name = "core.Camera"; };
+template <> struct EngineComponent<EngCharacterController> { static constexpr const char* name = "core.CharacterController"; };
+template <> struct EngineComponent<EngLight> { static constexpr const char* name = "core.Light"; };
+template <> struct EngineComponent<EngMeshRenderer> { static constexpr const char* name = "core.MeshRenderer"; };
 
 namespace detail {
 template <class T, class... Ms>
@@ -230,16 +239,22 @@ std::vector<EngFieldDesc> describe(const FieldMaker<T, Ms>&... fs) {
 // eng::ComponentInfo<T>; T itself may live in any namespace):
 //   ENG_COMPONENT(Health, "combat.Health", eng::field("current", &Health::current), ...)
 // Revision 0; ENG_COMPONENT_REVISION states another.
-#define ENG_COMPONENT_REVISION(Type, Name, Revision, ...)                          \
+#define ENG_COMPONENT_FLAGS(Type, Name, Revision, Flags, ...)                     \
     template <> struct eng::ComponentInfo<Type> {                                    \
         static constexpr const char* name = Name;                                    \
         static constexpr uint32_t revision = Revision;                               \
+        static constexpr uint32_t flags = Flags;                                     \
         static const std::vector<EngFieldDesc>& fields() {                           \
             static const std::vector<EngFieldDesc> f = ::eng::detail::describe<Type>(__VA_ARGS__); \
             return f;                                                                \
         }                                                                            \
     };
+#define ENG_COMPONENT_REVISION(Type, Name, Revision, ...) \
+    ENG_COMPONENT_FLAGS(Type, Name, Revision, 0u, __VA_ARGS__)
 #define ENG_COMPONENT(Type, Name, ...) ENG_COMPONENT_REVISION(Type, Name, 0, __VA_ARGS__)
+// Runtime state, never saved with a scene (ENG_COMPONENT_TRANSIENT).
+#define ENG_TRANSIENT_COMPONENT(Type, Name, ...) \
+    ENG_COMPONENT_FLAGS(Type, Name, 0, ENG_COMPONENT_TRANSIENT, __VA_ARGS__)
 
 // A registered component of type T in one world.
 template <class T>
@@ -275,6 +290,22 @@ public:
 
     Result<void> setParent(Entity parent) { return check(engSetEntityParent(m_w, m_id, parent.m_id)); }
     Entity parent() const { return Entity(m_w, engGetEntityParent(m_w, m_id)); }
+
+    // The name the editor shows and scenes save; "" when it has none.
+    Result<std::string> name() const {
+        uint32_t n = 0;
+        EngResult r = engGetEntityName(m_w, m_id, nullptr, 0, &n);
+        if (r != ENG_OK) return lastError(r);
+        std::string out(n, '\0');
+        if (n) {
+            r = engGetEntityName(m_w, m_id, out.data(), n + 1, &n);
+            if (r != ENG_OK) return lastError(r);
+            out.resize(n);
+        }
+        return out;
+    }
+    // "" removes it.
+    Result<void> setName(const char* name) { return check(engSetEntityName(m_w, m_id, name)); }
 
     template <class T> bool has(Component<T> c) const {
         return engHasComponent(m_w, m_id, c.id) == ENG_TRUE;
@@ -324,8 +355,18 @@ public:
 
     // Registered from ENG_COMPONENT's description (registering it again, the
     // same, returns the same id; anything different is refused by name).
+    // An engine one (EngCamera, ...) is found by its name instead.
     template <class T> Result<Component<T>> component() {
         checkComponentType<T>();
+        if constexpr (EngineComponent<T>::name != nullptr) {
+            return findComponent<T>(EngineComponent<T>::name);
+        } else {
+            return registerComponent<T>();
+        }
+    }
+
+private:
+    template <class T> Result<Component<T>> registerComponent() {
         const auto& fields = ComponentInfo<T>::fields();
         EngComponentDesc d = ENG_INIT(EngComponentDesc);
         d.revision    = ComponentInfo<T>::revision;
@@ -335,11 +376,14 @@ public:
         d.fields      = fields.data();
         d.field_count = (uint32_t)fields.size();
         d.defaults    = &detail::prototype<T>();
+        d.flags       = ComponentInfo<T>::flags;
         EngComponent id = 0;
         const EngResult r = engRegisterComponent(m_w, &d, &id);
         if (r != ENG_OK) return lastError(r);
         return Component<T>{id};
     }
+
+public:
     // One some other code registered (another kit's), by its name, unchecked:
     // get and set check T's size, a query's columns are only cast. Prefer
     // describing the other kit's component with ENG_COMPONENT and calling
@@ -348,7 +392,7 @@ public:
     template <class T> Result<Component<T>> findComponent(const char* name) const {
         checkComponentType<T>();
         const EngComponent id = engFindComponent(m_w, name);
-        if (!id) return Error{ENG_ERROR_NOT_FOUND, std::string("no component '") + name + "' in this world"};
+        if (!id) return lastError(ENG_ERROR_NOT_FOUND);   // the engine's message names what there is
         return Component<T>{id};
     }
 

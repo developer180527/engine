@@ -21,8 +21,12 @@
 #include <eng/eng_world.h>
 
 #include "capi/eng_internal.h"
+#include "components/camera.h"
 #include "components/change_stream.h"
+#include "components/character_controller.h"
 #include "components/entity_id_util.h"
+#include "components/light.h"
+#include "components/mesh_renderer.h"
 #include "components/name.h"
 #include "components/transform_hierarchy.h"
 #include "core/transform.h"
@@ -38,16 +42,65 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
 #include <memory>
 #include <new>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
-static_assert(sizeof(EngTransform) == sizeof(Transform), "EngTransform is core.Transform's bytes");
+// ── The engine components exposed as bytes: each C struct is the engine's ──
+// Field by field, so a member reordered or retyped on either side fails here,
+// where the engine is built, and never in a kit's memory.
+#define ENG_SAME_FIELD(C, CF, E, EF)                                                    \
+    static_assert(offsetof(C, CF) == offsetof(E, EF) && sizeof(C::CF) == sizeof(E::EF), \
+                  #C "." #CF " is " #E "::" #EF "'s bytes")
+#define ENG_SAME_SIZE(C, E)                                                              \
+    static_assert(sizeof(C) == sizeof(E) && alignof(C) == alignof(E), #C " is " #E "'s bytes")
+ENG_SAME_SIZE(EngTransform, Transform);
+ENG_SAME_FIELD(EngTransform, position, Transform, position);
+ENG_SAME_FIELD(EngTransform, rotation, Transform, rotation);
+ENG_SAME_FIELD(EngTransform, scale, Transform, scale);
+ENG_SAME_SIZE(EngCamera, Camera);
+ENG_SAME_FIELD(EngCamera, projection, Camera, projection);
+ENG_SAME_FIELD(EngCamera, fov_degrees, Camera, fov);
+ENG_SAME_FIELD(EngCamera, ortho_size, Camera, orthoSize);
+ENG_SAME_FIELD(EngCamera, near_plane, Camera, nearPlane);
+ENG_SAME_FIELD(EngCamera, far_plane, Camera, farPlane);
+ENG_SAME_FIELD(EngCamera, clear_color, Camera, clearColor);
+ENG_SAME_FIELD(EngCamera, is_primary, Camera, isPrimary);
+static_assert((int)ProjectionType::Perspective == ENG_PROJECTION_PERSPECTIVE &&
+              (int)ProjectionType::Orthographic == ENG_PROJECTION_ORTHOGRAPHIC, "EngProjection is ProjectionType");
+ENG_SAME_SIZE(EngCharacterController, CharacterController);
+ENG_SAME_FIELD(EngCharacterController, radius, CharacterController, radius);
+ENG_SAME_FIELD(EngCharacterController, height, CharacterController, height);
+ENG_SAME_FIELD(EngCharacterController, max_slope_degrees, CharacterController, maxSlopeDeg);
+ENG_SAME_FIELD(EngCharacterController, step_height, CharacterController, stepHeight);
+ENG_SAME_FIELD(EngCharacterController, mass, CharacterController, mass);
+ENG_SAME_FIELD(EngCharacterController, gravity_scale, CharacterController, gravityScale);
+ENG_SAME_FIELD(EngCharacterController, foot_offset, CharacterController, footOffset);
+ENG_SAME_FIELD(EngCharacterController, grounded, CharacterController, grounded);
+ENG_SAME_SIZE(EngLight, Light);
+ENG_SAME_FIELD(EngLight, type, Light, type);
+ENG_SAME_FIELD(EngLight, color, Light, color);
+ENG_SAME_FIELD(EngLight, intensity, Light, intensity);
+ENG_SAME_FIELD(EngLight, range, Light, range);
+ENG_SAME_FIELD(EngLight, spot_inner_degrees, Light, spotInner);
+ENG_SAME_FIELD(EngLight, spot_outer_degrees, Light, spotOuter);
+ENG_SAME_FIELD(EngLight, cast_shadows, Light, castShadows);
+ENG_SAME_FIELD(EngLight, use_temperature, Light, useTemperature);
+ENG_SAME_FIELD(EngLight, temperature_kelvin, Light, temperatureK);
+static_assert((uint32_t)LightType::Directional == ENG_LIGHT_DIRECTIONAL && (uint32_t)LightType::Point == ENG_LIGHT_POINT &&
+              (uint32_t)LightType::Spot == ENG_LIGHT_SPOT, "EngLightType is LightType");
+ENG_SAME_SIZE(EngMeshRenderer, MeshRenderer);
+ENG_SAME_FIELD(EngMeshRenderer, mesh, MeshRenderer, mesh);
+ENG_SAME_FIELD(EngMeshRenderer, material_override, MeshRenderer, materialOverride);
+#undef ENG_SAME_FIELD
+#undef ENG_SAME_SIZE
 static_assert(sizeof(EngEntity) == sizeof(flecs::entity_t), "an EngEntity is a flecs id");
 
 namespace {
@@ -77,8 +130,12 @@ constexpr uint32_t kMaxTerms = 16;
 struct CompEntry {
     std::string name;
     flecs::entity_t id = 0;
-    uint32_t size = 0, align = 0, revision = 0;
+    uint32_t size = 0, align = 0, revision = 0, flags = 0;
     bool engine = false;
+    // An engine component's check on bytes coming in (add, set): refuses an
+    // enum outside its values and stores a flag byte as 0 or 1. Empty when
+    // there is nothing to check.
+    std::string (*admit)(uint8_t* bytes) = nullptr;
     std::vector<EntitySerde::DynamicField> fields;
     std::vector<uint8_t> defaults;   // size bytes
     std::vector<uint32_t> blobOffsets;   // the BLOB fields' offsets, in field order
@@ -369,6 +426,11 @@ EngResult checkComp(EngWorld* w, EngComponent c, const CompEntry** out) {
                                                        " is not registered in this world");
     return ENG_OK;
 }
+EngResult admit(const CompEntry& c, uint8_t* bytes) {
+    if (!c.admit) return ENG_OK;
+    const std::string why = c.admit(bytes);
+    return why.empty() ? ENG_OK : fail(ENG_ERROR_INVALID_ARGUMENT, c.name + ": " + why);
+}
 EngResult checkSize(const CompEntry& c, uint32_t size) {
     if (size != c.size)
         return fail(ENG_ERROR_INVALID_ARGUMENT, c.name + " is " + std::to_string(c.size) +
@@ -376,19 +438,51 @@ EngResult checkSize(const CompEntry& c, uint32_t size) {
     return ENG_OK;
 }
 
+template <class T>
+CompEntry engineEntry(flecs::world& w, const char* name, std::string (*admit)(uint8_t*)) {
+    static_assert(std::is_trivially_copyable_v<T>, "an engine component exposed as bytes is plain data");
+    CompEntry c;
+    c.name = name;
+    c.id = w.id<T>();
+    c.size = sizeof(T);
+    c.align = alignof(T);
+    c.engine = true;
+    c.admit = admit;
+    const T v{};
+    c.defaults.resize(sizeof(T));
+    std::memcpy(c.defaults.data(), &v, sizeof(T));
+    return c;
+}
+
 CapiComponents* tableOf(flecs::world& w) {
     if (!w.has<CapiComponents>()) {
         simhash::exemptId(w, w.component<CapiComponents>(),
                           "C API bookkeeping — which component ids the C API names; never simulated");
         w.set<CapiComponents>({});
-        // The engine components this version exposes as bytes.
-        CompEntry t;
-        t.name = "core.Transform";
-        t.id = w.id<Transform>();
-        t.size = sizeof(Transform);
-        t.align = alignof(Transform);
-        t.engine = true;
-        w.get_mut<CapiComponents>().comps.push_back(std::move(t));
+        // The engine components this version exposes as bytes
+        // (eng_components.h). Defaults are each type's own.
+        auto& comps = w.get_mut<CapiComponents>().comps;
+        comps.push_back(engineEntry<Transform>(w, "core.Transform", nullptr));
+        comps.push_back(engineEntry<Camera>(w, "core.Camera", [](uint8_t* b) -> std::string {
+            auto* c = reinterpret_cast<EngCamera*>(b);
+            if (c->projection > ENG_PROJECTION_ORTHOGRAPHIC)
+                return "projection " + std::to_string(c->projection) + " is not an EngProjection";
+            c->is_primary = c->is_primary ? 1 : 0;
+            return {};
+        }));
+        comps.push_back(engineEntry<CharacterController>(w, "core.CharacterController", [](uint8_t* b) -> std::string {
+            auto* c = reinterpret_cast<EngCharacterController*>(b);
+            c->grounded = c->grounded ? 1 : 0;
+            return {};
+        }));
+        comps.push_back(engineEntry<Light>(w, "core.Light", [](uint8_t* b) -> std::string {
+            auto* l = reinterpret_cast<EngLight*>(b);
+            if (l->type > ENG_LIGHT_SPOT) return "type " + std::to_string(l->type) + " is not an EngLightType";
+            l->cast_shadows = l->cast_shadows ? 1 : 0;
+            l->use_temperature = l->use_temperature ? 1 : 0;
+            return {};
+        }));
+        comps.push_back(engineEntry<MeshRenderer>(w, "core.MeshRenderer", nullptr));
     }
     return &w.get_mut<CapiComponents>();
 }
@@ -439,6 +533,10 @@ bool sameSchema(const CompEntry& c, const EngComponentDesc& d, const std::vector
     }
     if (c.revision != d.revision) {
         why = "registered at revision " + std::to_string(c.revision) + ", now " + std::to_string(d.revision);
+        return false;
+    }
+    if (c.flags != d.flags) {
+        why = "registered with flags " + std::to_string(c.flags) + ", now " + std::to_string(d.flags);
         return false;
     }
     if (c.fields.size() != fields.size()) {
@@ -807,6 +905,34 @@ EngEntity engFindEntity(EngWorld* w, const char* name) {
     });
 }
 
+EngResult engGetEntityName(EngWorld* w, EngEntity e, char* buffer, uint32_t capacity, uint32_t* outLength) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        if (!outLength) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_length is NULL");
+        if (capacity && !buffer) return fail(ENG_ERROR_INVALID_ARGUMENT, "capacity is not zero but buffer is NULL");
+        const Name* n = flecs::entity(*w->w, e).try_get<Name>();
+        const std::string& v = n ? n->value : std::string();
+        if (v.size() > UINT32_MAX - 1) return fail(ENG_ERROR_INTERNAL, "the name is too long for a uint32_t length");
+        *outLength = (uint32_t)v.size();
+        if (capacity) {
+            const size_t k = std::min<size_t>(v.size(), capacity - 1);
+            std::memcpy(buffer, v.data(), k);
+            buffer[k] = '\0';
+        }
+        return ENG_OK;
+    });
+}
+
+EngResult engSetEntityName(EngWorld* w, EngEntity e, const char* name) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        flecs::entity en(*w->w, e);
+        if (!name || !*name) en.remove<Name>();
+        else en.set<Name>({name});
+        return ENG_OK;
+    });
+}
+
 EngResult engSetEntityParent(EngWorld* w, EngEntity child, EngEntity parent) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkEntity(w, child); r != ENG_OK) return r;
@@ -859,7 +985,9 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
             return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.Name\")");
         if (name.rfind("core.", 0) == 0)
             return fail(ENG_ERROR_REFUSED, "'" + name + "' is the engine's namespace: use engFindComponent");
-        if (d.reserved0) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": reserved0 must be zero");
+        if (d.flags & ~uint32_t(ENG_COMPONENT_TRANSIENT))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": flags has bits this version does not know (" +
+                                                    std::to_string(d.flags) + ")");
         if (d.migrate) return fail(ENG_ERROR_UNSUPPORTED, name + ": migrate is not in this version");
         if (!d.size) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size is 0 (a tag is not a component here)");
         if (!d.align || (d.align & (d.align - 1)) || d.align > 64 || d.size % d.align)
@@ -906,6 +1034,7 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         c.size = d.size;
         c.align = d.align;
         c.revision = d.revision;
+        c.flags = d.flags;
         c.fields = fields;
         c.defaults = defaults;
         c.blobOffsets = blobOffsets;
@@ -919,7 +1048,8 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         simhash::declareIdWithContext(*w->w, flecs::entity(*w->w, id), hashFields, &kept);
         // Saved and loaded with scenes, field by field, under its name. The
         // registry is the process's: an identical schema again is a no-op.
-        if (!EntitySerde::schemas().add(EntitySerde::dynamicSchema(name, d.revision, id, d.size, fields, defaults)))
+        // A transient one is runtime state, and never reaches a scene.
+        if (!(d.flags & ENG_COMPONENT_TRANSIENT) && !EntitySerde::schemas().add(EntitySerde::dynamicSchema(name, d.revision, id, d.size, fields, defaults)))
             return fail(ENG_ERROR_REFUSED, "'" + name + "' could not be added to the scene schemas (see the log)");
         *out = (EngComponent)w->table->comps.size();
         return ENG_OK;
@@ -934,7 +1064,9 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
             if (w->table->comps[i].name == name) return (EngComponent)(i + 1);
         engInternalSetError(std::string("no component '") + name + "' in this world" +
                             (std::string(name).rfind("core.", 0) == 0
-                                 ? " (this version exposes core.Transform as bytes)" : ""));
+                                 ? " (this version exposes core.Transform, core.Camera, "
+                                   "core.CharacterController, core.Light and core.MeshRenderer as bytes; "
+                                   "an entity's name is engGetEntityName)" : ""));
         return 0;
     });
 }
@@ -946,10 +1078,11 @@ EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         if (ecs_has_id(raw(w), e, ce->id)) return fail(ENG_ERROR_REFUSED, "entity already has " + ce->name);
-        const void* bytes = initial;
-        Transform identity;
-        if (!bytes) bytes = ce->engine ? static_cast<const void*>(&identity) : ce->defaults.data();
-        ecs_set_id(raw(w), e, ce->id, ce->size, bytes);
+        std::vector<uint8_t> in(initial ? static_cast<const uint8_t*>(initial)
+                                        : ce->defaults.data(),
+                                (initial ? static_cast<const uint8_t*>(initial) : ce->defaults.data()) + ce->size);
+        if (EngResult r = admit(*ce, in.data()); r != ENG_OK) return r;
+        ecs_set_id(raw(w), e, ce->id, ce->size, in.data());
         return ENG_OK;
     });
 }
@@ -993,6 +1126,12 @@ EngResult engSetComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
         if (!bytes) return fail(ENG_ERROR_INVALID_ARGUMENT, "bytes is NULL");
+        if (ce->admit) {
+            std::vector<uint8_t> in(static_cast<const uint8_t*>(bytes), static_cast<const uint8_t*>(bytes) + size);
+            if (EngResult r = admit(*ce, in.data()); r != ENG_OK) return r;
+            ecs_set_id(raw(w), e, ce->id, size, in.data());   // OnSet: the change stream sees it
+            return ENG_OK;
+        }
         ecs_set_id(raw(w), e, ce->id, size, bytes);   // OnSet: the change stream sees it
         return ENG_OK;
     });

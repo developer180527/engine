@@ -9,6 +9,7 @@
 #ifndef ENG_WORLD_H
 #define ENG_WORLD_H
 #include "eng_base.h"
+#include "eng_components.h"
 
 ENG_EXTERN_C_BEGIN
 
@@ -36,6 +37,15 @@ ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity);
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity);
 /* The first entity with this name, or 0. A scan: for one-off lookups. */
 ENG_API EngEntity engFindEntity(EngWorld* world, const char* name);
+/* The entity's name, as the editor shows it and scenes save it. *out_length
+ * is its length in bytes, without the terminator, whatever the capacity: up
+ * to capacity - 1 bytes are copied and terminated, so a name was cut short
+ * exactly when *out_length >= capacity. buffer may be NULL (capacity 0) to
+ * ask for the length. An unnamed entity's name is "" (length 0). */
+ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buffer_or_null,
+                                   uint32_t capacity, uint32_t* out_length);
+/* NULL or "" removes the name. */
+ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null);
 /* parent_or_0 = 0 clears the parent. A cycle, or a chain too deep, is refused. */
 ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0);
 ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child);
@@ -70,6 +80,13 @@ typedef struct EngFieldDesc {
     uint32_t reserved; /* must be zero */
 } EngFieldDesc;
 
+/* EngComponentDesc.flags. An unknown bit is refused. */
+enum {
+    /* Runtime state, never saved with a scene: an AI's current plan, a
+     * cooldown. Still simulation state (hashed, replayed); only not on disk. */
+    ENG_COMPONENT_TRANSIENT = 1u << 0
+};
+
 typedef struct EngComponentDesc {
     uint32_t struct_size;
     uint32_t revision;  /* bump when the same bytes start to mean something else */
@@ -78,7 +95,7 @@ typedef struct EngComponentDesc {
     uint32_t align;
     const EngFieldDesc* fields;
     uint32_t field_count;
-    uint32_t reserved0; /* must be zero */
+    uint32_t flags;     /* ENG_COMPONENT_*; was reserved0 (zero), which is no flags */
     const void* defaults; /* size bytes used by engAddComponent; NULL: all zero */
     /* Not in this version: set, it is refused by name. Data saved under an
      * older revision is then not loaded, and the load says so. */
@@ -93,9 +110,9 @@ typedef struct EngComponentDesc {
  * engFindComponent. */
 ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc,
                                        EngComponent* out);
-/* A registered component, or an engine one this version exposes as bytes:
- * "core.Transform" (EngTransform). 0 when there is none, with the reason in
- * engGetLastErrorMessage. */
+/* A registered component, or an engine one this version exposes as bytes
+ * (eng_components.h lists them: "core.Transform", "core.Camera", ...). 0 when
+ * there is none, with the reason in engGetLastErrorMessage. */
 ENG_API EngComponent engFindComponent(EngWorld* world, const char* name);
 
 /* ── One entity at a time: simple, copying, and seen by the change stream ──

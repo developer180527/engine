@@ -326,7 +326,7 @@ first C kit (§10d).
    first thing to make cheaper if a provider watches a column that big.
 6. **`core.Transform` is the only engine component exposed as bytes.** Its
    bytes are `EngTransform`'s. Others come as their C layouts are frozen in
-   `eng_components.h`.
+   `eng_components.h`. (WO-096 part 1 added four: §10f.)
 
 ## 10c. What systems and blobs taught (WO-073 part 2, 2026-11-28)
 
@@ -414,6 +414,42 @@ first C kit (§10d).
    and the engine handle's one use in a module, services, is not in this
    version. A C kit that fails `on_world_start` stays listed and does
    nothing that session; the log names it.
+
+## 10f. What exposing the engine's components taught (WO-096 part 1, 2026-11-30)
+
+1. **Four more components cross as bytes, checked field by field.**
+   `core.Camera`, `core.CharacterController`, `core.Light` and
+   `core.MeshRenderer` are `EngCamera`, `EngCharacterController`, `EngLight`
+   and `EngMeshRenderer` (`include/eng/eng_components.h`). Each C field is
+   pinned to its engine field by `offsetof` and `sizeof` where the engine is
+   built, so a reorder on either side is a build error naming both fields;
+   swapping `EngLight`'s `range` and `intensity` showed it. `EngTransform` is
+   pinned the same way now; it was only checked by size.
+2. **A C++ `bool` is a flag byte, kept 0 or 1 on the way in.** The engine's
+   components hold `bool`s, which C writes as `uint8_t`. Any byte but 0 or 1
+   in a `bool` is undefined behaviour in C++, so `engAddComponent` and
+   `engSetComponent` store any nonzero byte as 1. A query's WRITE column
+   cannot be checked, and the header says to write 0 or 1. An enum outside
+   its values is refused on the way in, and nothing changes.
+3. **Defaults are the engine's.** `engAddComponent` with NULL gives what the
+   editor gives a new component (a camera at 60 degrees, a 1.8 m capsule), not
+   zeros. Before this, `Transform`'s identity was a special case.
+4. **A name is not a component.** `Name` holds a `std::string`, so it cannot
+   be bytes. `engGetEntityName` copies it to the caller's buffer and returns
+   its whole length, like the count functions in `eng_window.h`, and
+   `engSetEntityName` sets or removes it. `engFindComponent("core.Name")`
+   says so.
+5. **Runtime state has a flag.** `EngComponentDesc.reserved0` is now `flags`.
+   Zero is still no flags, so nothing written against the old field changes.
+   `ENG_COMPONENT_TRANSIENT` keeps a component out of scenes, as
+   `SerdeTransient` does for C++ ones, while it stays simulation state
+   (hashed, replayed). The same name registered with other flags is refused,
+   naming both.
+6. **What a kit cannot reach yet is everything not in the world.** A kit in
+   a project gets no `EngEngine` (§10e, 5), so input, physics queries,
+   character moves, debug draw, logging, sound and UI text, all of which the
+   FPS and AI kits call through the old table, need calls that take the
+   world. That is WO-096 part 2.
 
 ## 11. Questions for the owner
 

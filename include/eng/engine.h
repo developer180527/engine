@@ -3,6 +3,7 @@
 #ifndef ENG_ENGINE_ALL_H
 #define ENG_ENGINE_ALL_H
 #include "eng_base.h"
+#include "eng_components.h"
 #include "eng_engine.h"
 #include "eng_window.h"
 #include "eng_world.h"

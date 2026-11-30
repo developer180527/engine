@@ -65,6 +65,8 @@ typedef EngResult (*EngClientFn_engCreateEntity)(EngWorld* world, const char* na
 typedef void (*EngClientFn_engDestroyEntity)(EngWorld* world, EngEntity entity);
 typedef EngBool (*EngClientFn_engIsEntityAlive)(EngWorld* world, EngEntity entity);
 typedef EngEntity (*EngClientFn_engFindEntity)(EngWorld* world, const char* name);
+typedef EngResult (*EngClientFn_engGetEntityName)(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length);
+typedef EngResult (*EngClientFn_engSetEntityName)(EngWorld* world, EngEntity entity, const char* name_or_null);
 typedef EngResult (*EngClientFn_engSetEntityParent)(EngWorld* world, EngEntity child, EngEntity parent_or_0);
 typedef EngEntity (*EngClientFn_engGetEntityParent)(EngWorld* world, EngEntity child);
 typedef EngResult (*EngClientFn_engGetEntityStableId)(EngWorld* world, EngEntity entity, uint64_t out[2]);
@@ -128,6 +130,8 @@ static struct {
     EngClientFn_engDestroyEntity engDestroyEntity;
     EngClientFn_engIsEntityAlive engIsEntityAlive;
     EngClientFn_engFindEntity engFindEntity;
+    EngClientFn_engGetEntityName engGetEntityName;
+    EngClientFn_engSetEntityName engSetEntityName;
     EngClientFn_engSetEntityParent engSetEntityParent;
     EngClientFn_engGetEntityParent engGetEntityParent;
     EngClientFn_engGetEntityStableId engGetEntityStableId;
@@ -191,6 +195,8 @@ ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, Eng
 ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity) { eng_client_procs.engDestroyEntity(world, entity); }
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity) { return eng_client_procs.engIsEntityAlive(world, entity); }
 ENG_API EngEntity engFindEntity(EngWorld* world, const char* name) { return eng_client_procs.engFindEntity(world, name); }
+ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length) { return eng_client_procs.engGetEntityName(world, entity, buffer_or_null, capacity, out_length); }
+ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null) { return eng_client_procs.engSetEntityName(world, entity, name_or_null); }
 ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0) { return eng_client_procs.engSetEntityParent(world, child, parent_or_0); }
 ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child) { return eng_client_procs.engGetEntityParent(world, child); }
 ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64_t out[2]) { return eng_client_procs.engGetEntityStableId(world, entity, out); }
@@ -261,6 +267,8 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engDestroyEntity)
     ENG_CLIENT_LOAD(engIsEntityAlive)
     ENG_CLIENT_LOAD(engFindEntity)
+    ENG_CLIENT_LOAD(engGetEntityName)
+    ENG_CLIENT_LOAD(engSetEntityName)
     ENG_CLIENT_LOAD(engSetEntityParent)
     ENG_CLIENT_LOAD(engGetEntityParent)
     ENG_CLIENT_LOAD(engGetEntityStableId)

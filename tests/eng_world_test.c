@@ -78,8 +78,9 @@ int main(void) {
     /* ── Components ── */
     const EngComponent transform = engFindComponent(world, "core.Transform");
     CHECK(transform != 0, "core.Transform is found");
-    CHECK(engFindComponent(world, "core.Light") == 0 && strstr(engGetLastErrorMessage(), "core.Transform"),
-          "an engine component not exposed yet: 0, saying what is: %s", engGetLastErrorMessage());
+    CHECK(engFindComponent(world, "core.Name") == 0 && strstr(engGetLastErrorMessage(), "core.Transform") &&
+          strstr(engGetLastErrorMessage(), "engGetEntityName"),
+          "an engine component not exposed: 0, saying what is: %s", engGetLastErrorMessage());
     EngComponentDesc hd = healthDesc();
     EngComponent health = 0, again = 0;
     CHECK(engRegisterComponent(world, &hd, &health) == ENG_OK && health, "a kit's component, registered by schema");

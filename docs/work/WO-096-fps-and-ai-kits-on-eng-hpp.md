@@ -5,13 +5,17 @@ title: The FPS and AI kits on eng.hpp — the C API grows what they use, then th
 program: providers
 priority: P2
 size: L
-state: todo
+state: active
 depends: [WO-074, WO-095]
 contracts: [kit-abi]
 touches:
+  - include/eng/eng_components.h
   - include/eng/eng_world.h
   - include/eng/eng.hpp
+  - include/eng/eng_client.h
   - src/capi/eng_world.cpp
+  - src/capi/eng_procs.inc
+  - tests/eng_components_test.c
 source: WO-094's last item, closed as "cannot yet" (2026-11-29)
 ---
 ## Why
@@ -29,11 +33,29 @@ Porting the two kits onto `eng.hpp` is the plan's way (DR-0028, DR-0029: kits of
 - **Render helpers:** `primitives` (the primitive library, for muzzle flashes and impacts).
 - **Odds and ends:** the logger, and `bx::Vec3` math. The kits can keep their own math.
 
+**What they use, counted on 2026-11-30** (read from the kits, nothing copied):
+- **The world:** `Transform`, `Camera`, `CharacterController`, `Light`, `MeshRenderer`, `Name` (the FPS kit picks up entities named `Pickup*`), `SerdeTransient` on the AI kit's runtime state, `EditorAddable` on what a designer adds.
+- **Through the old table (`engine_api.h`), which `include/eng/` does not have:**
+  - input: action pressed, down and axis, look delta, cursor capture;
+  - physics: a raycast, and character move, jump and grounded;
+  - debug draw (line, sphere, box), UI text, a sound, navigation paths;
+  - the logger.
+- **Through `RuntimeContext`:** the primitive library's sphere mesh, for impacts.
+
 ## Done when
-- [ ] the engine components the two kits use are found through `engFindComponent` as bytes (`core.Camera`, `core.CharacterController`, `core.Light`, `core.MeshRenderer`, `core.Name`), each with a layout test like `core.Transform`'s
-- [ ] a physics raycast through the C API (after WO-074, on the provider's world API)
-- [ ] input actions read through the C API
-- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same
+In three parts:
+1. **The world side.** Engine components as bytes, entity names, runtime-only components.
+2. **What kits call beyond the world**, through calls that take the `EngWorld*` (a project's kit has no `EngEngine`, engine-api.md §10e).
+3. **The port.** The kits in their own repositories, and the C combat kit in place of the C++ one.
+
+- [x] the engine components the two kits use are found through `engFindComponent` as bytes (`core.Camera`, `core.CharacterController`, `core.Light`, `core.MeshRenderer`), each pinned field by field like `core.Transform` now is; `core.Name` is not bytes (a `std::string`) and is `engGetEntityName` / `engSetEntityName` instead
+- [x] a kit's component can be runtime-only (`ENG_COMPONENT_TRANSIENT`), as `SerdeTransient` is for C++ ones
+- [ ] input actions read through the C API, from a kit's system
+- [ ] a physics raycast and the character's move, jump and grounded through the C API (on the provider's table, WO-074)
+- [ ] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port
+- [ ] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext`
+- [ ] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed
+- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load.
 - [ ] the bridge rejected below stays rejected, or this order records why it was needed
 
 ## Contract
@@ -46,3 +68,48 @@ A bridge that registers C components at the flecs path of a C++ type of the same
 - it makes flecs paths part of the C API's names, which DR-0029 keeps out;
 - a layout mismatch on the C++ side is a flecs assert, which aborts the editor;
 - it would be thrown away the day the kits are ported.
+
+## Log
+- 2026-11-30 — **Part 1 of 3: the world side.**
+  - **Engine components as bytes.** `include/eng/eng_components.h` gives
+    `EngCamera` (40 bytes), `EngCharacterController` (32), `EngLight` (40)
+    and `EngMeshRenderer` (8). `engFindComponent` finds them as `core.Camera`,
+    `core.CharacterController`, `core.Light` and `core.MeshRenderer`, beside
+    `core.Transform`.
+    - Each C field is pinned to its engine field with `offsetof` and `sizeof`
+      in `src/capi/eng_world.cpp`, and each enum's values to the engine's.
+      `EngTransform` is pinned the same way now (it was only checked by
+      size). Swapping two of `EngLight`'s fields failed the build, naming
+      both.
+    - A `bool` is a flag byte in C. `engAddComponent` and `engSetComponent`
+      store any nonzero byte as 1, since anything else in a C++ `bool` is
+      undefined. An enum outside its values is refused, and nothing changes.
+    - Defaults are the engine's own, not zeros, for all five.
+  - **Names.** `engGetEntityName` copies the name into the caller's buffer
+    and returns its whole length; `engSetEntityName` sets or removes it.
+    `core.Name` is not found as a component, and the message says where
+    names are. The procs list and `eng_client.h` are regenerated (63
+    functions).
+  - **Runtime-only components.** `EngComponentDesc.reserved0` is now `flags`,
+    zero still meaning none. `ENG_COMPONENT_TRANSIENT` keeps a component out
+    of scenes, while it stays simulation state. Unknown bits are refused, and
+    so is the same name registered with other flags.
+  - **`eng.hpp`.** `component<EngCamera>()` and the others find the engine's
+    component instead of registering one. `Entity::name()` and `setName()`,
+    `ENG_TRANSIENT_COMPONENT`, and `findComponent`'s error is the engine's
+    message now.
+  - **Tests.** `eng_components_test` (new, plain C): defaults, round trips, a
+    query's columns, flag bytes, refused enums, names cut short and asked
+    for by length, flags. `eng_world_scene_test`: a transient component is
+    not saved and still reaches the sim hash; a camera set through the C API
+    is saved by the engine. `eng_cpp_test`: the wrapper's side.
+    `eng_header_check` lists the new structs: no implicit padding. Breaks
+    each caught: no flag normalising, a transient component saved, zero
+    defaults (five checks), two fields swapped (the build).
+  - **Found while counting what the kits use.** Beyond the order's list they
+    call character moves, cursor capture, debug draw, UI text, a sound,
+    navigation and the logger, all through the old `engine_api.h` table. A
+    kit in a project gets no `EngEngine`, so part 2's calls take the world.
+    The editor's Add Component lists only reflected C++ components, so a C
+    kit's component cannot be added by a designer yet. And the port is the
+    kits' repositories', which this repository does not edit.
