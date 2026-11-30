@@ -23,8 +23,9 @@
  *                and (with ENG_RENDERER_CAP_EDITOR) editor viewports. A
  *                renderer never creates a window.
  *   optional     picking, statistics, pixel capture and shader reload, each
- *                found by query_interface. The editor's viewport image is
- *                settled by its own study (WO-075) before it is added.
+ *                found by query_interface. The editor's UI, viewports
+ *                included, is drawn by the renderer through a `ui` part
+ *                (docs/plans/editor-viewport-study.md), added with WO-100.
  *
  * ── The frame ──
  *   extract   on the frame thread, after the frame's simulation steps and

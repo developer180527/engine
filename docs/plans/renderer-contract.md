@@ -130,8 +130,10 @@ decision, reversed only when the contract has held across three renderers.
 2. **The contract written as headers**, with a conformance test suite every
    renderer passes; `NullRenderer` is the first to pass it.
 3. **The bgfx renderer moved behind it** as renderer #1. Proof: the same
-   pixels (the existing golden images and the 50 000-object scene unchanged).
-4. **The editor's viewports moved to the image-sharing interface.**
+   pixels (golden images, which do not exist yet: WO-098; and the 50 000-object
+   scene unchanged). WO-099.
+4. **The editor's viewports moved to the image-sharing interface.** Settled
+   by `editor-viewport-study.md`: the renderer draws the editor's UI. WO-100.
 5. **The librhi AAA renderer** as #2, in its own project.
 6. **The WebGPU renderer** (`webgpu.h`, the web) as #3.
 
