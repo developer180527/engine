@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-29
+verified: 2026-11-30
 covers:
   - src/plugins/
 tests:
@@ -188,6 +188,8 @@ Both run through the same `PluginRegistry` broadcasts.
   depends on. `ma_engine_config::noAutoStart` + `jobs::run` moved it off the boot
   path (startup 2.60 s -> 1.16 s); `m_ready` flips only once the device is live, so
   a sound requested in that window no-ops exactly as it would if audio had failed.
+  Every reader checks `m_ready` (acquire) before it touches the device pointer the
+  job wrote; the other way round is a race (BUG-0091).
   `onDetach` waits on that job before `ma_engine_uninit` — safe only because
   `EngineRuntime::shutdown` detaches plugins BEFORE `jobs::shutdown()`. Do not
   reorder those two.

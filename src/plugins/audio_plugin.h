@@ -145,7 +145,11 @@ public:
     }
 
 private:
-    bool live() const { return m_self && m_ready.load(std::memory_order_acquire); }
+    // The flag first: the open job writes m_self, then publishes it with the
+    // release store, so only after the acquire load may m_self be read. Read
+    // the other way round, a stop before the device came up raced the write
+    // (TSan, nightly 2026-11-30, BUG-0091).
+    bool live() const { return m_ready.load(std::memory_order_acquire) && m_self; }
 
     // Files at or above this are streamed rather than decoded. Below it, a
     // decode costs a little memory once and every later play is free; above it,
