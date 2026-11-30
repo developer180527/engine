@@ -567,11 +567,12 @@ order into Jolt — and asserts it is not a no-op: 17 280 contributions accepted
   service group in stage 3 — composing it now keeps the rule whole, but nothing
   consumes it yet.
 * **An entity with no `EntityId` keeps the old direct path**, loudly and once.
-  A command names its target by stable id, and one cannot simply be minted
-  inside the simulation: `generateEntityId()` is seeded from
-  `std::random_device`, so it would put a random value into a hashed component
-  and redden the determinism gate on the next run. Such an entity still moves;
-  it just does not compose.
+  A command names its target by stable id. When this was written one could
+  not be minted inside the simulation: `generateEntityId()` is seeded from
+  `std::random_device`. Since WO-097 `mintEntityId` gives replayable ids while
+  a simulation runs (the world's `StableIdSequence`), so `charMove` could mint
+  one instead; it has not been changed to. Such an entity still moves; it just
+  does not compose.
 * **`charMove`'s timing changed**, and it is kit-visible: movement used to be
   stored the instant the script called and now applies when the tick's
   contributions are composed, just before the physics step. A script that

@@ -58,7 +58,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
 | [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **active** 7/9 | kit-abi |
-| [WO-097](WO-097-two-entities-sharing-a-stable-id.md) | Two entities sharing a stable id — found, refused or renumbered, never resolved to one of them in silence | Providers & modules | S | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -86,6 +85,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-097](WO-097-two-entities-sharing-a-stable-id.md) | Two entities sharing a stable id — found, refused or renumbered, never resolved to one of them in silence | 2026-11-30 | stable_id_test (both breaks caught); fps_shooter headless with --fixed-step, 3 600 steps, zombies hunt with ids from the session sequence and no duplicate warning; unit 150, fuzz-regress 11 |
 | [WO-074](WO-074-physics-on-the-world-api.md) | Physics as a provider behind a C table — Jolt and the null provider implement EnginePhysicsProviderV1, the engine keeps the sync with the world (DR-0038) | 2026-11-30 | CI run 46223062795 (6856256), full matrix green incl. Windows arm64; stress_physics 1.52 -> 1.46 ms/step (Release, 7 alternating runs); physics_conformance_test and physics_authority_test section 6 each caught their deliberate breaks |
 | [WO-095](WO-095-cpp-wrapper-over-the-c-world.md) | The C++ wrapper over the C world API — RAII handles, Result, typed components — so C++ kits and providers stop reaching into flecs | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green incl. both MSVC legs; eng_cpp_test and cpp_kit_host_test (-fno-exceptions -fno-rtti) and HDR-02 on every leg |
 | [WO-094](WO-094-c-kits-in-the-editor-and-player.md) | C kits in the editor and engine_player — the manifest loads C modules, and Play is a C world | 2026-11-29 | CI run 46213739776 (d0bc145), full matrix green; c_kit_host_test and cpp_kit_host_test on every leg. The last item closed as "cannot yet", recorded below and carried by WO-096 |

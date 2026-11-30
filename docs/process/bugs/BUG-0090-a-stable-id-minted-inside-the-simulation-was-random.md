@@ -1,0 +1,11 @@
+## BUG-0090 — A stable id minted inside the simulation was random
+- found:     2026-11-30
+- status:    fixed
+- class:     logic
+- where:     src/components/entity_id_util.h, src/capi/eng_world.cpp
+- symptom:   two runs of one program that cloned an entity during the simulation (`engCloneEntity`, WO-096 part 3) ended with different stable ids on the copies, and so different world hashes: `EntityId` is simulation state. Any game spawning by clone would have failed the determinism gate on replay. `engGetEntityStableId` on an entity with no id did the same.
+- cause:     both gave ids through `ensureEntityId`, which called `generateEntityId()`, drawn from `std::random_device`. The engine already said ids must not be minted that way inside the simulation (`script_host.h`, the `charMove` fallback), and the new clone did it anyway.
+- fix:       `mintEntityId`: while a world simulates it carries a `StableIdSequence` (set at `startSimulation`, removed at stop, hashed), and ids come from its counter, mixed over 64 bits. Outside a simulation they stay random. `ensureEntityId` mints through it.
+- pinned-by: tests/stable_id_test.cpp
+- lane:      unit
+- proof:     with `ensureEntityId` back on `generateEntityId()`, "two runs that clone during the simulation: the same stable ids" and "the same world hash" both fail (d9218f0d48099168 against d9760203bbe1f1e1).

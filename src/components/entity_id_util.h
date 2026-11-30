@@ -5,6 +5,7 @@
 #include <vector>
 #include "components/entity_id.h"
 #include "components/name.h"
+#include "core/logger.h"
 
 // Random non-zero 64-bit id. Collision probability is negligible for scene
 // sizes; avoids a per-project counter.
@@ -16,15 +17,95 @@ inline uint64_t generateEntityId() {
     return v;
 }
 
+// ── Ids minted inside a simulation (WO-097) ─────────────────────────────────
+// EntityId is simulation state (hashed), so an id given while a simulation runs
+// must be the same on every replay of it: not generateEntityId(), which draws
+// from std::random_device. While this singleton is on a world (the runtime sets
+// it at startSimulation and removes it at stop), ids come from its counter,
+// mixed (splitmix64) so they spread over 64 bits like the random ones.
+// Outside a simulation, ids stay random: an edited scene's ids must differ
+// from every other scene's.
+struct StableIdSequence { uint64_t next = 0; };
+
+inline uint64_t mixStableId(uint64_t x) {
+    x += 0x9E3779B97F4A7C15ull;
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+    return x ^ (x >> 31);
+}
+// A fresh id for an entity of world w: from its sequence while it simulates,
+// random otherwise. Never 0.
+inline uint64_t mintEntityId(flecs::world w) {
+    if (StableIdSequence* s = w.try_get_mut<StableIdSequence>()) {
+        uint64_t v = 0;
+        while (v == 0) v = mixStableId(0x57AB1E1Dull ^ ++s->next);
+        return v;
+    }
+    return generateEntityId();
+}
+
 // Return the entity's id, assigning one if absent. SAFE ONLY outside flecs
 // query iteration (it may add a component). For iteration contexts use
 // assignMissingIds() first, then read with try_get.
 inline uint64_t ensureEntityId(flecs::entity e) {
     if (const EntityId* id = e.try_get<EntityId>())
         if (id->value != 0) return id->value;
-    uint64_t v = generateEntityId();
+    uint64_t v = mintEntityId(e.world());
     e.set<EntityId>({v});
     return v;
+}
+
+// ── One entity per stable id (WO-097) ───────────────────────────────────────
+// A command, a save file and an entity reference name an entity by its stable
+// id, and the id resolves to whichever entity holds it. Two holding one is
+// never what anyone meant: it is a copy made outside the engine (flecs'
+// clone() copies EntityId), and every command for either then goes to one of
+// them. So a world keeps an index of who holds which id, and an entity given
+// an id another live entity holds gets a fresh one (mintEntityId), with a
+// warning naming both. The first holder keeps it: it is the one the id's
+// references were made to.
+struct StableIdIndex {
+    std::unordered_map<uint64_t, flecs::entity_t> holder;
+    uint32_t renumbered = 0;   // how many, for tests and the warning's count
+};
+
+inline void onEntityIdSet(flecs::iter& it, size_t row, EntityId& id) {
+    flecs::world w = it.world();
+    StableIdIndex* ix = w.try_get_mut<StableIdIndex>();
+    if (!ix || !id.value) return;
+    const flecs::entity e = it.entity(row);
+    auto found = ix->holder.find(id.value);
+    if (found != ix->holder.end() && found->second != e.id()) {
+        const flecs::entity other = w.entity(found->second);
+        const EntityId* held = other.is_alive() ? other.try_get<EntityId>() : nullptr;
+        if (held && held->value == id.value) {
+            const uint64_t was = id.value;
+            id.value = mintEntityId(w);   // in place: the value this set leaves
+            ++ix->renumbered;
+            const Name* a = other.try_get<Name>();
+            const Name* b = e.try_get<Name>();
+            LOG_WARN("Scene", "entity %llu ('%s') was given stable id %llu, which entity %llu ('%s') holds: "
+                     "it gets %llu instead (copied with flecs' clone()? use engCloneEntity)",
+                     (unsigned long long)e.id(), b ? b->value.c_str() : "", (unsigned long long)was,
+                     (unsigned long long)other.id(), a ? a->value.c_str() : "", (unsigned long long)id.value);
+        }
+    }
+    ix->holder[id.value] = e.id();
+}
+
+// Installs the index and its observers on w. Once per world (MetaRegistry).
+inline void watchStableIds(flecs::world& w) {
+    if (w.has<StableIdIndex>()) return;
+    w.set<StableIdIndex>({});
+    w.observer<EntityId>("StableIdIndex.set").event(flecs::OnSet).each(
+        [](flecs::iter& it, size_t row, EntityId& id) { onEntityIdSet(it, row, id); });
+    w.observer<const EntityId>("StableIdIndex.remove").event(flecs::OnRemove).each(
+        [](flecs::iter& it, size_t row, const EntityId& id) {
+            StableIdIndex* ix = it.world().try_get_mut<StableIdIndex>();
+            if (!ix || !id.value) return;
+            auto found = ix->holder.find(id.value);
+            if (found != ix->holder.end() && found->second == it.entity(row).id()) ix->holder.erase(found);
+        });
 }
 
 // Assign ids to every named entity that lacks one. Collects first, then sets

@@ -13,6 +13,7 @@
 #include "components/collision_events.h"
 #include "components/script_component.h"
 #include "components/entity_id.h"
+#include "components/entity_id_util.h"   // watchStableIds
 #include "components/event_component.h"
 #include "core/logger.h"
 
@@ -114,6 +115,7 @@ inline void registerAll(flecs::world& ecs) {
     ecs.component<ScriptComponent>();
     // EntityId: stable persistent identity (opaque uint64) — by name.
     ecs.component<EntityId>();
+    watchStableIds(ecs);   // one entity per stable id (WO-097)
     LOG_INFO("Meta", "Component schemas registered — %d types", 11);
 }
 

@@ -84,6 +84,9 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     // Bind the script surface to the sim world BEFORE plugins start — Lua
     // instantiates script instances during broadcastSimStart.
     m_scriptHost->setWorld(&simWorld());
+    // Ids minted from here to Stop are the session's sequence, so a replay
+    // mints the same ones (WO-097). Before any kit starts: a kit may spawn.
+    simWorld().set<StableIdSequence>({});
     // Locomotion composes only while there is a fixed step to compose it in.
     // Unbound at stop, below, so the editor's preview keeps the direct path.
     m_scriptHost->setCommandBuffer(&m_commands);
@@ -186,6 +189,7 @@ void EngineRuntime::stopSimulation() {
     m_scriptHost->setCommandBuffer(nullptr);   // no fixed step, no composition
     m_scriptHost->setIntentSource(nullptr, nullptr, nullptr);
     m_stableIdCache.clear();                   // entries point into a dead world
+    if (!m_gameWorld) m_ecs.remove<StableIdSequence>();   // in place: back to random ids for editing
     m_authority.reset();                       // its query outlives the world otherwise
     m_gameWorld.reset();
     m_simSnapshot.clear();

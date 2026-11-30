@@ -7,7 +7,8 @@
 // Component) jumped into unmapped memory. The fix parks retired module images
 // in a process-lifetime graveyard (modload::ModuleLibrary::graveyard()).
 //
-//   usage: kit_lifecycle_test <project-dir>     (expects a "combat" kit)
+//   usage: kit_lifecycle_test <project-dir>     (expects a "combat" kit: the C++
+//   CombatKit; tests/CMakeLists.txt writes a project that names only it)
 //
 // Flow mirrors the user repro: Play → unload 'combat' mid-play → force a
 // ctor-hook call on a combat component → keep ticking (resume) → must survive.

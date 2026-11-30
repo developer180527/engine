@@ -234,7 +234,9 @@ public:
     // seeded from std::random_device, so minting ids inside the simulation puts
     // a random value into a hashed component and the determinism gate goes red
     // on the next run. So an entity with no stable id keeps the OLD direct
-    // path, loudly and once. It moves; it just does not compose.
+    // path, loudly and once. It moves; it just does not compose. (Since
+    // WO-097, mintEntityId gives replayable ids inside a simulation, so this
+    // could mint one; it has not been changed to.)
     void charMove(flecs::entity e, float vx, float vz) {
         if (m_commands) {
             const EntityId* id = e.try_get<EntityId>();

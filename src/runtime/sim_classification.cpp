@@ -29,6 +29,7 @@
 #include "components/character_controller.h"
 #include "components/collision_events.h"
 #include "components/entity_id.h"
+#include "components/entity_id_util.h"   // StableIdSequence, StableIdIndex
 #include "components/light.h"
 #include "components/lod_mesh.h"
 #include "components/mesh_renderer.h"
@@ -118,6 +119,12 @@ void hEntityId(flecs::entity, const void* p, Digest& d) {
     d.u64(static_cast<const EntityId*>(p)->value);
 }
 
+// The next id a simulation mints (WO-097): two runs that disagree on it will
+// mint different ids from here on.
+void hStableIdSequence(flecs::entity, const void* p, Digest& d) {
+    d.u64(static_cast<const StableIdSequence*>(p)->next);
+}
+
 void hSpinner(flecs::entity, const void* p, Digest& d) {
     const auto& s = *static_cast<const Spinner*>(p);
     d.f32(s.speedYaw); d.f32(s.speedPitch);
@@ -138,8 +145,11 @@ void registerClassification(flecs::world& w) {
     declare<ScriptComponent>(w,     hScriptComponent);
     declare<EntityId>(w,            hEntityId);
     declare<Spinner>(w,             hSpinner);
+    declare<StableIdSequence>(w,    hStableIdSequence);
 
     // ── Not simulation state, each with its reason ──────────────────────────
+    exempt<StableIdIndex>(w,
+        "an index of who holds which stable id — derived from EntityId, which is hashed");
     exempt<PrevTransform>(w,
         "render interpolation snapshot — derived from Transform every tick, "
         "never read by the simulation");

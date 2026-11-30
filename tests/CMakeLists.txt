@@ -328,6 +328,9 @@ add_dependencies(cpp_kit_host_test combat_c_module cpp_module_regen)
 # entity field linked again), and classified and hashed by the sim hash.
 engine_test(eng_world_scene_test LIB engine_capi)
 target_include_directories(eng_world_scene_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# One entity per stable id, and ids a simulation mints the same on a replay (WO-097).
+engine_test(stable_id_test LIB engine_capi)
+target_include_directories(stable_id_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
 add_executable(eng_query_bench eng_query_bench.cpp)
@@ -843,20 +846,25 @@ endif()
 # permanently-red test makes the gate worthless.
 #
 # Same rule the asset lane already uses: registered only when present.
-set(KIT_TEST_PROJECT ${CMAKE_SOURCE_DIR}/fps_shooter)
+#
+# Its own project, written here, naming only that module: the test is about a
+# C++ kit's hooks outliving its unload, not about any game. It used to borrow
+# fps_shooter's project, and failed the day that game moved to C kits
+# (WO-096 part 3), which the test cannot run in a host without the C API.
 set(KIT_TEST_MODULE
     ${CMAKE_SOURCE_DIR}/Kits/CombatKit/build/libcombat_kit_module.so)
-if(EXISTS ${KIT_TEST_PROJECT}/project.json AND EXISTS ${KIT_TEST_MODULE})
+set(KIT_TEST_PROJECT ${CMAKE_BINARY_DIR}/kit_lifecycle_project)
+if(EXISTS ${KIT_TEST_MODULE})
+    file(MAKE_DIRECTORY ${KIT_TEST_PROJECT}/assets)
+    file(WRITE ${KIT_TEST_PROJECT}/project.json
+         "{\"name\":\"kit_lifecycle\",\"assetRoot\":\"assets\",\"kits\":[{\"name\":\"combat\",\"module\":\"${KIT_TEST_MODULE}\"}]}\n")
     engine_test(kit_lifecycle_test EXPORTS ARGS ${KIT_TEST_PROJECT})
-elseif(EXISTS ${KIT_TEST_PROJECT}/project.json)
-    message(STATUS "kit_lifecycle_test: built but NOT registered — no kit module at "
-                   "${KIT_TEST_MODULE} (build the Kits repos to enable it)")
-    add_executable(kit_lifecycle_test kit_lifecycle_test.cpp)
-    target_link_libraries(kit_lifecycle_test PRIVATE engine_runtime)
-    set_target_properties(kit_lifecycle_test PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} ENABLE_EXPORTS ON)
 else()
-    # Still build it (catches API drift) even when the project is absent.
+    if(EXISTS ${CMAKE_SOURCE_DIR}/Kits/CombatKit)
+        message(STATUS "kit_lifecycle_test: built but NOT registered — no kit module at "
+                       "${KIT_TEST_MODULE} (build the Kits repos to enable it)")
+    endif()
+    # Still build it (catches API drift) even when the module is absent.
     add_executable(kit_lifecycle_test kit_lifecycle_test.cpp)
     target_link_libraries(kit_lifecycle_test PRIVATE engine_runtime)
     set_target_properties(kit_lifecycle_test PROPERTIES

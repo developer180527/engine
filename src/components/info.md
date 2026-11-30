@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-28
+verified: 2026-11-30
 covers:
   - src/components/
 tests:
@@ -106,6 +106,16 @@ the ABI is the plain-data structs listed below, not the helpers beside them.
   quadratic (97.6% of a 50 000-object load's 22 s, runtime `issues.md` H.0b).
   Moved here from `src/core` on 2026-09-16: it is entirely flecs, and core may
   not include the ECS.
+  Two more since WO-097. **Ids minted inside a simulation** come from the
+  world's `StableIdSequence` (set at `startSimulation`, removed at stop; hashed),
+  through `mintEntityId`, so a replay mints the same ones; outside one they
+  stay random, so an edited scene's ids differ from every other scene's.
+  `ensureEntityId` mints this way. **One entity per stable id**:
+  `watchStableIds` (from `MetaRegistry::registerAll`, so every engine world)
+  keeps a `StableIdIndex`, and an entity given an id another live entity
+  holds, as flecs' `clone()` gives one, gets a fresh id, with a warning naming
+  both. The first holder keeps it. The scene loader still renumbers its own
+  way, before the set (`EntityIdIndex`).
 - `transform_hierarchy.h` — world poses through the `ChildOf` chain:
   `getWorldMatrix`, `getWorldMatrixLerp` / `...From`, `safeReparent` (refuses
   cycles, and chains deeper than the limit flecs *aborts* the process on),
