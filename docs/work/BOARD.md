@@ -18,15 +18,14 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## Next up
 
-1. [WO-058](WO-058-vulkan-validation-ci-lane.md) **A Vulkan CI lane — software driver plus validation layers, before the first backend commit** · P1 · size S — The Vulkan backend must be tested from its first commit, and CI runners have
-2. [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** · P1 · size M — With no camera, an empty project runs at about 19 000 frames a second on 1.6 CPU cores: the loop's only brake is waiting for vsync, and nothing waits for vsync when nothing is presented.
-3. [WO-062](WO-062-bgfx-sized-for-what-the-host-draws.md) **bgfx is sized for what the host draws, not for its defaults (about 49 MB down to about 21 MB)** · P1 · size S — An empty project holds 49 MB in bgfx, and about 30 MB of it is two `bgfx::init` settings nobody set.
+1. [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** · P1 · size M — With no camera, an empty project runs at about 19 000 frames a second on 1.6 CPU cores: the loop's only brake is waiting for vsync, and nothing waits for vsync when nothing is presented.
+2. [WO-062](WO-062-bgfx-sized-for-what-the-host-draws.md) **bgfx is sized for what the host draws, not for its defaults (about 49 MB down to about 21 MB)** · P1 · size S — An empty project holds 49 MB in bgfx, and about 30 MB of it is two `bgfx::init` settings nobody set.
+3. [WO-063](WO-063-shutdown-leak-cook-help-boot-twice.md) **Small idle-cost bugs: a program reference leaked at shutdown, `engine_cook --help` cooks, boot does work twice** · P1 · size S — Every run logs `program still referenced at shutdown: standard [metal]` twice: something takes a reference to the standard shader program and never gives it back.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-058](WO-058-vulkan-validation-ci-lane.md) | A Vulkan CI lane — software driver plus validation layers, before the first backend commit | Renderer & RHI | S | **ready** | — |
 | [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **ready** | — |
 | [WO-062](WO-062-bgfx-sized-for-what-the-host-draws.md) | bgfx is sized for what the host draws, not for its defaults (about 49 MB down to about 21 MB) | Renderer & RHI | S | **ready** | — |
 | [WO-063](WO-063-shutdown-leak-cook-help-boot-twice.md) | Small idle-cost bugs: a program reference leaked at shutdown, `engine_cook --help` cooks, boot does work twice | Providers & modules | S | **ready** | — |
@@ -85,6 +84,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-058](WO-058-vulkan-validation-ci-lane.md) | A Vulkan CI lane — software driver plus validation layers, before the first backend commit | 2026-12-01 | CI job vulkan (lavapipe + Khronos validation, every push) running rhi_vulkan_smoke, rhi_vulkan_misuse_caught and rhi_vulkan_misuse_is_red; locally on MoltenVK the copy check is red on a short copy and --expect-software is red on a GPU |
 | [WO-057](WO-057-rhi-module-home.md) | The RHI's home — a module that builds, tests and ships without the engine | 2026-12-01 | rhi_standalone (ctest --build-and-test of modules/rhi alone, its 4 tests including rhi_install_consumer), engine_audit RHI-02 (12 violations each red, 2 legal includes green), CI rhi-standalone (macOS and Linux, static and shared, no submodules) |
 | [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | 2026-12-01 | skinned_rig_test (a 300-bone glTF through the cgltf front end, the contract comparison, the cooker and the gather, against the spec), mesh_backend_test 6b-6d, skin_palette_test, animator_system_test, skinned_bench (100 characters, before and after); every check red with its fix removed |
 | [WO-052](WO-052-collision-events-v2.md) | CollisionEvents v2 — a plain-data view into an engine-owned contact stream | 2026-12-01 | collision_events_test (Jolt and Lua; a scripted provider at two substeps), eng_play_test contacts (20 000 scribbled views), physics_conformance_test payload and stride 24; every check red with its fix removed |

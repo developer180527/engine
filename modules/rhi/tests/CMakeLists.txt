@@ -35,3 +35,30 @@ add_test(NAME rhi_install_consumer
                  -DRHI_GENERATOR=${CMAKE_GENERATOR}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/install_consumer.cmake)
 set_tests_properties(rhi_install_consumer PROPERTIES TIMEOUT 300)
+
+# ── The Vulkan lane (WO-058) ─────────────────────────────────────────────────
+# Off by default: it needs a Vulkan loader and driver, and its point is the
+# validation layer. CI's vulkan job turns it on with Mesa's lavapipe (a CPU
+# Vulkan 1.3 driver) and the Khronos validation layer. Three tests, and the
+# last two are the lane's mutation check on every run:
+#   rhi_vulkan_smoke         real work under validation; any message is red
+#   rhi_vulkan_misuse_caught one deliberate mistake, reported by name
+#   rhi_vulkan_misuse_is_red the same mistake fails the strict run
+option(RHI_VULKAN_TESTS "Build and run the Vulkan lane's tests (needs a Vulkan driver and the validation layer)" OFF)
+option(RHI_VULKAN_EXPECT_SOFTWARE "The Vulkan lane fails unless the device is a CPU implementation (lavapipe)" OFF)
+if(RHI_VULKAN_TESTS)
+    find_package(Vulkan REQUIRED)
+    add_executable(rhi_vulkan_smoke vulkan_smoke.c)
+    target_link_libraries(rhi_vulkan_smoke PRIVATE Vulkan::Vulkan)
+    target_compile_options(rhi_vulkan_smoke PRIVATE ${_rhi_warn})
+    set(_vk_args --validation --require-tier-l)
+    if(RHI_VULKAN_EXPECT_SOFTWARE)
+        list(APPEND _vk_args --expect-software)
+    endif()
+    add_test(NAME rhi_vulkan_smoke COMMAND rhi_vulkan_smoke ${_vk_args})
+    add_test(NAME rhi_vulkan_misuse_caught COMMAND rhi_vulkan_smoke ${_vk_args} --misuse --expect-report)
+    add_test(NAME rhi_vulkan_misuse_is_red COMMAND rhi_vulkan_smoke ${_vk_args} --misuse)
+    set_tests_properties(rhi_vulkan_misuse_is_red PROPERTIES WILL_FAIL TRUE)
+    set_tests_properties(rhi_vulkan_smoke rhi_vulkan_misuse_caught rhi_vulkan_misuse_is_red
+                         PROPERTIES LABELS vulkan TIMEOUT 120)
+endif()

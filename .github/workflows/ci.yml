@@ -532,6 +532,43 @@ jobs:
           cmake --build build-rhi-shared --parallel
           ctest --test-dir build-rhi-shared --output-on-failure
 
+  # The Vulkan lane (WO-058): the Vulkan backend is tested from its first
+  # commit, and runners have no GPU. Mesa's lavapipe is a conformant CPU Vulkan
+  # 1.3 driver; under the Khronos validation layer (synchronisation validation
+  # on) any message is a red build. The lane checks itself every run: one
+  # deliberate misuse must be reported by name, and the same misuse must fail
+  # the strict run, so a layer that silently stopped loading cannot pass.
+  # --expect-software keeps it honest about the driver it ran on. Until G2 the
+  # test is modules/rhi/tests/vulkan_smoke.c; the backend's tests join it.
+  vulkan:
+    name: Vulkan (lavapipe + validation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+      - name: Install lavapipe, the loader and the validation layer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
+      - name: Point the loader at lavapipe alone
+        run: |
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json | head -1)
+          test -n "$icd" || { echo "::error::lavapipe's ICD manifest is not installed"; exit 1; }
+          echo "lavapipe: $icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S modules/rhi -B build-vk -DCMAKE_BUILD_TYPE=Debug \
+                -DRHI_VULKAN_TESTS=ON -DRHI_VULKAN_EXPECT_SOFTWARE=ON
+          cmake --build build-vk --parallel
+      - name: Test (Vulkan lane)
+        run: ctest --test-dir build-vk -L vulkan --output-on-failure -V
+
   # The shipping posture is a build-level invariant ("the runtime never parses
   # FBX" — Assimp is neither compiled nor linked). It's cheap to verify and
   # easy to break by adding an include, so it gets its own lane.

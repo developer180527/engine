@@ -8,6 +8,7 @@ tests:
   - modules/rhi/tests/rhi_abi_test.c
   - modules/rhi/tests/rhi_header_cxx_test.cpp
   - modules/rhi/tests/install_consumer.cmake
+  - modules/rhi/tests/vulkan_smoke.c
 ---
 # rhi — the graphics substrate, as a library of its own
 
@@ -48,6 +49,30 @@ Each is a check, not a convention:
 The engine's ctest runs all of it as one test, `rhi_standalone`
 (`ctest --build-and-test` on `modules/rhi`, `unit` lane): the engine does not
 `add_subdirectory` the RHI, so it cannot reach it except as a package.
+
+## The Vulkan lane (WO-058)
+
+The Vulkan backend is to be tested from its first commit, on runners with no
+GPU. CI's `vulkan` job (every push, Linux) installs Mesa's **lavapipe** (a
+conformant CPU Vulkan 1.3 driver) and the **Khronos validation layer**, points
+the loader at lavapipe alone, and runs the `vulkan` label
+(`-DRHI_VULKAN_TESTS=ON -DRHI_VULKAN_EXPECT_SOFTWARE=ON`):
+
+| Test | Passes when |
+|---|---|
+| `rhi_vulkan_smoke` | real work (two buffers, a copy on the queue, a fence, read back and compared) completes with **no** validation message of warning severity or above, synchronisation validation on; the device offers tier L (1.3, descriptor indexing for bindless, buffer device address, timeline semaphores, synchronization2, dynamic rendering, each checked by name); and it is a CPU device |
+| `rhi_vulkan_misuse_caught` | one deliberate mistake (a buffer alive at `vkDestroyDevice`) is reported **by name** |
+| `rhi_vulkan_misuse_is_red` | the same mistake fails the strict run (`WILL_FAIL`) |
+
+The last two are the lane's mutation check, run every time: a layer that
+quietly stopped loading fails the first, and a smoke test that stopped
+treating messages as failures fails the second. Until G2 the test is
+`tests/vulkan_smoke.c`, plain C against the system's Vulkan headers; the
+backend's own tests join the label.
+
+Locally, on a Mac with MoltenVK (`brew install molten-vk vulkan-loader`), the
+smoke runs without `--validation`; the validation tests need
+`vulkan-validationlayers` too, and `--expect-software` fails there by design.
 
 ## The C ABI
 
