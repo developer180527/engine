@@ -44,6 +44,27 @@ int main() {
               "equal text from a different address is the same category");
     }
 
+    // ── A copied name longer than the copy still resolves to ONE category ───
+    // categoryCopied (every kit's log, engLog) keeps kMaxNameLen - 1 chars of
+    // the name. A name longer than that must find its category again on the
+    // next call, not claim a slot per line until the registry is exhausted.
+    {
+        const char* longName = "kit.SomeVeryLongCategoryNameForAKitSubsystem";   // 44 chars
+        CHECK(std::strlen(longName) >= (size_t)elog::kMaxNameLen, "the name is longer than a copy keeps");
+        const int before = elog::categoryCount();
+        elog::Category* first = elog::categoryCopied(longName);
+        for (int i = 0; i < 100; ++i) {
+            char again[64];
+            std::snprintf(again, sizeof again, "%s", longName);   // a kit's buffer: another address
+            elog::categoryCopied(again);
+        }
+        CHECK(elog::categoryCopied(longName) == first && elog::categoryCount() == before + 1,
+              "100 more lines under it claimed no new category (%d claimed, 1 expected)",
+              elog::categoryCount() - before);
+        CHECK(elog::overflowHits() == 0, "and the registry did not overflow (%llu pooled)",
+              (unsigned long long)elog::overflowHits());
+    }
+
     // ── A line is recorded and reads back intact ────────────────────────────
     {
         const uint64_t before = elog::written();

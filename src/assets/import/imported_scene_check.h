@@ -178,7 +178,9 @@ inline std::vector<Violation> checkScene(const ImportedScene& s) {
             const Float4& w = m.weights[i];
             const auto&   j = m.joints[i];
             const float sum = w.x + w.y + w.z + w.w;
-            if (w.x < 0 || w.y < 0 || w.z < 0 || w.w < 0 || std::fabs(sum - 1.0f) > 1e-3f) {
+            // finite4 first: NaN fails every comparison, so the sign and sum
+            // checks below would pass it, and its joint would go unchecked.
+            if (!detail::finite4(w) || w.x < 0 || w.y < 0 || w.z < 0 || w.w < 0 || std::fabs(sum - 1.0f) > 1e-3f) {
                 bad("weights", fmt("%s vertex %zu: weights (%g %g %g %g) sum to %g, must be >=0 and sum to 1",
                                    who.c_str(), i, w.x, w.y, w.z, w.w, sum));
                 break;
@@ -186,7 +188,7 @@ inline std::vector<Violation> checkScene(const ImportedScene& s) {
             const float ws[4] = {w.x, w.y, w.z, w.w};
             bool jointBad = false;
             for (int k = 0; k < 4; ++k)
-                if (ws[k] > 0 && j[k] >= boneCount) jointBad = true;
+                if (ws[k] != 0 && j[k] >= boneCount) jointBad = true;   // what the back end reads
             if (jointBad) {
                 bad("weights", fmt("%s vertex %zu names a joint past the %zu bones", who.c_str(), i, boneCount));
                 break;

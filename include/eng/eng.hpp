@@ -622,12 +622,19 @@ public:
         EngQueryIter* it = nullptr;
         const EngResult r = engQueryBegin(m_w, m_q, &it);
         if (r != ENG_OK) return lastError(r);
+        // Ended on every way out, an exception from fn included (a kit built
+        // with exceptions): an iteration left open keeps the world deferred,
+        // refusing clones until it ends and aborting when the world is
+        // destroyed.
+        struct End {
+            EngQueryIter* it;
+            ~End() { engQueryEnd(it); }
+        } end{it};
         EngQueryBatch b = ENG_INIT(EngQueryBatch);
         while (engQueryNext(it, &b)) {
             Batch<Terms...> batch(m_w, b, it);
             fn(batch);
         }
-        engQueryEnd(it);
         return {};
     }
 

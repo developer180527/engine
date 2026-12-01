@@ -195,7 +195,9 @@ struct Reader {
                     cgltf_accessor_read_float(wa, v, w, 4);
                     float sum = 0;
                     for (int k = 0; k < 4; ++k) {
-                        if (w[k] < 0 || j[k] >= skin->joints_count) w[k] = 0;
+                        // A NaN or an infinity is dropped like a negative weight
+                        // (normalised, either would make every weight NaN).
+                        if (!(std::isfinite(w[k]) && w[k] >= 0) || j[k] >= skin->joints_count) w[k] = 0;
                         sum += w[k];
                     }
                     if (sum < 1e-6f) { w[0] = 1; sum = 1; j[0] = 0; ++unweighted; }

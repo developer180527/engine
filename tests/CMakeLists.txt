@@ -328,6 +328,14 @@ target_compile_options(eng_cpp_test PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fn
 set_target_properties(eng_cpp_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME eng_cpp_test COMMAND eng_cpp_test)
 set_tests_properties(eng_cpp_test PROPERTIES LABELS unit TIMEOUT 120)
+# And in a kit that keeps exceptions (MSVC's default): one thrown by the kit's
+# own code inside Query::each must still end the C iteration.
+add_executable(eng_cpp_exceptions_test eng_cpp_exceptions_test.cpp)
+target_link_libraries(eng_cpp_exceptions_test PRIVATE engine_capi)
+target_compile_options(eng_cpp_exceptions_test PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fexceptions -Wall -Wextra>)
+set_target_properties(eng_cpp_exceptions_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+add_test(NAME eng_cpp_exceptions_test COMMAND eng_cpp_exceptions_test)
+set_tests_properties(eng_cpp_exceptions_test PROPERTIES LABELS unit TIMEOUT 120)
 add_library(cpp_module_regen MODULE fixtures/cpp_module_regen.cpp)
 target_include_directories(cpp_module_regen PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(cpp_module_regen PRIVATE ENG_CLIENT)
@@ -335,11 +343,21 @@ target_compile_options(cpp_module_regen PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>
 set_target_properties(cpp_module_regen PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON PREFIX ""
                       CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/c_modules)
+# A C++ kit whose start fails after making a query: its handles must end on a
+# world that is gone without touching it (cpp_kit_host_test, under ASan in CI).
+add_library(cpp_module_fails MODULE fixtures/cpp_module_fails.cpp)
+target_include_directories(cpp_module_fails PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(cpp_module_fails PRIVATE ENG_CLIENT)
+target_compile_options(cpp_module_fails PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions -fno-rtti -Wall -Wextra>)
+set_target_properties(cpp_module_fails PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON PREFIX ""
+                      CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/c_modules)
 engine_test(cpp_kit_host_test LIB engine_capi)
 target_include_directories(cpp_kit_host_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/combat_c)
 target_compile_definitions(cpp_kit_host_test PRIVATE
-    C_KIT_COMBAT="$<TARGET_FILE:combat_c_module>" CPP_KIT_REGEN="$<TARGET_FILE:cpp_module_regen>")
-add_dependencies(cpp_kit_host_test combat_c_module cpp_module_regen)
+    C_KIT_COMBAT="$<TARGET_FILE:combat_c_module>" CPP_KIT_REGEN="$<TARGET_FILE:cpp_module_regen>"
+    CPP_KIT_FAILS="$<TARGET_FILE:cpp_module_fails>")
+add_dependencies(cpp_kit_host_test combat_c_module cpp_module_regen cpp_module_fails)
 # And what C cannot see: a C API component saved and loaded with scenes (an
 # entity field linked again), and classified and hashed by the sim hash.
 engine_test(eng_world_scene_test LIB engine_capi)
@@ -676,6 +694,8 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # every case (skinned and centimetre/Z-up included) WRITTEN as a real COLLADA
     # file from its expected scene.
     engine_test(frontend_assimp_test LIB engine_runtime engine_cooking)
+    # Its per-vertex weights, with Assimp's own structs: NaN and infinity dropped.
+    engine_test(assimp_weights_test LIB engine_runtime engine_cooking)
     # WO-036: a skinned, animated glTF from a REAL exporter (Khronos CesiumMan),
     # the one glTF the tests did not write. Read, checked against the spec's own
     # skinning and posing computed with cgltf's helpers, and cooked.

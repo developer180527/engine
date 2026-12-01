@@ -188,7 +188,16 @@ inline uint64_t overflowHits() { return g_overflowHits.load(std::memory_order_re
 // Resolve (or create) a category. Called once per CALL SITE via the macros'
 // function-local static, so the linear scan below runs a few dozen times in the
 // life of the process, not once per line.
-inline Category* category(const char* name) {
+//
+// `copied`: the name is the caller's and may not outlive the call (see
+// categoryCopied). It is looked up by the text a copy keeps, and a new slot
+// is published with the copy already in place, never the caller's pointer.
+inline Category* categoryResolve(const char* name, bool copied) {
+    char kept[kMaxNameLen];
+    if (copied) {
+        std::snprintf(kept, sizeof kept, "%s", name);
+        name = kept;
+    }
     const int n = g_reg.count.load(std::memory_order_acquire);
     const int scan = n < kMaxCategories ? n : kMaxCategories;
     for (int i = 0; i < scan; ++i) {
@@ -196,9 +205,16 @@ inline Category* category(const char* name) {
         // A null name is a slot another thread has RESERVED but not filled —
         // skipping it is what makes claiming a second slot for the same tag the
         // worst case, instead of reading a pointer mid-write.
-        const char* nm = g_reg.cats[i].name.load(std::memory_order_acquire);
-        if (nm && (nm == name || std::strcmp(nm, name) == 0))
-            return &g_reg.cats[i];
+        Category& c = g_reg.cats[i];
+        const char* nm = c.name.load(std::memory_order_acquire);
+        if (!nm || !(nm == name || std::strcmp(nm, name) == 0)) continue;
+        // Found by a copying caller under a pointer it does not own (a literal,
+        // or a kit's string from before): the engine takes its own copy.
+        if (copied && nm != c.owned) {
+            std::snprintf(c.owned, sizeof(c.owned), "%s", name);
+            c.name.store(c.owned, std::memory_order_release);
+        }
+        return &c;
     }
     // Claim a slot. A race just means two call sites with the same tag get two
     // slots — harmless duplication in the UI, never a wrong filter decision.
@@ -214,9 +230,14 @@ inline Category* category(const char* name) {
     c.mask.store(dm ? dm : kDefaultMask, std::memory_order_relaxed);
     // PUBLISHED LAST, with release: everything above must be visible to a thread
     // that observes this pointer.
+    if (copied) {
+        std::snprintf(c.owned, sizeof(c.owned), "%s", name);
+        name = c.owned;
+    }
     c.name.store(name, std::memory_order_release);
     return &c;
 }
+inline Category* category(const char* name) { return categoryResolve(name, false); }
 
 // ── A category whose NAME the engine must own ───────────────────────────────
 // For anything registering across the module ABI. A kit's string literal lives
@@ -225,14 +246,13 @@ inline Category* category(const char* name) {
 // freed memory. Copying is the only fix that survives a kit being unloaded, or
 // crashing, or being force-unloaded by the editor. Same class of hazard as a
 // deferred `onMain` callback outliving its library.
+//
+// The copy keeps kMaxNameLen - 1 chars, so the lookup is by those: a longer
+// name used to miss its own (truncated) category on every call and claim a
+// new slot per line, until the registry was exhausted for the whole process.
 inline Category* categoryCopied(const char* name) {
     if (!name || !*name) name = "?";
-    Category* c = category(name);       // resolves by text, so this still dedups
-    if (c->name.load(std::memory_order_acquire) != c->owned) {
-        std::snprintf(c->owned, sizeof(c->owned), "%s", name);
-        c->name.store(c->owned, std::memory_order_release);
-    }
-    return c;
+    return categoryResolve(name, true);
 }
 
 // ── Stable ids, for handles that cross the ABI ──────────────────────────────

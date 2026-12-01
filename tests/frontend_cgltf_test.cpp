@@ -80,6 +80,21 @@ int main() {
               s.scene().clips.size() == 1 && !skinLoss,
               "a skinned glTF is read, skeleton, weights and clip included (WO-002's refusal is gone)");
 
+        // A NaN weight in the file is repaired like a negative one: zero, and
+        // the vertex's other weights renormalised. Not NaN weights in the
+        // scene, which every check after the front end refuses.
+        {
+            ImportedScene nanSkin = impcontract::expected(Case::SkinnedColumn);
+            nanSkin.meshes[0].weights[1] = {0.5f, std::nanf(""), 0.0f, 0.0f};
+            const ImportResult n = fe.importScene(put("nan_weight.gltf", gltfw::write(nanSkin)), {});
+            bool finite = n && n.scene().meshes[0].weights.size() > 1;
+            if (finite)
+                for (const Float4& w : n.scene().meshes[0].weights)
+                    finite &= std::isfinite(w.x) && std::isfinite(w.y) && std::isfinite(w.z) && std::isfinite(w.w);
+            CHECK(finite && checkScene(n.scene()).empty(),
+                  "a NaN weight is dropped and the rest renormalised: the scene passes checkScene");
+        }
+
         // A cubic-spline clip: its keyed VALUES are played (the middle of each
         // in-tangent/value/out-tangent triple), and the lost tangents are reported.
         const ImportedScene want = impcontract::expected(Case::SkinnedColumn);

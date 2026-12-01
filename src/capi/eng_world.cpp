@@ -398,7 +398,12 @@ struct EngWorld {
     EngEngine*      engine = nullptr;
     EngineRuntime*  rt = nullptr;
     uint32_t        kitHolders = 0;
-    flecs::world*   w = nullptr;
+    // Kits that saw this world and are still loaded (engInternalRetainKitWorld):
+    // their code may hold this pointer after the simulation stops, in a handle
+    // a destructor ends at unload. The world then ENDS (w null, every call
+    // refused) and is freed only when the last of them has unloaded.
+    uint32_t        kitRefs = 0;
+    flecs::world*   w = nullptr;   // null: the world has ended
     CapiComponents* table = nullptr;
     std::vector<QueryEntry> queries;
     std::vector<changes::StreamId> streams;
@@ -429,6 +434,9 @@ flecs::world_t* raw(EngWorld* w) { return w->w->c_ptr(); }
 
 EngResult checkWorld(EngWorld* w) {
     if (!w) return fail(ENG_ERROR_INVALID_ARGUMENT, "world is NULL");
+    if (!w->w)
+        return fail(ENG_ERROR_STALE_HANDLE, "this world has ended: its simulation stopped, and what was made in it "
+                                            "is gone (end a kit's handles in its on_world_stop)");
     return ENG_OK;
 }
 EngResult checkEntity(EngWorld* w, EngEntity e) {
@@ -850,15 +858,26 @@ EngWorld* makeWorld(EngineRuntime* rt, flecs::world& fw) {
     return w.release();
 }
 
+// Nobody runs in it any more: everything it holds in the flecs world goes,
+// and so does the pointer to that world, which every call checks. Freed now,
+// or when the last kit that saw it has unloaded.
 void destroyIfUnheld(EngWorld* w) {
-    if (w->engine || w->kitHolders) return;
+    if (w->engine || w->kitHolders || !w->w) return;
     w->rt->plugins().setEdges(nullptr, nullptr);
     for (QueryEntry& q : w->queries)
         if (q.q) ecs_query_fini(q.q);
     if (changes::Streams* s = changes::Streams::of(raw(w)))
         for (changes::StreamId id : w->streams) s->unsubscribe(id);
     worlds().erase(raw(w));
-    delete w;
+    w->queries.clear();
+    w->streams.clear();
+    w->systems.clear();
+    for (auto& o : w->order) o.clear();
+    w->first.reset();
+    w->last.reset();
+    w->table = nullptr;
+    w->w = nullptr;
+    if (!w->kitRefs) delete w;
 }
 } // namespace
 
@@ -884,6 +903,15 @@ void engInternalReleaseKitWorld(EngWorld* w) {
     if (!w || !w->kitHolders) return;
     --w->kitHolders;
     destroyIfUnheld(w);
+}
+
+void engInternalRetainKitWorld(EngWorld* w) {
+    if (w) ++w->kitRefs;
+}
+
+void engInternalForgetKitWorld(EngWorld* w) {
+    if (!w || !w->kitRefs) return;
+    if (--w->kitRefs == 0 && !w->w) delete w;
 }
 
 bool engInternalWorldBusy(EngWorld* w) { return w && (w->running || w->openIters); }

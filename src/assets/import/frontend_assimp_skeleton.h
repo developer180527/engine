@@ -9,6 +9,7 @@
 //
 // Nothing past the front end should include this: build from ImportedScene
 // (assets/anim_from_scene.h) instead.
+#include <cmath>
 #include <assimp/anim.h>
 #include <assimp/scene.h>
 #include <cstring>
@@ -256,7 +257,9 @@ inline std::vector<VertexBoneData> extractBoneWeights(
         for (unsigned w = 0; w < bone->mNumWeights; ++w) {
             unsigned vid = bone->mWeights[w].mVertexId;
             float weight = bone->mWeights[w].mWeight;
-            if (vid >= mesh->mNumVertices || weight <= 0.0f) continue;
+            // Not `weight <= 0`: a NaN passes that, and an infinity normalises to
+            // NaN. Either is dropped like a zero weight.
+            if (vid >= mesh->mNumVertices || !(std::isfinite(weight) && weight > 0.0f)) continue;
 
             int& count = influenceCount[vid];
             if (count < 4) {

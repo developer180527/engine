@@ -25,6 +25,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -41,10 +42,17 @@ public:
         if (!m_loaded) return;
         m_loaded = false;
         if (m_d.on_unload) m_d.on_unload(nullptr, m_state);
+        // Only now: on_unload (a C++ kit's destructor) may end handles into
+        // the worlds this kit saw. An ended world refuses them by name; it is
+        // freed once no loaded kit can reach it.
+        for (EngWorld* w : m_seen) engInternalForgetKitWorld(w);
+        m_seen.clear();
     }
     void onSimulationStart(flecs::world& w) override {
         if (m_world) return;
         m_world = engInternalAcquireKitWorld(m_rt, w);
+        engInternalRetainKitWorld(m_world);
+        m_seen.push_back(m_world);
         if (!m_d.on_world_start) return;
         engInternalSetError("");
         const void* was = engInternalSetOwner(m_world, this);
@@ -58,8 +66,11 @@ public:
         }
         // Nothing of it stays running: what it made is destroyed, its world
         // let go. The kit stays listed, and does nothing this session.
+        // The last C API error is the reason only if a call failed; a kit's
+        // own refusal sets none, so an empty one is said, not printed blank.
+        const char* why = engGetLastErrorMessage();
         LOG_ERROR("Kit", "module '%s': on_world_start failed (%d): %s", m_name.c_str(), (int)r,
-                  engGetLastErrorMessage());
+                  why && *why ? why : "the kit gave no reason through the C API");
         release();
     }
     void onSimulationStop() override {
@@ -85,6 +96,7 @@ private:
     std::string m_name, m_version;
     void* m_state;
     EngWorld* m_world = nullptr;
+    std::vector<EngWorld*> m_seen;   // retained until on_unload has run
     bool m_loaded = true;
 };
 

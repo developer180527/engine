@@ -453,9 +453,13 @@ public:
         collectActive(m_active);
         reportUpdateErrors(err);
         ++stepsSinceRebuild;
+        // This step's contacts are resolved BEFORE the world can grow: a
+        // rebuild takes `touching` as what the grown world will report again,
+        // and a pair that began in the overflowing step must be in it, or the
+        // next step reports it beginning a second time.
+        resolveContacts();
         if (err != JPH::EPhysicsUpdateError::None) growForOverflow(err);
         stepCharacters(dt);
-        resolveContacts();
     }
 
     void stepCharacters(float dt) {

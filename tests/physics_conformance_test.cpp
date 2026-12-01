@@ -27,6 +27,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace { int g_failures = 0; }
@@ -361,6 +364,47 @@ void run(const EnginePhysicsProviderV1* t) {
         CHECK(st.rebuilds > rebuildsBefore, "the world was grown (%u rebuilds, %u bodies)", st.rebuilds, st.capacityBodies);
         CHECK(count(after, 100, 300, 1) == 0 && count(after, 100, 300, 0) == 0,
               "and the resting contact was not reported again, begun or ended (%zu contacts)", after.size());
+
+#if defined(NDEBUG)
+        std::printf("-- the contact cache overflows in a step --\n");
+        // 64 spheres all overlapping: about 2 000 touching pairs against a
+        // cache planned for 64 movable bodies. The step that overflows grows
+        // the world, and the grown world reports again what it touches: every
+        // pair must still begin once and end once, alternating.
+        void* w2 = nullptr;
+        t->create(&desc, &host, &w2);
+        for (int i = 0; i < 64; ++i) {
+            EnginePhysicsBodyDesc d = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 5.0f + 0.01f * (float)(i % 4), 5000 + i);
+            d.shape = ENGINE_PHYSICS_SHAPE_SPHERE;
+            d.radius = 1.0f;
+            d.gravityFactor = 0.0f;
+            d.position[0] = 0.01f * (float)(i % 8);
+            d.position[2] = 0.01f * (float)(i / 8);
+            EnginePhysicsBodyId b = 0;
+            t->createBody(w2, &d, &b);
+        }
+        std::map<std::pair<uint64_t, uint64_t>, bool> touching;
+        uint32_t twice = 0, endedUnbegun = 0, began = 0;
+        for (int s = 0; s < 30; ++s) {
+            steps(t, w2, 1);
+            for (const EnginePhysicsContact& c : contacts(t, w2)) {
+                bool& on = touching[std::minmax(c.userA, c.userB)];
+                if (c.began) { twice += on; on = true; ++began; }
+                else { endedUnbegun += !on; on = false; }
+            }
+        }
+        t->getStats(w2, &st);
+        CHECK(st.overflowSteps > 0 && st.rebuilds > 0, "the cache overflowed and the world grew (%llu overflow steps, %u rebuilds)",
+              (unsigned long long)st.overflowSteps, st.rebuilds);
+        CHECK(twice == 0 && endedUnbegun == 0,
+              "no pair began while touching or ended while apart (%u begun twice, %u ended unbegun, of %u begins)",
+              twice, endedUnbegun, began);
+        t->destroy(w2);
+#else
+        // Jolt asserts on an overflowing step where NDEBUG is not defined
+        // (JPH_DEBUG turns its asserts on): the case runs in release builds.
+        std::printf("-- the contact cache overflows in a step: skipped, a debug build's Jolt asserts on overflow --\n");
+#endif
     }
 
     if (chars) {

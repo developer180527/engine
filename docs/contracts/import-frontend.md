@@ -15,7 +15,7 @@ tests:
   - tests/frontend_assimp_test.cpp
 covers:
   - src/assets/import/
-verified: 2026-10-01
+verified: 2026-12-01
 ---
 
 # import-frontend — a source file in, the engine's ImportedScene out
@@ -94,7 +94,11 @@ must refuse that file, not terminate the cook worker and every cook queued
 behind it. The input is fuzzed (`fuzz_import_frontend_test`, under ASan and
 UBSan too); what cgltf's own validator does not check, the front end does:
 inverse-bind matrices one MAT4 per joint, accessors aligned to their
-components, skins with at least one joint.
+components, skins with at least one joint. A skin weight that is negative,
+NaN or infinite is dropped by both front ends and the vertex renormalised;
+`checkScene` refuses a non-finite weight, and a joint past the skeleton
+wherever its weight is not exactly zero (BUG-0100: NaN fails every
+comparison, and used to pass both checks).
 
 Depth is input too. An exception boundary cannot catch a stack overflow, so
 nothing a front end runs may recurse once per level of the file's node tree:

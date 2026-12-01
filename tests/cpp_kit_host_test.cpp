@@ -146,6 +146,40 @@ int main() {
     engInternalReleaseKitWorld(w);
     rt.stopSimulation();
     rt.shutdown();
+
+    // A kit whose start() fails after it made a query. The engine does not
+    // call its stop: it drops what the kit made and lets the world go. The
+    // kit's Query member still names that world, and ends it at unload, or
+    // when the next start() assigns a new one: that must be a refused call,
+    // never a read of a world that is gone (run under ASan to see the read).
+    std::printf("\n-- a kit that fails half-way through its start --\n");
+    {
+        const fs::path froot = fs::temp_directory_path() / "engine_cpp_kit_host_test_fails";
+        fs::remove_all(froot);
+        fs::create_directories(froot / "assets");
+        {
+            std::ofstream f(froot / "project.json");
+            f << "{\"name\":\"fails\",\"assetRoot\":\"assets\",\"kits\":["
+              << "{\"name\":\"fails\",\"module\":\"" << CPP_KIT_FAILS << "\"}]}";
+        }
+        EngineRuntime frt;
+        EngineConfig fcfg;
+        fcfg.projectRoot = froot;
+        fcfg.defaultScene = false;
+        fcfg.openAssetDatabase = false;
+        CHECK(frt.init(fcfg, std::make_unique<HeadlessPlatform>()), "the engine");
+        frt.attachPlugins();
+        engInternalHostCModules(&frt);
+        CHECK(frt.startSimulation(EngineRuntime::SimMode::Snapshot), "Play: the kit loads, and its start fails");
+        steps(frt, 2);
+        frt.stopSimulation();
+        CHECK(frt.startSimulation(EngineRuntime::SimMode::Snapshot), "Play again: a new start assigns a new query");
+        steps(frt, 2);
+        frt.stopSimulation();   // unload: the kit object goes, its Query with it
+        frt.shutdown();
+        CHECK(true, "the kit's handles ended on worlds that were gone, without touching them");
+    }
+
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

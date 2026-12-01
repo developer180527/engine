@@ -1,0 +1,11 @@
+## BUG-0097 — A RigidBody removed from a live entity left its collider
+- found:     2026-12-01
+- status:    fixed
+- class:     logic
+- where:     src/physics/physics_plugin.h
+- symptom:   an entity that lost its RigidBody and lived on (a pickup, physics turned off by a kit with engRemoveComponent on core.RigidBody, WO-096) still blocked rays and other bodies, invisibly; given a RigidBody again with another shape, it kept colliding as the old one. The same for a CharacterController removed from a live entity: its character stayed in the provider.
+- cause:     `syncRuntimeBodies` destroyed a body only when its ENTITY died (`is_alive`). It spawned bodies for entities with a RigidBody and no body, but never looked at whether an entity with a body still had the component. As old as the runtime spawn sync; reachable from kits since the C API exposed engine components as bytes.
+- fix:       a body goes when its entity dies OR its RigidBody is removed (a character, its CharacterController); one given the component back is spawned again, as a new body with the new shape.
+- pinned-by: tests/physics_authority_test.cpp
+- lane:      unit
+- proof:     section 7 failed before the fix (the ray hit the removed pillar; the pillar given back taller still stopped the ray at its old top, y 1.0 not 3.5) and passes after. The character check fails with the character half of the fix reverted.

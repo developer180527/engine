@@ -1,0 +1,11 @@
+## BUG-0100 — NaN skin weights passed the import check, and the front ends kept them
+- found:     2026-12-01
+- status:    fixed
+- class:     numeric
+- where:     src/assets/import/imported_scene_check.h, src/assets/import/frontend_cgltf.cpp, src/assets/import/frontend_assimp_skeleton.h
+- symptom:   a NaN or infinite skin weight in a file cooked into NaN weights and NaN bounds (the mesh skinned to nothing). And a scene from any front end with a NaN weight on a joint past the skeleton passed `checkScene`, after which the mesh back end bounds the mesh through that joint: `rest[joint]`, a read past the skeleton's matrices.
+- cause:     every check was a comparison, and NaN fails every comparison. `checkScene` refused weights `< 0` or with `|sum - 1| > 1e-3`, both false for NaN, and checked a joint only where its weight was `> 0`. The glTF front end dropped weights `< 0`; the Assimp one skipped weights `<= 0`; both kept a NaN, whose sum then skipped normalisation (Assimp) or made every weight NaN (glTF). An infinity normalised to NaN.
+- fix:       `checkScene` refuses a non-finite weight and checks a joint wherever its weight is not exactly zero (what the back end reads); both front ends drop a non-finite weight as they drop a negative one, so such a file still imports, renormalised.
+- pinned-by: tests/import_frontend_contract_test.cpp, tests/frontend_cgltf_test.cpp, tests/assimp_weights_test.cpp
+- lane:      unit
+- proof:     each failed before its fix and passes after: checkScene accepted both NaN cases; the glTF front end produced NaN weights from a NaN in the file; extractBoneWeights returned (0.5 nan 0 0) for a NaN and (0 nan 0 0) for an infinity.

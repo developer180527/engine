@@ -86,6 +86,13 @@ int main() {
             {"weights summing to 0.9",            "weights",   skin, [](ImportedScene& s) { s.meshes[0].weights[2] = {0.45f, 0.45f, 0, 0}; }},
             {"a negative weight",                 "weights",   skin, [](ImportedScene& s) { s.meshes[0].weights[0] = {1.2f, -0.2f, 0, 0}; }},
             {"a weighted joint past the bones",   "weights",   skin, [](ImportedScene& s) { s.meshes[0].joints[4] = {0, 9, 0, 0}; }},
+            // NaN fails every comparison: a sum or sign check written with
+            // > and < lets it through, and a NaN weight's joint is then used
+            // unchecked (the back end bounds the mesh through it).
+            {"a NaN weight",                      "weights",   skin, [](ImportedScene& s) { s.meshes[0].weights[1] = {0.5f, std::nanf(""), 0, 0}; }},
+            {"a NaN weight on a joint past the bones", "weights", skin, [](ImportedScene& s) {
+                s.meshes[0].weights[1] = {1.0f, std::nanf(""), 0, 0};
+                s.meshes[0].joints[1] = {0, 900, 0, 0}; }},
             {"skinned, no skeleton",              "weights",   skin, [](ImportedScene& s) { s.skeleton.reset(); s.clips.clear(); }},
             {"a node whose parent comes later",   "nodes",     impcontract::expected(Case::NodeTransforms), [](ImportedScene& s) { s.nodes[1].parent = 2; }},
             {"a mesh on no node",                 "nodes",     tri,  [](ImportedScene& s) { s.meshes.push_back(s.meshes[0]); }},

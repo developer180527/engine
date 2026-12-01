@@ -492,8 +492,13 @@ private:
         m_charSyncQ.each([this](flecs::entity e, const Transform& t, const CharacterController& cc) {
             if (!m_chars.count(e.id())) spawnCharacter(e, t, cc);
         });
+        // A body goes with its entity, and with its RigidBody: an entity that
+        // lives on without one (a pickup, a kit's engRemoveComponent) must not
+        // leave a collider behind, and one given a RigidBody again is a new
+        // body with the new shape.
         for (auto it = m_bodies.begin(); it != m_bodies.end();) {
-            if (!ecs.entity(it->first).is_alive()) {
+            const flecs::entity e = ecs.entity(it->first);
+            if (!e.is_alive() || !e.has<RigidBody>()) {
                 m_t->destroyBody(m_w, it->second);
                 it = m_bodies.erase(it);
                 ++m_bodySetVersion;
@@ -502,7 +507,8 @@ private:
             }
         }
         for (auto it = m_chars.begin(); it != m_chars.end();) {
-            if (!ecs.entity(it->first).is_alive()) {
+            const flecs::entity e = ecs.entity(it->first);
+            if (!e.is_alive() || !e.has<CharacterController>()) {
                 m_t->destroyCharacter(m_w, it->second);
                 m_charState.erase(it->first);
                 it = m_chars.erase(it);

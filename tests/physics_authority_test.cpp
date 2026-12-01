@@ -300,6 +300,44 @@ int main() {
               (double)swapped.get<Transform>().position.y);
     }
 
+    // ── 7. An entity that LOSES its RigidBody, and lives on ─────────────────
+    // A pickup, a ragdoll handed to animation, a kit turning physics off on an
+    // entity (engRemoveComponent on core.RigidBody): the entity stays alive, so
+    // its body must go by the component, not by the entity's death. And a
+    // RigidBody given back with another shape is that shape.
+    {
+        std::printf("\n-- 7. a RigidBody removed from a live entity --\n");
+        RigidBody pillar{}; pillar.bodyType = PhysicsBodyType::Static;
+        pillar.halfExtent = { 0.5f, 0.5f, 0.5f };
+        flecs::entity p =
+            w.entity().set<Transform>({{40.f, 0.5f, 0.f},{0,0,0,1},{1,1,1}})
+                      .set<RigidBody>(pillar);
+        for (int i = 0; i < 2; ++i) jolt.onPhysicsStep(w, kDt);
+        RaycastHit h = hitBelow(40.0f, 0.0f);
+        CHECK(h.hit && h.entity == (uint64_t)p.id() && std::fabs(h.point[1] - 1.0f) < 1e-3f,
+              "the pillar blocks the ray at its top (y=%.3f)", (double)h.point[1]);
+
+        p.remove<RigidBody>();
+        for (int i = 0; i < 2; ++i) jolt.onPhysicsStep(w, kDt);
+        h = hitBelow(40.0f, 0.0f);
+        CHECK(h.hit && h.entity != (uint64_t)p.id(),
+              "removed, it no longer collides: the ray reaches the floor (hit entity %llu, the pillar is %llu)",
+              (unsigned long long)h.entity, (unsigned long long)p.id());
+
+        pillar.halfExtent = { 0.5f, 3.0f, 0.5f };
+        p.set<RigidBody>(pillar);
+        for (int i = 0; i < 2; ++i) jolt.onPhysicsStep(w, kDt);
+        h = hitBelow(40.0f, 0.0f);
+        CHECK(h.hit && h.entity == (uint64_t)p.id() && std::fabs(h.point[1] - 3.5f) < 1e-3f,
+              "given back taller, it collides as the new shape (top y=%.3f, want 3.5)", (double)h.point[1]);
+
+        float q[4];
+        CHECK(jolt.characterRotation(hero.id(), q), "the hero is a character");
+        hero.remove<CharacterController>();
+        jolt.onPhysicsStep(w, kDt);
+        CHECK(!jolt.characterRotation(hero.id(), q), "and is not once its CharacterController is removed");
+    }
+
     jolt.onSimulationStop();
     jolt.onDetach();
     jobs::shutdown();

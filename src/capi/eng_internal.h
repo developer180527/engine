@@ -45,6 +45,11 @@ void engInternalStopModules(EngEngine* engine, EngWorld* world);
 // program (engCreateWorld) and every C kit have let go.
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& world);
 void engInternalReleaseKitWorld(EngWorld* world);
+// A loaded kit that saw the world: the EngWorld outlives its simulation (it
+// ENDS, and every call on it is refused) until every retain is forgotten, so a
+// kit's handle ended at its unload never reads freed memory.
+void engInternalRetainKitWorld(EngWorld* world);
+void engInternalForgetKitWorld(EngWorld* world);
 // A system or a query iteration is running in it.
 bool engInternalWorldBusy(EngWorld* world);
 // What is created from now on is owner's; returns the owner before.
