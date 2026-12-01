@@ -501,6 +501,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The RHI is a library of its own (DR-0012, WO-057), and this is the build
+  # fact that keeps it one: modules/rhi configured ALONE, from a checkout with
+  # NO submodules, so an engine, bgfx or third_party dependency fails here at
+  # configure or compile. Static and shared, then installed and consumed by a
+  # C project through find_package (rhi_install_consumer). Seconds, every push.
+  rhi-standalone:
+    name: RHI standalone (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest }
+          - { name: Linux, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 1
+      - name: Build and test (static)
+        run: |
+          cmake -S modules/rhi -B build-rhi -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-rhi --parallel
+          ctest --test-dir build-rhi --output-on-failure
+      - name: Build and test (shared)
+        run: |
+          cmake -S modules/rhi -B build-rhi-shared -DCMAKE_BUILD_TYPE=Release -DRHI_SHARED=ON
+          cmake --build build-rhi-shared --parallel
+          ctest --test-dir build-rhi-shared --output-on-failure
+
   # The shipping posture is a build-level invariant ("the runtime never parses
   # FBX" — Assimp is neither compiled nor linked). It's cheap to verify and
   # easy to break by adding an include, so it gets its own lane.

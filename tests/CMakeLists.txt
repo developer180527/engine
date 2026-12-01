@@ -109,6 +109,22 @@ set_tests_properties(hid_null_link_check PROPERTIES LABELS unit TIMEOUT 30)
 add_test(NAME hid_ring_test COMMAND hid_ring_test)
 set_tests_properties(hid_ring_test PROPERTIES LABELS unit TIMEOUT 60)
 
+# The RHI, as the separate project it is (WO-057, DR-0012). The engine does not
+# add_subdirectory it: it is configured on its own from modules/rhi, built,
+# tested, installed into a scratch prefix and consumed by a C project through
+# find_package(rhi), all inside its own build tree. A dependency on anything
+# outside modules/rhi fails here at configure, and engine_audit RHI-02 fails the
+# include that would have needed it.
+add_test(NAME rhi_standalone
+         COMMAND ${CMAKE_CTEST_COMMAND}
+                 --build-and-test ${PROJECT_SOURCE_DIR}/modules/rhi ${CMAKE_BINARY_DIR}/rhi-standalone
+                 --build-generator ${CMAKE_GENERATOR}
+                 --build-options -DCMAKE_BUILD_TYPE=$<CONFIG>
+                                 -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                                 -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                 --test-command ${CMAKE_CTEST_COMMAND} -C $<CONFIG> --output-on-failure)
+set_tests_properties(rhi_standalone PROPERTIES LABELS unit TIMEOUT 300)
+
 # SDL3 gamepad backend gauntlet — exists only when that backend is compiled.
 # Uses SDL's VIRTUAL joystick, so it needs no controller and runs in CI.
 if(TARGET hid_sdl3_gamepad_test)

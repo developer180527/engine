@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+
+# rhi::rhi — the RHI's C ABI (include/rhi/rhi.h) and its library. Nothing else
+# is installed, so nothing else can be depended on.
+include("${CMAKE_CURRENT_LIST_DIR}/rhiTargets.cmake")
+check_required_components(rhi)

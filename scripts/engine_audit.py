@@ -127,6 +127,8 @@ _INC_A = re.compile(r'^\s*#\s*include\s*<([^>]+)>', re.M)
 # ("nothing here includes bgfx"). Counting a sentence as an include would make
 # the strongest documentation the loudest violation — check_std_includes.py
 # learned this the hard way, so the same stripping happens here.
+# CMake comments run to the end of the line.
+_HASH_COMMENT = re.compile(r'#[^\n]*')
 _STRIP = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 
 
@@ -1004,6 +1006,87 @@ def rule_api_headers_self_contained() -> Rule:
     return r
 
 
+# ── RHI-02: the RHI stands alone (WO-057, DR-0012) ───────────────────────────
+# modules/rhi/ is a library for more than this engine, and independence that is
+# only intended decays: one engine include added to fix one compile error and it
+# is engine code again. So, from both sides, and not baselinable:
+#   inside   no include reaches outside modules/rhi/ (an engine header, bgfx,
+#            bx, bimg, anything of the repository's), and its CMake names no
+#            engine target and no path outside itself;
+#   outside  engine code includes the RHI as <rhi/...> (its public headers),
+#            never its src/, and no CMake file reaches into modules/rhi/src or
+#            modules/rhi/include: the engine consumes the installed package.
+RHI_DIR = "modules/rhi/"
+RHI_FOREIGN = ("bgfx/", "bx/", "bimg/", "eng/", "engine/")
+_RHI_CMAKE_BANNED = (
+    (re.compile(r"\$\{CMAKE_SOURCE_DIR\}|\$\{CMAKE_BINARY_DIR\}"),
+     "CMAKE_SOURCE_DIR/CMAKE_BINARY_DIR (the engine's root when configured inside it)"),
+    (re.compile(r"(^|[\s\"/])\.\./"), "a path that climbs out of modules/rhi/"),
+    (re.compile(r"\b(bgfx|bx|bimg|flecs\w*|assetlib|engine_\w+|engine::\w+|Jolt)\b"), "an engine target"),
+)
+
+
+def rule_rhi_stands_alone() -> Rule:
+    r = Rule("RHI-02", "the RHI library includes nothing of the engine's, and the engine only its public headers",
+             "DR-0012; docs/rhi/README.md \"The library's home\"; WO-057.",
+             "the RHI is meant for other projects and developers; an engine, "
+             "bgfx or bx include makes it engine code that cannot be built, "
+             "tested or shipped without the engine, and an engine file reaching "
+             "into its src/ makes its internals an API nobody declared.",
+             baselinable=False)
+    for rel in tracked(RHI_DIR):
+        name = Path(rel).name
+        if name == "CMakeLists.txt" or rel.endswith((".cmake", ".cmake.in")):
+            text = _HASH_COMMENT.sub("", read(rel))
+            for pat, what in _RHI_CMAKE_BANNED:
+                m = pat.search(text)
+                if m:
+                    r.findings.append(Finding(r.id, f"{rel}:{m.group(0).strip()}",
+                                              f"{rel} uses {what}: \"{m.group(0).strip()}\""))
+            continue
+        if not rel.endswith(SRC_EXT):
+            continue
+        q, a = includes(rel)
+        here = Path(rel).parent.as_posix()
+        for inc in q + a:
+            if inc.startswith(RHI_FOREIGN):
+                r.findings.append(Finding(r.id, f"{rel}:{inc}", f"{rel} includes {inc}, which is not the RHI's"))
+                continue
+            # A quoted include is found beside the file or on the RHI's own
+            # paths; anything that lands outside modules/rhi/ is foreign.
+            cands = [f"{here}/{inc}", f"{RHI_DIR}include/{inc}", f"{RHI_DIR}src/{inc}"] if inc in q else \
+                    [f"{RHI_DIR}include/{inc}"]
+            if any(os.path.normpath(c).replace("\\", "/").startswith(RHI_DIR) and (REPO / c).is_file()
+                   for c in cands):
+                continue
+            outside = os.path.normpath(f"{here}/{inc}").replace("\\", "/")
+            if inc in q and not outside.startswith(RHI_DIR) and (REPO / outside).is_file():
+                r.findings.append(Finding(r.id, f"{rel}:{inc}", f"{rel} includes {inc}, outside modules/rhi/"))
+            elif resolve(inc):
+                r.findings.append(Finding(r.id, f"{rel}:{inc}",
+                                          f"{rel} includes {inc}, which resolves to the engine's {resolve(inc)}"))
+    # Only files that name the RHI's paths can break the outside half: one
+    # git grep finds them, instead of reading every tracked file (2.7 s).
+    named = [p for p in git("grep", "-l", "-E", r"modules/rhi|rhi/(src|include)/", "--", ".").split("\n") if p]
+    for rel in named:
+        if rel.startswith(RHI_DIR):
+            continue
+        if Path(rel).name == "CMakeLists.txt" or rel.endswith(".cmake"):
+            m = re.search(r"modules/rhi/(src|include)\b", _HASH_COMMENT.sub("", read(rel)))
+            if m:
+                r.findings.append(Finding(r.id, f"{rel}:{m.group(0)}",
+                                          f"{rel} reaches into {m.group(0)}: consume the installed rhi package"))
+        elif rel.endswith(SRC_EXT):
+            q, a = includes(rel)
+            for inc in q + a:
+                landed = os.path.normpath(f"{Path(rel).parent.as_posix()}/{inc}").replace("\\", "/")
+                if "modules/rhi/" in inc or inc.startswith("rhi/src/") or \
+                        (inc in q and landed.startswith(RHI_DIR)):
+                    r.findings.append(Finding(r.id, f"{rel}:{inc}",
+                                              f"{rel} includes {inc}: the RHI is included as <rhi/...>"))
+    return r
+
+
 RULES = (rule_core_purity, rule_editor_isolation, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
@@ -1012,7 +1095,8 @@ RULES = (rule_core_purity, rule_editor_isolation, rule_declared_edges,
          rule_threads_start_in_one_place,
          rule_one_camera_convention, rule_assimp_only_in_front_end,
          rule_doc_coverage, rule_providers_apart, rule_providers_reach_no_internals,
-         rule_kits_see_no_flecs, rule_api_headers_self_contained)
+         rule_kits_see_no_flecs, rule_api_headers_self_contained,
+         rule_rhi_stands_alone)
 
 # The checks that already exist as their own scripts. The farm wants ONE entry
 # point, and duplicating these here would mean two definitions of the same rule

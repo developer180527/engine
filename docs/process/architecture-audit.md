@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-11-29
+verified: 2026-12-01
 covers:
   - scripts/engine_audit.py
   - scripts/audit_cron.sh
@@ -67,6 +67,7 @@ rule nobody agreed to.
 | `PROV-01` | a provider's files (its manifest's `"files"`) include no other provider's files, except a header its kind shares as the contract (`"shares"`) | `docs/plans/provider-selection.md` §6, WO-087 |
 | `PROV-02` | a provider's files include none of the runtime's internals (`runtime/runtime.h`), the editor or the tools: it is given what it needs in a `ProviderContext` | `src/runtime/provider_registry.h`, WO-087 |
 | `HDR-02` | every header in `include/eng/` includes only `include/eng/` (normalised, so `../` cannot leave it) and an allowlist of standard headers; **not baselinable** | `docs/plans/engine-api.md` §8, DR-0028, WO-095 |
+| `RHI-02` | the RHI library (`modules/rhi/`) includes nothing outside itself (no engine, bgfx, bx or `eng/` header; its CMake names no engine target, no `CMAKE_SOURCE_DIR`, no `../`), and nothing outside it includes the RHI except as `<rhi/...>` or reaches into `modules/rhi/src` or `/include` from CMake; **not baselinable** | DR-0012, WO-057 |
 | `KIT-01` | what kits and providers include reaches no flecs, followed through our own headers: `include/engine/`, `include/eng/`, `src/plugins/` and the C kit (`samples/combat_c/`). The 12 found on 2026-11-28 are the baseline, which only shrinks as headers move onto the C API | `docs/plans/engine-api.md` §9 step 3, DR-0028, WO-073 |
 
 `bx` is **not** treated as a graphics dependency, matching `check_gpu_seam.py`'s
