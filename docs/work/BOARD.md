@@ -12,21 +12,27 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
+- [WO-053](WO-053-bone-maps-per-section.md) **Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128** — 3/8 done. Still open:
+  - a submesh that touches more than 128 bones is split: triangles grouped greedily so each group needs at most 128, vertices on a group boundary duplicated
+  - palettes cover the whole skeleton, sized by joint count from size classes (32/64/128/256/512/1024), not a fixed 128
+  - the cook refuses above 1 024 (ozz's ceiling) by name, not at 128; `MeshCooker::kVersion` bumped; `SkinnedMesh::kMaxBones` changes for kits under WO-051's revision
+  - tests: a generated 300-bone rig skinned at rest matches the glTF spec through the contract suite; splitting changes no triangle's skinning; a section touching 129 bones splits into exactly two; the bone map is fuzzed; the palette gather is pinned. Each red with its fix removed
+  - measured: frame time and bytes uploaded per frame for 100 animated characters, before and after
 - [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 7/9 done. Still open:
   - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
   - the bridge rejected below stays rejected, or this order records why it was needed
 
 ## Next up
 
-1. [WO-053](WO-053-bone-maps-per-section.md) **Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128** · P1 · size L — WO-040 made 128 bones per skinned mesh a hard limit, and production rigs (facial, full body) exceed it, so those characters now fail to cook.
-2. [WO-057](WO-057-rhi-module-home.md) **The RHI's home — a module that builds, tests and ships without the engine** · P1 · size S — DR-0012 makes the RHI a library for more than this engine. Independence that
-3. [WO-058](WO-058-vulkan-validation-ci-lane.md) **A Vulkan CI lane — software driver plus validation layers, before the first backend commit** · P1 · size S — The Vulkan backend must be tested from its first commit, and CI runners have
+1. [WO-057](WO-057-rhi-module-home.md) **The RHI's home — a module that builds, tests and ships without the engine** · P1 · size S — DR-0012 makes the RHI a library for more than this engine. Independence that
+2. [WO-058](WO-058-vulkan-validation-ci-lane.md) **A Vulkan CI lane — software driver plus validation layers, before the first backend commit** · P1 · size S — The Vulkan backend must be tested from its first commit, and CI runners have
+3. [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** · P1 · size M — With no camera, an empty project runs at about 19 000 frames a second on 1.6 CPU cores: the loop's only brake is waiting for vsync, and nothing waits for vsync when nothing is presented.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **ready** | cooker, kit-abi |
+| [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **active** 3/8 | cooker, kit-abi |
 | [WO-057](WO-057-rhi-module-home.md) | The RHI's home — a module that builds, tests and ships without the engine | Renderer & RHI | S | **ready** | — |
 | [WO-058](WO-058-vulkan-validation-ci-lane.md) | A Vulkan CI lane — software driver plus validation layers, before the first backend commit | Renderer & RHI | S | **ready** | — |
 | [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **ready** | — |

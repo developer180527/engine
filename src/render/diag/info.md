@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-09-05
+verified: 2026-12-01
 covers:
   - src/render/diag/
 tests:
@@ -14,8 +14,9 @@ tests:
 `printSubmitStats` reports `rdiag::SubmitStats` (render/submit_stats.h), filled by
 ForwardPipeline. It exists because bgfx's Noop backend never sets `numDraw`, so
 draw counts could not be asserted headlessly — counting on our side works on every
-backend. Each counter states an audit finding directly: bone uploads vs skinned
-ITEMS (R4, and the printer WARNS when they diverge), material binds vs draws (R7),
+backend. Each counter states an audit finding directly: whole-palette uploads plus
+items with bone maps vs skinned ITEMS (R4, and the printer WARNS when they
+diverge; a mapped item gathers per range instead, WO-053), material binds vs draws (R7),
 batch runs vs draws (R5). Shadow draws are counted separately because that pass
 walks every item rather than a culled set, so `shadowDraws == itemsConsidered` is
 the signature of that bug.

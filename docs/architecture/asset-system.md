@@ -86,9 +86,17 @@ This keeps the shipped binary small and the loading path fast.
                                material count
 [Vertex data]        vertexCount * vertexStride bytes
 [Index data]         indexCount * indexStride bytes
-[MeshSubmesh[]]      submeshCount * 32 bytes each — index offset/count, material index
+[MeshSubmesh[]]      submeshCount * 32 bytes each — index offset/count, material index,
+                               and (v7) its bone map's offset and count
 [CookedMaterial[]]   materialCount * 1052 bytes each — PBR params + texture paths
+[skinned payload]    boneCount > 0: bones, the skeleton archive, the clips
+[LOD levels]         v4+
+[bone maps]          v7+: u32 count, then count * uint16 skeleton bone indices.
+                     A skinned vertex's joints index its submesh's map (WO-053).
 ```
+
+`tests/cooked_format` (`read_mesh`) walks every section from outside C++ and
+refuses a byte it does not account for.
 
 Vertex layout: position(float3) + normal(float3) + tangent(float4) + uv0(float2) = 48 bytes.
 

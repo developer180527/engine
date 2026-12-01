@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-27
+verified: 2026-12-01
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -134,6 +134,18 @@ but its skeleton and clips will not decode until re-cooked. Trusting a blob
 precisely because it is old enough to carry no checksum is the hole being closed,
 and `MeshCooker::kVersion` 16 → 17 re-cooks anything going through the DDC
 automatically. Static meshes are unaffected — they have no blobs.
+
+### v7 — a bone map per submesh (WO-053)
+
+`MeshSubmesh`'s last four bytes, padding before, are `boneMapOffset` and
+`boneMapCount` into a table of `uint16_t` skeleton bones at the end of the file
+(`MeshAsset::boneMap`). A skinned vertex's joints index its submesh's map, so a
+skeleton can outgrow what one draw uploads (`kBoneMapMax`, 128). `loadMesh`
+treats the table as untrusted: every entry inside the skeleton, every map inside
+the table and at most 128, and a skeleton over 128 has a map on every submesh,
+LOD ranges included. Before v7 the two fields read as 0, whatever an old writer
+left there. `fuzz_mesh_loader` (generator 3) corrupts each of those, and
+`tests/cooked_format` walks the whole file from Rust.
 
 FNV-1a rather than BLAKE3, for the reason `cook_result_file.h` gives: this detects
 **corruption**, not tampering. Anyone who can rewrite a blob can rewrite the

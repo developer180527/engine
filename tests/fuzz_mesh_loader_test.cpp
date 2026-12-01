@@ -25,6 +25,7 @@
 
 #include <assetlib/mesh_asset.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -33,7 +34,8 @@ namespace fs = std::filesystem;
 
 // Bumped when the generator's shape changes: a stored repro seed only means
 // something against the generator that produced it. 2 = LOD levels (v4/v5).
-static constexpr uint32_t kGeneratorVersion = 2;
+// 3 = v7 bone maps (WO-053).
+static constexpr uint32_t kGeneratorVersion = 3;
 
 namespace {
 
@@ -68,7 +70,11 @@ assetlib::MeshAsset buildPlausible(fuzz::Rng& rng) {
     for (uint32_t i = 0; i < subs; ++i) {
         MeshSubmesh s{};
         s.indexOffset   = rng.below(m.header.indexCount ? m.header.indexCount : 1);
-        s.indexCount    = rng.below(m.header.indexCount ? m.header.indexCount : 1);
+        // Mostly a range inside the buffer (gen 3): two independent draws put
+        // most multi-submesh files past it, so the loader refused them at the
+        // range check and nothing behind it (the v7 bone maps) was reached.
+        s.indexCount    = rng.chance(80) ? rng.below(m.header.indexCount - s.indexOffset + 1)
+                                         : rng.below(m.header.indexCount ? m.header.indexCount : 1);
         s.materialIndex = rng.below(4);
         m.submeshes.push_back(s);
     }
@@ -105,6 +111,24 @@ assetlib::MeshAsset buildPlausible(fuzz::Rng& rng) {
         }
     }
 
+    // ── v7 bone maps (WO-053) ───────────────────────────────────────────────
+    // A skinned file with VALID maps; the corruptions below break them. A
+    // skeleton past 128 bones needs a map on every submesh, levels included.
+    if (rng.chance(25)) {
+        m.header.version   = 7;
+        m.header.boneCount = rng.chance(50) ? rng.range(1, 128) : rng.range(129, 400);
+        m.bones.resize(m.header.boneCount);
+        const uint32_t entries = rng.range(1, 60);
+        for (uint32_t i = 0; i < entries; ++i) m.boneMap.push_back((uint16_t)rng.below(m.header.boneCount));
+        auto giveMap = [&](MeshSubmesh& sm) {
+            const uint32_t off = rng.below(entries);
+            sm.boneMapOffset = (uint16_t)off;
+            sm.boneMapCount  = (uint16_t)rng.range(1, entries - off);
+        };
+        for (auto& sm : m.submeshes) giveMap(sm);
+        for (auto& l : m.lods) for (auto& sm : l.submeshes) giveMap(sm);
+    }
+
     const uint32_t mats = rng.chance(50) ? rng.range(0, 3) : 0;
     for (uint32_t i = 0; i < mats; ++i) {
         CookedMaterial c{};
@@ -131,7 +155,11 @@ enum class Corruption {
     // four-byte count about never. Without these the level count/bytes check
     // below is UNREACHABLE — verified by deleting the validation and watching the
     // explore lane pass anyway.
-    InflateLodVertexCount, InflateLodIndexCount, InflateLodRangeCount, COUNT
+    InflateLodVertexCount, InflateLodIndexCount, InflateLodRangeCount,
+    // v7 BONE MAPS, which the generic corruptions reach about never: an entry
+    // past the skeleton, a map past the table or over 128, and a submesh with
+    // no map on a skeleton one draw cannot upload whole (WO-053).
+    BadBoneMapEntry, BadBoneMapRange, MissingBoneMap, COUNT
 };
 
 void writeCorrupted(const fs::path& p, const assetlib::MeshAsset& src,
@@ -182,6 +210,25 @@ void writeCorrupted(const fs::path& p, const assetlib::MeshAsset& src,
                 s.indexCount  = rng.interestingU32();
                 l.submeshes.push_back(s);
                 if (m.header.version < 5) m.header.version = 5;   // else not written
+            }
+            break;
+        case Corruption::BadBoneMapEntry:
+            if (!m.boneMap.empty())
+                m.boneMap[rng.below((uint32_t)m.boneMap.size())] =
+                    (uint16_t)(m.header.boneCount + rng.below(0xFFFFu - m.header.boneCount + 1));
+            break;
+        case Corruption::BadBoneMapRange:
+            if (m.header.version >= 7 && !m.submeshes.empty()) {
+                auto& sm = m.submeshes[rng.below((uint32_t)m.submeshes.size())];
+                if (rng.chance(50)) { sm.boneMapOffset = (uint16_t)rng.interestingU32(); sm.boneMapCount = 1; }
+                else sm.boneMapCount = (uint16_t)rng.range(129, 0xFFFF);
+            }
+            break;
+        case Corruption::MissingBoneMap:
+            if (m.header.version >= 7 && !m.submeshes.empty()) {
+                m.header.boneCount = rng.range(129, 400);
+                m.bones.resize(m.header.boneCount);
+                m.submeshes[rng.below((uint32_t)m.submeshes.size())].boneMapCount = 0;
             }
             break;
         default: break;
@@ -324,6 +371,40 @@ void oneCase(uint64_t masterSeed, fuzz::Report& rep) {
                 break;
             }
         }
+        // ── v7 bone maps (WO-053) ───────────────────────────────────────────
+        // The renderer gathers palette[map[i]] for each entry of a range's
+        // map, and the shader indexes the map by a vertex's joint: an accepted
+        // entry past the skeleton, or a map past the table, is a read out of
+        // bounds one step later.
+        bool badMap = false;
+        for (uint16_t b : loaded.boneMap)
+            if (b >= loaded.header.boneCount) {
+                rep.fail(key, "accepted bone map entry " + std::to_string(b) + " of a "
+                         + std::to_string(loaded.header.boneCount) + "-bone skeleton");
+                badMap = true;
+                break;
+            }
+        auto checkSubs = [&](const std::vector<MeshSubmesh>& subs, const char* where) {
+            for (const auto& sm : subs) {
+                if (badMap) return;
+                if (sm.boneMapCount > kBoneMapMax || (size_t)sm.boneMapOffset + sm.boneMapCount > loaded.boneMap.size()) {
+                    rep.fail(key, std::string("accepted a ") + where + " bone map ["
+                             + std::to_string(sm.boneMapOffset) + ",+" + std::to_string(sm.boneMapCount)
+                             + ") outside the " + std::to_string(loaded.boneMap.size()) + "-entry table or over 128");
+                    badMap = true;
+                } else if (sm.boneMapCount == 0 && loaded.header.boneCount > kBoneMapMax) {
+                    rep.fail(key, std::string("accepted a ") + where + " submesh with no bone map on a "
+                             + std::to_string(loaded.header.boneCount) + "-bone skeleton");
+                    badMap = true;
+                } else if (loaded.header.version < 7 && (sm.boneMapCount || sm.boneMapOffset)) {
+                    rep.fail(key, std::string("a v") + std::to_string(loaded.header.version) + " file produced a "
+                             + where + " bone map, which that version does not encode");
+                    badMap = true;
+                }
+            }
+        };
+        checkSubs(loaded.submeshes, "level-0");
+        for (const auto& l : loaded.lods) checkSubs(l.submeshes, "LOD");
     }
 }
 
@@ -346,7 +427,8 @@ void roundTripCase(uint64_t masterSeed, fuzz::Report& rep) {
     // round-tripped too. Forcing v2 here meant `lods` was written by saveMesh
     // (the loop is unconditional) and never read back, so nothing checked that
     // levels survive a save/load at all, let alone their range tables.
-    if (m.header.version < 4 || m.lods.empty()) {
+    // And a generated v7, so the bone maps are round-tripped (WO-053).
+    if ((m.header.version < 4 || m.lods.empty()) && m.header.version != 7) {
         m.header.version = 2;
         m.lods.clear();
     }
@@ -386,6 +468,13 @@ void roundTripCase(uint64_t masterSeed, fuzz::Report& rep) {
              back.header.indexCount  != m.header.indexCount  ||
              back.header.vertexFlags != m.header.vertexFlags)
         rep.fail(key, "round-trip changed the header");
+    else if (m.header.version >= 7 &&
+             (back.boneMap != m.boneMap || back.submeshes.size() != m.submeshes.size() ||
+              !std::equal(m.submeshes.begin(), m.submeshes.end(), back.submeshes.begin(),
+                          [](const MeshSubmesh& x, const MeshSubmesh& y) {
+                              return x.boneMapOffset == y.boneMapOffset && x.boneMapCount == y.boneMapCount;
+                          })))
+        rep.fail(key, "round-trip changed the bone maps (WO-053)");
     else if (back.lods.size() != m.lods.size())
         rep.fail(key, "round-trip lost LOD levels ("
                  + std::to_string(back.lods.size()) + " of "

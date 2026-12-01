@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-28
+verified: 2026-12-01
 parses-external-input: true
 covers:
   - src/animation/
@@ -64,6 +64,11 @@ sanity check. That one held the tier at `working` until it was fixed properly.
 >
 > `hardened` now, on that evidence: 20 000 explore cases pass where the pre-fix
 > build aborted at case 34, and both repro seeds are in the gating corpus.
+>
+> **v7 (WO-053)** adds a bone map per submesh, at the end of the file: a
+> skinned vertex's joints index its submesh's map, and the renderer gathers
+> those bones from the palette. The palette itself is unchanged: still the
+> whole skeleton, written by the animator.
 >
 > What this does NOT defend against, so nobody assumes otherwise: an attacker who
 > rewrites a blob can rewrite the digest beside it. FNV-1a detects CORRUPTION —

@@ -13,6 +13,10 @@ struct SubmeshRange {
     uint32_t       indexOffset = 0;
     uint32_t       indexCount  = 0;
     MaterialHandle material;    // overrides mesh.material when valid
+    // Skinned (WO-053): this range's bones, entries of Mesh::boneMap. Count 0:
+    // no map, the vertices' joints index the skeleton's palette directly.
+    uint16_t       boneMapOffset = 0;
+    uint16_t       boneMapCount  = 0;
 };
 
 struct Mesh {
@@ -25,6 +29,10 @@ struct Mesh {
     bool                     doubleSided = false;
     MaterialHandle           material;
     std::vector<SubmeshRange> submeshes; // empty = single draw using full ibh
+    // Skinned (WO-053): skeleton bone indices, the ranges' bone maps end to
+    // end. A mesh with maps always lists its ranges, one included: each draw
+    // gathers its own range's bones from the palette.
+    std::vector<uint16_t>     boneMap;
     std::string              sourcePath; // absolute path; empty for procedural meshes
 
     bx::Vec3 boundsMin {
@@ -84,7 +92,7 @@ struct Mesh {
           doubleSided(o.doubleSided), material(o.material),
           sourcePath(std::move(o.sourcePath)),
           boundsMin(o.boundsMin), boundsMax(o.boundsMax),
-          submeshes(std::move(o.submeshes)) {
+          submeshes(std::move(o.submeshes)), boneMap(std::move(o.boneMap)) {
         o.vbh        = {};
         o.ibh        = {};
         o.indexCount = 0;
@@ -102,6 +110,7 @@ struct Mesh {
             boundsMin   = o.boundsMin;
             boundsMax   = o.boundsMax;
             submeshes   = std::move(o.submeshes);
+            boneMap     = std::move(o.boneMap);
             o.vbh       = {};
             o.ibh       = {};
             o.indexCount = 0;

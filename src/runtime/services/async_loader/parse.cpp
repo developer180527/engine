@@ -167,15 +167,20 @@ LoadedAsset AsyncLoader::processFile(const std::string& path, const std::string&
     gd.hasBounds   = true;
     std::memcpy(gd.boundsMin, h.boundsMin, sizeof(gd.boundsMin));
     std::memcpy(gd.boundsMax, h.boundsMax, sizeof(gd.boundsMax));
-    if (asset.submeshes.size() > 1) {
+    // A skinned mesh with bone maps lists every range, one included: each
+    // draw gathers its own range's bones (WO-053).
+    const bool boneMaps = cookedSkinned && !asset.boneMap.empty();
+    if (asset.submeshes.size() > 1 || boneMaps) {
         for (const auto& sub : asset.submeshes) {
             SubRange sr;
             sr.indexOffset = sub.indexOffset;
             sr.indexCount  = sub.indexCount;
             sr.matIndex    = 0;   // MaterialCooker wires per-submesh mats
+            if (boneMaps) { sr.boneMapOffset = sub.boneMapOffset; sr.boneMapCount = sub.boneMapCount; }
             gd.subRanges.push_back(sr);
         }
     }
+    if (boneMaps) gd.boneMap = asset.boneMap;
     out.meshes.push_back(std::move(gd));
 
     // ── v3 skinned payload: skeleton + embedded clips ─────────────────────

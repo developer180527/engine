@@ -15,8 +15,11 @@
 // And it made three audit findings unmeasurable, so they were argued from reading
 // instead of numbers. Each now has a counter that states it directly:
 //
-//   R4 bone palette per submesh   `bonePaletteUploads` must equal `skinnedItems`,
-//                                 never `skinnedDraws`. The invariant, as a number.
+//   R4 bone palette per submesh   `bonePaletteUploads + skinnedMappedItems` must
+//                                 equal `skinnedItems`, never `skinnedDraws`: one
+//                                 whole palette per item without bone maps. An item
+//                                 with maps gathers per range instead (WO-053),
+//                                 counted in `boneMapGathers`.
 //   R7 redundant material binds   `materialBinds` vs `draws` IS the redundancy.
 //   R5 no instancing              `batchRuns` vs `draws` IS the opportunity:
 //                                 draws - batchRuns is what instancing would save.
@@ -42,8 +45,16 @@ struct SubmitStats {
     // skinnedDraws: a skinned draw on any other program shows the raw bind pose.
     uint32_t skinnedProgramDraws = 0;
 
-    // R4's invariant lives here: one upload per skinned ITEM, not per draw.
+    // R4's invariant lives here: one upload per skinned ITEM, not per draw,
+    // for the items whose mesh has no bone maps.
     uint32_t bonePaletteUploads = 0;
+    // WO-053: items whose mesh has bone maps, and the per-range gathers they
+    // made (a range with the same map as the one before it uploads nothing).
+    uint32_t skinnedMappedItems = 0;
+    uint32_t boneMapGathers     = 0;
+    // Bone matrices uploaded in the colour pass, whole palettes and gathers
+    // alike: x 64 B is the bytes skinning sends per view.
+    uint32_t bonesUploaded      = 0;
 
     // R7: one bind per draw today. Equal to `draws` means no dedup is happening.
     uint32_t materialBinds = 0;
@@ -65,7 +76,7 @@ struct SubmitStats {
     uint32_t shadowItemsConsidered  = 0;
     uint32_t shadowItemsCulled      = 0;
     uint32_t shadowDraws            = 0;
-    uint32_t shadowBonePaletteUploads = 0;
+    uint32_t shadowBonePaletteUploads = 0;   // whole palettes and gathers alike
     uint32_t shadowInstancedDraws   = 0;
     uint32_t shadowInstancedItems   = 0;
 

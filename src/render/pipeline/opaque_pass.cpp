@@ -13,6 +13,7 @@
                      // are where a missing one surfaces
 #include "render/forward_pipeline.h"
 #include "render/pipeline/pass_states.h"
+#include "render/pipeline/skin_gather.h"   // per-range bones (WO-053)
 #include "render/clear_colour.h"
 
 #include "core/profiler.h"
@@ -188,11 +189,17 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
             // the pending update RANGE, not the applied values — which is why the
             // view-level uniforms above (lights, camPos, shadow) can also be set
             // once before this loop and still reach every draw.
-            if (skinned) {
-                bgfx::setUniform(m_uBoneMatrices, it.boneMatrices,
-                                 (uint16_t)(it.boneCount * 4));
-                ++m_submitStats.skinnedItems;
+            // A mesh with bone maps (WO-053) gathers per range instead, below:
+            // each range's vertices index its own map.
+            const bool mapped = skinned && !it.mesh->boneMap.empty();
+            if (skinned) ++m_submitStats.skinnedItems;
+            if (mapped) ++m_submitStats.skinnedMappedItems;
+            if (skinned && !mapped) {
+                const skin::Upload up = skin::gatherBones(it.boneMatrices, (uint32_t)it.boneCount, nullptr, 0,
+                                                          m_boneScratch);
+                bgfx::setUniform(m_uBoneMatrices, up.matrices, (uint16_t)(up.count * 4));
                 ++m_submitStats.bonePaletteUploads;   // ONCE per item — R4
+                m_submitStats.bonesUploaded += up.count;
             }
 
             // Resolve ONE material handle to its uniforms/textures + bind. Runs
@@ -413,8 +420,31 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
             // ranges walked here, which is safe because its palette was uploaded
             // once above and persists across these submits.
             if (!sub && !it.mesh->submeshes.empty()) {
+                // The last map uploaded: a range with the same one (identical
+                // maps share their table run) draws on the values in place.
+                int32_t uploadedMap = -1;
                 for (const auto& sm : it.mesh->submeshes) {
                     if (drawBudgetExhausted()) break;
+                    if (mapped && sm.boneMapCount && (int32_t)sm.boneMapOffset != uploadedMap &&
+                        (size_t)sm.boneMapOffset + sm.boneMapCount <= it.mesh->boneMap.size()) {
+                        const skin::Upload up = skin::gatherBones(it.boneMatrices, (uint32_t)it.boneCount,
+                                                                  it.mesh->boneMap.data() + sm.boneMapOffset,
+                                                                  sm.boneMapCount, m_boneScratch);
+                        bgfx::setUniform(m_uBoneMatrices, up.matrices, (uint16_t)(up.count * 4));
+                        uploadedMap = sm.boneMapOffset;
+                        ++m_submitStats.boneMapGathers;
+                        m_submitStats.bonesUploaded += up.count;
+                    } else if (mapped && !sm.boneMapCount && uploadedMap != -2) {
+                        // A range without a map in a mesh with maps (the
+                        // cook writes none, the loader allows it): its joints
+                        // index the skeleton, so it gets the palette as it is.
+                        const skin::Upload up = skin::gatherBones(it.boneMatrices, (uint32_t)it.boneCount,
+                                                                  nullptr, 0, m_boneScratch);
+                        bgfx::setUniform(m_uBoneMatrices, up.matrices, (uint16_t)(up.count * 4));
+                        uploadedMap = -2;
+                        ++m_submitStats.boneMapGathers;
+                        m_submitStats.bonesUploaded += up.count;
+                    }
                     drawProgram = defaultProg;   // a data-driven range must not leak
                     bindMaterial(sm.material.valid() ? sm.material : it.material);
                     bgfx::setIndexBuffer(gpu::toBgfx(it.mesh->ibh), sm.indexOffset, sm.indexCount);

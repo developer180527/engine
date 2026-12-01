@@ -210,7 +210,7 @@ int main() {
     const bool loaded = r.success && assetlib::loadMesh(a, out);
     CHECK(loaded, "it cooks (%s)", r.error.c_str());
     if (loaded) {
-        CHECK(a.header.version == 6 && a.header.boneCount == bones && !a.skeletonBlob.empty(),
+        CHECK(a.header.version == 7 && a.header.boneCount == bones && !a.skeletonBlob.empty(),
               "as MeshAsset v%u with %u bone(s) and a skeleton", a.header.version, a.header.boneCount);
         // The bounds are what the renderer culls with and what the editor's
         // spawn scales and grounds by, so they must be where he DRAWS: skinned
@@ -221,6 +221,47 @@ int main() {
         CHECK(std::fabs(bn[0] - lo.x) < 1e-3f && std::fabs(bn[1] - lo.y) < 1e-3f && std::fabs(bn[2] - lo.z) < 1e-3f &&
               std::fabs(bx[0] - hi.x) < 1e-3f && std::fabs(bx[1] - hi.y) < 1e-3f && std::fabs(bx[2] - hi.z) < 1e-3f,
               "the cooked bounds are his skinned-at-rest box, feet at y = %.3f", bn[1]);
+        // The cooked BYTES, skinned at rest the way the renderer does it: each
+        // corner's joints through its submesh's bone map to the cooked bones
+        // (WO-053). Every corner lands on a file vertex, and every file vertex
+        // is reached.
+        {
+            std::vector<Float4x4> world(a.bones.size()), restM(a.bones.size());
+            for (size_t b = 0; b < a.bones.size(); ++b) {
+                Float4x4 local, inv;
+                std::memcpy(local.m, a.bones[b].localBindMatrix, sizeof local.m);
+                std::memcpy(inv.m, a.bones[b].inverseBindMatrix, sizeof inv.m);
+                const int32_t p = a.bones[b].parentIndex;
+                world[b] = p >= 0 && (size_t)p < b ? imp::mul(world[(size_t)p], local) : local;
+                restM[b] = imp::mul(world[b], inv);
+            }
+            PointSet cookedRest;
+            size_t cookedCorners = 0, cookedStrays = 0, badMap = 0;
+            for (const auto& sm : a.submeshes) {
+                for (uint32_t i = sm.indexOffset; i < sm.indexOffset + sm.indexCount; ++i) {
+                    uint32_t vi = 0;
+                    if (a.header.indexStride == 2) { uint16_t x; std::memcpy(&x, a.indexData.data() + i * 2, 2); vi = x; }
+                    else std::memcpy(&vi, a.indexData.data() + i * 4, 4);
+                    const uint8_t* vb = a.vertexData.data() + (size_t)vi * 68;
+                    float p[3], w[4]; uint8_t j[4];
+                    std::memcpy(p, vb, 12); std::memcpy(j, vb + 48, 4); std::memcpy(w, vb + 52, 16);
+                    Float3 r{0, 0, 0};
+                    for (int k = 0; k < 4; ++k) {
+                        if (w[k] <= 0) continue;
+                        if (j[k] >= sm.boneMapCount) { ++badMap; continue; }
+                        const Float3 q = transformPoint(restM[a.boneMap[sm.boneMapOffset + j[k]]], {p[0], p[1], p[2]});
+                        r = {r.x + w[k] * q.x, r.y + w[k] * q.y, r.z + w[k] * q.z};
+                    }
+                    ++cookedCorners; cookedRest.add(r); cookedStrays += !fileRest.near(r);
+                }
+            }
+            size_t cookedUnreached = 0;
+            for (const Float3& fp : filePoints) cookedUnreached += !cookedRest.near(fp);
+            CHECK(cookedCorners > 0 && badMap == 0 && cookedStrays == 0 && cookedUnreached == 0,
+                  "the cooked mesh, skinned at rest through its bone maps, lands on the file's vertices "
+                  "(%zu of %zu corners off, %zu joints outside a map, %zu file vertices unreached)",
+                  cookedStrays, cookedCorners, badMap, cookedUnreached);
+        }
         CHECK(a.clips.size() == 1 && a.clips[0].mappedTracks == a.clips[0].totalTracks && a.clips[0].mappedTracks > 0,
               "one clip, all %d track(s) mapped to bones", a.clips.empty() ? 0 : a.clips[0].totalTracks);
     }

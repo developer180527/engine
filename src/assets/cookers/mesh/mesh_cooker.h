@@ -7,7 +7,9 @@
 
 class MeshCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 21; // 21: an animation-only source cooks to a clip
+    static constexpr uint32_t kVersion = 22; // 22: skinned meshes cook to v7, a bone map per
+                                             //     submesh, joints indexing it (WO-053).
+                                             // 21: an animation-only source cooks to a clip
                                              //     (animation/cooked_clip.h), not skipped (WO-016).
                                              // 20: a rig over kMaxBones (128, the GPU palette) is refused,
                                              //     not cooked to draw unanimated (WO-040).

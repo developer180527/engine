@@ -1,5 +1,6 @@
 // ── mesh_backend — see mesh_backend.h ────────────────────────────────────────
 #include "assets/cookers/mesh/mesh_backend.h"
+#include "assets/cookers/mesh/bone_maps.h"     // per-submesh bone maps (WO-053)
 #include "assets/cookers/mesh/cook_common.h"
 #include "assets/cookers/texture/texture_encode.h"   // BC7/BC5 + mips for .ctex
 #include "assets/import/imported_scene_check.h"
@@ -14,6 +15,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -35,13 +37,8 @@ constexpr uint32_t kSkinnedFlags = kStaticFlags | VF_JOINTS | VF_WEIGHTS;
 struct StaticVertex {                            // render/vertex.h, 48 bytes
     float px, py, pz, nx, ny, nz, tx, ty, tz, tw, u, v;
 };
-struct SkinnedVertex {                           // render/skinned_vertex.h, 68 bytes
-    float   px, py, pz, nx, ny, nz, tx, ty, tz, tw, u, v;
-    uint8_t joints[4];
-    float   weights[4];
-};
+using SkinnedVertex = CookedSkinnedVertex;       // bone_maps.h: render/skinned_vertex.h, 68 bytes
 static_assert(sizeof(StaticVertex)  == 48, "must match the runtime Vertex");
-static_assert(sizeof(SkinnedVertex) == 68, "must match the runtime SkinnedVertex");
 
 // ── Small linear algebra on the import format's types ───────────────────────
 imp::Float3 xformPoint(const imp::Float4x4& t, imp::Float3 p) { return imp::transformPoint(t, p); }
@@ -114,6 +111,9 @@ struct Emitter {
     std::vector<uint8_t>      vertexBytes;
     std::vector<uint32_t>     indices;
     std::vector<MeshSubmesh>  submeshes;
+    // Skinned only: each vertex's SKELETON bones, which bone maps turn into
+    // the vertex's 8-bit indices (WO-053). 16 bits: a skeleton outgrows a byte.
+    std::vector<std::array<uint16_t, 4>> joints;
     uint32_t                  vertexCount = 0;
     float bMin[3] = { FLT_MAX,  FLT_MAX,  FLT_MAX};
     float bMax[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
@@ -177,8 +177,8 @@ void emitBaked(Emitter& e, const imp::Mesh& m, const imp::Float4x4& world, int r
         SkinnedVertex* v = e.grow<SkinnedVertex>(n);
         for (size_t i = 0; i < n; ++i) {
             fill(&v[i], i);
-            v[i].joints[0] = (uint8_t)std::max(rigidBone, 0);
-            v[i].joints[1] = v[i].joints[2] = v[i].joints[3] = 0;
+            v[i].joints[0] = v[i].joints[1] = v[i].joints[2] = v[i].joints[3] = 0;   // bone maps write these
+            e.joints.push_back({(uint16_t)std::max(rigidBone, 0), 0, 0, 0});
             v[i].weights[0] = 1.0f; v[i].weights[1] = v[i].weights[2] = v[i].weights[3] = 0.0f;
         }
     } else {
@@ -198,7 +198,8 @@ void emitSkinned(Emitter& e, const imp::Mesh& m) {
         v[i] = {p.x, p.y, p.z, nn.x, nn.y, nn.z,
                 tangents[i].x, tangents[i].y, tangents[i].z, tangents[i].w,
                 m.uv0.empty() ? 0.0f : m.uv0[i].x, m.uv0.empty() ? 0.0f : m.uv0[i].y, {}, {}};
-        for (int k = 0; k < 4; ++k) v[i].joints[k] = (uint8_t)m.joints[i][k];
+        e.joints.push_back({(uint16_t)m.joints[i][0], (uint16_t)m.joints[i][1],
+                            (uint16_t)m.joints[i][2], (uint16_t)m.joints[i][3]});   // bone maps write v[i].joints
         v[i].weights[0] = m.weights[i].x; v[i].weights[1] = m.weights[i].y;
         v[i].weights[2] = m.weights[i].z; v[i].weights[3] = m.weights[i].w;
         e.bound(p);
@@ -350,6 +351,7 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
                 .error = "animation-only: the mesh cooker routes it to the clip cooker (WO-016)"};
 
     bool anySkinned = false;
+    std::vector<uint16_t> boneMap;   // v7: every submesh's bones (WO-053)
     for (const auto& m : s.meshes) anySkinned |= m.skinned();
     // The runtime's limit, not the vertex format's: the GPU palette holds
     // kMaxBones (core/bone_limit.h). This allowed 256, and a rig of 129
@@ -396,11 +398,16 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
             imp::Float3 r{0, 0, 0};
             for (int k = 0; k < 4; ++k) {
                 if (sv[vi].weights[k] == 0.0f) continue;
-                const imp::Float3 q = imp::transformPoint(rest[sv[vi].joints[k]], {sv[vi].px, sv[vi].py, sv[vi].pz});
+                const imp::Float3 q = imp::transformPoint(rest[e.joints[vi][k]], {sv[vi].px, sv[vi].py, sv[vi].pz});
                 r = {r.x + sv[vi].weights[k] * q.x, r.y + sv[vi].weights[k] * q.y, r.z + sv[vi].weights[k] * q.z};
             }
             e.bound(r);
         }
+        // Each submesh's bones, and its vertices' joints into them (WO-053).
+        const std::string why = assignBoneMaps({e.vertexBytes, e.joints, e.indices, e.submeshes},
+                                               (uint32_t)s.skeleton->bones.size(), boneMap);
+        if (!why.empty()) return refuse(why);
+        e.vertexCount = (uint32_t)(e.vertexBytes.size() / sizeof(SkinnedVertex));
     } else {
         for (size_t ni = 0; ni < s.nodes.size(); ++ni)
             for (uint32_t mi : s.nodes[ni].meshes)
@@ -409,7 +416,7 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
 
     MeshAsset asset;
     asset.header.magic        = 0x4D455348;
-    asset.header.version      = anySkinned ? 6 : 2;   // v6: skeleton and clip digests
+    asset.header.version      = anySkinned ? 7 : 2;   // v6: skeleton and clip digests; v7: bone maps
     asset.header.vertexFlags  = anySkinned ? kSkinnedFlags : kStaticFlags;
     asset.header.vertexStride = anySkinned ? sizeof(SkinnedVertex) : sizeof(StaticVertex);
     asset.header.boneCount    = anySkinned ? (uint32_t)s.skeleton->bones.size() : 0;
@@ -420,6 +427,7 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
     for (int i = 0; i < 3; ++i) { asset.header.boundsMin[i] = e.bMin[i]; asset.header.boundsMax[i] = e.bMax[i]; }
     asset.vertexData = std::move(e.vertexBytes);
     asset.submeshes  = std::move(e.submeshes);
+    asset.boneMap    = std::move(boneMap);
 
     const bool use16 = e.vertexCount <= 0xFFFFu;
     asset.header.indexStride = use16 ? 2 : 4;

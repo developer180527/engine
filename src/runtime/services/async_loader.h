@@ -32,7 +32,12 @@
 // submitting a command — O(microseconds), no memcpy, no stall.
 // -----------------------------------------------------------------------
 
-struct SubRange { uint32_t indexOffset; uint32_t indexCount; uint32_t matIndex; };
+struct SubRange {
+    uint32_t indexOffset = 0;
+    uint32_t indexCount  = 0;
+    uint32_t matIndex    = 0;
+    uint16_t boneMapOffset = 0, boneMapCount = 0;   // WO-053: into MeshGPUData::boneMap
+};
 
 struct MeshGPUData {
     gpu::Blob* vertexMem  = nullptr;          // pre-staged by worker
@@ -44,7 +49,8 @@ struct MeshGPUData {
     float     boundsMin[3]{};
     float     boundsMax[3]{};
     uint32_t  matIndex    = 0;
-    std::vector<SubRange> subRanges; // non-empty → multi-submesh
+    std::vector<SubRange> subRanges; // non-empty → multi-submesh, or a skinned mesh with bone maps
+    std::vector<uint16_t> boneMap;   // WO-053: the ranges' bones, end to end
     bool      skinned     = false;  // use SkinnedVertex layout in drainOne
 };
 

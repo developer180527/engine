@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-11-30
+verified: 2026-12-01
 covers:
   - src/render/
 ---

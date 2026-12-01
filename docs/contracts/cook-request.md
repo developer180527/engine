@@ -14,7 +14,7 @@ tests:
 covers:
   - src/assets/cook_requests.h
   - src/runtime/services/async_loader.h
-verified: 2026-10-01
+verified: 2026-12-01
 ---
 
 # cook-request — a missing cooked asset is a job

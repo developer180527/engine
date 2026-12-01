@@ -300,6 +300,22 @@ static void testDrawCeiling(Fixture& fx, ForwardPipeline& pipe) {
           "submitted + dropped accounts for every visible item "
           "(%u + %u vs %u visible)", s.draws, s.drawsDropped,
           s.itemsConsidered - s.itemsCulled);
+
+    // The same frame with a shadow-casting sun. The shadow pass reaches the
+    // ceiling first, and used to `continue` on the same caster without moving
+    // on: render() never returned (WO-053, found reading the pass). Reaching
+    // the next line is the test.
+    LightItem sun;
+    sun.type = LightType::Directional;
+    sun.direction = bx::normalize(bx::Vec3{0.3f, -1.0f, 0.2f});
+    sun.position = {0.0f, 50.0f, 0.0f};
+    sun.castShadows = true;
+    rv.lights = {&sun, 1};
+    pipe.render(rv, rc);
+    const auto& sh = pipe.submitStats();
+    CHECK(sh.draws + sh.shadowDraws <= 4096 && sh.drawsDropped > 0,
+          "with shadows too, render() returns at the ceiling and reports what it dropped "
+          "(%u colour + %u shadow draws, %u dropped)", sh.draws, sh.shadowDraws, sh.drawsDropped);
 }
 
 // ── 6. The R4 invariant, as a test rather than a printed warning ────────────
@@ -339,6 +355,60 @@ static void testBonePalettePerItem(Fixture& fx, ForwardPipeline& pipe) {
     CHECK(s.skinnedProgramDraws == s.skinnedDraws && s.skinnedDraws == 4,
           "every skinned draw uses the skinning program (%u of %u)",
           s.skinnedProgramDraws, s.skinnedDraws);
+}
+
+// ── 6b. Bone maps: a skinned range gathers its own bones (WO-053) ──────────
+// Four ranges over three maps: A, A, B, A. A range with the map the uniform
+// already holds uploads nothing, so the gathers are A, B, A: three, of two
+// matrices each. No whole palette is uploaded for a mapped item.
+static void testBoneMapGathers(Fixture& fx, ForwardPipeline& pipe) {
+    std::printf("\n-- a mapped skinned item gathers per range, not per item --\n");
+    MaterialHandle mat = fx.makeMaterial();
+    Mesh* mesh = fx.makeMesh(mat);
+    mesh->boneMap = {0, 3, 1, 2};               // map A = [0, 3], map B = [1, 2]
+    const uint16_t offs[4] = {0, 0, 2, 0};
+    for (int i = 0; i < 4; ++i) {
+        SubmeshRange r{0, 3, mat};
+        r.boneMapOffset = offs[i];
+        r.boneMapCount = 2;
+        mesh->submeshes.push_back(r);
+    }
+    static float bones[16 * 4] = {};
+    for (int b = 0; b < 4; ++b) bx::mtxIdentity(bones + b * 16);
+    RenderItem it = itemAt(mesh, fx.nextMeshKey, mat, 0.0f, 0.0f, 0.0f);
+    it.boneMatrices = bones;
+    it.boneCount = 4;
+
+    LightItem sun;
+    sun.type = LightType::Directional;
+    sun.direction = bx::normalize(bx::Vec3{0.3f, -1.0f, 0.2f});
+    sun.position = {0.0f, 50.0f, 0.0f};
+    sun.castShadows = true;
+    RenderView rv; buildCamera(rv);
+    setViewItems(rv, &it, 1);
+    rv.lights = {&sun, 1};
+    RenderContext rc = fx.context();
+    pipe.render(rv, rc);
+    const auto& s = pipe.submitStats();
+    CHECK(s.skinnedItems == 1 && s.skinnedMappedItems == 1 && s.bonePaletteUploads == 0,
+          "one skinned item, mapped, and no whole-palette upload (%u, %u, %u)", s.skinnedItems,
+          s.skinnedMappedItems, s.bonePaletteUploads);
+    CHECK(s.submeshDraws == 4 && s.boneMapGathers == 3 && s.bonesUploaded == 6,
+          "4 ranges, 3 gathers (A, B, A), 6 matrices (%u, %u, %u)", s.submeshDraws, s.boneMapGathers, s.bonesUploaded);
+    CHECK(s.skinnedProgramDraws == s.skinnedDraws && s.skinnedDraws == 4, "every range on the skinning program");
+    // The shadow pass cannot draw it as one: its ranges do not share a map.
+    CHECK(s.shadowDraws == 4 && s.shadowBonePaletteUploads == 3,
+          "its shadow: 4 range draws, 3 gathers (%u, %u)", s.shadowDraws, s.shadowBonePaletteUploads);
+
+    // One map for every range: one gather in each pass. (These ranges all
+    // cover the same indices, so they do not tile and the shadow still draws
+    // them one by one; on the one gather.)
+    for (auto& r : mesh->submeshes) r.boneMapOffset = 0;
+    pipe.render(rv, rc);
+    const auto& one = pipe.submitStats();
+    CHECK(one.boneMapGathers == 1 && one.bonesUploaded == 2 && one.shadowDraws == 4 && one.shadowBonePaletteUploads == 1,
+          "ranges sharing one map: one gather in each pass (%u, %u matrices; shadow %u draws, %u gathers)",
+          one.boneMapGathers, one.bonesUploaded, one.shadowDraws, one.shadowBonePaletteUploads);
 }
 
 // ── 7. The shadow pass culls against the LIGHT, and counts separately ───────
@@ -444,6 +514,7 @@ int main() {
         testDistinctMaterialsDoNotBatch(fx, pipe);
         testDrawCeiling(fx, pipe);
         testBonePalettePerItem(fx, pipe);
+        testBoneMapGathers(fx, pipe);
         testShadowPassCulls(fx, pipe);
         testStatsResetPerView(fx, pipe);
 

@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-11-27
+verified: 2026-12-01
 covers:
   - modules/assetlib/src/cook/*.cpp
   - modules/assetlib/src/ddc/*.cpp
@@ -198,7 +198,7 @@ meshes, materials, a skeleton, clips, and a `dropped` list), and ONE back end
 cooks it:
 
 ```
-  .gltf/.glb ──[CgltfFrontend]──┐                      ┌─[meshcook back end]──> cooked mesh (v2 static, v6 skinned)
+  .gltf/.glb ──[CgltfFrontend]──┐                      ┌─[meshcook back end]──> cooked mesh (v2 static, v7 skinned)
                                 ├──> ImportedScene ────┤
   .fbx/.obj/.dae/… ─[Assimp]───┘    (checkScene)      └─[clip cooker]────────> cooked clip (clips, no triangles)
 ```

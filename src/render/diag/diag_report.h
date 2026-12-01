@@ -88,11 +88,12 @@ inline void printSubmitStats(const rdiag::SubmitStats& s, const char* tag) {
     if (s.drawsDropped)
         std::printf("      DROPPED      %u draw(s) refused — frame INCOMPLETE "
                     "(backend uniform-buffer ceiling)\n", s.drawsDropped);
-    // The R4 invariant, checked rather than described: one palette per ITEM.
-    if (s.bonePaletteUploads != s.skinnedItems)
-        std::printf("      WARNING: bone uploads (%u) != skinned items (%u) — "
+    // The R4 invariant, checked rather than described: one palette per ITEM
+    // without bone maps (an item with maps gathers per range, WO-053).
+    if (s.bonePaletteUploads + s.skinnedMappedItems != s.skinnedItems)
+        std::printf("      WARNING: bone uploads (%u) + mapped items (%u) != skinned items (%u) — "
                     "the palette is being re-uploaded per draw\n",
-                    s.bonePaletteUploads, s.skinnedItems);
+                    s.bonePaletteUploads, s.skinnedMappedItems, s.skinnedItems);
 }
 
 inline void printBudget(const BudgetReport& r) {

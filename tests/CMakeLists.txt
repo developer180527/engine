@@ -514,6 +514,10 @@ engine_test(render_registry_test)
 # behaviour the whole fix depends on — that on_remove fires during WORLD TEARDOWN
 # — including the negative case, a hookless world that leaks every slot.
 engine_test(skin_palette_test)
+# WO-053: a skinned range's bones, gathered from the palette through its bone
+# map (render/pipeline/skin_gather.h). Pure: map order, the no-map pass-through,
+# and never a read outside the palette or the draw's 128.
+engine_test(skin_gather_test)
 # SUBMISSION — the last uncovered part of src/render, and the part that changes
 # every week. Possible only because SubmitStats counts on our side of the API:
 # bgfx's Noop backend never sets numDraw, so draw counts cannot be read back from

@@ -107,6 +107,16 @@ bool saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath) {
                     (std::streamsize)(rcount * sizeof(MeshSubmesh)));
     }
 
+    // v7: the bone-map table, at the end so every earlier section keeps its
+    // place (WO-053).
+    if (mesh.header.version >= 7) {
+        const uint32_t mapCount = (uint32_t)mesh.boneMap.size();
+        f.write(reinterpret_cast<const char*>(&mapCount), 4);
+        if (mapCount)
+            f.write(reinterpret_cast<const char*>(mesh.boneMap.data()),
+                    (std::streamsize)(mapCount * sizeof(uint16_t)));
+    }
+
     if (!f) {
         std::fprintf(stderr, "[MeshAsset] Write error: %s\n",
                      outPath.string().c_str());
@@ -164,7 +174,7 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
                      inPath.string().c_str());
         return false;
     }
-    if (out.header.version < 2 || out.header.version > 6) {
+    if (out.header.version < 2 || out.header.version > 7) {
         std::fprintf(stderr, "[MeshAsset] Unsupported version %u: %s\n",
                      out.header.version, inPath.string().c_str());
         return false;
@@ -403,6 +413,59 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
             l.vertexCount = vcount;
             l.indexCount  = icount;
         }
+    }
+
+    // v7 bone maps (WO-053). Before v7 the two fields were padding: read as
+    // no map, whatever bytes an old writer left there.
+    if (out.header.version < 7) {
+        for (auto& sm : out.submeshes) sm.boneMapOffset = sm.boneMapCount = 0;
+        for (auto& l : out.lods)
+            for (auto& sm : l.submeshes) sm.boneMapOffset = sm.boneMapCount = 0;
+    } else {
+        uint32_t mapCount = 0;
+        if (!claim(1, 4, "bone map count")) return false;
+        f.read(reinterpret_cast<char*>(&mapCount), 4);
+        if (!claim(mapCount, sizeof(uint16_t), "bone maps")) return false;
+        out.boneMap.resize(mapCount);
+        if (mapCount)
+            f.read(reinterpret_cast<char*>(out.boneMap.data()),
+                   (std::streamsize)(mapCount * sizeof(uint16_t)));
+        // The renderer gathers palette[map[i]] for every entry and the shader
+        // indexes the map by a vertex's joint: an entry past the skeleton or
+        // a map past the table is an out-of-bounds read one step later.
+        for (uint16_t b : out.boneMap) {
+            if (b >= out.header.boneCount) {
+                std::fprintf(stderr, "[MeshAsset] Bone map entry %u is past the "
+                             "skeleton's %u bones: %s\n", (unsigned)b,
+                             out.header.boneCount, inPath.string().c_str());
+                return false;
+            }
+        }
+        auto checkMaps = [&](const std::vector<MeshSubmesh>& subs) -> bool {
+            for (const auto& sm : subs) {
+                if (sm.boneMapCount > kBoneMapMax ||
+                    (uint32_t)sm.boneMapOffset + sm.boneMapCount > out.boneMap.size()) {
+                    std::fprintf(stderr, "[MeshAsset] Bone map [%u,+%u) is outside "
+                                 "the %zu-entry table or over %u: %s\n",
+                                 (unsigned)sm.boneMapOffset, (unsigned)sm.boneMapCount,
+                                 out.boneMap.size(), kBoneMapMax, inPath.string().c_str());
+                    return false;
+                }
+                // Without a map, joints index the skeleton, and one draw
+                // uploads at most kBoneMapMax of it.
+                if (sm.boneMapCount == 0 && out.header.boneCount > kBoneMapMax) {
+                    std::fprintf(stderr, "[MeshAsset] A submesh has no bone map, but "
+                                 "the skeleton's %u bones are more than one draw "
+                                 "uploads (%u): %s\n", out.header.boneCount,
+                                 kBoneMapMax, inPath.string().c_str());
+                    return false;
+                }
+            }
+            return true;
+        };
+        if (!checkMaps(out.submeshes)) return false;
+        for (const auto& l : out.lods)
+            if (!checkMaps(l.submeshes)) return false;
     }
 
     // Every read above was pre-validated to fit, so a stream failure here means

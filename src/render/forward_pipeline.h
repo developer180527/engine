@@ -142,6 +142,9 @@ private:
     bgfx::ProgramHandle m_lineProgram          = BGFX_INVALID_HANDLE;   // debug lines
     bgfx::VertexLayout  m_lineLayout;
     bgfx::UniformHandle m_uBoneMatrices        = BGFX_INVALID_HANDLE;
+    // One draw's gathered bones (skin_gather.h, WO-053): bgfx copies a
+    // uniform's values at setUniform, so one buffer serves every draw.
+    float               m_boneScratch[128 * 16] = {};
     rworld::VisibleSet  m_shadowVisible;   // light-space, culled + sorted
     rdiag::SubmitStats  m_submitStats{};
 

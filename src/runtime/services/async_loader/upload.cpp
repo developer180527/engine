@@ -135,8 +135,11 @@ bool AsyncLoader::drainOne(AssetStorage& storage) {
             range.indexCount  = sr.indexCount;
             range.material    = sr.matIndex < matHandles.size()
                                 ? matHandles[sr.matIndex] : mesh.material;
+            range.boneMapOffset = sr.boneMapOffset;
+            range.boneMapCount  = sr.boneMapCount;
             mesh.submeshes.push_back(range);
         }
+        mesh.boneMap = mg.boneMap;
         MeshHandle h = storage.meshes.addMesh(std::move(mesh));
         if (!firstHandle.valid()) firstHandle = h;
     }

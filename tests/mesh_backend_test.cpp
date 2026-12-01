@@ -9,6 +9,7 @@
 // Scenes come from the contract suite's references (import_contract.h) where
 // one fits, so the back end and every front end are judged against the same
 // meaning.
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -246,8 +247,10 @@ int main() {
     {
         Cooked c = cook(impcontract::expected(Case::SkinnedColumn), "column");
         const auto& a = c.asset;
-        CHECK(c.loaded && a.header.version == 6 && a.header.vertexStride == 68 && a.header.boneCount == 2,
-              "skinned layout: v6, 68-byte vertices, 2 bones (%s)", c.result.error.c_str());
+        CHECK(c.loaded && a.header.version == 7 && a.header.vertexStride == 68 && a.header.boneCount == 2,
+              "skinned layout: v7, 68-byte vertices, 2 bones (%s)", c.result.error.c_str());
+        CHECK(c.loaded && a.submeshes.size() == 1 && a.submeshes[0].boneMapCount == 2 && a.boneMap.size() == 2 &&
+              a.boneMap[0] == 0 && a.boneMap[1] == 1, "its one submesh's bone map: both bones, in skeleton order");
         const V68 mid = skv(a, 2);
         CHECK(near3(mid.px, mid.py, mid.pz, -0.1f, 0.5f, 0) && mid.j[0] == 0 && mid.j[1] == 1 &&
               near(mid.w[0], 0.5f) && near(mid.w[1], 0.5f), "mesh-space position and blended weights");
@@ -294,6 +297,65 @@ int main() {
               rc.result.error.c_str());
     }
 
+    // ── 6b. Bone maps (WO-053) ──────────────────────────────────────────────
+    // A 40-bone rig, one mesh, two submeshes sharing two vertices:
+    //   v0 bones 0 and 5 (half each)   v1 bone 5   v2 bone 3 (and bone 7 at
+    //   weight 0)                      v3 bone 20
+    //   submesh 0 = (0, 1, 3): bones {0, 5, 20}
+    //   submesh 1 = (0, 3, 2): bones {0, 3, 5, 20}
+    // Bone 3 shifts 5 and 20 along in the second map, so a shared vertex not
+    // copied reads the wrong bones in one submesh or the other.
+    std::printf("6b. bone maps\n");
+    {
+        ImportedScene s = impcontract::build::rig(40);
+        Mesh& m = s.meshes[0];
+        m.joints  = {{0, 5, 0, 0}, {5, 0, 0, 0}, {3, 7, 0, 0}, {20, 0, 0, 0}};
+        m.weights = {{0.5f, 0.5f, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}};
+        m.indices = {0, 1, 3, 0, 3, 2};
+        m.submeshes = {{0, 3, 0}, {3, 3, 1}};
+        s.materials.push_back(impcontract::build::material("Cloth", {1, 0, 0, 1}));
+        Cooked c = cook(s, "bone_maps");
+        const auto& a = c.asset;
+        auto mapOf = [&](size_t si) {
+            const auto& sm = a.submeshes[si];
+            return std::vector<uint16_t>(a.boneMap.begin() + sm.boneMapOffset,
+                                         a.boneMap.begin() + sm.boneMapOffset + sm.boneMapCount);
+        };
+        const bool ok = c.loaded && a.submeshes.size() == 2;
+        CHECK(ok && mapOf(0) == std::vector<uint16_t>({0, 5, 20}) && mapOf(1) == std::vector<uint16_t>({0, 3, 5, 20}),
+              "each submesh's map is the bones its vertices weight, sorted; a weight-0 joint is not one (%s)",
+              c.result.error.c_str());
+        CHECK(ok && a.header.vertexCount == 6, "the two vertices both submeshes use are copied for the second (%u vertices)",
+              ok ? a.header.vertexCount : 0u);
+        // Every corner, through its submesh's map, weights the bones the
+        // source vertex did, by the same amounts: maps change no skinning.
+        const std::array<uint16_t, 4> want[4] = {{0, 5, 0, 0}, {5, 0, 0, 0}, {3, 0, 0, 0}, {20, 0, 0, 0}};
+        int wrong = 0, zeroed = 0;
+        for (size_t si = 0; ok && si < 2; ++si) {
+            const auto map = mapOf(si);
+            for (uint32_t i = a.submeshes[si].indexOffset; i < a.submeshes[si].indexOffset + a.submeshes[si].indexCount; ++i) {
+                const V68 v = skv(a, idx(a, i));
+                const uint32_t src = m.indices[i];
+                for (int k = 0; k < 4; ++k) {
+                    if (v.w[k] == 0.0f) { zeroed += v.j[k] == 0; continue; }
+                    wrong += v.j[k] >= map.size() || map[v.j[k]] != want[src][k] || !near(v.w[k], k == 0 ? m.weights[src].x : m.weights[src].y);
+                }
+            }
+        }
+        CHECK(ok && wrong == 0 && zeroed > 0, "every corner weights its source vertex's bones through its map (%d wrong); "
+              "a weight-0 joint is written 0", wrong);
+
+        // Two submeshes weighting the same bones share one map and one set of vertices.
+        ImportedScene same = impcontract::build::rig(40);
+        same.meshes[0].submeshes = {{0, 3, 0}, {3, 3, 0}};
+        Cooked sc = cook(same, "bone_maps_shared");
+        CHECK(sc.loaded && sc.asset.submeshes.size() == 2 &&
+              sc.asset.submeshes[0].boneMapOffset == sc.asset.submeshes[1].boneMapOffset &&
+              sc.asset.boneMap.size() == 2 && sc.asset.header.vertexCount == 4,
+              "identical maps share one run of the table, and no vertex is copied (%zu entries, %u vertices)",
+              sc.loaded ? sc.asset.boneMap.size() : (size_t)0, sc.loaded ? sc.asset.header.vertexCount : 0u);
+    }
+
     // ── 7. A mesh with no weights in a skinned scene: bound, not dropped ────
     std::printf("7. rigid meshes in a skinned scene\n");
     {
@@ -306,8 +368,10 @@ int main() {
         const auto& a = c.asset;
         CHECK(c.loaded && a.header.vertexCount == 9, "the rigid mesh is cooked, not dropped (%u vertices)", a.header.vertexCount);
         const V68 h = skv(a, 7);                          // the hat's (1,0,0), placed at y = 1
-        CHECK(near3(h.px, h.py, h.pz, 1, 1, 0) && h.j[0] == 1 && near(h.w[0], 1),
-              "placed by its nodes and bound wholly to the nearest ancestor bone, 'Spine'");
+        // Its joint indexes its own submesh's bone map (WO-053).
+        const bool mapped = c.loaded && a.submeshes.size() == 2 && h.j[0] < a.submeshes[1].boneMapCount;
+        CHECK(near3(h.px, h.py, h.pz, 1, 1, 0) && mapped && a.boneMap[a.submeshes[1].boneMapOffset + h.j[0]] == 1 &&
+              near(h.w[0], 1), "placed by its nodes and bound wholly to the nearest ancestor bone, 'Spine' (through its map)");
         CHECK(hasNote(c, "'Hat' has no weights: bound rigidly to bone 'Spine'"), "and it says so");
     }
 

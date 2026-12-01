@@ -228,8 +228,8 @@ int main() {
         struct Case { const char* name; bool mesh, skin, anim; const char* expect; uint32_t version, bones; size_t clips; };
         const Case cases[] = {
             {"static",           true,  false, false, "cooks",   2, 0, 0},
-            {"skinned",          true,  true,  false, "cooks",   6, 1, 0},
-            {"skinned+animated", true,  true,  true,  "cooks",   6, 1, 1},
+            {"skinned",          true,  true,  false, "cooks",   7, 1, 0},
+            {"skinned+animated", true,  true,  true,  "cooks",   7, 1, 1},
             {"animation-only",   false, false, true,  "clip",    0, 0, 1},
             {"static+node anim", true,  false, true,  "cooks",   2, 0, 0},
         };

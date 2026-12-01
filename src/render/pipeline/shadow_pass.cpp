@@ -8,6 +8,7 @@
                      // are where a missing one surfaces
 #include "render/forward_pipeline.h"
 #include "render/pipeline/pass_states.h"
+#include "render/pipeline/skin_gather.h"   // per-range bones (WO-053)
 #include "render/view_math.h"
 #include "render/world/frustum.h"   // extractFrustumPlanes for the LIGHT frustum
 
@@ -122,9 +123,16 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
             // buffer instead of range by range. That is strictly better than the
             // colour pass's expansion: fewer draws AND it makes submeshed casters
             // instanceable, which they never were.
-            const bool oneDraw = it.mesh->submeshes.empty()
-                              || it.mesh->submeshesTile();
-            if (!oneDraw && !m_warnedShadowRanges) {
+            // A mesh with bone maps (WO-053) draws as one only when every
+            // range shares one map; otherwise each range gathers its own.
+            const bool mapped = skinned && !it.mesh->boneMap.empty();
+            bool oneMap = true;
+            for (const auto& sm : it.mesh->submeshes)
+                oneMap &= sm.boneMapOffset == it.mesh->submeshes.front().boneMapOffset &&
+                          sm.boneMapCount == it.mesh->submeshes.front().boneMapCount;
+            const bool tiles = it.mesh->submeshes.empty() || it.mesh->submeshesTile();
+            const bool oneDraw = tiles && (!mapped || oneMap);
+            if (!tiles && !m_warnedShadowRanges) {
                 m_warnedShadowRanges = true;
                 LOG_WARN("Renderer",
                          "a caster's submesh ranges do not tile its index buffer, so "
@@ -165,13 +173,24 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
             }
             const bgfx::ProgramHandle shadowProg = skinned ? m_skinnedShadowProgram : m_shadowProgram;
             // Once per item here too (R4) — the shadow pass draws every submesh
-            // of every caster, so it paid the same redundant upload.
-            if (skinned) {
-                bgfx::setUniform(m_uBoneMatrices, it.boneMatrices,
-                                 (uint16_t)(it.boneCount * 4));
-                ++m_submitStats.shadowBonePaletteUploads;   // once per item — R4
-            }
-            if (drawBudgetExhausted()) continue;
+            // of every caster, so it paid the same redundant upload. A mesh
+            // with bone maps uploads a range's gather: once for the item when
+            // its ranges share one map, else per range below (WO-053).
+            auto uploadRange = [&](const SubmeshRange* sm) {
+                const bool useMap = mapped && sm && sm->boneMapCount &&
+                                    (size_t)sm->boneMapOffset + sm->boneMapCount <= it.mesh->boneMap.size();
+                const skin::Upload up = skin::gatherBones(
+                    it.boneMatrices, (uint32_t)it.boneCount, useMap ? it.mesh->boneMap.data() + sm->boneMapOffset : nullptr,
+                    useMap ? sm->boneMapCount : 0, m_boneScratch);
+                bgfx::setUniform(m_uBoneMatrices, up.matrices, (uint16_t)(up.count * 4));
+                ++m_submitStats.shadowBonePaletteUploads;
+            };
+            if (skinned && (!mapped || oneDraw))
+                uploadRange(mapped ? &it.mesh->submeshes.front() : nullptr);
+            // Past the frame's draw ceiling the caster is dropped, and the
+            // loop moves on. It used to `continue` without advancing, which
+            // spun on the same caster forever once the ceiling was reached.
+            if (drawBudgetExhausted()) { ++sdi; continue; }
             if (oneDraw) {
                 bgfx::setState(st); bgfx::setTransform(it.model.ptr());
                 bgfx::setVertexBuffer(0, gpu::toBgfx(it.mesh->vbh));
@@ -179,8 +198,14 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
                 bgfx::submit(sv, shadowProg);
                 ++m_submitStats.shadowDraws;
             } else {
+                int64_t uploadedMap = -1;   // offset and count: the map the uniform holds
                 for (const auto& sub : it.mesh->submeshes) {
                     if (drawBudgetExhausted()) break;
+                    const int64_t key = (int64_t)sub.boneMapOffset | ((int64_t)sub.boneMapCount << 16);
+                    if (mapped && key != uploadedMap) {
+                        uploadRange(&sub);
+                        uploadedMap = key;
+                    }
                     bgfx::setState(st); bgfx::setTransform(it.model.ptr());
                     bgfx::setVertexBuffer(0, gpu::toBgfx(it.mesh->vbh));
                     bgfx::setIndexBuffer(gpu::toBgfx(it.mesh->ibh), sub.indexOffset, sub.indexCount);

@@ -86,9 +86,20 @@ struct MeshSubmesh {
     uint32_t indexCount       = 0;
     uint8_t  materialUUID[16] = {};   // external material asset (reserved)
     uint32_t materialIndex    = 0;    // index into MeshAsset::materials (embedded)
-    uint8_t  _pad[4]          = {};
+    // v7 (WO-053): this submesh's bone map, entries boneMapOffset ..
+    // boneMapOffset + boneMapCount of MeshAsset::boneMap. A skinned vertex's
+    // joint index is an index INTO the map, and the map's entry is the
+    // skeleton bone. Count 0: no map, joints index the skeleton directly (a
+    // static mesh, or a file before v7, where these were padding and are
+    // read as 0).
+    uint16_t boneMapOffset    = 0;
+    uint16_t boneMapCount     = 0;
 };
 static_assert(sizeof(MeshSubmesh) == 32, "MeshSubmesh size changed");
+
+// The most bones one submesh's map may hold: what one draw can upload (the
+// skinning shaders' palette) and what an 8-bit joint index can name.
+static constexpr uint32_t kBoneMapMax = 128;
 
 // Material flags stored in CookedMaterial::flags
 static constexpr uint32_t kMatFlag_HasBaseColor = 1u << 0;
@@ -117,6 +128,15 @@ struct MeshAsset {
     std::vector<CookedBone>     bones;
     std::vector<uint8_t>        skeletonBlob;   // ozz skeleton archive
     std::vector<CookedClipBlob> clips;          // embedded takes
+
+    // ── v7: bone maps (WO-053) ──────────────────────────────────────────────
+    // Skeleton bone indices, the submeshes' maps laid end to end (each
+    // MeshSubmesh says where its own is). A skeleton may have more bones than
+    // one draw can upload; a map names the ones a submesh uses, at most
+    // kBoneMapMax. Untrusted on load: every entry < boneCount, every map
+    // inside the table and at most kBoneMapMax, and a skeleton over
+    // kBoneMapMax has a map on every submesh.
+    std::vector<uint16_t>       boneMap;
 
     // ── v6: integrity for the two OPAQUE blobs (BUG-0046) ───────────────────
     // FNV-1a over `skeletonBlob`. 0 means "not carried".

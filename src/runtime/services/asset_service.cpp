@@ -467,16 +467,21 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
         mesh.material = matHandles[first < matHandles.size() ? first : 0u];
     }
 
-    if (asset.submeshes.size() > 1) {
+    // A skinned mesh with bone maps lists every range, one included: each
+    // draw gathers its own range's bones (WO-053).
+    const bool boneMaps = skinned && !asset.boneMap.empty();
+    if (asset.submeshes.size() > 1 || boneMaps) {
         for (const auto& sub : asset.submeshes) {
             SubmeshRange range;
             range.indexOffset = sub.indexOffset;
             range.indexCount  = sub.indexCount;
             range.material    = (sub.materialIndex < matHandles.size())
                 ? matHandles[sub.materialIndex] : mesh.material;
+            if (boneMaps) { range.boneMapOffset = sub.boneMapOffset; range.boneMapCount = sub.boneMapCount; }
             mesh.submeshes.push_back(range);
         }
     }
+    if (boneMaps) mesh.boneMap = asset.boneMap;
 
     MeshHandle result = m_meshes.addMesh(std::move(mesh));
 

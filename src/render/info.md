@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-30
+verified: 2026-12-01
 covers:
   - src/render/
 tests:
@@ -274,6 +274,17 @@ per-range draws: expansion scatters an item's ranges across the sorted list, oth
 items' palettes land in between, and each range would need its own re-upload. The
 vertex shader (`vs_skinned.sc`) reconstructs mat4s and does 4-influence linear blend
 skinning.
+
+**Bone maps (WO-053).** A skinned mesh cooked at v7 carries a bone map per range
+(`Mesh::boneMap`, `SubmeshRange::boneMapOffset/Count`): its vertices' joints
+index the map, not the skeleton. Such an item uploads per range instead,
+`palette[map[i]]` gathered by `pipeline/skin_gather.h`, and a range whose map
+is the one the uniform already holds uploads nothing (identical maps share a
+table run). R4 becomes: whole-palette uploads plus mapped items equal skinned
+items (`SubmitStats::skinnedMappedItems`, `boneMapGathers`, `bonesUploaded`).
+The shadow pass draws a mapped caster whole only when every range shares one
+map. The 128-bone skeleton limit is still `core/bone_limit.h`'s until part 2
+of WO-053 lifts it; the per-draw 128 is `skin::kDrawBones`.
 
 ## View IDs
 0 = shadow, 1 = scene (offscreen FB), 2 = backbuffer clear, 3 = MSAA resolve,
