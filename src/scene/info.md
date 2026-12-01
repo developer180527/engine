@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-30
+verified: 2026-12-01
 parses-external-input: true
 covers:
   - src/scene/
@@ -68,7 +68,9 @@ constructed — parsed-from-disk and built-in-memory disagreed.
 ## The schema registry (WO-071, 2026-11-26)
 Every saved component is a schema in one registry (`component_schema.h`): a
 namespaced name (`core.Camera`), the key scenes already save it under
-(`"camera"`), a revision (its `kAbiRevision`), and how it is read and written.
+(`"camera"`), a revision (its `kAbiRevision`, unless the kit revision changed
+nothing saved: `core.SkinnedMesh` stays at 0 while its kit revision is 1,
+WO-053), and how it is read and written.
 Plain-data components are declared field by field and one generic reader and
 writer handles them; four whose saved form is not their memory form (mesh, LOD
 chain, skinned mesh, animator) keep a codec of their own, registered the same

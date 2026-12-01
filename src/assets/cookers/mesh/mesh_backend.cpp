@@ -4,7 +4,7 @@
 #include "assets/cookers/mesh/cook_common.h"
 #include "assets/cookers/texture/texture_encode.h"   // BC7/BC5 + mips for .ctex
 #include "assets/import/imported_scene_check.h"
-#include "core/bone_limit.h"                    // kMaxBones: what the runtime can skin
+#include "core/bone_limit.h"                    // kMaxSkeletonBones: what the runtime can skin
 #include "assets/anim_from_scene.h"                  // toAnimSkeleton, buildOzzClip (ImportedScene -> anim)
 #include "animation/ozz_bridge.h"                     // buildOzzSkeleton, finishOzzClip
 
@@ -353,12 +353,14 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
     bool anySkinned = false;
     std::vector<uint16_t> boneMap;   // v7: every submesh's bones (WO-053)
     for (const auto& m : s.meshes) anySkinned |= m.skinned();
-    // The runtime's limit, not the vertex format's: the GPU palette holds
-    // kMaxBones (core/bone_limit.h). This allowed 256, and a rig of 129
-    // to 256 bones cooked and then never animated (WO-040).
-    if (anySkinned && s.skeleton->bones.size() > (size_t)kMaxBones)
+    // The runtime's limit, not the vertex format's or one draw's: ozz animates
+    // at most kMaxSkeletonBones (core/bone_limit.h), and the bone maps below
+    // fit any skeleton up to it into draws of 128 (WO-053). This once allowed
+    // 256 while the runtime skinned 128, and a rig between cooked and then
+    // never animated (WO-040).
+    if (anySkinned && s.skeleton->bones.size() > (size_t)kMaxSkeletonBones)
         return refuse(std::to_string(s.skeleton->bones.size()) + " bones: the engine skins at most " +
-                      std::to_string(kMaxBones) + " per mesh (the GPU bone palette)");
+                      std::to_string(kMaxSkeletonBones) + " per skeleton (ozz's joint limit)");
     if (!anySkinned && !s.clips.empty())
         notes.push_back(std::to_string(s.clips.size()) + " clip(s) not cooked: no mesh is skinned");
 
@@ -404,9 +406,13 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
             e.bound(r);
         }
         // Each submesh's bones, and its vertices' joints into them (WO-053).
+        uint32_t added = 0;
         const std::string why = assignBoneMaps({e.vertexBytes, e.joints, e.indices, e.submeshes},
-                                               (uint32_t)s.skeleton->bones.size(), boneMap);
+                                               (uint32_t)s.skeleton->bones.size(), boneMap, &added);
         if (!why.empty()) return refuse(why);
+        if (added)
+            notes.push_back(std::to_string(added) + " submesh(es) added: a section weighting more than " +
+                            std::to_string(kMaxDrawBones) + " bones is split so each draw holds its bones");
         e.vertexCount = (uint32_t)(e.vertexBytes.size() / sizeof(SkinnedVertex));
     } else {
         for (size_t ni = 0; ni < s.nodes.size(); ++ni)

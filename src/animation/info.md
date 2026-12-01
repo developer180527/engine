@@ -109,7 +109,7 @@ Bones are **not** ECS entities — they live in flat, topologically sorted
 arrays (parent index always < child index) for cache-friendly evaluation.
 
 - **`Skeleton`/`Bone`** (`skeleton.h`) — bind pose as SQT *and* as the raw
-  `localBindMatrix[16]`, plus `inverseBindMatrix[16]` per bone. `kMaxBones=128`, defined once in `bone_limit.h` (the GPU palette's size; `render_pipeline_test` checks the shaders' literal against it). A rig over it is refused by the cook, loaded static by the uncooked preview, and not animated, with a warning, by the animator; nothing truncates it (WO-040).
+  `localBindMatrix[16]`, plus `inverseBindMatrix[16]` per bone. `kMaxSkeletonBones=1024` (ozz's joint ceiling), defined once in `bone_limit.h` beside `kMaxDrawBones=128` (one draw's bones: the shaders' uniform, which `render_pipeline_test` checks). A rig over 1 024 is refused by the cook and not animated, with a warning, by the animator; nothing truncates it (WO-040, WO-053). Palettes come in size classes (32 .. 1 024 bones), and an entity whose skeleton grows past its palette gets a bigger one.
 - **`AnimClip`** (`animation_clip.h`) — wraps a compressed
   `ozz::animation::Animation` + name/duration + track-mapping diagnostics.
 - **`pose.h`** — the two surviving raw-matrix helpers: bind-pose world
@@ -187,9 +187,11 @@ resolve path → `ClipLibrary` bind (cached) → set `Animator.clip`, and the
 switch detection does the rest.
 
 ## Invariants
-- Max 128 bones (512 vec4 uniforms), 4 influences/vertex, weights sum to 1.
-- Bone indices stored as normalized uint8 in the vertex; decoded in the
-  shader with `ivec4(a_indices * 255.0 + 0.5)`.
+- Max 1 024 bones per skeleton, at most 128 per draw (512 vec4 uniforms), 4
+  influences/vertex, weights sum to 1.
+- Bone indices stored as normalized uint8 in the vertex, indexing its
+  submesh's bone map (not the skeleton); decoded in the shader with
+  `ivec4(a_indices * 255.0 + 0.5)`.
 - Matrices are row-major, bx/bgfx row-vector convention: `child * parent`.
 - Animation ticks even when gameplay is paused (editor scrubbing).
 

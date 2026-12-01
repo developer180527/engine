@@ -90,9 +90,9 @@ int main(int argc, char** argv) {
     for (int p = 0; p < kPasses; ++p) {
         writeQ.each([&](SkinnedMesh& s) {
             if (s.paletteSlot == SkinnedMesh::kNoSlot)
-                s.paletteSlot = anim::skinPalettes().acquire();
+                s.paletteSlot = anim::skinPalettes().acquire(128);   // the pre-WO-053 palette
             float* m = anim::skinPalettes().at(s.paletteSlot);
-            for (int i = 0; i < SkinnedMesh::kMatrixSize; ++i) m[i] = (float)i;
+            for (int i = 0; i < 128 * 16; ++i) m[i] = (float)i;
             s.hasSkinMatrices = true;
         });
     }

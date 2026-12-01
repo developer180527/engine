@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-28
+verified: 2026-12-01
 covers:
   - src/systems/
 tests:
@@ -15,7 +15,9 @@ tests:
 # >kMaxBones guard. Deleting that guard does not merely fail an assertion:
 # the 129-bone bind-pose path overruns `float worldMatrices[128*16]` and the
 # stack protector aborts the process (SIGABRT, exit 134). Verified by
-# deliberate removal.
+# deliberate removal. (WO-053: the limit is kMaxSkeletonBones, 1 024, the
+# buffer is per worker and sized to the skeleton, and the palette pool refuses
+# a palette past 1 024 behind the guard.)
 ---
 # Systems
 
@@ -110,7 +112,7 @@ one.
 ## Rules
 - Systems run in `EngineRuntime::tickSystems`, before rendering.
 - Animation ticks even while gameplay is paused (editor preview/scrub).
-- Guard against skeletons exceeding `kMaxBones` (128, `core/bone_limit.h`) — set
+- Guard against skeletons exceeding `kMaxSkeletonBones` (1 024, `core/bone_limit.h`) — set
   `hasSkinMatrices=false` rather than overflowing the palette, and say so once
   per skeleton (`warnOverLimit`, from whichever worker met it). It used to be
   silent; the cook now refuses such a rig, so one reaching the animator came

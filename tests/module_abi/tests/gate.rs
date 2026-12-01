@@ -140,8 +140,15 @@ fn a_kit_built_against_an_older_component_meaning_is_refused_by_name() {
                "a kit built against revision 0 of CollisionEvents was accepted.\
                 \nhost said:\n{}", run.stderr);
     // The host's log is on the human channel (stdout), beside the probe's lines.
-    assert!(run.stdout.contains("CollisionEvents") && run.stdout.contains("kit-abi-revisions.md"),
-            "refused, but without naming the component and its guide:\n{}", run.stdout);
+    // EVERY component past revision 0 is named, and the guide with them: a log
+    // message holds 192 bytes, and when the list grew to two (WO-053) the
+    // guide's path was cut off the end of a one-line message (BUG-0093).
+    for name in ["CollisionEvents", "SkinnedMesh"] {
+        assert!(run.stdout.contains(&format!("older meaning of {name}")),
+                "refused, but without naming {name}:\n{}", run.stdout);
+    }
+    assert!(run.stdout.contains("docs/guides/kit-abi-revisions.md"),
+            "refused, but without the whole path of the guide:\n{}", run.stdout);
 }
 
 /// Two modules declaring the same contract at different versions.

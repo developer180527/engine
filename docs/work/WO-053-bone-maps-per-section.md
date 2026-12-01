@@ -24,6 +24,15 @@ touches:
   - src/runtime/services/asset_service.cpp
   - tests/fuzz_mesh_loader_test.cpp
   - tests/render_pipeline_test.cpp
+  - src/systems/animator_system.h
+  - src/components/skinned_mesh.h
+  - src/render/renderer/extract.cpp
+  - src/runtime/module_loader.h
+  - src/scene/entity_serializer.h
+  - tests/mesh_backend_test.cpp
+  - tests/animator_system_test.cpp
+  - tests/skin_palette_test.cpp
+  - tests/module_abi/tests/gate.rs
 source: review 2026-10-03 of WO-040 (784efd4)
 ---
 ## Why
@@ -33,11 +42,11 @@ WO-040 made 128 bones per skinned mesh a hard limit, and production rigs (facial
 
 ## Done when
 - [x] the back end finds, per submesh, the skeleton bones its vertices use, writes a bone map of at most 128 entries, and rewrites vertex indices into it (the vertex format stays 8-bit)
-- [ ] a submesh that touches more than 128 bones is split: triangles grouped greedily so each group needs at most 128, vertices on a group boundary duplicated
+- [x] a submesh that touches more than 128 bones is split: triangles grouped greedily so each group needs at most 128, vertices on a group boundary duplicated
 - [x] cooked format v7: each submesh records its bone map (offset, count) into a table of 16-bit skeleton indices. The loader treats it as untrusted (every entry < bone count, every map <= 128); the Rust conformance crate and `fuzz_mesh_loader` learn the fields
-- [ ] palettes cover the whole skeleton, sized by joint count from size classes (32/64/128/256/512/1024), not a fixed 128
+- [x] palettes cover the whole skeleton, sized by joint count from size classes (32/64/128/256/512/1024), not a fixed 128
 - [x] each draw gathers its section's bones from the palette into the uniform, main and shadow passes alike; a small mesh uploads only what it uses
-- [ ] the cook refuses above 1 024 (ozz's ceiling) by name, not at 128; `MeshCooker::kVersion` bumped; `SkinnedMesh::kMaxBones` changes for kits under WO-051's revision
+- [x] the cook refuses above 1 024 (ozz's ceiling) by name, not at 128; `MeshCooker::kVersion` bumped; `SkinnedMesh::kMaxBones` changes for kits under WO-051's revision
 - [ ] tests: a generated 300-bone rig skinned at rest matches the glTF spec through the contract suite; splitting changes no triangle's skinning; a section touching 129 bones splits into exactly two; the bone map is fuzzed; the palette gather is pinned. Each red with its fix removed
 - [ ] measured: frame time and bytes uploaded per frame for 100 animated characters, before and after
 
@@ -102,3 +111,60 @@ Nothing: a mesh cooked before v7 is re-cooked (the version bump), as every forma
   - **Left:** splitting, palettes past 128 in size classes, the 1 024 limit and
     `SkinnedMesh`'s revision (part 2); the 300-bone rig and the measurement
     (part 3).
+- 2026-12-01 — **Part 2 of 3: splitting, palettes by size class, 1 024 bones.**
+  - **Two limits, not one.** `core/bone_limit.h` now states
+    `kMaxSkeletonBones` (1 024: ozz's `Skeleton::kMaxJoints` in the vendored
+    copy, checked, not assumed) and `kMaxDrawBones` (128: the shaders' uniform
+    and `assetlib::kBoneMapMax`, asserted equal in `bone_maps.cpp`).
+    `kMaxBones` is gone, so every use had to choose one; the shaders and
+    `u_boneMatrices` are unchanged at 128.
+  - **Splitting** (`bone_maps.cpp`, step 0). A submesh's triangles, in index
+    order, are grouped greedily: a group takes the next triangle unless its
+    bones would pass 128. Groups are runs of the original indices, so nothing
+    is reordered and materials (`materialIndex`, not submesh position) are
+    kept; the seam's vertices are copied by the existing shared-vertex rule.
+    The cook notes how many submeshes it added. `MeshCooker::kVersion` 23.
+  - **Palettes by size class** (`animation/skin_palette.h`): 32, 64, 128,
+    256, 512, 1 024 bones, each its own chunked, lock-free pool, the class in
+    a slot's top four bits (`bonesAt(slot)` reads it without a lock). Every
+    chunk stays 512 KB, so an empty game still allocates nothing and a
+    20-bone prop's palette is 2 KB, not 8. The animator takes the class that
+    fits and swaps up when an entity's skeleton outgrows it; its bind-pose
+    buffer moved off the worker's stack (64 KB at 1 024). Extraction never
+    reports more bones than the palette holds.
+  - **Kit ABI.** `SkinnedMesh` revision 1: `kMaxBones` 1 024, `paletteSlot`
+    carries a class, `kMatrixSize` removed (written up in
+    `docs/guides/kit-abi-revisions.md`, header recorded). The SCENE revision
+    stays 0: nothing saved changed, and the frozen scene fixtures confirmed
+    that bumping it would have stamped a marker into every scene with a
+    skinned entity for nothing.
+  - **Found: the kit refusal lost its guide** (BUG-0093). With two components
+    past revision 0 the one-line message ran past the logger's 192 bytes and
+    cut off the guide's path. One line per component now, then the guide.
+  - **Tests, each red with its fix removed:**
+    - `mesh_backend_test` 6c: 129 bones split into exactly two, same material,
+      consecutive runs, seam copied, the cook says so; 1 024 into 9; 128
+      stays whole; every corner's position, bones and weights unchanged
+      through its map (red: "internal: a split submesh still weights 129").
+      Section 1: a 300-bone skeleton cooks, 1 024 cooks, 1 025 is refused by
+      name (red with the limit at 128).
+    - `skin_palette_test`: every class across three chunks, the class each
+      size gets, nothing past 1 024, classes as separate storage, a released
+      slot back to its own class (red: every acquisition in one class).
+    - `animator_system_test`: 1 025 bones never gets a palette; 129, 300 and
+      1 024 are written on both routes, last bone included (red: guard at
+      128); a 20-bone entity switched to 300 bones gets a 512-bone palette
+      and returns its old one (red: no swap).
+    - `module_abi` gate: both components and the whole guide path (red: the
+      one-line message).
+  - **Found, not in this order: `brief` had slowed to 1.7 s** (BUG-0094), one
+    git process per `touches:` path, so `work_orders_test`'s 2 s budget failed
+    under parallel ctest (the intermittent failure part 1 reported). One
+    batched call now: 0.19 s, and WO-067's ignored-path rule has its first
+    test.
+  - **Not pinned:** extraction's clamp to the palette. It sits behind
+    `Renderer::buildView`, which needs a device; it is a guard for a skeleton
+    handle swapped between animation and render, not a fix for something
+    seen.
+  - **Left (part 3):** the generated 300-bone rig through the contract suite
+    and the measurement (frame time and upload bytes, 100 characters).

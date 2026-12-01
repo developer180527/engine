@@ -29,6 +29,7 @@
 #include <mutex>
 #include <set>
 #include <unordered_map>
+#include <vector>
 
 #include <ozz/animation/runtime/animation.h>
 #include <ozz/animation/runtime/blending_job.h>
@@ -251,17 +252,17 @@ private:
             });
     }
 
-    static constexpr int kMaxBones2 = kMaxBones;   // palette budget (core/bone_limit.h)
+    static constexpr int kMaxBones2 = kMaxSkeletonBones;   // core/bone_limit.h: ozz's ceiling
 
-    // A skeleton over the palette's limit is not animated, and its mesh draws in
-    // bind pose. That used to happen with no message at all (WO-040). The cook
-    // refuses such a rig now, so one reaching here came some other way (a kit,
+    // A skeleton over the limit is not animated, and its mesh draws in bind
+    // pose. That used to happen with no message at all (WO-040). The cook
+    // refuses such a rig, so one reaching here came some other way (a kit,
     // the SDK): said once per skeleton, from whichever worker thread met it.
     void warnOverLimit(uint32_t skeletonId, int bones) {
         std::lock_guard<std::mutex> lock(m_overLimitMtx);
         if (m_overLimit.insert(skeletonId).second)
             LOG_WARN("Animator", "skeleton %u has %d bones; the engine skins at most %d, so it is not animated",
-                     skeletonId, bones, kMaxBones);
+                     skeletonId, bones, kMaxBones2);
     }
     std::mutex         m_overLimitMtx;
     std::set<uint32_t> m_overLimit;
@@ -579,7 +580,7 @@ private:
         // ── Palette: skin[our i] = IBM[our i] * model[ozz joint of i] ───────
         // ozz Float4x4 stores columns; its memory equals the bx row-vector
         // layout for the same transform — store unaligned, then bx::mtxMul.
-        float* palette = paletteFor(skin);
+        float* palette = paletteFor(skin, skel->boneCount());
         if (!palette) { skin.hasSkinMatrices = false; return; }
         for (int i = 0; i < skel->boneCount(); ++i) {
             float model[16];
@@ -593,20 +594,30 @@ private:
     }
 
     // Lazily takes a pool slot the first time this entity is animated, so an
-    // entity that never animates costs a slot's worth of nothing.
-    static float* paletteFor(SkinnedMesh& skin) {
+    // entity that never animates costs a slot's worth of nothing. The slot's
+    // size class fits the skeleton (WO-053); an entity whose skeleton grew past
+    // its palette gives the slot back and takes a bigger one.
+    static float* paletteFor(SkinnedMesh& skin, int bones) {
+        auto& pool = anim::skinPalettes();
+        if (skin.paletteSlot != SkinnedMesh::kNoSlot && anim::SkinPalettePool::bonesAt(skin.paletteSlot) < bones) {
+            pool.release(skin.paletteSlot);
+            skin.paletteSlot = SkinnedMesh::kNoSlot;
+        }
         if (skin.paletteSlot == SkinnedMesh::kNoSlot)
-            skin.paletteSlot = anim::skinPalettes().acquire();
-        return anim::skinPalettes().at(skin.paletteSlot);
+            skin.paletteSlot = pool.acquire(bones);
+        return pool.at(skin.paletteSlot);
     }
 
     void computeBindPosePalette(const Skeleton& skel, SkinnedMesh& skin) {
         if (skel.boneCount() > kMaxBones2) { skin.hasSkinMatrices = false; return; }
-        float worldMatrices[kMaxBones * 16];
-        anim::computeBindPoseWorldMatrices(skel, worldMatrices);
-        float* palette = paletteFor(skin);
+        // Not on the stack: up to 1 024 matrices is 64 KB, and this runs on job
+        // workers. One buffer per worker thread, grown to the largest skeleton.
+        thread_local std::vector<float> worldMatrices;
+        worldMatrices.resize((size_t)skel.boneCount() * 16);
+        anim::computeBindPoseWorldMatrices(skel, worldMatrices.data());
+        float* palette = paletteFor(skin, skel.boneCount());
         if (!palette) { skin.hasSkinMatrices = false; return; }
-        anim::computeSkinMatrices(skel, worldMatrices, palette);
+        anim::computeSkinMatrices(skel, worldMatrices.data(), palette);
         skin.hasSkinMatrices = true;
     }
 

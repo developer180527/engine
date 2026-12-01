@@ -160,21 +160,33 @@ def known_contracts(root: Path) -> set[str]:
 
 
 # ── Rules ────────────────────────────────────────────────────────────────────
-def git_ignored(root: Path, path: str) -> bool:
-    """True if git ignores `path` (.gitignore or .git/info/exclude). False
-    outside a git repository, where there is no CI checkout to differ from."""
+def git_ignored(root: Path, paths: list[str]) -> set[str]:
+    """The paths git ignores (.gitignore or .git/info/exclude), asked in ONE
+    git call. Empty outside a git repository, where there is no CI checkout to
+    differ from.
+
+    One call, not one per path: asked per path, `check` spawned a git process
+    for every `touches:` entry of every open order (187 of them), and `brief`,
+    which runs `check`, went from 0.1 s to 1.7 s; its 2 s budget then failed
+    whenever the machine was busy, as under a parallel ctest run."""
+    if not paths:
+        return set()
     try:
-        r = subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", path],
-                           capture_output=True, timeout=10)
+        r = subprocess.run(["git", "-C", str(root), "check-ignore", "-z", "--stdin"],
+                           input="\0".join(paths).encode() + b"\0", capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return r.returncode == 0
+        return set()
+    if r.returncode not in (0, 1):   # 1: none ignored; anything else: not a repository, or an error
+        return set()
+    return {p for p in r.stdout.decode(errors="replace").split("\0") if p}
 
 
 def check(root: Path, orders: list[Order]) -> list[str]:
     errs: list[str] = []
     by_id: dict[str, Order] = {}
     contracts = known_contracts(root)
+    ignored = git_ignored(root, sorted({t for o in orders if o.state != "done"
+                                        for t in o.lst("touches") if (root / t).exists()}))
 
     for o in orders:
         n = o.path.name
@@ -249,7 +261,7 @@ def check(root: Path, orders: list[Order]) -> list[str]:
             for t in o.lst("touches"):
                 if not (root / t).exists():
                     e(f"`touches:` path does not exist: {t}")
-                elif git_ignored(root, t):
+                elif t in ignored:
                     # On disk here, never in the repository: CI's checkout does
                     # not have it, so this order passes locally and fails there
                     # (WO-067 named experiments/, excluded by .git/info/exclude).

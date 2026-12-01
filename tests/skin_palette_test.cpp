@@ -1,6 +1,6 @@
 // ── skin_palette_test — the pool, and the leak it was built to have ─────────
 //
-// SkinPalettePool hands out 8 KB bone palettes by slot, so the ONE thing that
+// SkinPalettePool hands out bone palettes (2 KB .. 64 KB, by size class) by slot, so the ONE thing that
 // matters beyond arithmetic is whether a slot ever comes back. Two failures are
 // possible and they fail in opposite directions:
 //
@@ -44,23 +44,25 @@ int main() {
     std::printf("skin_palette_test\n");
     auto& pool = anim::skinPalettes();
 
-    // ── The allocator itself ────────────────────────────────────────────────
-    {
-        const uint32_t a = pool.acquire();
-        const uint32_t b = pool.acquire();
-        CHECK(a != b, "two acquisitions get different slots (%u, %u)", a, b);
+    using Pool = anim::SkinPalettePool;
+
+    // ── The allocator itself, in every size class ───────────────────────────
+    for (int c = 0; c < Pool::kClasses; ++c) {
+        const int bones = Pool::bonesOfClass(c);
+        std::printf("  -- class %d: %d bones, %u palettes a chunk --\n", c, bones, Pool::chunkSlots(c));
+        const uint32_t a = pool.acquire(bones);
+        const uint32_t b = pool.acquire(bones);
+        CHECK(a != b, "two acquisitions get different slots (%08x, %08x)", a, b);
         CHECK(pool.at(a) != nullptr && pool.at(b) != nullptr,
               "both slots resolve to storage");
         CHECK(pool.at(a) != pool.at(b), "and the storage does not overlap");
-        CHECK(pool.at(anim::SkinPalettePool::kNoSlot) == nullptr,
-              "kNoSlot resolves to null, so an unanimated entity needs no case");
 
         // Chunk boundaries are where a slot-to-address calculation goes wrong,
         // and they are also where the chunk vector grows — the moment a lock-free
         // reader could see a half-published pointer.
         std::vector<uint32_t> slots;
-        for (int i = 0; i < (int)anim::SkinPalettePool::kChunkSlots * 3; ++i)
-            slots.push_back(pool.acquire());
+        for (uint32_t i = 0; i < Pool::chunkSlots(c) * 3; ++i)
+            slots.push_back(pool.acquire(bones));
         bool distinct = true, resolvable = true;
         for (size_t i = 0; i < slots.size(); ++i) {
             if (!pool.at(slots[i])) resolvable = false;
@@ -74,26 +76,69 @@ int main() {
         // neighbour — the off-by-one that a stride mistake produces.
         float* pa = pool.at(slots[0]);
         float* pb = pool.at(slots[1]);
-        for (int i = 0; i < anim::SkinPalettePool::kFloats; ++i) pa[i] = 1.0f;
-        for (int i = 0; i < anim::SkinPalettePool::kFloats; ++i) pb[i] = 2.0f;
+        const int floats = Pool::bonesAt(slots[0]) * 16;
+        for (int i = 0; i < floats; ++i) pa[i] = 1.0f;
+        for (int i = 0; i < floats; ++i) pb[i] = 2.0f;
         bool clean = true;
-        for (int i = 0; i < anim::SkinPalettePool::kFloats; ++i)
+        for (int i = 0; i < floats; ++i)
             if (pa[i] != 1.0f) clean = false;
         CHECK(clean, "a full palette write stays inside its own slot");
 
-        for (uint32_t s : slots) pool.release(s);
+        for (uint32_t sl : slots) pool.release(sl);
         pool.release(a); pool.release(b);
+    }
+    CHECK(pool.at(Pool::kNoSlot) == nullptr && Pool::bonesAt(Pool::kNoSlot) == 0,
+          "kNoSlot resolves to null and holds no bones, so an unanimated entity needs no case");
+
+    // ── Size classes (WO-053) ───────────────────────────────────────────────
+    // A palette holds the whole skeleton, so its size is the skeleton's, from
+    // the smallest class that fits: never smaller (the animator would write
+    // past it), and a small rig does not pay for a big one.
+    {
+        struct Case { int bones, held; };
+        const Case cases[] = {{1, 32},   {20, 32},   {32, 32},   {33, 64},    {128, 128},
+                              {129, 256}, {300, 512}, {512, 512}, {513, 1024}, {1024, 1024}};
+        for (const Case& k : cases) {
+            const uint32_t sl = pool.acquire(k.bones);
+            CHECK(sl != Pool::kNoSlot && Pool::bonesAt(sl) == k.held && pool.at(sl) != nullptr,
+                  "a %d-bone skeleton gets a %d-bone palette (%d)", k.bones, k.held, Pool::bonesAt(sl));
+            pool.release(sl);
+        }
+        CHECK(pool.acquire(Pool::kMaxBones + 1) == Pool::kNoSlot && pool.acquire(100000) == Pool::kNoSlot,
+              "past %d bones there is no palette (kNoSlot, which callers already degrade on)", Pool::kMaxBones);
+
+        // A 1 024-bone palette written whole, beside a 32-bone one from the
+        // same pool: classes are separate storage.
+        const uint32_t big = pool.acquire(1024), small = pool.acquire(32);
+        float* pb = pool.at(big);
+        float* ps = pool.at(small);
+        for (int i = 0; i < 32 * 16; ++i) ps[i] = 7.0f;
+        for (int i = 0; i < 1024 * 16; ++i) pb[i] = 3.0f;
+        bool clean = true;
+        for (int i = 0; i < 32 * 16; ++i) clean &= ps[i] == 7.0f;
+        CHECK(clean, "a whole 1 024-bone palette write leaves a 32-bone palette alone");
+        pool.release(big); pool.release(small);
+
+        // Releasing a slot returns it to ITS class: a 32-bone acquisition
+        // right after must not be handed the 1 024-bone slot, or the other way.
+        const uint32_t x = pool.acquire(1024);
+        pool.release(x);
+        const uint32_t y = pool.acquire(20);
+        CHECK(Pool::bonesAt(y) == 32 && y != x, "a released 1 024-bone slot is not handed to a 20-bone skeleton");
+        const uint32_t z = pool.acquire(1000);
+        CHECK(z == x, "and the next 1 000-bone skeleton reuses it (%08x, %08x)", z, x);
+        pool.release(y); pool.release(z);
     }
 
     // ── Double release must be a no-op, not aliasing ────────────────────────
     {
         const size_t before = pool.slotsInUse();
-        const uint32_t s = pool.acquire();
+        const uint32_t s = pool.acquire(128);
         pool.release(s);
         pool.release(s);           // the bug: two entries in the free list
         pool.release(s);
-        const uint32_t x = pool.acquire();
-        const uint32_t y = pool.acquire();
+        const uint32_t x = pool.acquire(128);
+        const uint32_t y = pool.acquire(128);
         CHECK(x != y, "after a triple release, two acquisitions still differ "
               "(%u, %u) — the slot did not enter the free list twice", x, y);
         pool.release(x); pool.release(y);
@@ -106,7 +151,9 @@ int main() {
         const size_t before = pool.slotsInUse();
         pool.release(anim::SkinPalettePool::kNoSlot);
         pool.release(0xFFFFFFFEu);
-        pool.release(anim::SkinPalettePool::kMaxSlots + 7);
+        pool.release(Pool::maxSlots(0) + 7);
+        pool.release((5u << Pool::kClassShift) | Pool::maxSlots(5));   // past class 5's ceiling
+        pool.release(0x7FFFFFFFu);   // no class
         CHECK(pool.slotsInUse() == before,
               "releasing kNoSlot or an unallocated slot changes nothing");
     }
@@ -126,7 +173,7 @@ int main() {
             installHook(w);
             for (int i = 0; i < kEntities; ++i) {
                 SkinnedMesh sm;
-                sm.paletteSlot = pool.acquire();
+                sm.paletteSlot = pool.acquire(64);
                 w.entity().set<SkinnedMesh>(sm);
             }
             CHECK(pool.slotsInUse() == baseline + kEntities,
@@ -141,7 +188,7 @@ int main() {
             installHook(w);
             flecs::entity e;
             SkinnedMesh sm;
-            sm.paletteSlot = pool.acquire();
+            sm.paletteSlot = pool.acquire(64);
             e = w.entity().set<SkinnedMesh>(sm);
             e.destruct();
             CHECK(pool.slotsInUse() == baseline,
@@ -154,7 +201,7 @@ int main() {
             flecs::world w;
             for (int i = 0; i < kEntities; ++i) {
                 SkinnedMesh sm;
-                sm.paletteSlot = pool.acquire();
+                sm.paletteSlot = pool.acquire(64);
                 w.entity().set<SkinnedMesh>(sm);
             }
         }

@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-11-28
+verified: 2026-12-01
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h

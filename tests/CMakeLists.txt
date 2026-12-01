@@ -527,7 +527,7 @@ engine_test(skin_gather_test)
 # and the shadow pass's separate light-space cull. It cannot check pixels.
 engine_test(render_pipeline_test)
 # Reads shaders/vs_skinned.sc and vs_shadow_skinned.sc: their bone palette's
-# size is a literal, and must equal core/bone_limit.h's kMaxBones (WO-040).
+# size is a literal, and must equal core/bone_limit.h's kMaxDrawBones (WO-040, WO-053).
 target_compile_definitions(render_pipeline_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # The two-query extraction partition (parentless / parented). Its only failure mode
 # is silent — an entity in neither half vanishes from the frame, one in both is

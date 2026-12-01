@@ -11,11 +11,13 @@
 #include <cstdint>
 #include <cstring>
 
+#include "core/bone_limit.h"   // kMaxDrawBones
+
 namespace skin {
 
 // The most matrices one draw uploads: the skinning shaders' u_boneMatrices
-// (512 vec4s) and assetlib::kBoneMapMax.
-inline constexpr uint32_t kDrawBones = 128;
+// (core/bone_limit.h) and assetlib::kBoneMapMax.
+inline constexpr uint32_t kDrawBones = (uint32_t)kMaxDrawBones;
 
 struct Upload {
     const float* matrices = nullptr;   // column-major mat4s, back to back

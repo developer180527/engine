@@ -792,7 +792,13 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .f32("speedYaw",                 &Spinner::speedYaw)
         .f32("speedPitch",               &Spinner::speedPitch)
         .build());
-    r.add(customSchema("core.SkinnedMesh", "skinnedMesh", SkinnedMesh::kAbiRevision,
+    // The SAVED form's revision, not the kit ABI's: SkinnedMesh's kit revision 1
+    // (WO-053) changed what the runtime-only palette slot means and how many
+    // bones a skeleton may have, and neither is saved (a presence marker, or a
+    // session's skeleton id). Bumping this too would stamp a revision marker,
+    // and a no-op migration, into every scene with a skinned entity for a
+    // change that moved nothing on disk (DR-0034 migrates what changed).
+    r.add(customSchema("core.SkinnedMesh", "skinnedMesh", /*revision=*/0,
                        hasSkinnedMesh, saveSkinnedMesh, loadSkinnedMesh,
                        [](flecs::entity e) { e.remove<SkinnedMesh>(); }));
     r.add(customSchema("core.Animator", "animator", Animator::kAbiRevision,

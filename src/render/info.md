@@ -266,7 +266,7 @@ created. See `docs/rhi/phases.md` G1c for the null-renderer decision.
 
 ## Skinning (GPU)
 Bone palettes are uploaded as a vec4 array uniform (`u_boneMatrices`,
-128 bones × 4 vec4), **ONCE PER ITEM — not per submit** (audit R4). bgfx uniform
+`kMaxDrawBones` = 128 bones × 4 vec4), **ONCE PER ITEM — not per submit** (audit R4). bgfx uniform
 VALUES persist across submits, so one upload covers every range that item draws;
 uploading inside the material bind re-sent 4.7 KB per range per frame for identical
 data. This is also why skinned items are the one thing R18 does NOT expand into
@@ -283,8 +283,13 @@ is the one the uniform already holds uploads nothing (identical maps share a
 table run). R4 becomes: whole-palette uploads plus mapped items equal skinned
 items (`SubmitStats::skinnedMappedItems`, `boneMapGathers`, `bonesUploaded`).
 The shadow pass draws a mapped caster whole only when every range shares one
-map. The 128-bone skeleton limit is still `core/bone_limit.h`'s until part 2
-of WO-053 lifts it; the per-draw 128 is `skin::kDrawBones`.
+map. The palette is the whole skeleton, up to `kMaxSkeletonBones` (1 024) and
+sized by class (`animation/skin_palette.h`); one draw gathers at most
+`kMaxDrawBones` (128, `skin::kDrawBones`), which the cook guarantees by
+splitting any submesh that weights more. Extraction never reports more bones
+than the item's palette holds (`SkinPalettePool::bonesAt`), so a skeleton
+swapped since the animator last wrote the palette cannot send the gather past
+it.
 
 ## View IDs
 0 = shadow, 1 = scene (offscreen FB), 2 = backbuffer clear, 3 = MSAA resolve,

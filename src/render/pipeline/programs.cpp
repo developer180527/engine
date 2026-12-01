@@ -91,7 +91,7 @@ void ForwardPipeline::onAttach(RenderContext& attachCtx) {
             bgfx::createShader(bgfx::makeRef(FS_SHADOW_DATA, FS_SHADOW_SIZE)),
             true);
         m_uBoneMatrices = bgfx::createUniform("u_boneMatrices", bgfx::UniformType::Vec4,
-                                             (uint16_t)(kMaxBones * 4));   // mat4 = 4 vec4s; the shaders declare the same
+                                             (uint16_t)(kMaxDrawBones * 4));   // one draw's bones: mat4 = 4 vec4s; the shaders declare the same
         // NO SHADOW MAP YET (WO-050). It is created by the shadow pass the
         // first time a light actually casts (ensureShadowMap): 16 MB at 2048²
         // that a game with no shadow-casting light never needs. Until then the

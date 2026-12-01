@@ -224,21 +224,22 @@ public:
 private:
     // "CollisionEvents (kit revision 0, engine revision 1), ..." for every
     // component whose revision the loaded image disagrees with; empty if none.
-    std::string changedComponentMeanings() const {
+    // One entry per component whose meaning the kit was built against an
+    // older revision of: "Name (kit revision k, engine revision e)".
+    std::vector<std::string> changedComponentMeanings() const {
         const EngineComponentRevision* rows = nullptr;
         int n = 0;
         if (auto fn = (EngineModuleComponentRevisionsV1Fn)
                 libSym(m_handle, "engineModuleComponentRevisionsV1"))
             rows = fn(&n);
-        std::string out;
+        std::vector<std::string> out;
         for (const EngineComponentRevision& host : engine_abi::kComponentRevisions) {
             uint32_t kit = 0;
             for (int i = 0; rows && i < n; ++i)
                 if (rows[i].name && std::string(rows[i].name) == host.name) kit = rows[i].revision;
             if (kit == host.revision) continue;
-            if (!out.empty()) out += ", ";
-            out += std::string(host.name) + " (kit revision " + std::to_string(kit) +
-                   ", engine revision " + std::to_string(host.revision) + ")";
+            out.push_back(std::string(host.name) + " (kit revision " + std::to_string(kit) +
+                          ", engine revision " + std::to_string(host.revision) + ")");
         }
         return out;
     }
@@ -307,11 +308,16 @@ private:
             // A changed MEANING is named, with where to read what changed
             // (WO-051). A module with no revisions export predates them: every
             // component it saw was revision 0.
-            const std::string changed = changedComponentMeanings();
+            //
+            // One line per component, and the guide on a line of its own: a
+            // log message holds 192 bytes (core/logger.h), and with two
+            // components on one line the guide's path was cut off mid-word.
+            const std::vector<std::string> changed = changedComponentMeanings();
             if (!changed.empty()) {
-                LOG_ERROR("Module", "Built against an older meaning of %s — "
-                          "rebuild the kit; what changed and what to do: "
-                          "docs/guides/kit-abi-revisions.md", changed.c_str());
+                for (const std::string& c : changed)
+                    LOG_ERROR("Module", "Built against an older meaning of %s", c.c_str());
+                LOG_ERROR("Module", "Rebuild the kit; what changed in each, and what to do: "
+                          "docs/guides/kit-abi-revisions.md");
                 return refuse();
             }
             LOG_ERROR("Module", "Component layout changed since the host was "

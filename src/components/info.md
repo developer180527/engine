@@ -75,7 +75,8 @@ the ABI is the plain-data structs listed below, not the helpers beside them.
 - `name.h` — display/lookup name.
 - `mesh_renderer.h` — `MeshHandle` + material override.
 - `skinned_mesh.h` — skeleton handle + a palette SLOT (`paletteSlot`,
-  `hasSkinMatrices`). The `mat4[kMaxBones]` palette (128, from `core/bone_limit.h`, WO-040) lives in
+  `hasSkinMatrices`). The palette (the whole skeleton, up to `kMaxBones` = 1 024 from
+  `core/bone_limit.h`, in a size class of 32 .. 1 024 matrices, WO-053) lives in
   `anim::skinPalettes()`, not the component: inline it made the component
   8 200 bytes, and the renderer's extraction query reads five of those bytes per
   entity while paying the whole thing as stride. Resolve with

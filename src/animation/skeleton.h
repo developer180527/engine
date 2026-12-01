@@ -9,7 +9,7 @@
 
 namespace ozz::animation { class Skeleton; }   // fwd — the ozz runtime skeleton
 
-#include "core/bone_limit.h"   // kMaxBones
+#include "core/bone_limit.h"   // kMaxSkeletonBones
 
 struct Bone {
     std::string    name;

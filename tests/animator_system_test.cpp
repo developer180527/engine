@@ -3,14 +3,16 @@
 // The animation MATH was covered (anim_pose_test, clip_binding_test) but the
 // ECS system that drives it was not: clip advance, looping, clamp-and-stop,
 // speed scale, the bind-pose fallback, and — the reason this file exists — the
-// `boneCount > kMaxBones` guard.
+// `boneCount > kMaxSkeletonBones` guard.
 //
-// That guard is a SILENT-CORRUPTION path. computeBindPosePalette declares
-// `float worldMatrices[kMaxBones * 16]` on the stack and SkinnedMesh carries a
-// fixed `skinMatrices[128 * 16]`; a 129-bone skeleton that slipped past the
-// check would smash both. Nothing would report an error — it would corrupt the
-// stack and render garbage. So the contract under test is not "it returns
-// false", it is "an oversized skeleton NEVER writes a palette".
+// That guard is a SILENT-CORRUPTION path. It was written when
+// computeBindPosePalette held `float worldMatrices[128 * 16]` on the stack and
+// the palette was a fixed 128 matrices; a 129-bone skeleton past the check
+// smashed both, with no error. Palettes are sized to the skeleton now, up to
+// kMaxSkeletonBones (WO-053), and ozz's joint table has the same ceiling, so
+// the contract under test is still not "it returns false", it is "an
+// oversized skeleton NEVER writes a palette" — and a palette is never written
+// past its size class.
 //
 // Hermetic: builds skeletons and clips directly through ozz's offline builders,
 // so it needs no Assimp, no asset files, and no GPU. Unit lane.
@@ -43,7 +45,7 @@
 // does. Returns a zero block for an unacquired slot so a failed assert reads as
 // "not identity" rather than crashing.
 static const float* palette(const SkinnedMesh& s) {
-    static const float kNone[SkinnedMesh::kMatrixSize] = {};
+    static const float kNone[SkinnedMesh::kMaxBones * 16] = {};
     const float* p = anim::skinPalettes().at(s.paletteSlot);
     return p ? p : kNone;
 }
@@ -134,48 +136,93 @@ int main() {
     testwd::begin("animator_system_test: AnimatorSystem behavior", 60);
     jobs::init();   // stepAll dispatches through jobs::parallelFor
 
-    testwd::phase("1. The kMaxBones guard — the silent-corruption path");
+    testwd::phase("1. The bone guard — the silent-corruption path");
 
-    // ── 1. The kMaxBones guard — the silent-corruption path ─────────────────
-    // A 129-bone skeleton must never produce a palette, on BOTH routes into
-    // the writer: the clip path (guarded in step()) and the no-clip bind-pose
-    // path (guarded in computeBindPosePalette, which is where the fixed-size
-    // stack array lives). Under ASan this case is also the overflow detector.
+    // ── 1. The bone guard — the silent-corruption path ──────────────────────
+    // A skeleton past kMaxSkeletonBones must never produce a palette, on BOTH
+    // routes into the writer: the clip path (guarded in step()) and the
+    // no-clip bind-pose path (guarded in computeBindPosePalette). ozz itself
+    // refuses more than 1 024 joints, so the over-limit skeleton is a valid
+    // 1 024-joint ozz skeleton with one more bone in OUR list — the shape a
+    // mismatched kit skeleton would have. The pool refusing a 1 025-bone
+    // palette is a second line behind the guard. Under ASan this case is also
+    // the overflow detector.
     {
-        Skeleton big = makeSkeleton(kMaxBones + 1);
-        CHECK(big.boneCount() == 129 && big.ozz != nullptr,
+        Skeleton big = makeSkeleton(kMaxSkeletonBones);
+        big.bones.push_back(Bone{});
+        big.bones.back().name = "extra";
+        big.buildBoneMap();
+        CHECK(big.boneCount() == kMaxSkeletonBones + 1 && big.ozz != nullptr,
               "oversized skeleton builds (%d bones, ozz ok)", big.boneCount());
 
         Fixture f;                                   // no clip -> bind-pose route
         f.build(big, nullptr, Animator{});
         f.tick(0.016f);
-        CHECK(!f.skin().hasSkinMatrices,
-              "129 bones, no clip -> NO palette written (stack array is 128)");
+        CHECK(!f.skin().hasSkinMatrices && f.skin().paletteSlot == SkinnedMesh::kNoSlot,
+              "%d bones, no clip -> NO palette written, none taken", kMaxSkeletonBones + 1);
 
         AnimClip clip = makeClip(big, 1.0f);
         Fixture g;                                   // clip -> sampling route
         Animator a{}; a.playing = true; a.looping = true;
         g.build(big, &clip, a);
         g.tick(0.016f);
-        CHECK(!g.skin().hasSkinMatrices,
-              "129 bones, with clip -> NO palette written");
+        CHECK(!g.skin().hasSkinMatrices && g.skin().paletteSlot == SkinnedMesh::kNoSlot,
+              "%d bones, with clip -> NO palette written, none taken", kMaxSkeletonBones + 1);
     }
 
-    testwd::phase("2. A legal skeleton at the boundary still works");
+    testwd::phase("2. Legal skeletons past the old 128, up to the boundary");
 
-    // ── 2. A legal skeleton at the boundary still works ──────────────────────
-    // The guard is `>` kMaxBones, so exactly 128 must be accepted — an
-    // off-by-one here would silently disable skinning on max-size rigs.
+    // ── 2. Legal skeletons past the old 128, up to the boundary ─────────────
+    // The guard is `>` kMaxSkeletonBones, so exactly 1 024 must be accepted —
+    // an off-by-one here would silently disable skinning on max-size rigs.
+    // And a skeleton between the old limit (128) and the new one animates, on
+    // both routes, into a palette of its own size class (WO-053).
     {
-        Skeleton edge = makeSkeleton(kMaxBones);
+        for (int bones : {129, 300, kMaxSkeletonBones}) {
+            Skeleton edge = makeSkeleton(bones);
+            Fixture f;
+            f.build(edge, nullptr, Animator{});
+            f.tick(0.016f);
+            const int held = anim::SkinPalettePool::bonesAt(f.skin().paletteSlot);
+            CHECK(f.skin().hasSkinMatrices && held >= bones && held < 2 * bones,
+                  "%d bones, no clip -> palette IS written, %d matrices (the class that fits)", bones, held);
+            CHECK(isIdentity(&palette(f.skin())[0]) && isIdentity(&palette(f.skin())[(bones - 1) * 16]),
+                  "bind-pose palette is identity at first and last bone");
+
+            AnimClip clip = makeClip(edge, 1.0f);
+            Fixture g;
+            Animator a{}; a.playing = true; a.looping = true;
+            g.build(edge, &clip, a);
+            g.tick(0.016f);
+            CHECK(g.skin().hasSkinMatrices && isIdentity(&palette(g.skin())[(bones - 1) * 16]),
+                  "%d bones, with clip -> the last bone's matrix is written (rest pose: identity)", bones);
+        }
+    }
+
+    testwd::phase("2b. A skeleton that outgrows its palette gets a bigger one");
+
+    // ── 2b. A skeleton that outgrows its palette gets a bigger one ──────────
+    // The palette's class is chosen when the animator first writes the entity.
+    // Point the entity at a bigger skeleton and the next write must not run
+    // past the small palette: the slot goes back and a bigger one comes out.
+    {
+        Skeleton small = makeSkeleton(20), large = makeSkeleton(300);
         Fixture f;
-        f.build(edge, nullptr, Animator{});
+        f.build(small, nullptr, Animator{});
         f.tick(0.016f);
-        CHECK(f.skin().hasSkinMatrices,
-              "exactly 128 bones -> palette IS written (guard is >, not >=)");
-        CHECK(isIdentity(&palette(f.skin())[0])
-                  && isIdentity(&palette(f.skin())[127 * 16]),
-              "bind-pose palette is identity at first and last bone");
+        const uint32_t before = f.skin().paletteSlot;
+        CHECK(anim::SkinPalettePool::bonesAt(before) == 32, "20 bones: a 32-bone palette");
+        SkinnedMesh sm = f.skin();
+        sm.skeleton = f.skeletons.add(Skeleton(large));
+        f.e.set<SkinnedMesh>(sm);
+        f.tick(0.016f);
+        const uint32_t after = f.skin().paletteSlot;
+        CHECK(f.skin().hasSkinMatrices && anim::SkinPalettePool::bonesAt(after) == 512,
+              "switched to 300 bones: a 512-bone palette (%d)", anim::SkinPalettePool::bonesAt(after));
+        CHECK(isIdentity(&palette(f.skin())[299 * 16]), "and its last bone is written");
+        const uint32_t reuse = anim::skinPalettes().acquire(20);
+        CHECK(reuse == before, "the 32-bone palette went back to the pool (%08x, %08x)", reuse, before);
+        anim::skinPalettes().release(reuse);
     }
 
     testwd::phase("3. Bind-pose fallback when there is no clip");

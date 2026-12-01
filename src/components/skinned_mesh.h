@@ -15,7 +15,9 @@
 struct SkinnedMesh {
     // The MEANING of this component in the kit ABI (WO-051). Bump it when the same
     // bytes start to mean something else, and add a note to docs/guides/kit-abi-revisions.md.
-    static constexpr uint32_t kAbiRevision = 0;
+    //   1 (WO-053): a skeleton may have up to kMaxBones = 1 024 bones (was 128),
+    //     paletteSlot names a palette from a size class, and kMatrixSize is gone.
+    static constexpr uint32_t kAbiRevision = 1;
 
     SkeletonHandle skeleton;
 
@@ -32,9 +34,10 @@ struct SkinnedMesh {
     //
     // kNoSlot until the animator first writes this entity; resolve with
     // anim::skinPalettes().at(paletteSlot), which returns null for kNoSlot so
-    // an unanimated entity needs no special case.
-    static constexpr int      kMaxBones   = ::kMaxBones;   // core/bone_limit.h
-    static constexpr int      kMatrixSize = kMaxBones * 16;
+    // an unanimated entity needs no special case. The palette holds the whole
+    // skeleton and comes from a size class (32 .. 1 024 bones), so its length
+    // is SkinPalettePool::bonesAt(paletteSlot) matrices, not a constant.
+    static constexpr int      kMaxBones   = ::kMaxSkeletonBones;   // core/bone_limit.h
     static constexpr uint32_t kNoSlot     = 0xFFFFFFFFu;
     uint32_t paletteSlot = kNoSlot;
 

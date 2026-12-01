@@ -152,7 +152,7 @@ Three subsystems sit at `prototype` because the evidence says so, and each
 - `src/render` — the pipeline has no test at all (no GPU harness); registries
   are only exercised incidentally by asset tests.
 - `src/systems` — `AnimatorSystem` has no direct test; notably its
-  `>kMaxBones` guard is a silent-corruption path.
+  `>kMaxSkeletonBones` guard is a silent-corruption path.
 - `src/editor` — zero automated tests, deliberately contained (nothing else
   depends on it).
 

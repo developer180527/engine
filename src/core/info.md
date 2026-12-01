@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-27
+verified: 2026-12-01
 covers:
   - src/core/
 tests:
@@ -67,11 +67,12 @@ it is the math library, the same exclusion `check_gpu_seam.py` makes.
   call (`nlerpQuat`, `quatFromMatrix`, `safeInvert`, ...) stayed here.
   Passing components in rather than looking them up is worth several ms per
   frame at scene scale — see `src/render/issues.md` R14.
-- **`bone_limit.h`** — `kMaxBones` (128), the most bones one skinned mesh may
-  have: the GPU palette's size. Stated once for the skeleton, the palette pool,
-  `SkinnedMesh`, the animator, the bone uniform and the cook back end, which
-  refuses a larger rig by name; `render_pipeline_test` checks the shaders'
-  literal against it. Here, not in `animation/`, because `SkinnedMesh` is a
+- **`bone_limit.h`** — two limits (WO-053): `kMaxSkeletonBones` (1 024, ozz's
+  joint ceiling), the most bones a skeleton may have, stated once for the
+  palette pool, `SkinnedMesh`, the animator and the cook back end, which
+  refuses a larger rig by name; and `kMaxDrawBones` (128), the most one draw
+  uploads, which is the shaders' bone uniform (`render_pipeline_test` checks
+  their literal against it) and the size of a cooked bone map. Here, not in `animation/`, because `SkinnedMesh` is a
   component and components depend on core only (WO-040).
 - **`jobs/`** — (2026-11-26: a torture test found and fixed three defects, BUG-0073 to
   BUG-0075; `jobs/info.md` has the results.) The job system (`jobs.h`; since 2026-11-14 the engine's own

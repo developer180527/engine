@@ -15,6 +15,7 @@
 #include "render/texture.h"
 #include "core/logger.h"           // renderer diagnostics reach the EDITOR console
 #include "core/debug_draw.h"          // dbg::DebugDraw / DebugVertex (line pass)
+#include "core/bone_limit.h"          // kMaxDrawBones: m_boneScratch
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <vector>
@@ -144,7 +145,7 @@ private:
     bgfx::UniformHandle m_uBoneMatrices        = BGFX_INVALID_HANDLE;
     // One draw's gathered bones (skin_gather.h, WO-053): bgfx copies a
     // uniform's values at setUniform, so one buffer serves every draw.
-    float               m_boneScratch[128 * 16] = {};
+    float               m_boneScratch[kMaxDrawBones * 16] = {};
     rworld::VisibleSet  m_shadowVisible;   // light-space, culled + sorted
     rdiag::SubmitStats  m_submitStats{};
 

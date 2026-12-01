@@ -1,0 +1,11 @@
+## BUG-0094 — `brief` spawned a git process per touched path, and its budget failed under load
+- found:     2026-12-01
+- status:    fixed
+- class:     perf
+- where:     scripts/work_orders.py
+- symptom:   `work_orders_test` failed now and then in a parallel ctest run and passed alone: "brief on the real repo took 2.41s (budget 2s)". Seen twice (WO-053 parts 1 and 2) before it was chased; `ctest -L docs -j 10 --repeat until-fail:6` reproduced it. `brief` alone took 1.7 s, against the 0.1 s recorded when the 2 s budget was set (WO-038), so any load tipped it over.
+- cause:     `check`, which `brief` runs, asked git whether each `touches:` path of every open order was ignored (WO-067's rule) with its own `git check-ignore` process: 187 processes of 192 subprocess calls, and 1.3 s of the 1.7 s. The cost grew with every order and every path an order lists, which is why a budget that once had 20x headroom started failing.
+- fix:       one `git check-ignore -z --stdin` call for every path at once; the rule reads the answer from a set. `brief` takes 0.19 s.
+- pinned-by: tests/work_orders_test.py
+- lane:      docs
+- proof:     WO-067's rule had no test at all, so a broken batch changed nothing. Now an order touching two kept and two ignored paths in a real git repository is refused naming exactly the two ignored ones; with the batch's answer discarded it fails ("exactly the two ignored `touches:` paths are named"), restored it passes. The budget check itself (2 s on the real repo, off CI) has 10x headroom again.

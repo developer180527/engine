@@ -7,19 +7,85 @@
 
 namespace meshcook {
 
-std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table) {
+static_assert(assetlib::kBoneMapMax == (uint32_t)kMaxDrawBones, "a bone map is one draw's bones (core/bone_limit.h)");
+
+std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table, uint32_t* sectionsAdded) {
     using V = CookedSkinnedVertex;
     const size_t originalVertices = s.vertexBytes.size() / sizeof(V);
     if (s.joints.size() != originalVertices) return "internal: joints and vertices disagree";
-    // The submesh whose map each vertex's joint bytes were written for, or -1.
-    std::vector<int32_t> owner(originalVertices, -1);
-    std::vector<std::vector<uint16_t>> maps(s.submeshes.size());
+    if (sectionsAdded) *sectionsAdded = 0;
 
     auto weightOf = [&](size_t v, int k) {
         float w;
         std::memcpy(&w, s.vertexBytes.data() + v * sizeof(V) + offsetof(V, weights) + k * sizeof(float), sizeof w);
         return w;
     };
+
+    // 0. Split every submesh that weights more bones than one draw holds.
+    //    Triangles are taken in index order and grouped greedily: a group
+    //    takes the next triangle unless that would bring its bones past
+    //    kBoneMapMax, and then the next group starts there. Each group is a
+    //    contiguous run of the submesh's indices, so nothing is reordered; the
+    //    groups keep the submesh's material, and a vertex two groups share is
+    //    copied below like any vertex two submeshes with different maps share.
+    //    A triangle weights at most 12 bones, so every group takes at least one.
+    {
+        std::vector<assetlib::MeshSubmesh> split;
+        split.reserve(s.submeshes.size());
+        std::vector<uint8_t>  inGroup(boneCount, 0);
+        std::vector<uint16_t> groupBones;
+        auto clearGroup = [&] {
+            for (uint16_t b : groupBones) inGroup[b] = 0;
+            groupBones.clear();
+        };
+        for (const assetlib::MeshSubmesh& sm : s.submeshes) {
+            assetlib::MeshSubmesh cur = sm;
+            cur.indexCount = 0;
+            clearGroup();
+            const uint32_t end = sm.indexOffset + sm.indexCount;
+            uint32_t i = sm.indexOffset;
+            for (; i + 3 <= end; i += 3) {
+                uint16_t tri[12];
+                int n = 0;
+                for (uint32_t c = 0; c < 3; ++c) {
+                    const uint32_t v = s.indices[i + c];
+                    for (int k = 0; k < 4; ++k) {
+                        if (weightOf(v, k) == 0.0f) continue;
+                        const uint16_t b = s.joints[v][k];
+                        if (b >= boneCount)
+                            return "a vertex weights bone " + std::to_string(b) + " of a " + std::to_string(boneCount) +
+                                   "-bone skeleton";
+                        if (!inGroup[b] && std::find(tri, tri + n, b) == tri + n) tri[n++] = b;
+                    }
+                }
+                if (cur.indexCount > 0 && groupBones.size() + (size_t)n > assetlib::kBoneMapMax) {
+                    split.push_back(cur);
+                    cur.indexOffset = i;
+                    cur.indexCount = 0;
+                    clearGroup();
+                    n = 0;   // every bone of the triangle is new to the new group
+                    for (uint32_t c = 0; c < 3; ++c)
+                        for (int k = 0; k < 4; ++k) {
+                            const uint32_t v = s.indices[i + c];
+                            if (weightOf(v, k) == 0.0f) continue;
+                            const uint16_t b = s.joints[v][k];
+                            if (std::find(tri, tri + n, b) == tri + n) tri[n++] = b;
+                        }
+                }
+                for (int t = 0; t < n; ++t) { inGroup[tri[t]] = 1; groupBones.push_back(tri[t]); }
+                cur.indexCount += 3;
+            }
+            cur.indexCount += end - i;   // a stray tail of fewer than 3 indices stays with the last group
+            split.push_back(cur);
+        }
+        clearGroup();
+        if (sectionsAdded) *sectionsAdded = (uint32_t)(split.size() - s.submeshes.size());
+        s.submeshes = std::move(split);
+    }
+
+    // The submesh whose map each vertex's joint bytes were written for, or -1.
+    std::vector<int32_t> owner(originalVertices, -1);
+    std::vector<std::vector<uint16_t>> maps(s.submeshes.size());
 
     for (size_t si = 0; si < s.submeshes.size(); ++si) {
         assetlib::MeshSubmesh& sm = s.submeshes[si];
@@ -39,9 +105,8 @@ std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_
         std::sort(map.begin(), map.end());
         map.erase(std::unique(map.begin(), map.end()), map.end());
         if (map.empty()) map.push_back(0);   // nothing weighted: one entry, so the map is never "none"
-        if (map.size() > assetlib::kBoneMapMax)
-            return "a submesh weights " + std::to_string(map.size()) + " bones; one draw uploads at most " +
-                   std::to_string(assetlib::kBoneMapMax);
+        if (map.size() > assetlib::kBoneMapMax)   // step 0 made this impossible
+            return "internal: a split submesh still weights " + std::to_string(map.size()) + " bones";
 
         // 2. Its place in the table: an identical earlier map is shared.
         size_t at = table.size();

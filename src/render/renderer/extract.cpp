@@ -182,7 +182,11 @@ RenderView Renderer::buildView(flecs::world& world, const float view[16],
             const float* palette = anim::skinPalettes().at(skin->paletteSlot);
             if (skel && palette) {
                 it.boneMatrices = palette;
-                it.boneCount    = skel->boneCount();
+                // Never past the palette: its size class fits the skeleton the
+                // animator last wrote it for, and the handle may have changed
+                // since (WO-053). The gather gives a bone past it the identity.
+                const int held = anim::SkinPalettePool::bonesAt(skin->paletteSlot);
+                it.boneCount    = skel->boneCount() < held ? skel->boneCount() : held;
             }
         }
         return true;

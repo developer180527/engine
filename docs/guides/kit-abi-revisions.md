@@ -75,6 +75,37 @@ if (engGetEntityContacts(world, self, &r, &n) == ENG_OK)
 The records are valid until the next physics step: copy what you keep. The
 other body may have been destroyed since; check before using it.
 
+## SkinnedMesh
+
+### Revision 1 (WO-053, 2026-12-01)
+
+| | revision 0 | revision 1 |
+|---|---|---|
+| bones a skeleton may have | `SkinnedMesh::kMaxBones` = 128 | `SkinnedMesh::kMaxBones` = 1 024 |
+| a palette's length | always 128 matrices | the skeleton's size class: 32, 64, 128, 256, 512 or 1 024 matrices, `anim::SkinPalettePool::bonesAt(paletteSlot)` |
+| `paletteSlot` | an index | a size class in the top four bits, the index below |
+| `SkinnedMesh::kMatrixSize` | 128 × 16 floats | **gone** |
+
+The layout is unchanged, so only the revision refuses an older kit. A saved
+scene is unchanged too: nothing above is saved.
+
+**What breaks.** A kit that writes or reads a palette as 128 matrices
+(`kMatrixSize` floats), or sizes its own buffers by `kMaxBones`, which is now
+1 024. A palette for a 20-bone skeleton holds 32 matrices, and writing 128 runs
+past it into another entity's.
+
+**What to do.** Take the length from the slot, and the skeleton's bone count
+from the skeleton:
+
+```cpp
+const float* m = anim::skinPalettes().at(skin.paletteSlot);
+const int held  = anim::SkinPalettePool::bonesAt(skin.paletteSlot);   // matrices in m
+```
+
+A kit that takes slots itself asks for the skeleton's size,
+`anim::skinPalettes().acquire(skeleton.boneCount())`; there is no
+argument-less `acquire()` any more.
+
 ## Bumping a revision (engine developers)
 
 1. Change the component, and raise its `kAbiRevision` by one.

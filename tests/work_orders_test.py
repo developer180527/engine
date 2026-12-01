@@ -123,6 +123,32 @@ rejects("touches missing path", with_("WO-003-c.md", order("WO-003", touches="sr
 rc, out, _ = run(with_("WO-001-a.md", order("WO-001", state="done", done_when="- [x] a", touches="src/gone.cpp",
                  extra="done: 2026-09-01\nevidence: x")))
 check(rc == 0, f"a DONE order may point at a path that has since moved:\n{out}")
+# A path on disk that git ignores exists only on this machine (WO-067), and
+# each such path is named; the paths git keeps are not. All of them are asked
+# in one git call, so this also pins that the answer is matched back to the
+# right paths.
+import subprocess as _sp
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t)
+    if _sp.run(["git", "-C", t, "init", "-q"], capture_output=True).returncode == 0:
+        (root / "docs/work").mkdir(parents=True)
+        (root / "docs/contracts").mkdir(parents=True)
+        for f in ("src/a.cpp", "src/b.cpp", "scratch/x.cpp", "scratch/y.cpp"):
+            (root / f).parent.mkdir(parents=True, exist_ok=True); (root / f).write_text("")
+        (root / ".gitignore").write_text("scratch/\n")
+        files = base()
+        files["WO-003-c.md"] = order("WO-003", touches="src/a.cpp").replace(
+            "  - src/a.cpp", "  - src/a.cpp\n  - scratch/x.cpp\n  - src/b.cpp\n  - scratch/y.cpp")
+        for name, text in files.items():
+            (root / "docs/work" / name).write_text(text)
+        q = io.StringIO()
+        with redirect_stdout(q):
+            rc = wo.main(["--root", t, "check"])
+        out = q.getvalue()
+        flagged = [l for l in out.splitlines() if "ignored by git" in l]
+        check(rc == 1 and len(flagged) == 2 and any(l.endswith(": scratch/x.cpp") for l in flagged)
+              and any(l.endswith(": scratch/y.cpp") for l in flagged),
+              f"exactly the two ignored `touches:` paths are named:\n{out}")
 # Graph.
 rejects("unknown dependency", with_("WO-003-c.md", order("WO-003", depends="WO-099")), "unknown WO-099")
 rejects("active while blocked", with_("WO-003-c.md", order("WO-003", depends="WO-002", state="active")),

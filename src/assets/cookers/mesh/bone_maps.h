@@ -14,7 +14,15 @@
 //
 // A joint whose weight is exactly 0 is not "used": it is rewritten to 0 and
 // never enters a map.
+//
+// A submesh that weights more than 128 bones is SPLIT first: its triangles,
+// in index order, are grouped greedily so each group needs at most 128, and
+// each group becomes a submesh of the same material (the vertices on a group
+// boundary are duplicated as above). The skeleton itself may have up to
+// kMaxSkeletonBones (core/bone_limit.h).
 #include <assetlib/mesh_asset.h>
+
+#include "core/bone_limit.h"
 
 #include <array>
 #include <cstddef>
@@ -43,10 +51,13 @@ struct SkinStream {
     std::vector<assetlib::MeshSubmesh>&       submeshes;
 };
 
-// Fills every submesh's boneMapOffset/boneMapCount, appends the maps to
-// `table`, rewrites each vertex's joint bytes into its submesh's map and
-// duplicates the vertices that need it (vertexBytes, joints and indices grow).
-// Returns "" or why the mesh cannot be cooked, by name.
-std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table);
+// Splits the submeshes that need it, fills every submesh's boneMapOffset/
+// boneMapCount, appends the maps to `table`, rewrites each vertex's joint
+// bytes into its submesh's map and duplicates the vertices that need it
+// (vertexBytes, joints, indices and submeshes grow). `sectionsAdded`, when
+// given, receives how many submeshes the splits added. Returns "" or why the
+// mesh cannot be cooked, by name.
+std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table,
+                           uint32_t* sectionsAdded = nullptr);
 
 }  // namespace meshcook

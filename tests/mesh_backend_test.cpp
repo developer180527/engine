@@ -29,7 +29,7 @@
 #include <ozz/base/span.h>
 
 #include "assets/cookers/mesh/mesh_backend.h"
-#include "core/bone_limit.h"   // kMaxBones
+#include "core/bone_limit.h"   // kMaxSkeletonBones, kMaxDrawBones
 #include "import_contract.h"
 
 static int g_failures = 0;
@@ -123,27 +123,31 @@ int main() {
         CHECK(!c.result.success && c.result.skipped && !fs::exists(c.path),
               "a scene with clips and no triangles is skipped for the clip cooker: %s", c.result.error.c_str());
 
+        // A skeleton past 256 bones, more than an 8-bit joint can name, cooks:
+        // the joints index each submesh's bone map, not the skeleton (WO-053).
         ImportedScene many = impcontract::expected(Case::SkinnedColumn);
         for (int i = 2; i < 300; ++i) {
             Bone b; b.name = "B" + std::to_string(i); b.parent = 0;
             many.skeleton->bones.push_back(b);
         }
-        c = cook(many, "too_many_bones");
-        CHECK(!c.result.success && c.result.error.find("300 bones") != std::string::npos,
-              "more bones than a cooked vertex can index is refused: %s", c.result.error.c_str());
+        c = cook(many, "many_bones");
+        CHECK(c.loaded && c.asset.header.boneCount == 300 && !c.asset.boneMap.empty() && c.asset.boneMap.size() <= 2,
+              "a 300-bone skeleton cooks, its mesh's map naming only the bones it weights (%zu entries; %s)",
+              c.loaded ? c.asset.boneMap.size() : (size_t)0, c.result.error.c_str());
 
-        // The limit is the RUNTIME's, kMaxBones (the GPU palette), not the
-        // vertex format's 256. A rig of 129 to 256 bones used to cook, and the
-        // animator then refused it: drawn in bind pose, never animated, no
-        // message (WO-040). At the limit it cooks; one over, it is refused
-        // with the count and the limit.
-        c = cook(impcontract::build::rig(kMaxBones), "rig_at_limit");
-        CHECK(c.loaded && c.asset.header.boneCount == (uint32_t)kMaxBones,
-              "a rig of exactly %d bones cooks (%u bones; %s)", kMaxBones, c.asset.header.boneCount, c.result.error.c_str());
-        c = cook(impcontract::build::rig(kMaxBones + 1), "rig_over_limit");
-        CHECK(!c.result.success && c.result.error.find(std::to_string(kMaxBones + 1) + " bones") != std::string::npos &&
-              c.result.error.find("at most " + std::to_string(kMaxBones)) != std::string::npos,
-              "a rig of %d bones is refused, naming the count and the limit: %s", kMaxBones + 1, c.result.error.c_str());
+        // The limit is the RUNTIME's: ozz animates at most kMaxSkeletonBones
+        // (1 024). Under WO-040 it was the GPU palette's 128, and before that
+        // the back end allowed 256 while the runtime skinned 128, so a rig in
+        // between drew in bind pose, never animated, with no message. At the
+        // limit it cooks; one over, it is refused with the count and the limit.
+        c = cook(impcontract::build::rig(kMaxSkeletonBones), "rig_at_limit");
+        CHECK(c.loaded && c.asset.header.boneCount == (uint32_t)kMaxSkeletonBones,
+              "a rig of exactly %d bones cooks (%u bones; %s)", kMaxSkeletonBones,
+              c.loaded ? c.asset.header.boneCount : 0u, c.result.error.c_str());
+        c = cook(impcontract::build::rig(kMaxSkeletonBones + 1), "rig_over_limit");
+        CHECK(!c.result.success && c.result.error.find(std::to_string(kMaxSkeletonBones + 1) + " bones") != std::string::npos &&
+              c.result.error.find("at most " + std::to_string(kMaxSkeletonBones)) != std::string::npos,
+              "a rig of %d bones is refused, naming the count and the limit: %s", kMaxSkeletonBones + 1, c.result.error.c_str());
     }
 
     // ── 2. A static mesh, field by field ────────────────────────────────────
@@ -354,6 +358,98 @@ int main() {
               sc.asset.boneMap.size() == 2 && sc.asset.header.vertexCount == 4,
               "identical maps share one run of the table, and no vertex is copied (%zu entries, %u vertices)",
               sc.loaded ? sc.asset.boneMap.size() : (size_t)0, sc.loaded ? sc.asset.header.vertexCount : 0u);
+    }
+
+    // ── 6c. Splitting a submesh past 128 bones (WO-053) ─────────────────────
+    // A strip on an N-bone rig: vertex i weighted 0.75 to bone i and 0.25 to
+    // bone (i + 1) % N, triangle t = (t, t+1, t+2). Triangle t weights bones
+    // t .. t+3, so one submesh weights all N, and the greedy split cuts it
+    // where the next triangle would bring a group past 128. Consecutive groups
+    // share the vertices at their seam, whose joints must then index two
+    // different maps: they are copied.
+    std::printf("6c. splitting\n");
+    {
+        auto strip = [](int bones) {
+            ImportedScene s = impcontract::build::rig(bones);
+            Mesh& m = s.meshes[0];
+            const int verts = bones;
+            m.positions.clear(); m.normals.clear(); m.uv0.clear(); m.joints.clear(); m.weights.clear(); m.indices.clear();
+            for (int i = 0; i < verts; ++i) {
+                m.positions.push_back({(float)i * 0.01f, (float)(i % 2) * 0.01f, 0});
+                m.normals.push_back({0, 0, 1});
+                m.uv0.push_back({0, 0});
+                m.joints.push_back({(uint16_t)i, (uint16_t)((i + 1) % bones), 0, 0});
+                m.weights.push_back({0.75f, 0.25f, 0, 0});
+            }
+            for (int t = 0; t + 2 < verts; ++t) {
+                // Alternate the winding so every triangle faces +Z.
+                if (t % 2 == 0) m.indices.insert(m.indices.end(), {(uint32_t)t, (uint32_t)t + 1, (uint32_t)t + 2});
+                else            m.indices.insert(m.indices.end(), {(uint32_t)t + 1, (uint32_t)t, (uint32_t)t + 2});
+            }
+            m.submeshes = {{0, (uint32_t)m.indices.size(), 0}};
+            return s;
+        };
+        // Every corner of every cooked submesh, through that submesh's map,
+        // weights the bones its source vertex did, by the same amounts, and
+        // sits where it did: splitting changes no triangle's skinning. Index
+        // positions are kept by the split (groups are runs of the original
+        // indices), so cooked index i is source index i.
+        auto checkSkinning = [](const Cooked& c, const Mesh& m, int& wrong, int& overfull) {
+            const auto& a = c.asset;
+            wrong = 0; overfull = 0;
+            uint32_t covered = 0;
+            for (const auto& sm : a.submeshes) {
+                overfull += sm.boneMapCount == 0 || sm.boneMapCount > (uint16_t)kMaxDrawBones;
+                covered += sm.indexCount;
+                for (uint32_t i = sm.indexOffset; i < sm.indexOffset + sm.indexCount; ++i) {
+                    const V68 v = skv(a, idx(a, i));
+                    const uint32_t src = m.indices[i];
+                    wrong += !near3(v.px, v.py, v.pz, m.positions[src].x, m.positions[src].y, m.positions[src].z);
+                    const float sw[2] = {m.weights[src].x, m.weights[src].y};
+                    for (int k = 0; k < 2; ++k) {
+                        const bool inMap = v.j[k] < sm.boneMapCount;
+                        wrong += !inMap || a.boneMap[sm.boneMapOffset + v.j[k]] != m.joints[src][k] || !near(v.w[k], sw[k]);
+                    }
+                }
+            }
+            wrong += covered != (uint32_t)m.indices.size();
+        };
+
+        // 129 bones: exactly two groups. Triangles 0 .. 124 weight bones
+        // 0 .. 127; triangle 125 would add bone 128, the 129th, so the second
+        // group starts there (triangles 125 and 126; the last vertex's second
+        // bone wraps to 0).
+        ImportedScene s129 = strip(129);
+        Cooked c = cook(s129, "split_129");
+        int wrong = 0, overfull = 0;
+        if (c.loaded) checkSkinning(c, s129.meshes[0], wrong, overfull);
+        CHECK(c.loaded && c.asset.submeshes.size() == 2, "a submesh weighting 129 bones splits into exactly two (%zu; %s)",
+              c.loaded ? c.asset.submeshes.size() : (size_t)0, c.result.error.c_str());
+        CHECK(c.loaded && overfull == 0 && c.asset.submeshes[0].materialIndex == 0 &&
+              c.asset.submeshes[1].materialIndex == 0 &&
+              c.asset.submeshes[1].indexOffset == c.asset.submeshes[0].indexOffset + c.asset.submeshes[0].indexCount,
+              "each half has a map of 1 .. 128, the material it came from, and the next run of indices");
+        CHECK(c.loaded && wrong == 0, "splitting changes no corner's position, bones or weights (%d wrong)", wrong);
+        CHECK(c.loaded && c.asset.header.vertexCount > 129 && hasNote(c, "split"),
+              "the seam's vertices are copied (%u vertices from 129), and the cook says it split",
+              c.loaded ? c.asset.header.vertexCount : 0u);
+
+        // 1 024 bones, the most a skeleton may have: group n starts at
+        // triangle 125(n - 1) and holds 125 triangles (128 bones), so it takes
+        // 9 groups to reach the last triangle, 1 021.
+        ImportedScene s1024 = strip(kMaxSkeletonBones);
+        c = cook(s1024, "split_1024");
+        if (c.loaded) checkSkinning(c, s1024.meshes[0], wrong, overfull);
+        CHECK(c.loaded && c.asset.submeshes.size() == 9 && overfull == 0 && wrong == 0,
+              "a submesh weighting all 1 024 bones splits into 9 of at most 128, skinning unchanged "
+              "(%zu submeshes, %d over, %d wrong; %s)", c.loaded ? c.asset.submeshes.size() : (size_t)0, overfull, wrong,
+              c.result.error.c_str());
+
+        // 128 is not split: the limit is "more than 128".
+        ImportedScene s128 = strip(128);
+        c = cook(s128, "split_128");
+        CHECK(c.loaded && c.asset.submeshes.size() == 1 && c.asset.submeshes[0].boneMapCount == 128 && !hasNote(c, "split"),
+              "a submesh weighting exactly 128 bones stays whole (%zu)", c.loaded ? c.asset.submeshes.size() : (size_t)0);
     }
 
     // ── 7. A mesh with no weights in a skinned scene: bound, not dropped ────

@@ -11,5 +11,5 @@ Name 813e03702c767275 0d86c4466db4eeaf 0 src/components/name.h
 RigidBody ac70421a9af6d660 565a7048dfd4da88 0 src/components/rigid_body.h
 RuntimeContext f81f5d3457b0c483 0c83b44367b51710 0 src/runtime/runtime_context.h
 ScriptComponent 3e9217e71c2b200e 97ebe892bcc36829 0 src/components/script_component.h
-SkinnedMesh 48e56ab8e9378ade 486256424acd63d3 0 src/components/skinned_mesh.h
+SkinnedMesh fc80a306daec3ddf d5218477627353e0 1 src/components/skinned_mesh.h
 Transform 1caf8b0c1f0e2962 a9f14e27b84444ea 0 src/core/transform.h
