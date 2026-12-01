@@ -556,8 +556,14 @@ jobs:
             mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
       - name: Point the loader at lavapipe alone
         run: |
-          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json | head -1)
-          test -n "$icd" || { echo "::error::lavapipe's ICD manifest is not installed"; exit 1; }
+          # Mesa names it lvp_icd.<arch>.json up to 24.x and lvp_icd.json since
+          # (one file, its architecture inside); ubuntu-latest moved to 26.04.
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json /etc/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
+          if [ -z "$icd" ]; then
+            echo "::error::lavapipe's ICD manifest is not installed"
+            ls -la /usr/share/vulkan/icd.d /etc/vulkan/icd.d 2>&1 || true
+            exit 1
+          fi
           echo "lavapipe: $icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
