@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-30
+verified: 2026-12-01
 covers:
   - src/plugins/
 tests:
@@ -61,7 +61,8 @@ Both run through the same `PluginRegistry` broadcasts.
       `CharacterController` at Play and mid-play;
     - steps at a fixed 60 Hz;
     - writes poses back as marked writes;
-    - publishes `CollisionEvents` in `onPostPhysics`;
+    - writes the world's `ContactStream` and each body's `CollisionEvents`
+      in `onPostPhysics` (WO-052);
     - implements `IPhysicsService` for scripts.
   - **The paragraphs below** describe behaviour that is unchanged. Where it now
     lives:
@@ -70,9 +71,9 @@ Both run through the same `PluginRegistry` broadcasts.
     - `CollisionEvents` without churn, the sort scripts observe, and the
       ordered maps: in `PhysicsPlugin`.
 
-    The contact sort is by the pair's entity ids now, a pair's ends before its
-    begins. The Jolt-side maps are keyed by provider handle, which is creation
-    order.
+    The contact sort is by self, then substep, then other, an end before a
+    begin within a substep (WO-052). The Jolt-side maps are keyed by provider
+    handle, which is creation order.
 
   **Every Jolt allocation goes through `mem::` at 16-byte alignment, grow
   included.** `JPH::Allocate` and `JPH::Reallocate` both land in the Physics
@@ -101,8 +102,9 @@ Both run through the same `PluginRegistry` broadcasts.
   `updateErrorSteps()` counts the steps that dropped contacts.
 
   **Collision events are published with no structural change per tick.** A
-  body gets `CollisionEvents` at its first contact and keeps it; each tick the
-  lists are cleared in place and refilled. Setting it on bodies with events
+  body gets `CollisionEvents` at its first contact and keeps it; each step its
+  counts are rewritten, and only the bodies the last step wrote are zeroed
+  (WO-052). Setting it on bodies with events
   and removing it from the rest moved each jostling body between archetype
   tables twice per tick (sim_profile: `Sim.post` 443 us at 2 000 bodies, now
   11 us). `collision_events_test` pins both delivery to scripts and the
@@ -111,9 +113,11 @@ Both run through the same `PluginRegistry` broadcasts.
   **Contacts are SORTED before they reach scripts.** `OnContactAdded`/`Removed`
   run on Jolt's worker threads and push under a mutex, so arrival order is a
   race — and that order became the order of `CollisionEvents::entered`, which
-  scripts iterate. Sorted in `PhysicsPlugin::flushCollisionEvents` on a normalised
-  `(min, max, began)` key of entity ids (and in the provider before it resolves
-  them), at the source and deliberately not in the
+  scripts iterate. Sorted in `PhysicsPlugin::flushCollisionEvents` (now by
+  self, substep, other and kind, WO-052; it was a normalised `(min, max,
+  began)` key, which would have put a pair's end before its begin across two
+  substeps) and in the provider before it resolves them, at the source and
+  deliberately not in the
   determinism hasher: a defensively-sorting digest would have hidden this while
   gameplay still observed it (BUG-0054). `determinism_gate_test`'s physics tier
   pins it — removing the sort diverges at tick 0 on both comparisons.

@@ -21,6 +21,7 @@
 #include <flecs.h>
 
 #include "components/collision_events.h"
+#include "components/contact_stream.h"
 #include "components/rigid_body.h"
 #include "core/memory/mem.h"
 #include "core/transform.h"
@@ -83,10 +84,7 @@ int main() {
     auto restingEvents = [&] {
         int n = 0;
         for (const flecs::entity& b : resting)
-            if (const CollisionEvents* ce = b.try_get<CollisionEvents>()) {
-                for (flecs::entity_t o : ce->entered) n += o == floor.id();
-                for (flecs::entity_t o : ce->exited)  n += o == floor.id();
-            }
+            forEachContact(w, b.id(), [&](const EngContact& c) { n += c.other == floor.id(); });
         return n;
     };
     int touching = 0;
@@ -108,7 +106,7 @@ int main() {
             int in = 0, out = 0;
             for (const flecs::entity& b : resting)
                 if (const CollisionEvents* ce = b.try_get<CollisionEvents>()) {
-                    in += (int)ce->entered.size(); out += (int)ce->exited.size();
+                    in += (int)ce->entered; out += (int)ce->exited;
                 }
             std::printf("        tick %d: %d enter(s), %d exit(s)\n", t, in, out);
         }
@@ -134,8 +132,9 @@ int main() {
     for (int t = 0; t < 5; ++t) {
         engine.tick(1.0f / 60.0f);
         for (const flecs::entity& b : awake)
-            if (const CollisionEvents* ce = b.try_get<CollisionEvents>())
-                for (flecs::entity_t o : ce->entered) landed += o == floor.id();
+            forEachContact(w, b.id(), [&](const EngContact& c) {
+                landed += c.other == floor.id() && c.kind == ENG_CONTACT_BEGAN;
+            });
     }
     CHECK(landed == 10, "ten boxes landed, each entered the floor once (%d)", landed);
     const uint32_t rebuildsBefore = jolt->rebuildCount();
@@ -146,10 +145,7 @@ int main() {
     for (int t = 0; t < 15; ++t) {
         engine.tick(1.0f / 60.0f);
         for (const flecs::entity& b : awake)
-            if (const CollisionEvents* ce = b.try_get<CollisionEvents>()) {
-                for (flecs::entity_t o : ce->entered) awakeEvents += o == floor.id();
-                for (flecs::entity_t o : ce->exited)  awakeEvents += o == floor.id();
-            }
+            forEachContact(w, b.id(), [&](const EngContact& c) { awakeEvents += c.other == floor.id(); });
     }
     CHECK(jolt->rebuildCount() > rebuildsBefore, "the world was rebuilt again (%u)", jolt->rebuildCount());
     CHECK(awakeEvents == 0,
@@ -160,8 +156,9 @@ int main() {
     int liftEnters = 0;
     for (int t = 0; t < 120; ++t) {
         engine.tick(1.0f / 60.0f);
-        if (const CollisionEvents* ce = dropped.try_get<CollisionEvents>())
-            for (flecs::entity_t o : ce->entered) liftEnters += o == floor.id();
+        forEachContact(w, dropped.id(), [&](const EngContact& c) {
+            liftEnters += c.other == floor.id() && c.kind == ENG_CONTACT_BEGAN;
+        });
     }
     CHECK(liftEnters >= 1, "a genuine landing after the rebuild is still an enter (%d)", liftEnters);
 

@@ -6,6 +6,11 @@
 // fixed step, as a kit calls it:
 //   - a batched raycast hits the floor, misses past it, and misses for a ray of
 //     zero direction or length;
+//   - contacts (WO-052): a ball made through the C API lands on the floor; a
+//     FIXED_UPDATE system sees its begin one step late, and every step's
+//     records exactly once; engGetEntityContacts is engGetContacts' slice;
+//     bad arguments are refused, and a core.CollisionEvents a kit scribbles
+//     on gives fewer records, never a pointer outside the stream (fuzzed);
 //   - a character walks, two contributions in one step add up, and it jumps
 //     when grounded (core.CharacterController's `grounded`);
 //   - an entity with no CharacterController is refused, a stale one too;
@@ -79,6 +84,49 @@ static void steer(const EngSystemContext* c, const EngQueryBatch*) {
     if (s->jump) {
         s->last = engJumpCharacter(c->world, s->who, 6.0f);
         s->jump = false;
+    }
+}
+
+// What a contact-reading kit sees, each fixed step (WO-052).
+struct ContactWatch {
+    EngEntity ball = 0, floor = 0;
+    EngComponent events = 0;
+    uint64_t lastTick = 0;       // the stream tick last seen
+    int steps = 0, began = 0, ended = 0, seenTwice = 0, notLate = 0, disagree = 0, badRecord = 0;
+    float firstSpeed = 0.0f;     // the landing's: settling contacts after it are slower
+};
+
+static void watchContacts(const EngSystemContext* c, const EngQueryBatch*) {
+    ContactWatch* cw = static_cast<ContactWatch*>(c->user);
+    if (!cw->ball) return;
+    ++cw->steps;
+    const EngContact* all = nullptr;
+    uint32_t n = 0;
+    const EngContact* mine = nullptr;
+    uint32_t m = 0;
+    if (engGetContacts(c->world, &all, &n) != ENG_OK || engGetEntityContacts(c->world, cw->ball, &mine, &m) != ENG_OK) {
+        ++cw->disagree;
+        return;
+    }
+    // The slice is exactly the stream's records whose self is the ball.
+    uint32_t expect = 0;
+    for (uint32_t i = 0; i < n; ++i) expect += all[i].self == cw->ball;
+    if (m != expect || (m && (mine < all || mine + m > all + n))) ++cw->disagree;
+    if (!m) return;
+    EngCollisionEvents ev{};
+    engGetComponent(c->world, cw->ball, cw->events, &ev, sizeof ev);
+    // Before physics: the previous step's records, each step's once.
+    if (ev.tick + 1 != c->tick) ++cw->notLate;
+    if (ev.tick == cw->lastTick) ++cw->seenTwice;
+    cw->lastTick = ev.tick;
+    for (uint32_t i = 0; i < m; ++i) {
+        if (mine[i].self != cw->ball || mine[i].other != cw->floor) ++cw->badRecord;
+        if (mine[i].kind == ENG_CONTACT_BEGAN) {
+            if (!cw->began++) cw->firstSpeed = mine[i].speed;
+            if (!(mine[i].normal.y < -0.9f && mine[i].speed >= 0.0f && std::fabs(mine[i].point.y) < 0.05f)) ++cw->badRecord;
+        } else {
+            ++cw->ended;
+        }
     }
 }
 
@@ -188,6 +236,107 @@ int main() {
     CHECK(!hits[2].hit && !hits[3].hit, "no direction, or no length: a miss");
     CHECK(engRaycast(world, rays, 0, nullptr) == ENG_OK, "no rays: fine");
     CHECK(engRaycast(world, nullptr, 1, hits) == ENG_ERROR_INVALID_ARGUMENT, "rays NULL with a count: refused");
+
+    std::printf("-- contacts --\n");
+    {
+        ContactWatch cw;
+        cw.floor = floor.id();
+        cw.events = engFindComponent(world, "core.CollisionEvents");
+        CHECK(cw.events != 0, "core.CollisionEvents is found by name");
+        EngSystemDesc wd = ENG_INIT(EngSystemDesc);
+        wd.phase = ENG_PHASE_FIXED_UPDATE;
+        wd.name = "test.contacts";
+        wd.fn = watchContacts;
+        wd.user = &cw;
+        EngSystem watch = 0;
+        CHECK(engCreateSystem(world, &wd, &watch) == ENG_OK, "a fixed-step system that reads contacts");
+        // A ball 2 m up, away from the character and the rays.
+        EngEntity ball = 0;
+        engCreateEntity(world, "Ball", &ball);
+        EngTransform bt = {{-10, 2.0f, -10}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(world, ball, transform, &bt);
+        const EngComponent rigid = engFindComponent(world, "core.RigidBody");
+        EngRigidBody rbd{};
+        engAddComponent(world, ball, rigid, nullptr);
+        engGetComponent(world, ball, rigid, &rbd, sizeof rbd);
+        rbd.shape = ENG_SHAPE_SPHERE;
+        rbd.radius = 0.5f;
+        rbd.restitution = 0.0f;
+        engSetComponent(world, ball, rigid, &rbd, sizeof rbd);
+        ensureEntityId(flecs::entity(w, ball));
+        cw.ball = ball;
+        steps(engine, 90);   // it falls for about half a second, lands, and rests
+        // Falling 1.5 m: about 5.4 m/s at the floor.
+        CHECK(cw.began >= 1 && cw.badRecord == 0 && cw.firstSpeed > 4.5f && cw.firstSpeed < 6.5f,
+              "the ball's begins with the floor: a normal towards it, the point at its top, and the landing's speed "
+              "is the fall's (%.2f m/s; %d begins, %d wrong)", cw.firstSpeed, cw.began, cw.badRecord);
+        CHECK(cw.disagree == 0, "engGetEntityContacts is exactly engGetContacts' records for the ball, every step (%d not)",
+              cw.disagree);
+        CHECK(cw.notLate == 0 && cw.seenTwice == 0, "FIXED_UPDATE sees the step before's records, each step's once "
+              "(%d not late by one, %d seen twice)", cw.notLate, cw.seenTwice);
+        EngCollisionEvents ev{};
+        CHECK(engGetComponent(world, ball, cw.events, &ev, sizeof ev) == ENG_OK && ev.entered == 0 && ev.exited == 0,
+              "resting, nothing begins or ends: zero counts");
+
+        std::printf("-- contacts: refusals and a scribbled view --\n");
+        const EngContact* out = nullptr;
+        uint32_t count = 7;
+        CHECK(engGetContacts(nullptr, &out, &count) == ENG_ERROR_INVALID_ARGUMENT && count == 0, "no world: refused, count 0");
+        CHECK(engGetContacts(world, nullptr, &count) == ENG_ERROR_INVALID_ARGUMENT, "no out: refused");
+        CHECK(engGetEntityContacts(world, 0, &out, &count) == ENG_ERROR_INVALID_ARGUMENT, "entity 0: refused");
+        EngEntity gone = 0;
+        engCreateEntity(world, "Gone", &gone);
+        engDestroyEntity(world, gone);
+        CHECK(engGetEntityContacts(world, gone, &out, &count) == ENG_ERROR_STALE_HANDLE, "a destroyed entity: stale");
+        CHECK(engGetEntityContacts(world, hero, &out, &count) == ENG_OK && count == 0 && out == nullptr,
+              "an entity that never touched a body: zero records");
+
+        // A second ball lands: a step with records for it. Then scribble on
+        // its view. (A dynamic body's pose is physics', so the first cannot
+        // simply be lifted.)
+        cw.ball = 0;   // the system stops reading
+        engCreateEntity(world, "Ball2", &ball);
+        EngTransform bt2 = {{-14, 1.0f, -14}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(world, ball, transform, &bt2);
+        engAddComponent(world, ball, rigid, &rbd);
+        ensureEntityId(flecs::entity(w, ball));
+        int landed = 0;
+        for (int i = 0; i < 60 && !landed; ++i) {
+            steps(engine, 1);
+            engGetComponent(world, ball, cw.events, &ev, sizeof ev);
+            landed = ev.entered != 0;
+        }
+        const EngContact* all = nullptr;
+        uint32_t n = 0;
+        engGetContacts(world, &all, &n);
+        CHECK(landed && n > 0, "dropped again: a step with records (%u in the stream)", n);
+        const EngCollisionEvents real = ev;
+        uint64_t rng = 0x9e3779b97f4a7c15ull;
+        auto next = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; };
+        int escaped = 0, wrongSelf = 0, kept = 0;
+        for (int i = 0; i < 20000; ++i) {
+            EngCollisionEvents bad = real;
+            switch (next() % 4) {
+            case 0: bad.first = (uint32_t)next(); break;
+            case 1: bad.entered = (uint32_t)next(); bad.exited = (uint32_t)next(); break;
+            case 2: bad.first = (uint32_t)(next() % (n + 2)); bad.entered = (uint32_t)(next() % (n + 2)); break;
+            default: std::memcpy(&bad, &rng, sizeof rng); bad.first = (uint32_t)next(); bad.exited = (uint32_t)next(); break;
+            }
+            if (next() % 2) bad.tick = real.tick;
+            engSetComponent(world, ball, cw.events, &bad, sizeof bad);
+            if (engGetEntityContacts(world, ball, &out, &count) != ENG_OK) { ++escaped; continue; }
+            if (!count) continue;
+            ++kept;
+            if (out < all || out + count > all + n) ++escaped;
+            for (uint32_t k = 0; k < count && out >= all && out + count <= all + n; ++k) wrongSelf += out[k].self != ball;
+        }
+        engSetComponent(world, ball, cw.events, &real, sizeof real);
+        CHECK(escaped == 0 && wrongSelf == 0, "20 000 scribbled views: never a record outside the stream or another "
+              "entity's (%d outside, %d another's; %d gave records)", escaped, wrongSelf, kept);
+        CHECK(engGetEntityContacts(world, ball, &out, &count) == ENG_OK && count == real.entered + real.exited,
+              "the real view back: its records again (%u)", count);
+        engDestroySystem(world, watch);
+    }
 
     std::printf("-- characters --\n");
     EngTransform before{};

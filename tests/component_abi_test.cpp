@@ -184,6 +184,8 @@ int main() {
     ORDER(ScriptComponent, scriptPath, instanceId);
     ORDER(ScriptComponent, instanceId, started);
 
+    ORDER(CollisionEvents, tick, first);
+    ORDER(CollisionEvents, first, entered);
     ORDER(CollisionEvents, entered, exited);
 
     // Name and CollisionEvents are single-purpose enough that order is the whole

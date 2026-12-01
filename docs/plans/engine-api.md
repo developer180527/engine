@@ -163,8 +163,10 @@ misses one that did.
   field may be an `EngBlob`: bytes the engine owns (`ENG_FIELD_BLOB`,
   `engCreateBlob`, `engGetBlob`, `engSetBlob`), saved with the scene, migrated,
   freed with the component and readable from every language. Without it, a list
-  (contacts for `CollisionEvents`, WO-052; a script path) lives in a kit's own
-  storage, which nothing saves, migrates or sees.
+  (a script path, a spline's points) lives in a kit's own storage, which
+  nothing saves, migrates or sees. Contacts did not need one: they are not
+  saved, and live one step, so WO-052 made them an engine-owned stream read by
+  `engGetContacts`, with `core.CollisionEvents` as plain counts into it.
 - **More field types**, appended before anyone binds the enum: 8- and 16-bit
   integers, VEC2, VEC4 (and colours), MAT4.
 
@@ -388,7 +390,8 @@ first C kit (§10d).
 7. **The boundary is now measured.** `engine_audit` KIT-01 follows includes
    through our own headers. 12 kit-facing files reach flecs today, all
    through `runtime/plugin.h`, `runtime/runtime.h`, `collision_events.h` or
-   `game_module.h`. That is the list to empty.
+   `game_module.h`. That is the list to empty. (`collision_events.h` left it
+   with WO-052: plain data, no flecs. 11 files on 2026-12-01.)
 
 ## 10e. What loading C kits from a project taught (WO-094 part 1, 2026-11-28)
 

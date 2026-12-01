@@ -13,7 +13,7 @@ covers:
   - include/eng/eng_renderer.h
   - src/render/null_renderer_provider.cpp
   - tests/renderer_conformance/
-verified: 2026-11-30
+verified: 2026-12-01
 ---
 
 # renderer-provider — any renderer, behind a C table

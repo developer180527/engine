@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
         tickUs.push_back(top);
         // The physics workload behind Sim.post: how many bodies carry collision
         // events, and how many contacts started or ended this tick.
-        w.each([&](const CollisionEvents& ce) { ++withEvents; events += ce.entered.size() + ce.exited.size(); });
+        w.each([&](const CollisionEvents& ce) { ++withEvents; events += ce.count(); });
     }
     engine.stopSimulation();
 

@@ -7,6 +7,7 @@
  *   "core.Transform"            EngTransform (eng_base.h)
  *   "core.Camera"               EngCamera
  *   "core.CharacterController"  EngCharacterController
+ *   "core.CollisionEvents"      EngCollisionEvents (written by physics)
  *   "core.Light"                EngLight
  *   "core.MeshRenderer"         EngMeshRenderer
  *   "core.RigidBody"            EngRigidBody
@@ -58,6 +59,19 @@ typedef struct EngCharacterController {
     uint8_t grounded;         /* written by physics each step; read it, do not write it */
     uint8_t reserved[3];
 } EngCharacterController;
+
+/* ── core.CollisionEvents ── which of the last physics step's contacts are
+ * this entity's (eng_physics.h): records first .. first + entered + exited of
+ * engGetContacts. Physics adds it at an entity's first contact and keeps it,
+ * zeroing the counts on a step with none. Never saved. Read it, do not
+ * write it. 24 bytes. */
+typedef struct EngCollisionEvents {
+    uint64_t tick;      /* the simulation step the counts are from */
+    uint32_t first;     /* meaningless when both counts are zero */
+    uint32_t entered;   /* records that began */
+    uint32_t exited;    /* records that ended */
+    uint32_t reserved;
+} EngCollisionEvents;
 
 /* ── core.Light ── 40 bytes. */
 typedef uint32_t EngLightType;

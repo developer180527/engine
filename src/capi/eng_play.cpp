@@ -13,8 +13,10 @@
 
 #include "capi/eng_internal.h"
 #include "components/character_controller.h"
+#include "components/collision_events.h"
 #include "core/debug_draw.h"
 #include "core/logger.h"
+#include "components/contact_stream.h"
 #include "runtime/input/input_manager.h"
 #include "runtime/runtime.h"
 #include "runtime/runtime_context.h"
@@ -159,6 +161,48 @@ EngResult engRaycast(EngWorld* w, const EngRay* rays, uint32_t count, EngRayHit*
             out.normal = {r.normal[0], r.normal[1], r.normal[2]};
             out.distance = r.distance;
         }
+        return ENG_OK;
+    });
+}
+
+// ── Contacts (WO-052) ────────────────────────────────────────────────────────
+// Pointers into the world's ContactStream, which physics rewrites at the next
+// step: that is the lifetime the header states.
+EngResult engGetContacts(EngWorld* w, const EngContact** out, uint32_t* count) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = nullptr;
+        if (count) *count = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out || !count) return fail(ENG_ERROR_INVALID_ARGUMENT, "out or count is NULL");
+        const ContactStream* s = engInternalWorldFlecs(w)->try_get<ContactStream>();
+        if (s && !s->records.empty()) {
+            *out = s->records.data();
+            *count = (uint32_t)s->records.size();
+        }
+        return ENG_OK;
+    });
+}
+
+EngResult engGetEntityContacts(EngWorld* w, EngEntity e, const EngContact** out, uint32_t* count) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = nullptr;
+        if (count) *count = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out || !count) return fail(ENG_ERROR_INVALID_ARGUMENT, "out or count is NULL");
+        if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+        flecs::world& fw = *engInternalWorldFlecs(w);
+        const CollisionEvents* ce = flecs::entity(fw, e).try_get<CollisionEvents>();
+        const ContactStream* s = fw.try_get<ContactStream>();
+        if (!ce || !s || ce->tick != s->tick) return ENG_OK;   // nothing this step
+        // core.CollisionEvents is bytes a kit can write: trust it only as far
+        // as the stream agrees, so a bad write is fewer records, never a bad
+        // pointer.
+        const uint64_t first = ce->first, n = (uint64_t)ce->entered + ce->exited;
+        if (!n || first + n > s->records.size()) return ENG_OK;
+        const EngContact* r = s->records.data() + first;
+        if (r[0].self != e || r[n - 1].self != e) return ENG_OK;
+        *out = r;
+        *count = (uint32_t)n;
         return ENG_OK;
     });
 }

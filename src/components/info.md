@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-30
+verified: 2026-12-01
 covers:
   - src/components/
 tests:
@@ -53,7 +53,8 @@ for a reason that is not a defect — cross-toolchain mixing is already refused 
 **The meaning is part of the ABI too (WO-051).** Each of the thirteen declares
 `static constexpr uint32_t kAbiRevision`, folded into the hash when it is not 0.
 Raise it when the same bytes come to mean something else, as WO-048 did to
-`CollisionEvents` (revision 1: kept with empty lists rather than removed). The
+`CollisionEvents` (revision 1: kept with empty lists rather than removed) and
+WO-052 to it again (revision 2: plain counts into the contact stream). The
 loader then refuses older kits by naming the component, and
 [`kit-abi-revisions.md`](../../docs/guides/kit-abi-revisions.md) says what changed.
 `kit_abi_headers` (ctest) fails on any edit to these headers until it is recorded
@@ -87,7 +88,7 @@ the ABI is the plain-data structs listed below, not the helpers beside them.
   `core/lod_limit.h`, so this header includes nothing from render (WO-046).
 - `animator.h` — clip handle, time, speed, playing/looping flags.
 - `camera.h`, `light.h` — render inputs (game view picks the primary camera).
-- `rigid_body.h`, `character_controller.h`, `collision_events.h` — physics. `CollisionEvents` holds THIS tick's contact starts and ends; a body keeps the component once it has had a contact, and a quiet tick is two empty lists, never a missing component (WO-048)
+- `rigid_body.h`, `character_controller.h`, `collision_events.h` — physics. `CollisionEvents` is 24 plain bytes (`core.CollisionEvents` in the C API): this step's counts into the world's `ContactStream` (`components/contact_stream.h`), which holds the records. A body keeps the component once it has had a contact, and a quiet step is zero counts, never a missing component (WO-048, WO-052)
   (consumed by JoltPlugin).
 - `script_component.h` — Lua script path (consumed by LuaScriptPlugin).
 - `spinner.h` — a constant turn (radians per second about local Y, then X).

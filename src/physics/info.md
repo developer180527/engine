@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-30
+verified: 2026-12-01
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
@@ -29,15 +29,17 @@ The provider never sees the world. The engine keeps the sync with the ECS,
 once, for every provider:
 - which entities have bodies, and refusing parented ones;
 - marked writes of awake bodies' poses;
-- `CollisionEvents`;
+- the contact stream (`components/contact_stream.h`): every contact that began or
+  ended, from both sides, sorted by entity, and each body's
+  `CollisionEvents` counts into it (WO-052);
 - the order of contacts.
 
 The provider gets bodies as descriptions and answers with arrays.
 
 **Per substep** the engine writes kinematic targets, velocities, impulses and
-teleports, then calls `step`. **Once a frame** it reads back:
-- only the dynamic bodies that may have moved;
-- only the contacts that began or ended.
+teleports, calls `step`, and reads the contacts that began or ended (with,
+on a begin, the point, normal and approach speed). **Once a frame** it reads
+back only the dynamic bodies that may have moved.
 
 Raycasts are batched. The character controller is an optional group, NULL
 without `ENGINE_PHYSICS_CAP_CHARACTERS`.

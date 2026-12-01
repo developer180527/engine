@@ -109,7 +109,7 @@ inline void registerAll(flecs::world& ecs) {
         .member<float>("friction")
         .member<bool>("useGravity");
 
-    ecs.component<CollisionEvents>();  // opaque — vector not meta-serializable
+    ecs.component<CollisionEvents>();  // by name: written by physics, never saved (WO-052)
     // ScriptComponent: std::string scriptPath not trivially meta-serializable.
     // Registered by name only; serialized explicitly by the scene serializer.
     ecs.component<ScriptComponent>();

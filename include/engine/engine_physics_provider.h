@@ -14,12 +14,13 @@
  * and hands back poses and contacts as arrays.
  *
  * ── The per-step waist ───────────────────────────────────────────────────────
- * Per substep the engine makes exactly two calls:
+ * Per substep the engine makes these calls:
  *   writeBodies(kinematic targets, velocities, impulses, teleports)   then
- *   step(dt)
+ *   step(dt)                                                           then
+ *   readContacts only the contacts that began or ended (WO-052: so the
+ *                engine knows which substep made each)
  * and after the substeps, once:
  *   readBodies   only the dynamic bodies whose pose may have changed
- *   readContacts only the contacts that began or ended
  * A 5 000-body scene with 200 awake costs 200 rows (provider-abi.md rule 3).
  *
  * ── ABI rules ────────────────────────────────────────────────────────────────
@@ -163,13 +164,24 @@ typedef struct EnginePhysicsBodyState {
 #define ENGINE_PHYSICS_READ_ALL  (1u << 0)
 
 /* One row of readContacts: the pair, by the engine's ids, and whether the
- * contact began or ended. A contact that persists is not reported. */
+ * contact began or ended. A contact that persists is not reported.
+ *
+ * The row grew once, by adding (WO-052): point, normal and speed. A reader
+ * passing the first size (ENGINE_PHYSICS_CONTACT_SIZE_V1) gets the first four
+ * fields; a provider that predates them writes only those, and a reader that
+ * zeroed its rows sees zero there. */
 typedef struct EnginePhysicsContact {
     uint64_t userA;
     uint64_t userB;
     uint32_t began;           /* 1: began, 0: ended */
     uint32_t _reserved;
+    /* On a begin; zero on an end. World space. */
+    float point[3];           /* where they touch */
+    float normal[3];          /* unit, pointing from A towards B */
+    float speed;              /* how fast A and B approached along normal; >= 0 */
+    uint32_t _reserved2;
 } EnginePhysicsContact;
+#define ENGINE_PHYSICS_CONTACT_SIZE_V1 24u
 
 /* ── Queries ─────────────────────────────────────────────────────────────── */
 typedef struct EnginePhysicsRay {
@@ -281,7 +293,9 @@ typedef struct EnginePhysicsProviderV1 {
     uint32_t (*readBodies)(void* self, uint32_t flags, EnginePhysicsBodyState* out,
                            uint32_t max, uint32_t stride);
     /* Contacts that began or ended since the last read, never one twice, in
-     * no particular order (the engine sorts). Same paging as readBodies. */
+     * no particular order (the engine sorts). Same paging as readBodies. A
+     * stride below ENGINE_PHYSICS_CONTACT_SIZE_V1 reads nothing; a provider
+     * writes min(stride, its row) bytes of each row. */
     uint32_t (*readContacts)(void* self, EnginePhysicsContact* out, uint32_t max, uint32_t stride);
 
     /* The state of the given bodies, one row each; an unknown body's row has

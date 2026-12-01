@@ -24,6 +24,7 @@
 #include "components/camera.h"
 #include "components/change_stream.h"
 #include "components/character_controller.h"
+#include "components/collision_events.h"
 #include "components/entity_id_util.h"
 #include "components/light.h"
 #include "components/mesh_renderer.h"
@@ -98,6 +99,11 @@ ENG_SAME_FIELD(EngLight, use_temperature, Light, useTemperature);
 ENG_SAME_FIELD(EngLight, temperature_kelvin, Light, temperatureK);
 static_assert((uint32_t)LightType::Directional == ENG_LIGHT_DIRECTIONAL && (uint32_t)LightType::Point == ENG_LIGHT_POINT &&
               (uint32_t)LightType::Spot == ENG_LIGHT_SPOT, "EngLightType is LightType");
+ENG_SAME_SIZE(EngCollisionEvents, CollisionEvents);
+ENG_SAME_FIELD(EngCollisionEvents, tick, CollisionEvents, tick);
+ENG_SAME_FIELD(EngCollisionEvents, first, CollisionEvents, first);
+ENG_SAME_FIELD(EngCollisionEvents, entered, CollisionEvents, entered);
+ENG_SAME_FIELD(EngCollisionEvents, exited, CollisionEvents, exited);
 ENG_SAME_SIZE(EngMeshRenderer, MeshRenderer);
 ENG_SAME_FIELD(EngMeshRenderer, mesh, MeshRenderer, mesh);
 ENG_SAME_FIELD(EngMeshRenderer, material_override, MeshRenderer, materialOverride);
@@ -506,6 +512,10 @@ CapiComponents* tableOf(flecs::world& w) {
             r->use_gravity = r->use_gravity ? 1 : 0;
             return {};
         }));
+        // Appended (WO-052): the ones before keep their ids. Written by
+        // physics; engGetEntityContacts checks it against the stream, so a
+        // kit that writes it gets fewer records, never a bad pointer.
+        comps.push_back(engineEntry<CollisionEvents>(w, "core.CollisionEvents", nullptr));
     }
     return &w.get_mut<CapiComponents>();
 }
@@ -1183,7 +1193,8 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
         engInternalSetError(std::string("no component '") + name + "' in this world" +
                             (std::string(name).rfind("core.", 0) == 0
                                  ? " (this version exposes core.Transform, core.Camera, "
-                                   "core.CharacterController, core.Light, core.MeshRenderer and core.RigidBody as bytes; "
+                                   "core.CharacterController, core.Light, core.MeshRenderer, core.RigidBody and "
+                                   "core.CollisionEvents as bytes; "
                                    "an entity's name is engGetEntityName)" : ""));
         return 0;
     });

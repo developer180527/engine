@@ -9,8 +9,9 @@
 //   * per frame, the kinematic targets and character headings in, the
 //     substeps, then the dynamic bodies' and characters' poses back as MARKED
 //     writes (WO-072), so a sleeping pile reports nothing;
-//   * CollisionEvents without archetype churn (WO-048), in a deterministic
-//     order (BUG-0054);
+//   * the world's contact stream and each body's CollisionEvents view into
+//     it (WO-052), without archetype churn (WO-048), in a deterministic order
+//     (BUG-0054);
 //   * the scripts' physics verbs (IPhysicsService), published as
 //     PhysicsServiceRef at Play.
 // No provider header beyond engine_physics_provider.h, and no Jolt.
@@ -33,6 +34,7 @@
 #include "core/logger.h"
 #include "core/transform.h"
 #include "core/transform_utils.h"
+#include "components/contact_stream.h"
 #include "physics/physics_host_services.h"
 #include "runtime/plugin.h"
 #include "runtime/provider_registry.h"         // ProviderContext (WO-087)
@@ -78,7 +80,15 @@ public:
 
     void onSimulationStart(flecs::world& ecs) override {
         m_simRunning = true;
+        m_tick = 0;
+        m_stepContacts.clear();
+        m_wroteLast.clear();
         ecs.set<PhysicsServiceRef>({this});   // publish to the script backend
+        ecs.set<ContactStream>({});           // empty until the first contact
+        // A Play stopped on a step with contacts left counts behind, which the
+        // first flush would not zero: it zeroes only what IT wrote. Once a
+        // Play, not each step.
+        ecs.query_builder<CollisionEvents>().build().each([](CollisionEvents& ce) { ce = CollisionEvents{}; });
 
         // The provider is told what the scene holds, so it can size its world
         // once; it allocates nothing until the first body.
@@ -108,6 +118,8 @@ public:
 
     void onSimulationStop() override {
         m_simRunning = false;
+        m_stepContacts.clear();
+        m_wroteLast.clear();
         endWorld();
         m_bodySyncQ = {};   // queries must die before their world
         m_charSyncQ = {};
@@ -116,6 +128,7 @@ public:
 
     // ── The step ──────────────────────────────────────────────────────────
     void onPhysicsStep(flecs::world& ecs, float dt) override {
+        if (m_simRunning) ++m_tick;   // the runtime's step count: one call a step
         if (!m_simRunning || !m_w) return;
         syncRuntimeBodies(ecs);   // entities cloned or destroyed DURING play
         if (!m_hasContent) { m_accumulator = 0.0f; return; }   // still no content
@@ -126,6 +139,7 @@ public:
         int steps = 0;
         while (m_accumulator >= kFixedDt && steps < 4) {
             m_t->step(m_w, kFixedDt);
+            readStepContacts((uint32_t)steps);   // after EACH step: their order is the steps'
             m_accumulator -= kFixedDt;
             ++steps;
         }
@@ -136,9 +150,9 @@ public:
         writeBackCharacters(ecs);
     }
 
-    // Post-step: this frame's contacts as CollisionEvents. Runs before
-    // LuaScriptPlugin::onPostPhysics (Physics is registered first), so scripts
-    // read a fresh, complete set.
+    // Post-step: this step's contacts as the ContactStream and the bodies'
+    // CollisionEvents. Runs before LuaScriptPlugin::onPostPhysics (Physics is
+    // registered first), so scripts read a fresh, complete set.
     void onPostPhysics(flecs::world& ecs) override {
         if (!m_w || !m_hasContent) return;
         flushCollisionEvents(ecs);
@@ -292,6 +306,18 @@ private:
     bool m_simRunning = false;
     bool m_hasContent = false;     // a body or character was ever created this Play
     float m_accumulator = 0.0f;
+    uint64_t m_tick = 0;           // simulation steps this Play: ContactStream::tick
+
+    // This step's contacts as the provider gave them, with the substep that
+    // made each, until the flush turns them into the stream.
+    struct StepContact { EnginePhysicsContact c; uint32_t step; };
+    std::vector<StepContact> m_stepContacts;
+    struct Record { EngContact r; uint32_t step; };
+    std::vector<Record> m_records;              // scratch for the sort
+    // The entities whose CollisionEvents the last flush gave counts: the next
+    // flush zeroes those, and no other body is visited (WO-052).
+    std::vector<flecs::entity_t> m_wroteLast;
+    std::vector<flecs::entity_t> m_newcomers;   // scratch
 
     flecs::query<const Transform, const RigidBody> m_bodySyncQ;
     flecs::query<const Transform, const CharacterController> m_charSyncQ;
@@ -641,59 +667,101 @@ private:
             });
     }
 
-    // ── CollisionEvents, with no structural change per tick (WO-048) ───────
-    // A body keeps its CollisionEvents once it has had a contact, and each
-    // tick its lists are CLEARED IN PLACE and refilled: adding and removing
-    // the component moved bodies between archetype tables every tick (Sim.post
-    // 9 us at 1 000 bodies, 443 us at 2 000). Scripts read the lists, never the
-    // component's presence. Contacts are SORTED here (BUG-0054): the order
-    // becomes the order of `entered` and `exited`, which scripts iterate. By
-    // the pair's entity ids (min, max), a pair's ends before its begins.
-    void flushCollisionEvents(flecs::world& ecs) {
-        std::vector<EnginePhysicsContact> cs;
+    // ── The contact stream and CollisionEvents (WO-052) ───────────────────
+    void readStepContacts(uint32_t step) {
         EnginePhysicsContact buf[256];
-        for (uint32_t n; (n = m_t->readContacts(m_w, buf, 256, sizeof buf[0])) > 0;) {
-            cs.insert(cs.end(), buf, buf + n);
+        for (;;) {
+            std::memset(buf, 0, sizeof buf);   // a provider before WO-052 leaves the tail alone
+            const uint32_t n = m_t->readContacts(m_w, buf, 256, sizeof buf[0]);
+            for (uint32_t i = 0; i < n; ++i) m_stepContacts.push_back({buf[i], step});
             if (n < 256) break;
         }
-        std::stable_sort(cs.begin(), cs.end(), [](const EnginePhysicsContact& x, const EnginePhysicsContact& y) {
-            const uint64_t xlo = std::min(x.userA, x.userB), xhi = std::max(x.userA, x.userB);
-            const uint64_t ylo = std::min(y.userA, y.userB), yhi = std::max(y.userA, y.userB);
-            if (xlo != ylo) return xlo < ylo;
-            if (xhi != yhi) return xhi < yhi;
-            return x.began < y.began;
-        });
-        ecs.query_builder<CollisionEvents>().build().each([](CollisionEvents& ce) {
-            ce.entered.clear();
-            ce.exited.clear();
-        });
-        struct Hit { flecs::entity_t self, other; bool enter; };
-        std::vector<Hit> hits;
-        hits.reserve(cs.size() * 2);
-        for (const EnginePhysicsContact& c : cs) {
-            hits.push_back({c.userA, c.userB, c.began != 0});
-            hits.push_back({c.userB, c.userA, c.began != 0});
+    }
+
+    // Every contact twice, once from each side, sorted by (self, step, other,
+    // end before begin), then by the payload so the order is total. That is
+    // the stream; a body's CollisionEvents names its run of it. A body keeps
+    // its CollisionEvents from its first contact on: adding and removing it
+    // moved bodies between archetype tables every tick (Sim.post 9 us at 1 000
+    // bodies, 443 us at 2 000, WO-048). And only the bodies the last flush
+    // wrote are zeroed, so a quiet step costs what the last step's contacts
+    // cost, not a walk over every body that ever touched (WO-052).
+    //
+    // The order used to be by pair with ends first, across the whole frame:
+    // a pair that began in one substep and ended in a later one would have
+    // read as ended, then began. One substep per simulation step today, so it
+    // never showed; the step index keeps it right if that changes.
+    void flushCollisionEvents(flecs::world& ecs) {
+        ContactStream* stream = ecs.try_get_mut<ContactStream>();
+        if (!stream) return;
+        for (flecs::entity_t id : m_wroteLast) {
+            flecs::entity e = ecs.entity(id);
+            if (!e.is_alive()) continue;
+            if (CollisionEvents* ce = e.try_get_mut<CollisionEvents>()) ce->entered = ce->exited = 0;
         }
+        m_wroteLast.clear();
+        stream->tick = m_tick;
+        stream->records.clear();
+        if (m_stepContacts.empty()) return;
+
+        m_records.clear();
+        m_records.reserve(m_stepContacts.size() * 2);
+        for (const StepContact& sc : m_stepContacts) {
+            const EnginePhysicsContact& c = sc.c;
+            const EngContactKind kind = c.began ? ENG_CONTACT_BEGAN : ENG_CONTACT_ENDED;
+            EngContact a{};
+            a.self = c.userA; a.other = c.userB; a.kind = kind;
+            a.point = {c.point[0], c.point[1], c.point[2]};
+            a.normal = {c.normal[0], c.normal[1], c.normal[2]};
+            a.speed = c.speed;
+            EngContact b = a;
+            b.self = c.userB; b.other = c.userA;
+            b.normal = {-c.normal[0], -c.normal[1], -c.normal[2]};
+            if (b.normal.x == 0.0f) b.normal.x = 0.0f;   // no -0: the hash and the order see bits
+            if (b.normal.y == 0.0f) b.normal.y = 0.0f;
+            if (b.normal.z == 0.0f) b.normal.z = 0.0f;
+            m_records.push_back({a, sc.step});
+            m_records.push_back({b, sc.step});
+        }
+        m_stepContacts.clear();
+        std::sort(m_records.begin(), m_records.end(), [](const Record& x, const Record& y) {
+            if (x.r.self != y.r.self) return x.r.self < y.r.self;
+            if (x.step != y.step) return x.step < y.step;
+            if (x.r.other != y.r.other) return x.r.other < y.r.other;
+            if (x.r.kind != y.r.kind) return x.r.kind < y.r.kind;   // ENDED (0) first
+            return std::memcmp(&x.r.point, &y.r.point, sizeof(EngVec3) * 2 + sizeof(float)) < 0;
+        });
+        // A record whose self is gone has no reader; one whose other is gone
+        // is kept (the header says to check).
+        for (const Record& rec : m_records)
+            if (ecs.is_alive(rec.r.self)) stream->records.push_back(rec.r);
+
         // A body's FIRST contact gives it the component: the one structural
-        // change, once per body, in entity-id order, deferred and flushed
-        // before the fill so every pointer below is taken after the last move.
-        std::vector<flecs::entity_t> newcomers;
-        for (const Hit& h : hits) {
-            flecs::entity e = ecs.entity(h.self);
-            if (e.is_alive() && !e.has<CollisionEvents>()) newcomers.push_back(h.self);
-        }
-        if (!newcomers.empty()) {
-            std::sort(newcomers.begin(), newcomers.end());
-            newcomers.erase(std::unique(newcomers.begin(), newcomers.end()), newcomers.end());
+        // change, once per body, in entity-id order (the stream's), deferred
+        // and flushed before the fill so every pointer below is taken after
+        // the last move.
+        m_newcomers.clear();
+        for (const EngContact& r : stream->records)
+            if ((m_newcomers.empty() || m_newcomers.back() != r.self) && !ecs.entity(r.self).has<CollisionEvents>())
+                m_newcomers.push_back(r.self);
+        if (!m_newcomers.empty()) {
             ecs.defer_begin();
-            for (flecs::entity_t id : newcomers) ecs.entity(id).add<CollisionEvents>();
+            for (flecs::entity_t id : m_newcomers) ecs.entity(id).add<CollisionEvents>();
             ecs.defer_end();
         }
-        for (const Hit& h : hits) {
-            flecs::entity e = ecs.entity(h.self);
-            if (!e.is_alive()) continue;
-            if (CollisionEvents* ce = e.try_get_mut<CollisionEvents>())
-                (h.enter ? ce->entered : ce->exited).push_back(h.other);
+        const std::vector<EngContact>& recs = stream->records;
+        for (uint32_t i = 0; i < (uint32_t)recs.size();) {
+            uint32_t j = i, in = 0, out = 0;
+            for (; j < recs.size() && recs[j].self == recs[i].self; ++j)
+                (recs[j].kind == ENG_CONTACT_BEGAN ? in : out) += 1;
+            if (CollisionEvents* ce = ecs.entity(recs[i].self).try_get_mut<CollisionEvents>()) {
+                ce->tick = m_tick;
+                ce->first = i;
+                ce->entered = in;
+                ce->exited = out;
+                m_wroteLast.push_back(recs[i].self);
+            }
+            i = j;
         }
     }
 };

@@ -193,6 +193,24 @@ void run(const EnginePhysicsProviderV1* t) {
     if (sim) {
         CHECK(std::fabs(s2.position[1] - 0.5f) < 0.05f, "it rests on the floor: y %g", s2.position[1]);
         CHECK(count(c1, 100, 101, 1) == 1, "the contact began once, by user ids (%zu contacts)", c1.size());
+        // The begin's payload (WO-052): a unit normal from A towards B, the
+        // point between them (the floor's top, y 0), and the speed of a 2.5 m
+        // fall, about 7 m/s. An end carries none.
+        int payloads = 0, wrong = 0;
+        for (const auto& c : c1) {
+            if (!((c.userA == 100 && c.userB == 101) || (c.userA == 101 && c.userB == 100))) continue;
+            const float len = std::sqrt(c.normal[0] * c.normal[0] + c.normal[1] * c.normal[1] + c.normal[2] * c.normal[2]);
+            const float towardsB = c.userA == 100 ? c.normal[1] : -c.normal[1];   // the box is above the floor
+            if (c.began) {
+                ++payloads;
+                wrong += !(std::fabs(len - 1.0f) < 1e-3f && towardsB > 0.99f && std::fabs(c.point[1]) < 0.05f &&
+                           c.speed > 5.0f && c.speed < 9.0f);
+            } else {
+                wrong += len != 0.0f || c.speed != 0.0f;
+            }
+        }
+        CHECK(payloads >= 1 && wrong == 0, "a begin says where (the floor's top), which way (A towards B) and how hard "
+              "(the fall's speed); an end says nothing (%d wrong)", wrong);
         CHECK(!(s2.flags & ENGINE_PHYSICS_STATE_F_ACTIVE), "and it sleeps");
         (void)moved(t, w);
         steps(t, w, 10);
@@ -289,6 +307,36 @@ void run(const EnginePhysicsProviderV1* t) {
     CHECK(t->writeBodies(w, &stale, 1, sizeof stale) == ENGINE_PHYSICS_E_NOT_FOUND, "a write to it: E_NOT_FOUND");
 
     if (sim) {
+        std::printf("-- a reader of the first contact row --\n");
+        // A reader built before WO-052 passes the 24-byte stride: it gets the
+        // first four fields of each row and nothing is written past them.
+        {
+            EnginePhysicsBodyId drop = 0;
+            EnginePhysicsBodyDesc dd = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 0.8f, 200);
+            dd.position[0] = -12.0f;
+            t->createBody(w, &dd, &drop);
+            steps(t, w, 30);
+            uint8_t rows[24 * 16 + 8];
+            std::memset(rows, 0xAB, sizeof rows);
+            const uint32_t n = t->readContacts(w, reinterpret_cast<EnginePhysicsContact*>(rows), 16,
+                                               ENGINE_PHYSICS_CONTACT_SIZE_V1);
+            int found = 0;
+            for (uint32_t i = 0; i < n; ++i) {
+                uint64_t a = 0, b = 0;
+                uint32_t began = 0;
+                std::memcpy(&a, rows + 24 * i, 8);
+                std::memcpy(&b, rows + 24 * i + 8, 8);
+                std::memcpy(&began, rows + 24 * i + 16, 4);
+                found += began == 1 && ((a == 100 && b == 200) || (a == 200 && b == 100));
+            }
+            bool untouched = true;
+            for (size_t i = 24 * (size_t)n; i < sizeof rows; ++i) untouched &= rows[i] == 0xAB;
+            CHECK(n >= 1 && n < 16 && found == 1 && untouched, "at stride 24: the begin, by ids, and not a byte past "
+                  "the rows (%u rows)", n);
+            CHECK(t->readContacts(w, reinterpret_cast<EnginePhysicsContact*>(rows), 16, 16) == 0,
+                  "a stride shorter than the first row: nothing");
+        }
+
         std::printf("-- the world grown under a contact --\n");
         // A box resting on the floor, then enough bodies to grow the world:
         // the rebuild re-adds everything, and must report no contact twice.

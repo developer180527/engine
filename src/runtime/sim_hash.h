@@ -34,8 +34,8 @@
 //     masks a 1-ULP divergence, which is exactly the class this exists to find.
 //     A hash that reports "deterministic" while the sim diverges is worse than
 //     no hash at all.
-//   * memcmp of component bytes: Name, ScriptComponent, Animator and
-//     CollisionEvents hold heap pointers, and padding is indeterminate. Their
+//   * memcmp of component bytes: Name, ScriptComponent, Animator and the
+//     ContactStream hold heap pointers, and padding is indeterminate. Their
 //     bytes differ every run for reasons that are not divergence.
 //   * SceneSerializer: queries <Name, Transform>, skips the demo grid, drops tags,
 //     drops all pairs including (EventStale,T), drops SerdeTransient, and

@@ -1,46 +1,46 @@
 #pragma once
 #include <cstdint>
-#include <vector>
-#include <flecs.h>
 
 // ── CollisionEvents ────────────────────────────────────────────────────────
-// Set by JoltPlugin::flushCollisionEvents() on a body at its first contact,
-// and KEPT from then on: on a tick with no contact change both lists are
-// empty. "Has CollisionEvents" means "has touched something, ever", not "had
-// an event this tick"; test hasEnter()/hasExit() (WO-048, revision 1).
+// Which of this physics step's contacts are this entity's: a view into the
+// world's contact stream (components/contact_stream.h, WO-052). In the C API it
+// is core.CollisionEvents (EngCollisionEvents), and the records are read with
+// engGetEntityContacts or engGetContacts (eng_physics.h).
 //
-// GAME CODE CONTRACT:
-//   Always validate handles before use — an entity may be deleted between
-//   physics step and your system running:
+//   tick     the step these counts belong to (ContactStream::tick)
+//   first    this entity's first record in the stream; meaningless when both
+//            counts are zero
+//   entered  records that began this step
+//   exited   records that ended this step
 //
-//   for (auto other_id : ce.entered)
-//       if (ecs.entity(other_id).is_alive())
-//           doSomething(ecs.entity(other_id));
+// The records of one entity are contiguous: stream[first .. first + entered +
+// exited), in step order, ends before begins within a step. They are valid
+// until the next physics step.
 //
-// SYSTEM ORDER:
-//   Scripts/gameplay systems must run AFTER broadcastUpdate() (which calls
-//   flushCollisionEvents) and BEFORE the next frame's broadcastUpdate to
-//   read a complete, consistent event set. With flecs pipelines, schedule
-//   your script system after the PhysicsUpdate phase.
+// Set by PhysicsPlugin at an entity's first contact and KEPT from then on, so
+// no step makes a structural change (WO-048). A quiet step has both counts
+// zero: the flush zeroes the counts of the entities the previous step wrote,
+// which costs what that step's contacts cost, not what every body costs.
+// "Has CollisionEvents" means "has touched something, ever".
+//
+// Written by physics: read it, do not write it.
 struct CollisionEvents {
     // The MEANING of this component in the kit ABI (WO-051). Bump it when the same
     // bytes start to mean something else, and add a note to docs/guides/kit-abi-revisions.md.
     // Revision 1 (WO-048): the component stays on with empty lists, where
     // revision 0 removed it on a quiet tick.
-    static constexpr uint32_t kAbiRevision = 1;
+    // Revision 2 (WO-052): plain data, counts into the contact stream; the
+    // two std::vectors are gone (the layout changed too).
+    static constexpr uint32_t kAbiRevision = 2;
 
-    std::vector<flecs::entity_t> entered; // bodies that started contact this frame
-    std::vector<flecs::entity_t> exited;  // bodies that lost contact this frame
+    uint64_t tick     = 0;
+    uint32_t first    = 0;
+    uint32_t entered  = 0;
+    uint32_t exited   = 0;
+    uint32_t reserved = 0;
 
-    // THIS TICK's contacts that started (entered) and ended (exited), in a
-    // deterministic order (sorted at the source, BUG-0054). A body gets the
-    // component at its first contact and KEEPS it: JoltPlugin clears the lists
-    // in place every tick and refills them, so "no event this tick" is two
-    // empty lists, never a missing component, and no tick makes a structural
-    // change (WO-048). Capacity persists across ticks; the reserve below
-    // covers typical contact counts from the first one.
-    CollisionEvents() { entered.reserve(8); exited.reserve(8); }
-
-    bool hasEnter() const { return !entered.empty(); }
-    bool hasExit()  const { return !exited.empty();  }
+    uint32_t count() const { return entered + exited; }
+    bool hasEnter() const { return entered != 0; }
+    bool hasExit()  const { return exited != 0; }
 };
+static_assert(sizeof(CollisionEvents) == 24, "CollisionEvents is 24 plain bytes (core.CollisionEvents)");

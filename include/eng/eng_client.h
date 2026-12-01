@@ -61,6 +61,8 @@ typedef EngBool (*EngClientFn_engNavReady)(EngWorld* world);
 typedef EngResult (*EngClientFn_engNavFindPath)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count);
 typedef EngResult (*EngClientFn_engNavProject)(EngWorld* world, EngVec3 point, EngVec3* out);
 typedef EngResult (*EngClientFn_engRaycast)(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits);
+typedef EngResult (*EngClientFn_engGetContacts)(EngWorld* world, const EngContact** out, uint32_t* count);
+typedef EngResult (*EngClientFn_engGetEntityContacts)(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count);
 typedef EngResult (*EngClientFn_engMoveCharacter)(EngWorld* world, EngEntity character, float vx, float vz);
 typedef EngResult (*EngClientFn_engJumpCharacter)(EngWorld* world, EngEntity character, float speed);
 typedef void (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
@@ -149,6 +151,8 @@ static struct {
     EngClientFn_engNavFindPath engNavFindPath;
     EngClientFn_engNavProject engNavProject;
     EngClientFn_engRaycast engRaycast;
+    EngClientFn_engGetContacts engGetContacts;
+    EngClientFn_engGetEntityContacts engGetEntityContacts;
     EngClientFn_engMoveCharacter engMoveCharacter;
     EngClientFn_engJumpCharacter engJumpCharacter;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
@@ -237,6 +241,8 @@ ENG_API EngBool engNavReady(EngWorld* world) { return eng_client_procs.engNavRea
 ENG_API EngResult engNavFindPath(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count) { return eng_client_procs.engNavFindPath(world, from, to, points, capacity, out_count); }
 ENG_API EngResult engNavProject(EngWorld* world, EngVec3 point, EngVec3* out) { return eng_client_procs.engNavProject(world, point, out); }
 ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits) { return eng_client_procs.engRaycast(world, rays, count, hits); }
+ENG_API EngResult engGetContacts(EngWorld* world, const EngContact** out, uint32_t* count) { return eng_client_procs.engGetContacts(world, out, count); }
+ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count) { return eng_client_procs.engGetEntityContacts(world, entity, out, count); }
 ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
 ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { return eng_client_procs.engJumpCharacter(world, character, speed); }
 ENG_API void engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { eng_client_procs.engGetWindowCapabilities(engine, out); }
@@ -332,6 +338,8 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engNavFindPath)
     ENG_CLIENT_LOAD(engNavProject)
     ENG_CLIENT_LOAD(engRaycast)
+    ENG_CLIENT_LOAD(engGetContacts)
+    ENG_CLIENT_LOAD(engGetEntityContacts)
     ENG_CLIENT_LOAD(engMoveCharacter)
     ENG_CLIENT_LOAD(engJumpCharacter)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)

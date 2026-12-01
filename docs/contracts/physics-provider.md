@@ -13,7 +13,7 @@ tests:
 covers:
   - include/engine/engine_physics_provider.h
   - src/physics/
-verified: 2026-11-30
+verified: 2026-12-01
 ---
 
 # physics-provider — physics, replaceable behind a C table
@@ -60,9 +60,12 @@ NULL and its cap clear. A feature a provider does not have answers
 ## Timing
 - **Per substep:** `writeBodies` then `step(dt)`, characters stepped inside
   it.
+- **After each substep:** `readContacts` (only begins and ends), so the
+  engine knows which substep made each (WO-052). A provider owes nothing
+  more than "since the last read"; reading less often is still correct.
 - **Once a frame:** `readBodies` (only bodies that may have moved, or
-  `READ_ALL`) and `readContacts` (only begins and ends). Both are paged,
-  continuing where the last call stopped, and a short page ends the pass.
+  `READ_ALL`). Both reads are paged, continuing where the last call stopped,
+  and a short page ends the pass.
 - "May have moved" allows a superset, never a subset. A provider may track
   nothing until the first moved-only read and answer it with every dynamic
   body; Jolt does, so a caller that only reads `READ_ALL` (the engine) pays
@@ -79,3 +82,13 @@ NULL and its cap clear. A feature a provider does not have answers
   counts it, the provider logs it once per kind through the host, and Jolt
   grows the world for the next step.
 - Nothing escapes a call: no exception, panic or longjmp.
+
+## The contact row
+`EnginePhysicsContact` grew once, by adding at the end (WO-052): on a begin,
+the point where the bodies touch, the unit normal from A towards B, and the
+speed they approached at along it; zero on an end. A reader passing
+`ENGINE_PHYSICS_CONTACT_SIZE_V1` (24) as the stride gets the first four
+fields and nothing past them; a stride below it reads nothing. A provider
+from before the change writes only the first four, which a reader that zeroes
+its rows sees as zero. The conformance test checks the payload and the old
+stride on every provider built in.

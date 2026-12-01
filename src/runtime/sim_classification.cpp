@@ -42,6 +42,7 @@
 #include "scene/unresolved_mesh.h"
 #include "components/mesh_placeholder.h"
 #include "core/transform.h"
+#include "components/contact_stream.h"
 #include "scene/reflected_serde.h"          // reflected::ReflectedPending
 
 namespace simhash {
@@ -74,17 +75,27 @@ void hCharacterController(flecs::entity, const void* p, Digest& d) {
     d.boolean(c.grounded);           // per-tick state a script can read
 }
 
-// STORED ORDER, deliberately unsorted. Contacts are pushed from Jolt worker
-// threads under a mutex, so their order is a thread race — and that order is
-// what scripts iterate. Sorting here would make the gate blind to exactly the
-// nondeterminism that is known to exist while gameplay still observed it. The
-// fix belongs at the source (JoltPlugin::flushCollisionEvents), not here.
+// A body's counts into this step's contact stream (WO-052).
 void hCollisionEvents(flecs::entity, const void* p, Digest& d) {
     const auto& c = *static_cast<const CollisionEvents*>(p);
-    d.u64(c.entered.size());
-    for (flecs::entity_t e : c.entered) d.u64(e);
-    d.u64(c.exited.size());
-    for (flecs::entity_t e : c.exited)  d.u64(e);
+    d.u64(c.tick); d.u32(c.first); d.u32(c.entered); d.u32(c.exited);
+}
+
+// STORED ORDER, deliberately unsorted. It is the order scripts and kits
+// iterate, so sorting here would make the gate blind to exactly the
+// nondeterminism it exists to catch (contacts arrive from Jolt's workers in a
+// thread race, BUG-0054). The order is made at the source,
+// PhysicsPlugin::flushCollisionEvents.
+void hContactStream(flecs::entity, const void* p, Digest& d) {
+    const auto& s = *static_cast<const ContactStream*>(p);
+    d.u64(s.tick);
+    d.u64(s.records.size());
+    for (const EngContact& r : s.records) {
+        d.u64(r.self); d.u64(r.other); d.u32(r.kind);
+        d.f32(r.point.x); d.f32(r.point.y); d.f32(r.point.z);
+        d.f32(r.normal.x); d.f32(r.normal.y); d.f32(r.normal.z);
+        d.f32(r.speed);
+    }
 }
 
 // `clip` is excluded as a session-local handle whose id carries no meaning
@@ -140,6 +151,7 @@ void registerClassification(flecs::world& w) {
     declare<RigidBody>(w,           hRigidBody);
     declare<CharacterController>(w, hCharacterController);
     declare<CollisionEvents>(w,     hCollisionEvents);
+    declare<ContactStream>(w,       hContactStream);
     declare<Animator>(w,            hAnimator);
     declare<Name>(w,                hName);
     declare<ScriptComponent>(w,     hScriptComponent);

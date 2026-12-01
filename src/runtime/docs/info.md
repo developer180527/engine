@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-30
+verified: 2026-12-01
 parses-external-input: true
 covers:
   - src/runtime/
@@ -387,6 +387,11 @@ outcome". `tests/determinism_gate_test.cpp` is the instrument;
 does not hash `JPH::PhysicsSystem`, `lua_State`, `AnimatorSystem::m_contexts` or
 kit members, so a green tier means "nothing that reaches a component diverged" —
 not "the simulation is bit-identical". That window is real; see the test header.
+
+The contact stream is classified too (WO-052): `ContactStream`, a world
+singleton, is hashed record by record in its stored order, and each body's
+`CollisionEvents` counts into it. Contacts reach a component, so they are in
+the window.
 
 The lane is `determinism`, **non-gating on purpose**: it reports divergences the
 engine currently has. It exits non-zero only on an *unexpected* one, so a red

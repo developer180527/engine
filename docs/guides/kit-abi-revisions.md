@@ -46,6 +46,35 @@ world.each([](flecs::entity e, const CollisionEvents& ce) {
 A query for bodies with the component no longer shrinks on quiet ticks, so a
 "bodies in contact" count must count non-empty lists instead.
 
+### Revision 2 (WO-052, 2026-12-01)
+
+| | revision 1 | revision 2 |
+|---|---|---|
+| what it holds | two `std::vector<flecs::entity_t>`: `entered`, `exited` | 24 plain bytes: `tick`, `first`, `entered`, `exited` (counts) |
+| where the other bodies are | in the lists | in the world's contact stream, records `first .. first + entered + exited` |
+| order | enters, then exits | the stream's: by step, then other, an end before a begin within a step |
+| what a record says | the other body | the other body, began or ended, and on a begin the point, the normal and the approach speed |
+
+The layout changed as well, so a kit built against revision 1 is refused by
+layout too.
+
+**What breaks.** Anything that iterates `ce.entered` or `ce.exited`: they are
+counts now. `hasEnter()` and `hasExit()` still mean what they did.
+
+**What to do.** Read the records. A kit on the C API (`include/eng/`) uses
+`engGetEntityContacts` or `engGetContacts` (`eng_physics.h`) from a
+FIXED_UPDATE system, which sees each step's records once, one step late:
+
+```c
+const EngContact* r; uint32_t n;
+if (engGetEntityContacts(world, self, &r, &n) == ENG_OK)
+    for (uint32_t i = 0; i < n; ++i)
+        if (r[i].kind == ENG_CONTACT_BEGAN) playImpactSound(self, r[i].point, r[i].speed);
+```
+
+The records are valid until the next physics step: copy what you keep. The
+other body may have been destroyed since; check before using it.
+
 ## Bumping a revision (engine developers)
 
 1. Change the component, and raise its `kAbiRevision` by one.

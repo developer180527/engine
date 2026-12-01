@@ -32,6 +32,8 @@ int eng_header_check_anchor(void) {
         + sizeof(EngLight)
         + sizeof(EngMeshRenderer)
         + sizeof(EngRigidBody)
+        + sizeof(EngCollisionEvents)
+        + sizeof(EngContact)
         + sizeof(EngProviderChoice)
         + sizeof(EngEngineDesc)
         + sizeof(EngStepInfo)

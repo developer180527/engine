@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -229,7 +230,10 @@ public:
     // Jolt reports them from its workers, under one mutex (WO-049: persisting
     // contacts take no lock; settled scenes measured 0 samples waiting here).
     // Kept as handles, which survive a rebuild.
-    struct Pending { EnginePhysicsBodyId a, b; bool enter; };
+    // A begin carries where and how hard (WO-052); an end carries nothing.
+    struct Pending { EnginePhysicsBodyId a, b; bool enter; float point[3], normal[3], speed; };
+    static_assert(offsetof(Pending, speed) == offsetof(Pending, point) + 6 * sizeof(float),
+                  "the sort compares point, normal and speed as one run of bytes");
     std::mutex contactMutex;
     std::vector<Pending> pending;
     // Pairs in contact as reported, by handle (min, max). A rebuilt world
@@ -263,10 +267,24 @@ public:
                                               const JPH::CollideShapeResult&) override {
             return JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
         }
-        void OnContactAdded(const JPH::Body& b1, const JPH::Body& b2, const JPH::ContactManifold&,
+        void OnContactAdded(const JPH::Body& b1, const JPH::Body& b2, const JPH::ContactManifold& m,
                             JPH::ContactSettings&) override {
+            // Before the solver: the velocities are the ones they met with.
+            // The point is the middle of the manifold, between the surfaces;
+            // Jolt's normal already points from body 1 towards body 2.
+            Pending p{b1.GetUserData(), b2.GetUserData(), true, {}, {}, 0.0f};
+            JPH::Vec3 mid = JPH::Vec3::sZero();
+            const JPH::uint n = m.mRelativeContactPointsOn1.size();
+            for (JPH::uint i = 0; i < n; ++i)
+                mid += 0.5f * (m.mRelativeContactPointsOn1[i] + m.mRelativeContactPointsOn2[i]);
+            const JPH::RVec3 at = m.mBaseOffset + (n ? mid / (float)n : JPH::Vec3::sZero());
+            const JPH::Vec3 nrm = m.mWorldSpaceNormal.NormalizedOr(JPH::Vec3::sZero());
+            const float closing = (b1.GetPointVelocity(at) - b2.GetPointVelocity(at)).Dot(nrm);
+            p.point[0] = (float)at.GetX(); p.point[1] = (float)at.GetY(); p.point[2] = (float)at.GetZ();
+            p.normal[0] = nrm.GetX(); p.normal[1] = nrm.GetY(); p.normal[2] = nrm.GetZ();
+            p.speed = closing > 0.0f ? closing : 0.0f;
             std::lock_guard lock(owner->contactMutex);
-            owner->pending.push_back({b1.GetUserData(), b2.GetUserData(), true});
+            owner->pending.push_back(p);
         }
         void OnContactPersisted(const JPH::Body&, const JPH::Body&, const JPH::ContactManifold&,
                                 JPH::ContactSettings&) override {}
@@ -276,7 +294,7 @@ public:
             auto a = owner->byJoltId.find(pair.GetBody1ID()), b = owner->byJoltId.find(pair.GetBody2ID());
             if (a == owner->byJoltId.end() || b == owner->byJoltId.end()) return;
             std::lock_guard lock(owner->contactMutex);
-            owner->pending.push_back({a->second, b->second, false});
+            owner->pending.push_back({a->second, b->second, false, {}, {}, 0.0f});
         }
     } listener;
 
@@ -471,16 +489,24 @@ public:
             if (xlo != ylo) return xlo < ylo;
             if (xhi != yhi) return xhi < yhi;
             if (x.enter != y.enter) return x.enter < y.enter;
-            return x.a < y.a;
+            if (x.a != y.a) return x.a < y.a;
+            // One pair can begin once per sub-shape pair, from different
+            // workers: the payload decides, so the order is never the race's.
+            return std::memcmp(x.point, y.point, sizeof x.point + sizeof x.normal + sizeof x.speed) < 0;
         });
         std::set<std::pair<EnginePhysicsBodyId, EnginePhysicsBodyId>> readded;
-        auto emit = [&](EnginePhysicsBodyId a, EnginePhysicsBodyId b, bool began) {
+        auto emit = [&](EnginePhysicsBodyId a, EnginePhysicsBodyId b, bool began, const Pending* from = nullptr) {
             auto ia = bodies.find(a), ib = bodies.find(b);
             if (ia == bodies.end() || ib == bodies.end()) return;
             EnginePhysicsContact c{};
             c.userA = ia->second.userId;
             c.userB = ib->second.userId;
             c.began = began ? 1u : 0u;
+            if (began && from) {
+                std::memcpy(c.point, from->point, sizeof c.point);
+                std::memcpy(c.normal, from->normal, sizeof c.normal);
+                c.speed = from->speed;
+            }
             contactsOut.push_back(c);
         };
         for (const Pending& p : local) {
@@ -493,7 +519,7 @@ public:
             } else {
                 touching.erase(key);
             }
-            emit(p.a, p.b, p.enter);
+            emit(p.a, p.b, p.enter, &p);
         }
         if (suppressReadds && stepsSinceRebuild > 0) {
             for (const auto& key : touchingAtRebuild) {
@@ -705,10 +731,12 @@ uint32_t readBodies(void* p, uint32_t flags, EnginePhysicsBodyState* out, uint32
 
 uint32_t readContacts(void* p, EnginePhysicsContact* out, uint32_t max, uint32_t stride) {
     JoltWorld* w = W(p);
-    if (!w || !out || stride < sizeof(EnginePhysicsContact)) return 0;
+    if (!w || !out || stride < ENGINE_PHYSICS_CONTACT_SIZE_V1) return 0;
+    // A reader of the first, shorter row gets that much of each (WO-052).
+    const size_t bytes = std::min<size_t>(stride, sizeof(EnginePhysicsContact));
     uint32_t n = 0;
     while (w->contactsRead < w->contactsOut.size() && n < max)
-        *rowAt<EnginePhysicsContact>(out, n++, stride) = w->contactsOut[w->contactsRead++];
+        std::memcpy(rowAt<EnginePhysicsContact>(out, n++, stride), &w->contactsOut[w->contactsRead++], bytes);
     if (n < max) { w->contactsOut.clear(); w->contactsRead = 0; }
     return n;
 }

@@ -6,7 +6,7 @@
 #include "runtime/scripting/script_host.h"
 #include "runtime/scripting/lua_bindings.h"
 #include "components/script_component.h"
-#include "components/collision_events.h"
+#include "components/contact_stream.h"
 #include "core/memory/mem.h"
 #include <lua.hpp>
 #include <filesystem>
@@ -138,22 +138,23 @@ public:
         gw.defer_end();
     }
 
-    // Post-physics: deliver this frame's contacts to scripts as
-    // onCollisionEnter(other) / onCollisionExit(other). Physics::onPostPhysics
-    // (registered first) populated CollisionEvents just before this runs.
+    // Post-physics: deliver this step's contacts to scripts as
+    // onCollisionEnter(other) / onCollisionExit(other), in the contact
+    // stream's order (WO-052): by entity, then step, ends before begins.
+    // Physics::onPostPhysics (registered first) wrote the stream just before
+    // this runs. No query: a quiet step is an empty stream, and costs nothing.
     void onPostPhysics(flecs::world& gw) override {
         if (!m_L || m_instances.empty()) return;
+        const ContactStream* stream = gw.try_get<ContactStream>();
+        if (!stream || stream->records.empty()) return;
         gw.defer_begin();   // handlers may spawn/destroy
-        gw.query_builder<const CollisionEvents>().build()
-            .each([&](flecs::entity e, const CollisionEvents& ce) {
-                // A body keeps the component between contacts (WO-048), so most
-                // are empty on most ticks: skip them before the instance lookup.
-                if (ce.entered.empty() && ce.exited.empty()) return;
-                Instance* inst = findInstance(e.id());
-                if (!inst || inst->errored) return;
-                for (auto other : ce.entered) dispatchEntity(*inst, "onCollisionEnter", other);
-                for (auto other : ce.exited)  dispatchEntity(*inst, "onCollisionExit",  other);
-            });
+        for (const EngContact& r : stream->records) {
+            // Looked up per record: a handler that spawns a scripted entity
+            // may grow m_instances, so no pointer is held across a dispatch.
+            Instance* inst = findInstance(r.self);
+            if (!inst || inst->errored) continue;
+            dispatchEntity(*inst, r.kind == ENG_CONTACT_BEGAN ? "onCollisionEnter" : "onCollisionExit", r.other);
+        }
         gw.defer_end();
     }
 

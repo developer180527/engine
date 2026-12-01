@@ -16,7 +16,7 @@ covers:
   - include/engine/engine_api.h
   - include/engine/engine_api_table.h
   - include/engine/contract.h
-verified: 2026-10-06
+verified: 2026-12-01
 ---
 
 # kit-abi — the frozen C ABI kits and games are built against
@@ -62,3 +62,12 @@ moment" — never discovered at runtime. A kit built against an older MEANING of
 shared component (its `kAbiRevision`, WO-051) is refused the same way, by name:
 the message names the component, both revisions and
 `docs/guides/kit-abi-revisions.md`.
+
+## Shared components are plain data
+No shared component carries a container across the boundary. The last one
+that did, `CollisionEvents` (two `std::vector`s, which a kit built against
+another standard library read wrong and, on Windows, freed from the wrong
+heap), is 24 plain bytes since revision 2 (WO-052): counts into the world's
+contact stream. The records it counts are the engine's, valid until the next
+physics step; a kit reads them through `engGetEntityContacts`
+(`include/eng/eng_physics.h`) and copies what it keeps.

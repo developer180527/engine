@@ -2,11 +2,13 @@
  *
  * eng_physics.h: asking the simulation, and steering characters.
  *
- * What a kit needs beyond the world's components: a ray's first hit, and a
- * character's walk and jump. A character's capsule is core.CharacterController
- * (its `grounded` is written each step); a body's pose is core.Transform.
+ * What a kit needs beyond the world's components: a ray's first hit, the
+ * contacts that began and ended, and a character's walk and jump. A
+ * character's capsule is core.CharacterController (its `grounded` is written
+ * each step); a body's pose is core.Transform.
  * The physics provider behind them is the project's (DR-0038); with
- * "physics": "none", every ray misses and a character does not move. */
+ * "physics": "none", every ray misses, nothing touches and a character does
+ * not move. */
 #ifndef ENG_PHYSICS_H
 #define ENG_PHYSICS_H
 #include "eng_base.h"
@@ -30,6 +32,39 @@ typedef struct EngRayHit {
 /* count rays, count hits: hits[i] answers rays[i]. A ray of zero length or
  * direction misses. */
 ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits);
+
+/* ── Contacts ──
+ * Each physics step the engine records the contacts that began and the ones
+ * that ended (one that persists is not reported). Each is recorded twice,
+ * once from each side, and the records are sorted by self: one entity's are
+ * contiguous, in step order, an end before a begin within a step. The same
+ * calls in the same order give the same records, in the same order.
+ *
+ * Read them in FIXED_UPDATE. It runs before each physics step, so it sees
+ * the previous step's records: every step's, exactly once, one step late
+ * (core.CollisionEvents.tick is that step's EngSystemContext.tick). UPDATE
+ * and LATE_UPDATE run once a frame and see only its last step's, so a frame
+ * that caught up several steps loses the others there.
+ * core.CollisionEvents (eng_components.h) is an entity's counts. */
+typedef uint32_t EngContactKind;
+enum { ENG_CONTACT_ENDED = 0, ENG_CONTACT_BEGAN = 1 };
+/* 48 bytes. */
+typedef struct EngContact {
+    EngEntity self;
+    EngEntity other;     /* may have been destroyed since: check before use */
+    /* On a begin; zero on an end. World space. */
+    EngVec3 point;       /* where they touch */
+    EngVec3 normal;      /* unit, pointing from self towards other */
+    float speed;         /* how fast they approached along normal; >= 0 */
+    EngContactKind kind;
+} EngContact;
+/* The last physics step's records, all of them. *out is valid until the next
+ * physics step, and NULL when *count is 0. */
+ENG_API EngResult engGetContacts(EngWorld* world, const EngContact** out, uint32_t* count);
+/* One entity's records from the last physics step: the slice of
+ * engGetContacts its core.CollisionEvents names. Zero records for an entity
+ * that touched nothing. Same lifetime. */
+ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count);
 
 /* A character's walk this step, in world units a second on the ground plane.
  * Contributions add up: two systems steering one character this step both
