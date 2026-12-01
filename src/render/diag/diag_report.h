@@ -72,8 +72,9 @@ inline void printSubmitStats(const rdiag::SubmitStats& s, const char* tag) {
         "      instanced    %u submit(s) covering %u item(s) -> %u submit(s) SAVED\n"
         "      material     %u bind(s) for %u draw(s)                     [R7]\n"
         "      bones        %u upload(s) for %u skinned item(s)           [R4]\n"
+        "                   %u matrices (%u KB)\n"
         "      shadow       %u draw(s) from %u item(s) (%u culled by the LIGHT frustum),\n"
-        "                   %u bone upload(s)\n"
+        "                   %u bone upload(s), %u matrices (%u KB)\n"
         "                   %u instanced submit(s) covering %u item(s)\n",
         tag, s.itemsConsidered, s.itemsCulled,
         s.draws, s.submeshDraws, s.skinnedDraws,
@@ -82,8 +83,9 @@ inline void printSubmitStats(const rdiag::SubmitStats& s, const char* tag) {
         s.instancedItems > s.instancedDraws ? s.instancedItems - s.instancedDraws : 0,
         s.materialBinds, s.draws,
         s.bonePaletteUploads, s.skinnedItems,
+        s.bonesUploaded, s.bonesUploaded * 64u / 1024u,
         s.shadowDraws, s.shadowItemsConsidered, s.shadowItemsCulled,
-        s.shadowBonePaletteUploads,
+        s.shadowBonePaletteUploads, s.shadowBonesUploaded, s.shadowBonesUploaded * 64u / 1024u,
         s.shadowInstancedDraws, s.shadowInstancedItems);
     if (s.drawsDropped)
         std::printf("      DROPPED      %u draw(s) refused — frame INCOMPLETE "

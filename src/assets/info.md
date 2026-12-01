@@ -70,7 +70,11 @@ skeleton and clips. It refuses an invalid scene, a `Wrong` loss, or a rig over
 `kMaxSkeletonBones` (1 024, `core/bone_limit.h`). A skinned cook gives each submesh a
 bone map (`cookers/mesh/bone_maps.cpp`, WO-053): the bones its vertices weight,
 its vertices' joints rewritten to index it, and a vertex two submeshes share
-copied when their maps differ. A submesh weighting more than 128 bones
+copied when their maps differ. On a skeleton of at most 128 bones it writes
+maps only when they upload fewer matrices than the whole palette (the sections'
+maps summed, a repeat of the one before free); otherwise the joints index the
+skeleton, as before maps. Always-maps sent a 65-bone humanoid in four
+overlapping sections 63% more bone bytes (BUG-0095, `tests/skinned_bench.cpp`). A submesh weighting more than 128 bones
 (`kMaxDrawBones`) is split first, its triangles grouped greedily in index
 order, each group a submesh of the same material. It is additive: `MeshCooker::cook` still dispatches to the
 per-parser paths until WO-012/013 switch each format. Where the old paths

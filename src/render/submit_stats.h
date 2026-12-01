@@ -77,6 +77,7 @@ struct SubmitStats {
     uint32_t shadowItemsCulled      = 0;
     uint32_t shadowDraws            = 0;
     uint32_t shadowBonePaletteUploads = 0;   // whole palettes and gathers alike
+    uint32_t shadowBonesUploaded      = 0;   // their matrices: x 64 B is the bytes (WO-053)
     uint32_t shadowInstancedDraws   = 0;
     uint32_t shadowInstancedItems   = 0;
 

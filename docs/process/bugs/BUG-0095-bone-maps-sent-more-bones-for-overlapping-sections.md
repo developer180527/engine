@@ -1,0 +1,11 @@
+## BUG-0095 — Bone maps sent more bones than the palette for overlapping sections
+- found:     2026-12-01
+- status:    fixed
+- class:     perf
+- where:     src/assets/cookers/mesh/bone_maps.cpp
+- symptom:   a skinned mesh of at most 128 bones with several sections that share bones uploaded more bone data per frame than before WO-053. `skinned_bench`, 100 characters with a shadow-casting sun, Release: a 65-bone humanoid in four overlapping sections sent 1 325 KB of bone matrices a frame against 812.5 KB without maps (63% more), in 800 uploads against 200, and recorded in 0.088 ms against 0.061 ms. Even a mesh whose one map is its whole palette recorded slower (128 bones: 0.078 against 0.054 ms), the gather's copy. Found measuring WO-053 part 3; parts 1 and 2 shipped it, no game reported it.
+- cause:     part 1 wrote a bone map on every submesh of every skinned mesh. A mapped draw uploads its own map's bones per range, where a map-less mesh uploads its whole palette once per item (R4). When a skeleton fits one draw, maps only pay when the sections' maps together are smaller than the palette; overlapping sections make them larger.
+- fix:       on a skeleton of at most 128 bones the cook writes maps only when the sections' maps (a section repeating the map before it costing nothing, as the passes skip it) total strictly fewer matrices than the skeleton; otherwise every `boneMapCount` is 0 and the joints index the skeleton, the form v7 already allows and the renderer already draws. Over 128 bones maps stay, split where needed. The cook notes the choice.
+- pinned-by: tests/mesh_backend_test.cpp
+- lane:      unit
+- proof:     `mesh_backend_test` 6d: three overlapping sections of a 65-bone strip cook with no maps, joints equal to the source's skeleton bones and no vertex copied; one section weighting 2 of 65 bones gets its map of 2. The column (one section, both of its 2 bones) is the tie and gets no map. Maps-always fails 4 checks, no-maps-always fails 5, a tie going to maps fails 2. `skinned_bench` after the fix: the humanoid is back to 812.5 KB and 0.060 ms, the 12-bone sword keeps its 150 KB.

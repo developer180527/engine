@@ -127,6 +127,41 @@ inline ImportedScene rig(int bones) {
     s.skeleton = sk;
     return s;
 }
+// A skinned strip on a rig of `bones` bones that WEIGHTS EVERY ONE (WO-053):
+// vertex i is weighted 0.75 to bone i and 0.25 to bone (i + 1) % bones, and
+// triangle t is (t, t+1, t+2), so its one submesh weights them all and a cook
+// must split it into draws of at most 128. "Hips" is the root; every other
+// bone is its child, 1 cm further along +X at rest, and every inverse bind
+// is the identity, so each bone's skin matrix at rest is a DIFFERENT
+// translation: a joint that lands on the wrong bone moves its vertex by at
+// least a centimetre, which a rest-pose comparison sees. (rig() binds at rest,
+// where every skin matrix is the identity and a wrong bone is invisible.)
+// Not a contract case: for the bone-limit tests.
+inline ImportedScene wideRig(int bones) {
+    ImportedScene s;
+    Mesh m; m.name = "Strip";
+    for (int i = 0; i < bones; ++i) {
+        m.positions.push_back({0.005f * (float)i, 0.01f * (float)(i % 2), 0});
+        m.normals.push_back({0, 0, 1});
+        m.uv0.push_back({(float)i / (float)bones, (float)(i % 2)});
+        m.joints.push_back({(uint16_t)i, (uint16_t)((i + 1) % bones), 0, 0});
+        m.weights.push_back({0.75f, 0.25f, 0, 0});
+    }
+    for (int t = 0; t + 2 < bones; ++t) {   // counter-clockwise seen from +Z
+        if (t % 2 == 0) m.indices.insert(m.indices.end(), {(uint32_t)t + 1, (uint32_t)t, (uint32_t)t + 2});
+        else            m.indices.insert(m.indices.end(), {(uint32_t)t, (uint32_t)t + 1, (uint32_t)t + 2});
+    }
+    m.submeshes = {{0, (uint32_t)m.indices.size(), 0}};
+    s.meshes    = {m};
+    s.materials = {material("Skin", {1, 1, 1, 1})};
+    s.nodes     = {node("root", -1, {}, {0})};
+    Skeleton sk;
+    sk.bones.push_back({"Hips", -1, {}, {}});
+    for (int b = 1; b < bones; ++b)
+        sk.bones.push_back({"Bone" + std::to_string(b), 0, translation(0.01f * (float)b, 0, 0), {}});
+    s.skeleton = sk;
+    return s;
+}
 }  // namespace build
 
 // What importing each case must produce, in engine conventions.

@@ -669,6 +669,10 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # shipped build (no registry, no source reader) through its packaged name.
     engine_test(clip_cook_test LIB engine_runtime engine_cooking)
     target_compile_definitions(real_gltf_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    # WO-053: a generated 300-bone rig from a .gltf file through the cgltf front
+    # end, the contract suite's comparison, the real cooker (split into draws of
+    # 128) and the renderer's gather, checked against the glTF spec's skinning.
+    engine_test(skinned_rig_test LIB engine_runtime engine_cooking)
     # Cook infrastructure (scheduler / DDC / manifest / scanner) — needs only
     # the GPU-free core, no game assets.
     engine_test(cook_infra_test LIB engine_core)
@@ -1442,6 +1446,11 @@ endif()
 add_executable(render_submit_bench render_submit_bench.cpp)
 target_link_libraries(render_submit_bench PRIVATE engine_runtime)
 set_target_properties(render_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+# 100 animated characters, colour + shadow (WO-053): frame time and bone bytes
+# uploaded, before and after bone maps. Not a test: numbers.
+add_executable(skinned_bench skinned_bench.cpp)
+target_link_libraries(skinned_bench PRIVATE engine_runtime)
+set_target_properties(skinned_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 # What loading a cooked scene costs (WO-091): 50 000 entities through the real
 # cooker and SceneService, Noop backend. Not a test: before/after numbers.
 if(TARGET engine_cooking)

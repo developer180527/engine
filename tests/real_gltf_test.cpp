@@ -222,9 +222,10 @@ int main() {
               std::fabs(bx[0] - hi.x) < 1e-3f && std::fabs(bx[1] - hi.y) < 1e-3f && std::fabs(bx[2] - hi.z) < 1e-3f,
               "the cooked bounds are his skinned-at-rest box, feet at y = %.3f", bn[1]);
         // The cooked BYTES, skinned at rest the way the renderer does it: each
-        // corner's joints through its submesh's bone map to the cooked bones
-        // (WO-053). Every corner lands on a file vertex, and every file vertex
-        // is reached.
+        // corner's joints through its submesh's bone map to the cooked bones,
+        // or straight to the bones when the cook wrote no map (a skeleton of
+        // at most 128 whose maps would send more, WO-053). Every corner lands
+        // on a file vertex, and every file vertex is reached.
         {
             std::vector<Float4x4> world(a.bones.size()), restM(a.bones.size());
             for (size_t b = 0; b < a.bones.size(); ++b) {
@@ -248,8 +249,10 @@ int main() {
                     Float3 r{0, 0, 0};
                     for (int k = 0; k < 4; ++k) {
                         if (w[k] <= 0) continue;
-                        if (j[k] >= sm.boneMapCount) { ++badMap; continue; }
-                        const Float3 q = transformPoint(restM[a.boneMap[sm.boneMapOffset + j[k]]], {p[0], p[1], p[2]});
+                        const bool mapped = sm.boneMapCount > 0;
+                        if (mapped ? j[k] >= sm.boneMapCount : j[k] >= a.bones.size()) { ++badMap; continue; }
+                        const uint32_t bone = mapped ? a.boneMap[sm.boneMapOffset + j[k]] : j[k];
+                        const Float3 q = transformPoint(restM[bone], {p[0], p[1], p[2]});
                         r = {r.x + w[k] * q.x, r.y + w[k] * q.y, r.z + w[k] * q.z};
                     }
                     ++cookedCorners; cookedRest.add(r); cookedStrays += !fileRest.near(r);

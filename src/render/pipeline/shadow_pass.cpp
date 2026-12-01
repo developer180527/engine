@@ -184,6 +184,7 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
                     useMap ? sm->boneMapCount : 0, m_boneScratch);
                 bgfx::setUniform(m_uBoneMatrices, up.matrices, (uint16_t)(up.count * 4));
                 ++m_submitStats.shadowBonePaletteUploads;
+                m_submitStats.shadowBonesUploaded += up.count;
             };
             if (skinned && (!mapped || oneDraw))
                 uploadRange(mapped ? &it.mesh->submeshes.front() : nullptr);

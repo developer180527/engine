@@ -1,7 +1,10 @@
 //! The bone maps of a cooked skinned mesh, read from outside C++ (WO-053).
 //!
-//! A two-bone glTF whose two primitives are each weighted wholly to a
-//! different bone is cooked with `engine_cook_worker`, and the cooked file is
+//! A three-bone glTF whose two primitives are each weighted wholly to a
+//! different bone (the third, "Head", weights nothing) is cooked with
+//! `engine_cook_worker`. Two maps of one bone send 2 matrices against the
+//! whole 3-bone palette's 3, so the cook writes maps (on a skeleton of at most
+//! 128 it writes them only when they send less, WO-053). The cooked file is
 //! walked to its last byte by `read_mesh`. Then, from the bytes alone:
 //!   - it is v7, with one map per submesh, and the two maps differ;
 //!   - every map entry is a bone of the skeleton, every map at most 128;
@@ -26,10 +29,11 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-/// Two bones, "Hips" at the origin and "Spine" 1 m above it, and one mesh of
-/// two primitives: a triangle at the bottom weighted wholly to Hips, one at
-/// the top weighted wholly to Spine. Returns the glTF text.
-fn two_bone_gltf() -> String {
+/// Three bones, "Hips" at the origin, "Spine" 1 m above it and "Head" 1 m
+/// above that, and one mesh of two primitives: a triangle at the bottom
+/// weighted wholly to Hips, one at the top weighted wholly to Spine; nothing
+/// weights Head. Returns the glTF text.
+fn three_bone_gltf() -> String {
     let mut buf: Vec<u8> = Vec::new();
     let f32s = |buf: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|x| buf.extend_from_slice(&x.to_le_bytes()));
     f32s(&mut buf, &[0.0, 0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.2, 0.0]); //   0: positions, bottom
@@ -44,7 +48,10 @@ fn two_bone_gltf() -> String {
     let mut spine = ident;
     spine[13] = -1.0;
     f32s(&mut buf, &spine); //                                          272: Spine's: T(0, -1, 0)
-    assert_eq!(buf.len(), 336);
+    let mut head = ident;
+    head[13] = -2.0;
+    f32s(&mut buf, &head); //                                           336: Head's: T(0, -2, 0)
+    assert_eq!(buf.len(), 400);
     format!(
         r#"{{
   "asset": {{ "version": "2.0" }},
@@ -52,10 +59,11 @@ fn two_bone_gltf() -> String {
   "scenes": [ {{ "nodes": [0, 2] }} ],
   "nodes": [
     {{ "name": "Hips", "children": [1] }},
-    {{ "name": "Spine", "translation": [0, 1, 0] }},
-    {{ "name": "Body", "mesh": 0, "skin": 0 }}
+    {{ "name": "Spine", "translation": [0, 1, 0], "children": [3] }},
+    {{ "name": "Body", "mesh": 0, "skin": 0 }},
+    {{ "name": "Head", "translation": [0, 1, 0] }}
   ],
-  "skins": [ {{ "joints": [0, 1], "inverseBindMatrices": 8 }} ],
+  "skins": [ {{ "joints": [0, 1, 3], "inverseBindMatrices": 8 }} ],
   "materials": [ {{ "name": "Legs" }}, {{ "name": "Chest" }} ],
   "meshes": [ {{ "primitives": [
     {{ "attributes": {{ "POSITION": 0, "JOINTS_0": 2, "WEIGHTS_0": 4 }}, "indices": 6, "material": 0 }},
@@ -70,7 +78,7 @@ fn two_bone_gltf() -> String {
     {{ "bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC4" }},
     {{ "bufferView": 6, "componentType": 5123, "count": 3, "type": "SCALAR" }},
     {{ "bufferView": 7, "componentType": 5123, "count": 3, "type": "SCALAR" }},
-    {{ "bufferView": 8, "componentType": 5126, "count": 2, "type": "MAT4" }}
+    {{ "bufferView": 8, "componentType": 5126, "count": 3, "type": "MAT4" }}
   ],
   "bufferViews": [
     {{ "buffer": 0, "byteOffset": 0,   "byteLength": 36 }},
@@ -81,9 +89,9 @@ fn two_bone_gltf() -> String {
     {{ "buffer": 0, "byteOffset": 144, "byteLength": 48 }},
     {{ "buffer": 0, "byteOffset": 192, "byteLength": 6 }},
     {{ "buffer": 0, "byteOffset": 200, "byteLength": 6 }},
-    {{ "buffer": 0, "byteOffset": 208, "byteLength": 128 }}
+    {{ "buffer": 0, "byteOffset": 208, "byteLength": 192 }}
   ],
-  "buffers": [ {{ "byteLength": 336, "uri": "data:application/octet-stream;base64,{}" }} ]
+  "buffers": [ {{ "byteLength": 400, "uri": "data:application/octet-stream;base64,{}" }} ]
 }}"#,
         base64(&buf)
     )
@@ -101,7 +109,7 @@ fn a_cooked_skinned_mesh_has_a_bone_map_per_submesh() {
     let src = dir.join("two_bones.gltf");
     let out = dir.join("two_bones.cooked");
     let res = dir.join("result.json");
-    std::fs::write(&src, two_bone_gltf()).expect("write fixture");
+    std::fs::write(&src, three_bone_gltf()).expect("write fixture");
     let status = Command::new(&worker).arg(&src).arg(&out).arg(&res).arg("512").status().expect("run engine_cook_worker");
     assert!(status.success() && out.exists(), "cook failed: {status}");
 
@@ -111,7 +119,7 @@ fn a_cooked_skinned_mesh_has_a_bone_map_per_submesh() {
     assert_eq!(m.header.vertex_stride, 68, "68-byte skinned vertices");
     assert_eq!(m.submeshes.len(), 2, "one submesh per primitive");
     let bones = m.header.bone_count as usize;
-    assert!(bones >= 2, "the skeleton has Hips and Spine ({bones} bones)");
+    assert!(bones >= 3, "the skeleton has Hips, Spine and Head ({bones} bones)");
     for &b in &m.bone_map {
         assert!((b as usize) < bones, "map entry {b} is past the {bones}-bone skeleton");
     }

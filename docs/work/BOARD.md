@@ -12,9 +12,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-053](WO-053-bone-maps-per-section.md) **Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128** — 6/8 done. Still open:
-  - tests: a generated 300-bone rig skinned at rest matches the glTF spec through the contract suite; splitting changes no triangle's skinning; a section touching 129 bones splits into exactly two; the bone map is fuzzed; the palette gather is pinned. Each red with its fix removed
-  - measured: frame time and bytes uploaded per frame for 100 animated characters, before and after
 - [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 7/9 done. Still open:
   - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
   - the bridge rejected below stays rejected, or this order records why it was needed
@@ -29,7 +26,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | Asset import & cooking | L | **active** 6/8 | cooker, kit-abi |
 | [WO-057](WO-057-rhi-module-home.md) | The RHI's home — a module that builds, tests and ships without the engine | Renderer & RHI | S | **ready** | — |
 | [WO-058](WO-058-vulkan-validation-ci-lane.md) | A Vulkan CI lane — software driver plus validation layers, before the first backend commit | Renderer & RHI | S | **ready** | — |
 | [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **ready** | — |
@@ -90,6 +86,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-053](WO-053-bone-maps-per-section.md) | Skeletons up to 1 024 bones — a bone map per mesh section, splitting what touches more than 128 | 2026-12-01 | skinned_rig_test (a 300-bone glTF through the cgltf front end, the contract comparison, the cooker and the gather, against the spec), mesh_backend_test 6b-6d, skin_palette_test, animator_system_test, skinned_bench (100 characters, before and after); every check red with its fix removed |
 | [WO-052](WO-052-collision-events-v2.md) | CollisionEvents v2 — a plain-data view into an engine-owned contact stream | 2026-12-01 | collision_events_test (Jolt and Lua; a scripted provider at two substeps), eng_play_test contacts (20 000 scribbled views), physics_conformance_test payload and stride 24; every check red with its fix removed |
 | [WO-097](WO-097-two-entities-sharing-a-stable-id.md) | Two entities sharing a stable id — found, refused or renumbered, never resolved to one of them in silence | 2026-11-30 | stable_id_test (both breaks caught); fps_shooter headless with --fixed-step, 3 600 steps, zombies hunt with ids from the session sequence and no duplicate warning; unit 150, fuzz-regress 11 |
 | [WO-075](WO-075-renderer-contract-headers.md) | The renderer contract as headers, with a conformance suite the null renderer passes first | 2026-11-30 | DR-0039; renderer_conformance_test, the null renderer passing, three breaks caught; eng_header_check strict C99 and -Wpadded; docs/plans/editor-viewport-study.md settles the editor's viewports (WO-100) |

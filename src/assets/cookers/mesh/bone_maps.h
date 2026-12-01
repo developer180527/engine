@@ -15,6 +15,17 @@
 // A joint whose weight is exactly 0 is not "used": it is rewritten to 0 and
 // never enters a map.
 //
+// MAPS ARE WRITTEN ONLY WHERE THEY ARE CHEAPER. A draw uploads its map's
+// bones, so a mesh's sections cost the sum of their maps per item per pass
+// (a section with the same map as the one before it costs nothing), where a
+// mesh without maps uploads its whole palette once. On a skeleton of at most
+// 128 bones the whole palette always fits one draw, so maps are written only
+// when they send fewer matrices; otherwise the joints index the skeleton
+// directly and every boneMapCount is 0, as before maps existed. A 65-bone
+// humanoid with four overlapping sections sent 63% more bone bytes with maps
+// than without (skinned_bench); a sword using 12 of the same 65 sends 82%
+// fewer. Over 128 bones there is no choice: maps, split where needed.
+//
 // A submesh that weights more than 128 bones is SPLIT first: its triangles,
 // in index order, are grouped greedily so each group needs at most 128, and
 // each group becomes a submesh of the same material (the vertices on a group
@@ -51,13 +62,20 @@ struct SkinStream {
     std::vector<assetlib::MeshSubmesh>&       submeshes;
 };
 
-// Splits the submeshes that need it, fills every submesh's boneMapOffset/
-// boneMapCount, appends the maps to `table`, rewrites each vertex's joint
-// bytes into its submesh's map and duplicates the vertices that need it
-// (vertexBytes, joints, indices and submeshes grow). `sectionsAdded`, when
-// given, receives how many submeshes the splits added. Returns "" or why the
-// mesh cannot be cooked, by name.
+// What assignBoneMaps did, for the cook's notes.
+struct BoneMapReport {
+    bool     mapped        = false;   // false: joints index the skeleton, no maps
+    uint32_t sectionsAdded = 0;       // submeshes the splits added
+    uint32_t mappedBones   = 0;       // matrices per item per pass with maps
+};
+
+// Chooses maps or none (above), and with maps: splits the submeshes that need
+// it, fills every submesh's boneMapOffset/boneMapCount, appends the maps to
+// `table`, rewrites each vertex's joint bytes into its submesh's map and
+// duplicates the vertices that need it (vertexBytes, joints, indices and
+// submeshes grow). Without: writes each vertex's joint bytes as its skeleton
+// bones. Returns "" or why the mesh cannot be cooked, by name.
 std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table,
-                           uint32_t* sectionsAdded = nullptr);
+                           BoneMapReport* report = nullptr);
 
 }  // namespace meshcook

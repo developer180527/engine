@@ -406,13 +406,16 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
             e.bound(r);
         }
         // Each submesh's bones, and its vertices' joints into them (WO-053).
-        uint32_t added = 0;
+        BoneMapReport maps;
         const std::string why = assignBoneMaps({e.vertexBytes, e.joints, e.indices, e.submeshes},
-                                               (uint32_t)s.skeleton->bones.size(), boneMap, &added);
+                                               (uint32_t)s.skeleton->bones.size(), boneMap, &maps);
         if (!why.empty()) return refuse(why);
-        if (added)
-            notes.push_back(std::to_string(added) + " submesh(es) added: a section weighting more than " +
+        if (maps.sectionsAdded)
+            notes.push_back(std::to_string(maps.sectionsAdded) + " submesh(es) added: a section weighting more than " +
                             std::to_string(kMaxDrawBones) + " bones is split so each draw holds its bones");
+        if (!maps.mapped)
+            notes.push_back("no bone maps: the whole " + std::to_string(s.skeleton->bones.size()) +
+                            "-bone palette in one upload is no more than the sections' maps would send");
         e.vertexCount = (uint32_t)(e.vertexBytes.size() / sizeof(SkinnedVertex));
     } else {
         for (size_t ni = 0; ni < s.nodes.size(); ++ni)

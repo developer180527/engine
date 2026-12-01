@@ -253,8 +253,11 @@ int main() {
         const auto& a = c.asset;
         CHECK(c.loaded && a.header.version == 7 && a.header.vertexStride == 68 && a.header.boneCount == 2,
               "skinned layout: v7, 68-byte vertices, 2 bones (%s)", c.result.error.c_str());
-        CHECK(c.loaded && a.submeshes.size() == 1 && a.submeshes[0].boneMapCount == 2 && a.boneMap.size() == 2 &&
-              a.boneMap[0] == 0 && a.boneMap[1] == 1, "its one submesh's bone map: both bones, in skeleton order");
+        // Its one submesh weights both bones, so a map would send as much as the
+        // whole palette: no map, the joints index the skeleton (a tie goes to
+        // no map; WO-053).
+        CHECK(c.loaded && a.submeshes.size() == 1 && a.submeshes[0].boneMapCount == 0 && a.boneMap.empty() &&
+              hasNote(c, "no bone maps"), "no bone map: one section weighting the whole 2-bone palette");
         const V68 mid = skv(a, 2);
         CHECK(near3(mid.px, mid.py, mid.pz, -0.1f, 0.5f, 0) && mid.j[0] == 0 && mid.j[1] == 1 &&
               near(mid.w[0], 0.5f) && near(mid.w[1], 0.5f), "mesh-space position and blended weights");
@@ -445,11 +448,51 @@ int main() {
               "(%zu submeshes, %d over, %d wrong; %s)", c.loaded ? c.asset.submeshes.size() : (size_t)0, overfull, wrong,
               c.result.error.c_str());
 
-        // 128 is not split: the limit is "more than 128".
+        // 128 is not split: the limit is "more than 128". And one section
+        // weighting the whole palette gets no map: the palette is one upload.
         ImportedScene s128 = strip(128);
         c = cook(s128, "split_128");
-        CHECK(c.loaded && c.asset.submeshes.size() == 1 && c.asset.submeshes[0].boneMapCount == 128 && !hasNote(c, "split"),
-              "a submesh weighting exactly 128 bones stays whole (%zu)", c.loaded ? c.asset.submeshes.size() : (size_t)0);
+        CHECK(c.loaded && c.asset.submeshes.size() == 1 && c.asset.submeshes[0].boneMapCount == 0 && !hasNote(c, "split"),
+              "a submesh weighting exactly 128 bones stays whole, with no map (%zu)",
+              c.loaded ? c.asset.submeshes.size() : (size_t)0);
+
+    // ── 6d. Maps only where they send less (WO-053 part 3) ──────────────────
+    // A draw uploads its map; a mesh without maps uploads its whole palette
+    // once. On a skeleton that fits one draw, maps are written only when the
+    // sections' maps (a repeat of the one before costs nothing) total fewer
+    // matrices than the skeleton. skinned_bench measured why: a 65-bone
+    // humanoid in four overlapping sections sent 63% more bone bytes with maps.
+    std::printf("6d. maps only where they send less\n");
+    {   // (inside 6c's block, for its strip())
+        // Three sections of a 65-bone strip, overlapping by their seams:
+        // about 75 matrices with maps against 65 without. No maps, and every
+        // corner's joints are its source vertex's skeleton bones.
+        ImportedScene s = strip(65);
+        Mesh& m = s.meshes[0];
+        m.submeshes = {{0, 60, 0}, {60, 60, 0}, {120, (uint32_t)m.indices.size() - 120, 0}};
+        Cooked c = cook(s, "maps_cost_more");
+        int wrong = 0;
+        bool noMaps = c.loaded && c.asset.submeshes.size() == 3 && c.asset.boneMap.empty();
+        for (size_t si = 0; noMaps && si < 3; ++si) {
+            const auto& sm = c.asset.submeshes[si];
+            noMaps &= sm.boneMapCount == 0;
+            for (uint32_t i = sm.indexOffset; i < sm.indexOffset + sm.indexCount; ++i) {
+                const V68 v = skv(c.asset, idx(c.asset, i));
+                const uint32_t src = m.indices[i];
+                wrong += v.j[0] != m.joints[src][0] || v.j[1] != m.joints[src][1] || !near(v.w[0], 0.75f);
+            }
+        }
+        CHECK(noMaps && wrong == 0 && c.asset.header.vertexCount == 65 && hasNote(c, "no bone maps"),
+              "overlapping sections whose maps would send more get none: joints index the skeleton, no vertex "
+              "copied, and the cook says so (%d wrong, %u vertices)", wrong, c.loaded ? c.asset.header.vertexCount : 0u);
+
+        // One section weighting 2 of 65 bones: a map of 2 beats the palette.
+        c = cook(impcontract::build::rig(65), "maps_cost_less");
+        CHECK(c.loaded && c.asset.submeshes.size() == 1 && c.asset.submeshes[0].boneMapCount == 2 &&
+              c.asset.boneMap == std::vector<uint16_t>({0, 64}) && !hasNote(c, "no bone maps"),
+              "a section weighting 2 of 65 bones gets its map of 2 (%u)",
+              c.loaded && !c.asset.submeshes.empty() ? c.asset.submeshes[0].boneMapCount : 0u);
+    }
     }
 
     // ── 7. A mesh with no weights in a skinned scene: bound, not dropped ────
@@ -464,10 +507,12 @@ int main() {
         const auto& a = c.asset;
         CHECK(c.loaded && a.header.vertexCount == 9, "the rigid mesh is cooked, not dropped (%u vertices)", a.header.vertexCount);
         const V68 h = skv(a, 7);                          // the hat's (1,0,0), placed at y = 1
-        // Its joint indexes its own submesh's bone map (WO-053).
-        const bool mapped = c.loaded && a.submeshes.size() == 2 && h.j[0] < a.submeshes[1].boneMapCount;
-        CHECK(near3(h.px, h.py, h.pz, 1, 1, 0) && mapped && a.boneMap[a.submeshes[1].boneMapOffset + h.j[0]] == 1 &&
-              near(h.w[0], 1), "placed by its nodes and bound wholly to the nearest ancestor bone, 'Spine' (through its map)");
+        // Two bones and two sections (the column's two, the hat's one): maps
+        // would send 3 matrices to the palette's 2, so none, and its joint is
+        // the skeleton bone itself (WO-053).
+        const bool unmapped = c.loaded && a.submeshes.size() == 2 && a.submeshes[1].boneMapCount == 0;
+        CHECK(near3(h.px, h.py, h.pz, 1, 1, 0) && unmapped && h.j[0] == 1 && near(h.w[0], 1),
+              "placed by its nodes and bound wholly to the nearest ancestor bone, 'Spine'");
         CHECK(hasNote(c, "'Hat' has no weights: bound rigidly to bone 'Spine'"), "and it says so");
     }
 

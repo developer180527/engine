@@ -5,7 +5,9 @@ title: Skeletons up to 1 024 bones — a bone map per mesh section, splitting wh
 program: assets
 priority: P1
 size: L
-state: active
+state: done
+done: 2026-12-01
+evidence: skinned_rig_test (a 300-bone glTF through the cgltf front end, the contract comparison, the cooker and the gather, against the spec), mesh_backend_test 6b-6d, skin_palette_test, animator_system_test, skinned_bench (100 characters, before and after); every check red with its fix removed
 depends: [WO-051]
 contracts: [cooker, kit-abi]
 touches:
@@ -33,6 +35,10 @@ touches:
   - tests/animator_system_test.cpp
   - tests/skin_palette_test.cpp
   - tests/module_abi/tests/gate.rs
+  - tests/skinned_rig_test.cpp
+  - tests/skinned_bench.cpp
+  - tests/import_contract.h
+  - src/render/submit_stats.h
 source: review 2026-10-03 of WO-040 (784efd4)
 ---
 ## Why
@@ -47,8 +53,8 @@ WO-040 made 128 bones per skinned mesh a hard limit, and production rigs (facial
 - [x] palettes cover the whole skeleton, sized by joint count from size classes (32/64/128/256/512/1024), not a fixed 128
 - [x] each draw gathers its section's bones from the palette into the uniform, main and shadow passes alike; a small mesh uploads only what it uses
 - [x] the cook refuses above 1 024 (ozz's ceiling) by name, not at 128; `MeshCooker::kVersion` bumped; `SkinnedMesh::kMaxBones` changes for kits under WO-051's revision
-- [ ] tests: a generated 300-bone rig skinned at rest matches the glTF spec through the contract suite; splitting changes no triangle's skinning; a section touching 129 bones splits into exactly two; the bone map is fuzzed; the palette gather is pinned. Each red with its fix removed
-- [ ] measured: frame time and bytes uploaded per frame for 100 animated characters, before and after
+- [x] tests: a generated 300-bone rig skinned at rest matches the glTF spec through the contract suite; splitting changes no triangle's skinning; a section touching 129 bones splits into exactly two; the bone map is fuzzed; the palette gather is pinned. Each red with its fix removed
+- [x] measured: frame time and bytes uploaded per frame for 100 animated characters, before and after
 
 ## Contract
 Changes `cooker`'s output (MeshAsset v7) and `kit-abi` (`SkinnedMesh`'s bone constants).
@@ -168,3 +174,52 @@ Nothing: a mesh cooked before v7 is re-cooked (the version bump), as every forma
     seen.
   - **Left (part 3):** the generated 300-bone rig through the contract suite
     and the measurement (frame time and upload bytes, 100 characters).
+- 2026-12-01 — **Part 3 of 3: the 300-bone rig, the measurement, and what it found.**
+  - **The rig** (`impcontract::build::wideRig`). Every bone weighted (vertex i
+    to bones i and i+1), so its one submesh weights all 300 and must split;
+    every bone bound 1 cm from the last, so each bone's skin matrix at rest is
+    a different translation and a joint on the wrong bone moves its vertex.
+    (`rig()` binds at rest, where every skin matrix is the identity and a
+    wrong bone cannot be seen.)
+  - **`skinned_rig_test`** (new): the rig written as a .gltf, read by the cgltf
+    front end and passed by the contract suite's comparison; cooked by the
+    real `MeshCooker` (v7, 301 bones with the glTF root, split into 3 draws of
+    at most 128 covering every bone); every one of the 894 cooked corners
+    skinned at rest through its map, and again through `skin::gatherBones`
+    from a 301-bone palette, lands where the glTF spec skins its vertex. Red:
+    no seam copies (6 corners off by up to 1.25 m), a gather ignoring the map
+    (894 off), no split (the cook refuses).
+  - **Measured** (`tests/skinned_bench.cpp`, Release, 100 characters, a
+    shadow-casting sun, Noop backend so render is recording only; median of
+    41 frames; anim is `AnimatorSystem::tick` on 12 workers). "Before" is the
+    map-less path, which is byte for byte what the passes did before WO-053:
+
+    | character | path | anim ms | render ms | uploads | bone bytes / frame |
+    |---|---|---|---|---|---|
+    | prop, 20 bones, 1 section | before / after | 0.03 | 0.025 | 200 | 250 KB |
+    | humanoid, 65 bones, 1 section | before / after | 0.05 | 0.038 | 200 | 812 KB |
+    | humanoid, 65 bones, 4 overlapping sections | before | 0.05 | 0.061 | 200 | 812 KB |
+    | | maps (parts 1-2) | 0.05 | 0.088 | 800 | 1 325 KB |
+    | | after | 0.05 | 0.060 | 200 | 812 KB |
+    | sword, 65-bone skeleton, uses 12 | before | 0.04 | 0.037 | 200 | 812 KB |
+    | | after | 0.04 | 0.024 | 200 | 150 KB |
+    | rig, 128 bones, 1 section | before / after | 0.07 | 0.054 | 200 | 1 600 KB |
+    | rig, 300 bones, 3 sections | after (refused before) | 0.13 | 0.18 | 600 | 3 825 KB |
+    | rig, 1 024 bones, 9 sections | after (refused before) | 0.33 | 0.70 | 1 800 | 13 100 KB |
+
+    GPU time is not measured (no device); the bytes are what the GPU receives.
+    The 1 024-bone row is why one GPU bone buffer (WO-054) is next: 13 MB of
+    uniform updates a frame for 100 characters.
+  - **Found: bone maps sent more than the palette** (BUG-0095). Parts 1 and 2
+    mapped every skinned mesh, and the bench showed overlapping sections on a
+    small skeleton sending 63% more, and even a whole-palette map recording
+    slower (the gather's copy). The cook now writes maps on a skeleton of at
+    most 128 only when they send strictly fewer matrices; otherwise the joints
+    index the skeleton, which v7 and the renderer already allowed. Pinned by
+    `mesh_backend_test` 6d; the column, the hat and the 128 strip now cook
+    without maps, and the conformance crate's fixture gained an unweighted
+    third bone so its two one-bone maps are the cheaper choice.
+    `MeshCooker::kVersion` 24, so meshes cooked at 23 are re-cooked.
+  - **Also:** `SubmitStats::shadowBonesUploaded`, so the shadow pass's bytes
+    are counted like the colour pass's (pinned in `render_pipeline_test`), and
+    the diag report prints both in KB.

@@ -7,7 +7,9 @@
 
 class MeshCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 23; // 23: skeletons up to 1 024 bones (kMaxSkeletonBones),
+    static constexpr uint32_t kVersion = 24; // 24: on a skeleton of at most 128 bones, bone maps only
+                                             //     where they upload less (BUG-0095).
+                                             // 23: skeletons up to 1 024 bones (kMaxSkeletonBones),
                                              //     a submesh over 128 bones split (WO-053).
                                              // 22: skinned meshes cook to v7, a bone map per
                                              //     submesh, joints indexing it (WO-053).

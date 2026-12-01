@@ -9,17 +9,62 @@ namespace meshcook {
 
 static_assert(assetlib::kBoneMapMax == (uint32_t)kMaxDrawBones, "a bone map is one draw's bones (core/bone_limit.h)");
 
-std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table, uint32_t* sectionsAdded) {
+std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_t>& table, BoneMapReport* report) {
     using V = CookedSkinnedVertex;
     const size_t originalVertices = s.vertexBytes.size() / sizeof(V);
     if (s.joints.size() != originalVertices) return "internal: joints and vertices disagree";
-    if (sectionsAdded) *sectionsAdded = 0;
+    BoneMapReport rep;
 
     auto weightOf = [&](size_t v, int k) {
         float w;
         std::memcpy(&w, s.vertexBytes.data() + v * sizeof(V) + offsetof(V, weights) + k * sizeof(float), sizeof w);
         return w;
     };
+    // The bones a run of indices weights, sorted; refuses a bone past the skeleton.
+    std::string bad;
+    auto bonesOf = [&](uint32_t first, uint32_t count) {
+        std::vector<uint16_t> m;
+        for (uint32_t i = first; i < first + count; ++i) {
+            const uint32_t v = s.indices[i];
+            for (int k = 0; k < 4; ++k) {
+                if (weightOf(v, k) == 0.0f) continue;
+                const uint16_t b = s.joints[v][k];
+                if (b >= boneCount && bad.empty())
+                    bad = "a vertex weights bone " + std::to_string(b) + " of a " + std::to_string(boneCount) +
+                          "-bone skeleton";
+                m.push_back(b);
+            }
+        }
+        std::sort(m.begin(), m.end());
+        m.erase(std::unique(m.begin(), m.end()), m.end());
+        if (m.empty()) m.push_back(0);
+        return m;
+    };
+
+    // Maps or none. On a skeleton that fits one draw, maps cost the sum of
+    // the sections' maps (a section repeating the map before it costs
+    // nothing, as the passes skip it); no maps cost the whole palette once.
+    // Write maps only when they are strictly cheaper.
+    if (boneCount <= assetlib::kBoneMapMax) {
+        uint32_t cost = 0;
+        std::vector<uint16_t> prev;
+        for (const assetlib::MeshSubmesh& sm : s.submeshes) {
+            std::vector<uint16_t> m = bonesOf(sm.indexOffset, sm.indexCount);
+            if (m != prev) cost += (uint32_t)m.size();
+            prev = std::move(m);
+        }
+        if (!bad.empty()) return bad;
+        if (cost >= boneCount) {
+            for (assetlib::MeshSubmesh& sm : s.submeshes) { sm.boneMapOffset = 0; sm.boneMapCount = 0; }
+            for (size_t v = 0; v < originalVertices; ++v) {
+                uint8_t* jb = s.vertexBytes.data() + v * sizeof(V) + offsetof(V, joints);
+                for (int k = 0; k < 4; ++k) jb[k] = weightOf(v, k) == 0.0f ? 0 : (uint8_t)s.joints[v][k];
+            }
+            if (report) *report = rep;
+            return {};
+        }
+    }
+    rep.mapped = true;
 
     // 0. Split every submesh that weights more bones than one draw holds.
     //    Triangles are taken in index order and grouped greedily: a group
@@ -79,7 +124,7 @@ std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_
             split.push_back(cur);
         }
         clearGroup();
-        if (sectionsAdded) *sectionsAdded = (uint32_t)(split.size() - s.submeshes.size());
+        rep.sectionsAdded = (uint32_t)(split.size() - s.submeshes.size());
         s.submeshes = std::move(split);
     }
 
@@ -118,6 +163,7 @@ std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_
                    " entries; a mesh holds at most 65 535 (16-bit offsets)";
         sm.boneMapOffset = (uint16_t)at;
         sm.boneMapCount = (uint16_t)map.size();
+        if (si == 0 || maps[si - 1] != map) rep.mappedBones += (uint32_t)map.size();
 
         // 3. Rewrite the vertices into it, copying any written for another map.
         std::unordered_map<uint32_t, uint32_t> copyOf;
@@ -149,6 +195,7 @@ std::string assignBoneMaps(SkinStream s, uint32_t boneCount, std::vector<uint16_
             }
         }
     }
+    if (report) *report = rep;
     return {};
 }
 

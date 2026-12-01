@@ -397,8 +397,9 @@ static void testBoneMapGathers(Fixture& fx, ForwardPipeline& pipe) {
           "4 ranges, 3 gathers (A, B, A), 6 matrices (%u, %u, %u)", s.submeshDraws, s.boneMapGathers, s.bonesUploaded);
     CHECK(s.skinnedProgramDraws == s.skinnedDraws && s.skinnedDraws == 4, "every range on the skinning program");
     // The shadow pass cannot draw it as one: its ranges do not share a map.
-    CHECK(s.shadowDraws == 4 && s.shadowBonePaletteUploads == 3,
-          "its shadow: 4 range draws, 3 gathers (%u, %u)", s.shadowDraws, s.shadowBonePaletteUploads);
+    CHECK(s.shadowDraws == 4 && s.shadowBonePaletteUploads == 3 && s.shadowBonesUploaded == 6,
+          "its shadow: 4 range draws, 3 gathers, 6 matrices (%u, %u, %u)", s.shadowDraws, s.shadowBonePaletteUploads,
+          s.shadowBonesUploaded);
 
     // One map for every range: one gather in each pass. (These ranges all
     // cover the same indices, so they do not tile and the shadow still draws
@@ -406,7 +407,8 @@ static void testBoneMapGathers(Fixture& fx, ForwardPipeline& pipe) {
     for (auto& r : mesh->submeshes) r.boneMapOffset = 0;
     pipe.render(rv, rc);
     const auto& one = pipe.submitStats();
-    CHECK(one.boneMapGathers == 1 && one.bonesUploaded == 2 && one.shadowDraws == 4 && one.shadowBonePaletteUploads == 1,
+    CHECK(one.boneMapGathers == 1 && one.bonesUploaded == 2 && one.shadowDraws == 4 && one.shadowBonePaletteUploads == 1 &&
+              one.shadowBonesUploaded == 2,
           "ranges sharing one map: one gather in each pass (%u, %u matrices; shadow %u draws, %u gathers)",
           one.boneMapGathers, one.bonesUploaded, one.shadowDraws, one.shadowBonePaletteUploads);
 }

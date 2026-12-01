@@ -140,7 +140,9 @@ automatically. Static meshes are unaffected — they have no blobs.
 `MeshSubmesh`'s last four bytes, padding before, are `boneMapOffset` and
 `boneMapCount` into a table of `uint16_t` skeleton bones at the end of the file
 (`MeshAsset::boneMap`). A skinned vertex's joints index its submesh's map, so a
-skeleton can outgrow what one draw uploads (`kBoneMapMax`, 128). `loadMesh`
+skeleton can outgrow what one draw uploads (`kBoneMapMax`, 128). A count of 0
+means no map: the joints index the skeleton, which a skeleton of at most 128
+may do (the cook writes maps there only when they upload less). `loadMesh`
 treats the table as untrusted: every entry inside the skeleton, every map inside
 the table and at most 128, and a skeleton over 128 has a map on every submesh,
 LOD ranges included. Before v7 the two fields read as 0, whatever an old writer

@@ -275,7 +275,7 @@ items' palettes land in between, and each range would need its own re-upload. Th
 vertex shader (`vs_skinned.sc`) reconstructs mat4s and does 4-influence linear blend
 skinning.
 
-**Bone maps (WO-053).** A skinned mesh cooked at v7 carries a bone map per range
+**Bone maps (WO-053).** A skinned mesh cooked at v7 may carry a bone map per range
 (`Mesh::boneMap`, `SubmeshRange::boneMapOffset/Count`): its vertices' joints
 index the map, not the skeleton. Such an item uploads per range instead,
 `palette[map[i]]` gathered by `pipeline/skin_gather.h`, and a range whose map
@@ -283,7 +283,10 @@ is the one the uniform already holds uploads nothing (identical maps share a
 table run). R4 becomes: whole-palette uploads plus mapped items equal skinned
 items (`SubmitStats::skinnedMappedItems`, `boneMapGathers`, `bonesUploaded`).
 The shadow pass draws a mapped caster whole only when every range shares one
-map. The palette is the whole skeleton, up to `kMaxSkeletonBones` (1 024) and
+map. The cook writes maps on a skeleton of at most 128 only where they send
+less (BUG-0095): a gather costs a copy, so even same-size maps recorded slower
+than one whole palette. `tests/skinned_bench.cpp` measures the three paths for
+100 characters. The palette is the whole skeleton, up to `kMaxSkeletonBones` (1 024) and
 sized by class (`animation/skin_palette.h`); one draw gathers at most
 `kMaxDrawBones` (128, `skin::kDrawBones`), which the cook guarantees by
 splitting any submesh that weights more. Extraction never reports more bones

@@ -92,7 +92,8 @@ This keeps the shipped binary small and the loading path fast.
 [skinned payload]    boneCount > 0: bones, the skeleton archive, the clips
 [LOD levels]         v4+
 [bone maps]          v7+: u32 count, then count * uint16 skeleton bone indices.
-                     A skinned vertex's joints index its submesh's map (WO-053).
+                     A skinned vertex's joints index its submesh's map (WO-053),
+                     or the skeleton when the map's count is 0 (at most 128 bones).
 ```
 
 `tests/cooked_format` (`read_mesh`) walks every section from outside C++ and
