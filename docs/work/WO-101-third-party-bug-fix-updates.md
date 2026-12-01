@@ -5,7 +5,7 @@ title: Take the upstream bug fixes our third-party pins are missing, in risk ord
 program: process
 priority: P1
 size: L
-state: todo
+state: active
 depends: []
 touches:
   - third_party/miniaudio/miniaudio.h
@@ -33,7 +33,7 @@ Every pin was checked against upstream on 2026-12-01. Most are 6 to 25 months be
 Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLite (3.53.4) is the last patch of its line, and 3.54 is a feature release.
 
 ## Done when
-- [ ] **Stage 1, drop-in, fixes only:** miniaudio 0.11.26, stb_image (latest, with stb_image_write), Lua 5.4.9. Full ctest, plus the audio tests and the texture-cook fuzzers, green.
+- [x] **Stage 1, drop-in, fixes only:** miniaudio 0.11.26, stb_image (latest, with stb_image_write), Lua 5.4.9. Full ctest, plus the audio tests and the texture-cook fuzzers, green. (2026-12-01: see the log)
 - [ ] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it.
 - [ ] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots.
 - [ ] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green.
@@ -47,3 +47,33 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 - New features from any of these.
 
 ## Log
+- 2026-12-01 — **Stage 1 done: miniaudio 0.11.26, stb at 6b5799b, Lua 5.4.9.**
+  - **Nothing local lost.** The vendored copies were identical to their upstream
+    releases before the update (`third_party/lua/src` to 5.4.7's, `miniaudio.h`
+    byte for byte to 0.11.25's), and none of the three carries a patch. Lua's
+    tarball matched the SHA-256 lua.org publishes.
+  - **No API change the engine sees.** Lua's `lua.h` differs only in its version
+    and copyright lines, `luaconf.h` not at all, and the source list is the same.
+    miniaudio's 1 124 `MA_API` declarations are identical. The engine uses only
+    `stb_image.h` (PNG, JPEG, TGA; `stbi_load` with 4 channels, valid under the
+    new entry check), none of the headers stb moved to `deprecated/`.
+  - **Same pixels.** All 215 PNG, JPEG and TGA files in the repository decode to
+    identical bytes with the old and new stb (FNV-1a over the decoded RGBA), so
+    no cooked texture changes.
+  - **Tests.** All 198 tests of every lane (unit, stress, soak, fuzz regress and
+    explore, determinism, asset, perf, docs, audit) pass; the build is free of
+    warnings under -Werror. Under ASan+UBSan: audio_provider_asan, eng_play_test,
+    script_host_test, the texture and cooker tests, cook_hardening_test and both
+    fuzz_import_frontend runs pass.
+  - **What it fixed, seen here.** A mutation fuzz of stb_image as the engine
+    configures it (seeds: the repository's images; ASan+UBSan) stopped the OLD
+    stb within minutes on a signed overflow in its JPEG IDCT
+    (stb_image.h:2502 at 31c1ad3); the new one decodes that file cleanly,
+    and ran about 25 minutes over the same seeds with no report before it was
+    stopped. A bounded equal run (115 small seeds, mostly PNG, 300 mutations
+    each) was clean for both.
+  - **Not run:** Lua's own 5.4.9 test suite under ASan (blocked in this
+    session: it executes the downloaded test scripts). Worth running by hand:
+    build `third_party/lua/src` with `-fsanitize=address,undefined` and run
+    `lua -e"_U=true" all.lua` in the extracted lua-5.4.9-tests.
+

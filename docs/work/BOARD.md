@@ -12,6 +12,14 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
+- [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 1/8 done. Still open:
+  - **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it.
+  - **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots.
+  - **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green.
+  - **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green.
+  - **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
+  - Each stage is its own commit, so a regression can be bisected to one library.
+  - A short policy in `third_party/patches/README.md` (or beside it): pin to tagged releases where upstream has them, and review pins against upstream release notes each quarter.
 - [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 7/9 done. Still open:
   - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
   - the bridge rejected below stays rejected, or this order records why it was needed
@@ -33,7 +41,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
-| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **ready** | — |
+| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 1/8 | — |
 
 ## P2 — the planned programmes, in dependency order.
 
