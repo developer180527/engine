@@ -1,5 +1,5 @@
 diff --git a/include/ozz/base/io/archive.h b/include/ozz/base/io/archive.h
-index ddf3a3b4..d169d501 100644
+index ddf3a3b4..a1d23b6a 100644
 --- a/include/ozz/base/io/archive.h
 +++ b/include/ozz/base/io/archive.h
 @@ -80,6 +80,7 @@
@@ -86,7 +86,22 @@ index ddf3a3b4..d169d501 100644
      _v = endian_swap_ ? EndianSwapper<_type>::Swap(v) : v;    \
    }
  
-@@ -348,9 +383,7 @@ struct Version<const Array<_Ty>> {
+@@ -291,6 +326,14 @@ struct Array {
+     ozz::io::Extern<_Ty>::Save(_archive, array, count);
+   }
+   OZZ_INLINE void Load(IArchive& _archive, uint32_t _version) const {
++    // ENGINE PATCH: an empty array reads nothing. Its pointer may be null (a
++    // zero count leaves the span empty), and the key types' Extern::Load forms
++    // `_keys->values` from it before checking the count: a member access through
++    // null, which UBSan reports (animation.cc, after a short count read as 0 —
++    // BUG-0106).
++    if (count == 0) {
++      return;
++    }
+     ozz::io::Extern<_Ty>::Load(_archive, array, count, _version);
+   }
+   _Ty* array;
+@@ -348,9 +391,7 @@ struct Version<const Array<_Ty>> {
    template <>                                                               \
    inline void Array<_type>::Load(IArchive& _archive, uint32_t /*_version*/) \
        const {                                                               \
