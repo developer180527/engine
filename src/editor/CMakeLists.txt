@@ -20,11 +20,44 @@ else()
     set(EDITOR_WINDOW_SOURCES imgui/imgui_impl_glfw.cpp)
 endif()
 
+# The ImGui renderer's two shaders, compiled by this build's shaderc from bgfx's
+# own sources, like the engine's shaders (build/shaders/<profile>/). They used
+# to be checked-in binaries (vs_/fs_ocornut_imgui.bin.h, shader format v11):
+# bgfx 1.172 refuses anything below v12, so after the WO-101 stage 5 update the
+# editor's UI program failed to create on every platform. Built, they can't go
+# stale with bgfx again. A target of their own, so the test that pins them
+# (editor_imgui_shaders_test) can depend on them without the editor.
+set(EDITOR_IMGUI_SHADER_DIR ${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common/imgui)
+bgfx_compile_shaders(
+    TYPE VERTEX
+    SHADERS ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
+    VARYING_DEF ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc
+    OUTPUT_DIR ${SHADER_OUTPUT_DIR}
+    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
+    AS_HEADERS
+    OUT_FILES_VAR _imgui_vs_outputs
+)
+bgfx_compile_shaders(
+    TYPE FRAGMENT
+    SHADERS ${EDITOR_IMGUI_SHADER_DIR}/fs_ocornut_imgui.sc
+    VARYING_DEF ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc
+    OUTPUT_DIR ${SHADER_OUTPUT_DIR}
+    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
+    AS_HEADERS
+    OUT_FILES_VAR _imgui_fs_outputs
+)
+add_custom_target(editor_imgui_shaders
+    DEPENDS ${_imgui_vs_outputs} ${_imgui_fs_outputs}
+    SOURCES ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
+            ${EDITOR_IMGUI_SHADER_DIR}/fs_ocornut_imgui.sc
+            ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
+
 add_executable(editor
     main.cpp
     imgui/imgui_bgfx.cpp
     ${EDITOR_WINDOW_SOURCES}
 )
+add_dependencies(editor editor_imgui_shaders)
 
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     target_include_directories(editor PRIVATE

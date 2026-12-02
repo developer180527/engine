@@ -446,6 +446,13 @@ engine_test(thread_qos_test)
 # texture in the scene. The contract sentence in gpu.h claimed the opposite
 # until review caught it.
 engine_test(gpu_seam_test)
+# The editor's ImGui shaders load in this bgfx (they were v11 binaries that bgfx
+# 1.172 refused, WO-101 stage 5). Built only where the editor's shaders are.
+if(TARGET editor_imgui_shaders)
+    engine_test(editor_imgui_shaders_test)
+    add_dependencies(editor_imgui_shaders_test editor_imgui_shaders)
+    target_include_directories(editor_imgui_shaders_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
 # The null renderer's BEHAVIOUR. Its completeness is already the compiler's job —
 # IRenderer is pure virtual, so a new method is a build failure until
 # NullRenderer implements it. What a compiler cannot see is the three queries
