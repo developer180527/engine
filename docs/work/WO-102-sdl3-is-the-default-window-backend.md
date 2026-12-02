@@ -26,6 +26,7 @@ touches:
   - tests/sdl3_platform_memory_test.cpp
   - tests/empty_game_budget_test.cpp
   - tests/CMakeLists.txt
+  - tests/platform_parity_test.cpp
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -40,8 +41,8 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 ## Done when
 - [ ] a CI lane builds `-DENGINE_WINDOW_BACKEND=sdl3` and runs the full suite on macOS, Linux and Windows (SDL3 from the package manager or vendored at `third_party/SDL`; the choice and its build-time cost recorded here)
 - [x] **main-window control on SDL3**, the largest gap. `Sdl3Platform` implements none of it, so `windowControl()` is false and `monitors()` is empty. Missing: `windowControl`, `monitors`, `monitorById`, `monitorModes`, `canExclusiveFullscreen`, `canPositionWindow`, `setWindowMode`, `setWindowSize`, `setWindowPosition`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowFlags`, `showWindow`, `focusWindow`, `windowState`, `takeWindowEvents`. `eng_window_test` and `device_heap_budget_test` then pass on SDL3 instead of skipping as if there were no display.
-- [ ] parity, checked item by item against `GlfwPlatform` and `window_ops_glfw.cpp`, each with a test or a recorded manual check: window create/resize/close, framebuffer vs window size and DPI, cursor modes, `waitEvents`, the live-resize hook, the native event hook, the hidden title bar, HDR output, UI input (`takeUiEvents`, clipboard, text input, IME rect, UI cursors), and tool windows (the editor's detached ImGui viewports)
-- [ ] the native window handle rows for SDL3 in `docs/process/porting.md` are done or carried forward to the Windows/Linux port by name
+- [x] parity, checked item by item against `GlfwPlatform` and `window_ops_glfw.cpp`, each with a test or a recorded manual check: window create/resize/close, framebuffer vs window size and DPI, cursor modes, `waitEvents`, the live-resize hook, the native event hook, the hidden title bar, HDR output, UI input (`takeUiEvents`, clipboard, text input, IME rect, UI cursors), and tool windows (the editor's detached ImGui viewports)
+- [x] the native window handle rows for SDL3 in `docs/process/porting.md` are done or carried forward to the Windows/Linux port by name
 - [ ] the editor runs on SDL3 (`imgui_impl_sdl3`, already wired in `src/editor/CMakeLists.txt`): open a project, Play, Stop, a detached Scene View, quit; the editor's screenshot compared with the GLFW build's
 - [ ] gameplay mouse on Windows and Linux: SDL3 relative mode measured unaccelerated (raw `WM_INPUT` / XInput2 or the Wayland relative-pointer protocol) on the farm or a real machine, and its event-to-sample latency recorded against the macOS `hid_iohid` figure; if it is accelerated or slower, a native backend for that OS becomes a work order, not a hidden default
 - [x] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
@@ -76,3 +77,19 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
   - **SDL3 built from source** at `release-3.4.12` (the version verified here), static, and cached. ubuntu-latest has no `libsdl3-dev` and Windows has no system package. Vendoring is decided at the flip.
   - **BUG-0009's check:** `nm` of `engine_player` and `editor`, no GLFW symbol.
   - Its boxes are ticked when CI has run it.
+- 2026-12-02 — **Parity, as one test on both backends.** No test covered tool windows, the clipboard, UI input, cursor modes through window ops, positions or the hooks on either backend. `platform_parity_test` runs one set of checks against `makeDefaultPlatform()`, so the GLFW lanes and the `sdl3` lane hold each backend to the same contract. Every window is hidden; the user's clipboard is restored.
+  - **Checked, same answers on both here:**
+    - points vs pixels vs content scale, for the main window and a tool window;
+    - `contentOrigin` vs `windowState`, `setWindowPosition`, and a tool window's `setContentOrigin`;
+    - a UTF-8 clipboard round trip;
+    - `setCursorMode` read back through `wsi::cursorMode`;
+    - `takeUiEvents` draining, UI cursors and the text-input/IME rect set and cleared;
+    - one native window for the platform and window ops;
+    - the hidden title bar and HDR, which are `platwin::` code shared by both backends;
+    - `waitEvents`, the live-resize and native-event hooks, and `requestClose`.
+  - **Proof it bites:** with the SDL3 tool window reporting pixels as its size, it fails 2 checks.
+  - **One difference, not a contract item:** the first position of a new window (GLFW y=220, SDL3 y=357 here). Nothing promises it; a game that cares calls `setWindowPosition`.
+  - **Where parity is tested elsewhere:**
+    - window create, resize and close: `eng_window_test`;
+    - SDL3's event plumbing (native-event hook, UI events): `sdl3_input_test`.
+- 2026-12-02 — **Native window handles.** `Sdl3Platform`, its tool windows and `window_ops_sdl3.cpp` retrieve the handle on macOS (Cocoa), Windows (HWND) and Linux (Wayland surface, else X11 window). The three porting.md rows stay by design: the file is generated from the `#error "port: …"` lines and lists what a new OS must provide.

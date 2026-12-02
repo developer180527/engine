@@ -296,6 +296,11 @@ add_test(NAME eng_window_test COMMAND eng_window_test)
 set_tests_properties(eng_window_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
 # WO-062: bgfx's heap for an empty game, in a real hidden window, against the
 # measured figure plus a margin. Skips (77) without a display, like the above.
+# WO-102: one set of window-system checks (sizes and scale, clipboard, cursor
+# modes, tool windows, positions) run on whichever backend this build uses, so
+# the GLFW lanes and the sdl3 lane each hold the backend to the same contract.
+engine_test(platform_parity_test TIMEOUT 60)
+set_tests_properties(platform_parity_test PROPERTIES SKIP_RETURN_CODE 77)
 engine_test(device_heap_budget_test)
 set_tests_properties(device_heap_budget_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 # WO-073: the world through the C API, from plain C11 with only <eng/engine.h>:
