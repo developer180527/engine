@@ -59,6 +59,11 @@ set_target_properties(engine::runtime PROPERTIES
     INTERFACE_COMPILE_DEFINITIONS
         "BGFX_PLATFORM_SUPPORTS_WGSL=0;${ENGINE_BUNDLED_DEFINITIONS}"
 )
+# bx's public compile options (its x86 SIMD minspec); empty where bx adds none.
+if(ENGINE_BUNDLED_OPTIONS)
+    set_property(TARGET engine::runtime PROPERTY
+        INTERFACE_COMPILE_OPTIONS "${ENGINE_BUNDLED_OPTIONS}")
+endif()
 target_compile_features(engine::runtime INTERFACE cxx_std_20)
 target_link_libraries(engine::runtime INTERFACE
     ${_engine_resolved}

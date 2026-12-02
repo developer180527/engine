@@ -610,9 +610,13 @@ set(_sdk_defs_genex "")
 foreach(_t ${_sdk_def_targets})
     string(APPEND _sdk_defs_genex "$<TARGET_PROPERTY:${_t},INTERFACE_COMPILE_DEFINITIONS>;")
 endforeach()
+# And bx's public compile options: its SIMD headers need bx's x86 minspec
+# (-msse4.2) in every consumer, as engine::headers gives in-tree modules.
+# TARGET bx gives the options' $<CXX_COMPILER_ID> a target to resolve against.
 file(GENERATE
     OUTPUT ${CMAKE_BINARY_DIR}/EngineRuntimeDefinitions.cmake
-    CONTENT "set(ENGINE_BUNDLED_DEFINITIONS \"${_sdk_defs_genex}\")\n")
+    CONTENT "set(ENGINE_BUNDLED_DEFINITIONS \"${_sdk_defs_genex}\")\nset(ENGINE_BUNDLED_OPTIONS \"$<TARGET_PROPERTY:bx,INTERFACE_COMPILE_OPTIONS>\")\n"
+    TARGET bx)
 install(FILES ${CMAKE_BINARY_DIR}/EngineRuntimeDefinitions.cmake
         DESTINATION lib/cmake/EngineRuntime)
 

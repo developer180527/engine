@@ -676,6 +676,14 @@ target_compile_definitions(engine_headers INTERFACE
     BGFX_PLATFORM_SUPPORTS_WGSL=0
     BX_CONFIG_DEBUG=$<IF:$<CONFIG:Debug>,1,0>
 )
+# bx's own public compile options, without linking bx. Its math header pulls in
+# its SIMD layer, which on x86 needs SSE4.1 intrinsics, and bx publishes
+# -msse4.2 (and MSVC's /Zc conformance flags) to whatever links it. A module
+# compiled without them failed on Linux x86 Clang: "'__builtin_ia32_roundpd'
+# needs target feature sse4.1" (WO-101 stage 5). The installed SDK replays the
+# same options (EngineRuntimeDefinitions.cmake).
+target_compile_options(engine_headers INTERFACE
+    $<TARGET_PROPERTY:bx,INTERFACE_COMPILE_OPTIONS>)
 target_compile_features(engine_headers INTERFACE cxx_std_20)
 add_library(engine::headers ALIAS engine_headers)
 

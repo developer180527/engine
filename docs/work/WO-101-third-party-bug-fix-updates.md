@@ -198,6 +198,15 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     so it had hidden every race in every handler body. bgfx 1.172's GPU timer
     had four, now fixed by the rewritten timer patch. With the patch reversed,
     the narrowed suppression lets them through (4 of 6 runs).
+  - **Modules need bx's compile options (found by CI).** bx's math header now
+    pulls in its SIMD layer, which on x86 uses SSE4.1 intrinsics, and bx
+    publishes `-msse4.2` only to what links it. `engine::headers` (hot-reload
+    modules) copies include dirs and defines, not options, so `hot_reload_game`
+    failed on Linux x86 Clang: *"'__builtin_ia32_roundpd' needs target feature
+    sse4.1"*. Apple's x86_64 default CPU has SSE4.1, which is why macOS never
+    showed it; the error reproduces there with `-march=x86-64`. engine::headers
+    and the installed SDK (`ENGINE_BUNDLED_OPTIONS` in
+    EngineRuntimeDefinitions.cmake) now replay bx's public options.
   - **Debug bgfx is stricter.** In a BGFX_CONFIG_DEBUG build (the ASan tree),
     bgfx now asserts at shutdown on a `bgfx::Memory` never passed to it, and bx
     reports every block still allocated at exit. gpu_seam_test stranded a blob
