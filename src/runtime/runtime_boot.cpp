@@ -386,6 +386,11 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
     // map is created at the right size the first time (a later openProject
     // re-applies it). This is the engine's largest single GPU allocation.
     m_renderer->setShadowResolution(m_project.graphics.shadowResolution);
+    // The transient pools' floor, when the host names one (WO-062).
+    if (cfg.transientVbReserve || cfg.transientIbReserve)
+        m_renderer->setTransientReserve(
+            cfg.transientVbReserve ? cfg.transientVbReserve : Renderer::kGameTransientVb,
+            cfg.transientIbReserve ? cfg.transientIbReserve : Renderer::kGameTransientIb);
     // Where the cooked shaders are, for the same reason: the pipeline attaches
     // inside init(), and without the root it builds the compiled-in standard
     // program only for openProject() to re-attach with the cooked one (WO-063).

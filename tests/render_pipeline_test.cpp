@@ -43,6 +43,8 @@
 #include "render/world/cull_stream.h" // the cull reads SoA streams, not items
 #include "core/bone_limit.h"     // kMaxDrawBones
 #include "render/shader/shader_library.h"
+#include "core/debug_draw.h"
+#include "core/logger.h"
 #include <assetlib/shader_asset.h>
 #include <filesystem>
 // A real bgfx shader binary to cook a .cshader from. SPIR-V because it is built
@@ -483,6 +485,58 @@ static void testStatsResetPerView(Fixture& fx, ForwardPipeline& pipe) {
           pipe.submitStats().itemsConsidered);
 }
 
+// ── Debug lines past what fits are dropped, counted and reported (WO-062) ──
+// The line pass drew ALL of a frame's lines or, if the transient pool could not
+// take them, NONE, and said nothing. bgfx's pools now grow on demand, so the
+// engine sets its own per-frame ceiling (a kit drawing without bound would
+// otherwise grow the pool toward bgfx's 1 GB cap); past it, the lines that fit
+// are drawn and the rest are counted and reported once per frame.
+static int countWarnings(uint64_t from, const char* needle) {
+    int n = 0;
+    elog::Entry e{};
+    for (uint64_t q = from; q < elog::written(); ++q)
+        if (elog::read(q, e) && std::strstr(e.msg, needle)) ++n;
+    return n;
+}
+static void testDebugLineCeiling(Fixture& fx, ForwardPipeline& pipe) {
+    std::printf("\n-- debug lines past the ceiling are dropped and reported --\n");
+    const uint32_t kMax  = ForwardPipeline::kMaxDebugLineVertices;
+    const uint32_t extra = 2000;                       // 1000 lines too many
+    dbg::DebugDraw dd;
+    for (uint32_t i = 0; i < (kMax + extra) / 2; ++i)
+        dd.line({(float)i, 0, 0}, {(float)i, 1, 0}, dbg::Color{});
+
+    RenderContext rc = fx.context();
+    rc.debugDraw = &dd;
+    rc.frameNo   = 1000;
+    const uint64_t at = elog::written();
+    RenderView rv; buildCamera(rv);
+    pipe.render(rv, rc);
+    const auto& s = pipe.submitStats();
+    CHECK(s.debugLineVertices == kMax,
+          "the ceiling's worth is drawn (%u of %u)", s.debugLineVertices, kMax + extra);
+    CHECK(s.debugLineVerticesDropped == extra,
+          "the rest is counted as dropped (%u, want %u)", s.debugLineVerticesDropped, extra);
+    pipe.render(rv, rc);                               // a second view, same frame
+    CHECK(countWarnings(at, "debug lines:") == 1, "reported once in the frame, not per view (%d)",
+          countWarnings(at, "debug lines:"));
+    rc.frameNo = 1001;
+    pipe.render(rv, rc);
+    CHECK(countWarnings(at, "debug lines:") == 2, "and again the next frame it happens (%d)",
+          countWarnings(at, "debug lines:"));
+    bgfx::frame();
+
+    dbg::DebugDraw few;
+    few.line({0, 0, 0}, {1, 1, 1}, dbg::Color{});
+    rc.debugDraw = &few;
+    rc.frameNo   = 1002;
+    pipe.render(rv, rc);
+    CHECK(pipe.submitStats().debugLineVertices == 2 && pipe.submitStats().debugLineVerticesDropped == 0,
+          "under the ceiling every line is drawn, none dropped");
+    CHECK(countWarnings(at, "debug lines:") == 2, "and nothing is reported");
+    bgfx::frame();
+}
+
 // ── The pipeline gives back every cooked program it took (WO-063) ──────────
 // The editor printed "program still referenced at shutdown: standard" on every
 // quit: onAttach took a reference on the cooked standard program and onDetach
@@ -596,6 +650,7 @@ int main() {
         testBoneMapGathers(fx, pipe);
         testShadowPassCulls(fx, pipe);
         testStatsResetPerView(fx, pipe);
+        testDebugLineCeiling(fx, pipe);
 
         pipe.onDetach();
 

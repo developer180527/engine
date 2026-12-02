@@ -112,7 +112,16 @@ void renderDrawData(ImDrawData* drawData, bgfx::ViewId viewId,
         const ImDrawList* dl   = drawData->CmdLists[n];
         const uint32_t    numV = (uint32_t)dl->VtxBuffer.size();
         const uint32_t    numI = (uint32_t)dl->IdxBuffer.size();
-        if (!checkTransientAvail(numV, g_layout, numI)) break;
+        if (!checkTransientAvail(numV, g_layout, numI)) {
+            // Out of transient space: the rest of this window's UI is not drawn.
+            // Said once per window per frame rather than silently (WO-062). The
+            // pools grow on demand, so this means bgfx is out of buffer handles
+            // or past its 1 GB transient cap, not that the editor's floor is low.
+            LOG_WARN("Editor", "ImGui: %d of %d draw lists not drawn this frame — "
+                     "bgfx's transient pool could not give %u vertices / %u indices",
+                     drawData->CmdLists.Size - n, drawData->CmdLists.Size, numV, numI);
+            break;
+        }
         bgfx::TransientVertexBuffer tvb;
         bgfx::TransientIndexBuffer  tib;
         bgfx::allocTransientVertexBuffer(&tvb, numV, g_layout);

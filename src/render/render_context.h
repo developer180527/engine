@@ -63,4 +63,7 @@ struct RenderContext {
     // Immediate-mode debug lines (kits/plugins via engineDraw*). Drawn into each
     // world view after its meshes; null when nothing queued / no collector.
     const dbg::DebugDraw* debugDraw = nullptr;
+    // The renderer's frame number, so a per-frame diagnostic reports once per
+    // frame however many views draw in it (WO-062: the debug-line ceiling).
+    uint64_t frameNo = 0;
 };

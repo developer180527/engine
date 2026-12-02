@@ -234,6 +234,16 @@ private:
     // Shader names already reported missing — otherwise one bad material logs
     // per draw, per frame.
     std::set<std::string> m_missingShaders;
+
+public:
+    // The most debug-line vertices one view draws in a frame: 256k lines, 4 MB
+    // of transient vertices. A kit or script drawing without bound would
+    // otherwise grow bgfx's transient pool toward its 1 GB cap, one frame at a
+    // time. Past it, lines are dropped, counted (SubmitStats::
+    // debugLineVerticesDropped) and reported once per frame (WO-062).
+    static constexpr uint32_t kMaxDebugLineVertices = 512u * 1024u;
+private:
+    uint64_t m_debugLinesReportedFrame = ~0ull;
     // Materials already reported as bound through the data-driven path.
     std::set<std::string> m_boundDataDriven;
     bgfx::UniformHandle m_uColorFactor = BGFX_INVALID_HANDLE;

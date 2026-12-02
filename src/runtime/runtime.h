@@ -92,6 +92,13 @@ struct EngineConfig {
     // compiled in (debug); shipping release builds compile it out entirely.
     bool enableProfiler = (ENGINE_PROFILE != 0);
 
+    // The floor of bgfx's transient vertex and index pools, in bytes; 0 keeps
+    // the renderer's default, which is sized for a game (Renderer::
+    // kGameTransientVb/Ib). The pools grow past it on demand, so this is what
+    // an idle frame holds. The editor sets more for its ImGui pass (WO-062).
+    uint32_t transientVbReserve = 0;
+    uint32_t transientIbReserve = 0;
+
     // Provider choices that override project.json for this engine, as
     // (kind, name) pairs: the C API's EngEngineDesc.providers. Checked with the
     // project's own choices at init, and refused by name (WO-076).

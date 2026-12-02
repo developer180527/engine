@@ -101,3 +101,13 @@ The renderer's per-frame cost for a 2D game beyond the empty case (sprite batchi
     project root. The budget test now uses an empty one.
   - Decision record DR-0011: capacity grows with content.
 
+- 2026-12-02 — **Correction (WO-062).** "bgfx's remaining 49 MB … which the
+  engine cannot size at runtime" was wrong: most of it was run-time settings
+  nobody had set. The review of 2026-10-07 attributed about 30 MB to
+  `Init::Limits` (eight encoders' uniform buffers, and the transient vertex and
+  index pools at bgfx's default floor). After the bgfx update (WO-101) the same
+  empty game held 19.75 MB in bgfx, 16 MB of it the transient pools' floor;
+  WO-062 sized that floor per host and set one encoder, and it is now 4.36 MB,
+  gated by `tests/device_heap_budget_test.cpp`. The draw tables this order
+  shrank with `BGFX_CONFIG_MAX_DRAW_CALLS` are now reserved dynamically by bgfx
+  itself.

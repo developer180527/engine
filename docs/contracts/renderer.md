@@ -12,7 +12,7 @@ tests:
   - tests/null_renderer_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-11-30
+verified: 2026-12-02
 ---
 
 # renderer — what the runtime asks of a renderer
@@ -38,7 +38,12 @@ Not yet written.
 Not yet written.
 
 ## Timing
-Not yet written.
+- `setTransientReserve()` is read once, at `init()`: the floor of the device's
+  transient vertex and index pools, which grow past it on demand (WO-062). A
+  call after `init()` changes nothing. The runtime makes it before `init()`
+  when the host names a floor (`EngineConfig::transientVbReserve/IbReserve`);
+  otherwise the renderer keeps a game's floor. `NullRenderer` ignores it.
+- The rest is not yet written.
 
 ## Errors
 - `init()` returns false when the renderer cannot start, and `initError()` then

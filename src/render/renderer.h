@@ -69,6 +69,19 @@ public:
     // time and never resized. That happens on project open, not per frame.
     void setShadowResolution(uint32_t px) override;
 
+    // The transient pools' floor (see renderer_interface.h). The defaults are
+    // a game's: an empty game uses none of it, fps_shooter 636 bytes, and the
+    // 50k-object stress scene's instance data 1.2 MB, which the pool grows to
+    // on its first frame (measured 2026-12-02, WO-062). The editor's ImGui
+    // pass sets its own (EngineConfig::transientVbReserve).
+    void setTransientReserve(uint32_t vbBytes, uint32_t ibBytes) override {
+        if (m_initialized) return;
+        m_transientVbReserve = vbBytes;
+        m_transientIbReserve = ibBytes;
+    }
+    static constexpr uint32_t kGameTransientVb = 256u << 10;
+    static constexpr uint32_t kGameTransientIb =  64u << 10;
+
     // Where cooked shaders live (the project's .cache). The runtime sets it
     // BEFORE init() when it already knows the project, so the pipeline attaches
     // once, against the cooked program. Set after init() (the editor hub opens
@@ -191,6 +204,8 @@ private:
     std::unique_ptr<IRenderPipeline>                  m_pipeline;
     bool                                              m_initialized = false;
     uint32_t                                          m_shadowResolution = 2048;
+    uint32_t                                          m_transientVbReserve = kGameTransientVb;
+    uint32_t                                          m_transientIbReserve = kGameTransientIb;
     // ── Extraction queries: the shape here IS the optimisation ──────────────
     // Renderable items are matched by TWO queries partitioned on whether the
     // entity has a ChildOf parent, and PrevTransform is an OPTIONAL term (the

@@ -8,10 +8,12 @@
 // tagged to the Rendering heap. It is a file-static because it must outlive
 // bgfx::shutdown().
 #include "render/renderer.h"
+#include "render/device_heap.h"
 #include "render/renderer/output_pass.h"
 #include "render/gpu.h"
 #include "render/gpu_bgfx.h"   // fromBgfx — renderer-internal
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>   // getenv: ENGINE_RENDER_TABLE
 #include <cstring>
@@ -37,18 +39,36 @@
 // arm64, and this used to hand out 8-aligned blocks that bx's block allocator
 // asserts against in debug and silently trusts in release (WO-101 stage 5).
 namespace {
+// bgfx's own bytes, counted by usable size so a free subtracts exactly what the
+// matching allocation added (WO-062: what the device settings cost is measured,
+// not inferred from the whole Rendering tag).
+std::atomic<int64_t> s_deviceLive{0}, s_devicePeak{0};
+void deviceCount(int64_t delta) {
+    const int64_t now = s_deviceLive.fetch_add(delta, std::memory_order_relaxed) + delta;
+    int64_t peak = s_devicePeak.load(std::memory_order_relaxed);
+    while (now > peak && !s_devicePeak.compare_exchange_weak(peak, now, std::memory_order_relaxed)) {}
+}
+
 struct BgfxMemAllocator final : bx::AllocatorI {
     static constexpr size_t kNatural = bx::PointerAllocator::kDefaultNaturalAlignment;
     void* realloc(void* p, size_t size, size_t align,
                   const char*, uint32_t) override {
-        if (size == 0) { mem::free(p); return nullptr; }
+        const int64_t before = p ? (int64_t)mem::allocSize(p) : 0;
+        if (size == 0) { mem::free(p); deviceCount(-before); return nullptr; }
         const size_t a = align > kNatural ? align : kNatural;
-        if (!p) return mem::alloc(size, a, mem::Tag::Rendering);
-        return mem::realloc(p, size, a);   // keeps the block's tag and `a`
+        void* q = p ? mem::realloc(p, size, a)   // keeps the block's tag and `a`
+                    : mem::alloc(size, a, mem::Tag::Rendering);
+        if (q) deviceCount((int64_t)mem::allocSize(q) - before);
+        return q;
     }
 };
 BgfxMemAllocator s_bgfxAllocator;
 } // namespace
+
+namespace rdev {
+int64_t deviceHeapLive() { return s_deviceLive.load(std::memory_order_relaxed); }
+int64_t deviceHeapPeak() { return s_devicePeak.load(std::memory_order_relaxed); }
+} // namespace rdev
 
 bool Renderer::init(void* nwh, int width, int height,
                     flecs::world& editorWorld,
@@ -157,6 +177,18 @@ bool Renderer::init(void* nwh, int width, int height,
         init.swapChain.width   = (uint32_t)width;
         init.swapChain.height  = (uint32_t)height;
         init.reset             = BGFX_RESET_VSYNC;
+        // ── Sized for what this host draws (WO-062) ─────────────────────────
+        // ONE encoder: the engine submits from the main thread only (DR-0008,
+        // single-threaded bgfx), and the editor's ImGui pass begins its encoder
+        // there too. bgfx's default is 8 in a multithreaded build.
+        init.limits.maxEncoders        = 1;
+        // The transient pools' FLOOR. They grow on demand within a frame and
+        // shrink again after quiet frames, but never below this, so bgfx's
+        // defaults (6 MB vertex + 2 MB index, twice: submit and render frames)
+        // were 16 MB an empty game held for nothing. The host says what it
+        // needs; see setTransientReserve().
+        init.limits.minTransientVbSize = m_transientVbReserve;
+        init.limits.minTransientIbSize = m_transientIbReserve;
         if (!bgfx::init(init)) return "no device: bgfx could not initialise it";
         if (bgfx::getRendererType() != type) {
             const std::string made = bgfx::getRendererName(bgfx::getRendererType());
@@ -296,6 +328,10 @@ void Renderer::shutdown() {
     // registries outlive the device on some teardown paths — becomes a no-op
     // instead of a call into a dead bgfx.
     gpu::setDeviceAvailable(false);
+    LOG_INFO("Renderer", "bgfx heap: %.2f MB live at shutdown, %.2f MB peak "
+             "(transient floor %u KB vertex, %u KB index)",
+             rdev::deviceHeapLive() / 1048576.0, rdev::deviceHeapPeak() / 1048576.0,
+             m_transientVbReserve >> 10, m_transientIbReserve >> 10);
     bgfx::shutdown();
     m_initialized = false;
 }

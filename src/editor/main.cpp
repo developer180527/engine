@@ -22,6 +22,12 @@ int main(int argc, char** argv) {
     // the window buttons all keep working). See runtime/platform/title_bar.h —
     // this is deliberately NOT an undecorated window.
     cfg.hideTitleBar = true;
+    // The ImGui pass draws from bgfx's transient pools every frame: 64 KB of
+    // vertices and 12 KB of indices on the default layout (measured 2026-12-02,
+    // WO-062). A floor at about sixteen times that keeps busy panels from
+    // growing the pool; it grows past this on demand anyway.
+    cfg.transientVbReserve = 1u << 20;
+    cfg.transientIbReserve = 256u << 10;
     if (argc > 1 && std::filesystem::is_directory(argv[1])) {
         cfg.projectRoot = argv[1];
         LOG_INFO("Project", "Opening from argument: %s", argv[1]);

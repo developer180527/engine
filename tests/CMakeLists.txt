@@ -291,6 +291,10 @@ set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX
                       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} C_STANDARD 99 C_STANDARD_REQUIRED ON)
 add_test(NAME eng_window_test COMMAND eng_window_test)
 set_tests_properties(eng_window_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
+# WO-062: bgfx's heap for an empty game, in a real hidden window, against the
+# measured figure plus a margin. Skips (77) without a display, like the above.
+engine_test(device_heap_budget_test)
+set_tests_properties(device_heap_budget_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 # WO-073: the world through the C API, from plain C11 with only <eng/engine.h>:
 # a kit's component by schema, entities, query columns read and written in
 # place, the change stream under WRITE and WRITE_MARKED, stale handles.

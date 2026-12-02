@@ -82,6 +82,7 @@ RenderContext Renderer::makeContext() {
     rc.viewCursor    = &m_viewCursor;
     rc.shadowViewId  = kShadowView;
     rc.debugDraw     = m_debugDraw;
+    rc.frameNo       = m_frameNo;
     return rc;
 }
 

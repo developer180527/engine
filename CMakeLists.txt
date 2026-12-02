@@ -253,13 +253,15 @@ if(APPLE AND ENGINE_SANITIZE MATCHES "undefined")
         TARGET_DIRECTORY bgfx PROPERTIES COMPILE_OPTIONS "-fno-sanitize=alignment")
 endif()
 
-# bgfx sizes its per-frame tables (draw records, the matrix cache, ...) for
-# BGFX_CONFIG_MAX_DRAW_CALLS, 65 535 by default, allocated at init whatever is
-# drawn. This engine cannot use them: ForwardPipeline caps itself at 4 096
-# draws a frame (kMaxDrawsPerFrame) because the Metal backend's fixed uniform
-# scratch overflows near 8 192. 16 383 keeps 4x headroom over the cap and 2x
-# over the Metal limit (editor ImGui draws included), at a quarter of the
-# memory. WO-050: an empty game should not carry tables for 65 535 draws.
+# BGFX_CONFIG_MAX_DRAW_CALLS: how far bgfx's per-frame draw tables may GROW,
+# 65 535 by default. WO-050 set 16 383 when bgfx allocated these tables at init
+# whatever was drawn. Since the bgfx update (WO-101) frame storage is dynamic:
+# bgfx reserves Init::Limits::numDrawCalls (1 024) and grows on demand, so this
+# value costs no memory until a frame needs it (WO-062, measured: an empty
+# game's whole bgfx heap is 4.4 MB). It stays at 16 383 rather than the
+# pipeline's 4 096 cap (kMaxDrawsPerFrame): bgfx counts draws per FRAME across
+# every view, and the editor's frame holds the scene view's, the shadow pass's,
+# the game view's and ImGui's. Lowering it saves nothing and could drop draws.
 target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_MAX_DRAW_CALLS=16383)
 
 # Sanitizer lanes instrument the whole tree — but bgfx's HOST BUILD TOOLS

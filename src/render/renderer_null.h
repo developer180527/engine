@@ -40,6 +40,7 @@ struct NullRenderer final : IRenderer {
     void createSceneFB(int, int) override {}
 
     void setShadowResolution(uint32_t) override {}
+    void setTransientReserve(uint32_t, uint32_t) override {}
     void setShaderCacheRoot(const std::filesystem::path&) override {}
     void setDebugDraw(const dbg::DebugDraw*) override {}
     void setSimAlpha(float) override {}

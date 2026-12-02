@@ -488,8 +488,24 @@ void ForwardPipeline::bindDrawState(bgfx::TextureHandle base,
 void ForwardPipeline::submitDebugLines(bgfx::ViewId id, RenderContext& ctx) {
         if (!ctx.debugDraw || ctx.debugDraw->empty() || !bgfx::isValid(m_lineProgram)) return;
         const auto& verts = ctx.debugDraw->vertices();
-        const uint32_t count = (uint32_t)verts.size();
-        if (bgfx::getAvailTransientVertexBuffer(count, m_lineLayout) < count) return;
+        const uint32_t want = (uint32_t)std::min<size_t>(verts.size(), UINT32_MAX);
+        // What fits: the engine's ceiling, then what bgfx's transient pool can
+        // give, rounded down to whole lines. This used to draw ALL or NOTHING,
+        // silently: a frame with one line too many lost every line in it.
+        uint32_t count = std::min(want, kMaxDebugLineVertices);
+        count = std::min(count, bgfx::getAvailTransientVertexBuffer(count, m_lineLayout));
+        count &= ~1u;
+        m_submitStats.debugLineVertices        += count;
+        m_submitStats.debugLineVerticesDropped += want - count;
+        if (count < want && m_debugLinesReportedFrame != ctx.frameNo) {
+            m_debugLinesReportedFrame = ctx.frameNo;   // once per frame, not per view
+            LOG_WARN("Renderer", "debug lines: %u of %u vertices drawn this frame, the rest "
+                     "DROPPED (%s)", count, want,
+                     want > kMaxDebugLineVertices
+                         ? "past the per-frame ceiling; something is drawing without bound"
+                         : "the transient vertex pool could not give more");
+        }
+        if (count == 0) return;
         bgfx::TransientVertexBuffer tvb;
         bgfx::allocTransientVertexBuffer(&tvb, count, m_lineLayout);
         // Converted to this renderer's line layout (debug_lines.h, WO-087).

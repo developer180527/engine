@@ -86,6 +86,13 @@ struct SubmitStats {
     // means the frame is visibly incomplete — never silent.
     uint32_t drawsDropped = 0;
 
+    // Debug-line vertices drawn, and those DROPPED this view: past the
+    // per-frame ceiling (ForwardPipeline::kMaxDebugLineVertices), or past what
+    // bgfx's transient pool could give. Non-zero dropped means some lines are
+    // missing from the picture, and it is reported (WO-062).
+    uint32_t debugLineVertices        = 0;
+    uint32_t debugLineVerticesDropped = 0;
+
     void reset() { *this = SubmitStats{}; }
 
     // Convenience for readers, so the interpretation lives with the data.

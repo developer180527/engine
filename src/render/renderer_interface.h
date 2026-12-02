@@ -94,6 +94,10 @@ struct IRenderer {
 
     // ── Configuration ──────────────────────────────────────────────────────
     virtual void setShadowResolution(uint32_t px) = 0;
+    // The floor of bgfx's transient vertex and index pools, in bytes. Applied
+    // at init(); a call after it changes nothing. The pools grow past it on
+    // demand, so this is what an idle frame holds, not a limit (WO-062).
+    virtual void setTransientReserve(uint32_t vbBytes, uint32_t ibBytes) = 0;
     virtual void setShaderCacheRoot(const std::filesystem::path& cacheRoot) = 0;
     virtual void setDebugDraw(const dbg::DebugDraw* dd) = 0;
     virtual void setSimAlpha(float a) = 0;
