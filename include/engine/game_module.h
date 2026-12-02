@@ -46,7 +46,7 @@
 // ── Compatibility checks (all enforced by the host at load) ─────────────────
 //  1. structSize       — exact table size for this version
 //  2. apiVersion       — bumped when the table/contract changes shape
-//  3. abiFingerprint   — compiler + C++ std + build mode, baked at compile
+//  3. abiFingerprint   — compiler + C++ std + build mode + flecs version, baked at compile
 //                        time; catches debug-vs-release and cross-compiler
 //  4. componentLayoutHash — sizeof/alignof of every shared component struct
 //                        (and RuntimeContext), plus each one's kAbiRevision
@@ -85,9 +85,17 @@
     #define ENGINE_ABI_COMPILER "unknown-compiler"
 #endif
 
+// The flecs version too: a C++ kit compiles flecs' C++ API into itself (its
+// templates and their structs are inline), so a kit built against one flecs
+// and loaded into a host built with another misreads the host's flecs
+// structures. Without this, the flecs 4.1.6 update (WO-101 stage 3) let a
+// CombatKit built the same morning load, and crash in flecs' each_delegate
+// inside the kit, instead of being refused by name.
 #define ENGINE_ABI_FINGERPRINT \
     ENGINE_ABI_COMPILER "|c++" ENGINE_ABI_STR(__cplusplus) \
-    "|api" ENGINE_ABI_STR(ENGINE_GAME_API_VERSION) "|" ENGINE_ABI_BUILD_MODE
+    "|api" ENGINE_ABI_STR(ENGINE_GAME_API_VERSION) "|" ENGINE_ABI_BUILD_MODE \
+    "|flecs" ENGINE_ABI_STR(FLECS_VERSION_MAJOR) "." ENGINE_ABI_STR(FLECS_VERSION_MINOR) \
+    "." ENGINE_ABI_STR(FLECS_VERSION_PATCH)
 
 namespace engine_abi {
 constexpr uint64_t kFnvBasis = 1469598103934665603ull;

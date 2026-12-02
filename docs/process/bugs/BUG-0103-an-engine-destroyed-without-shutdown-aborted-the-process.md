@@ -1,0 +1,11 @@
+## BUG-0103 — An engine destroyed without shutdown() aborted the process
+- found:     2026-12-02
+- status:    fixed
+- class:     logic
+- where:     src/runtime/runtime.cpp
+- symptom:   a host that let its EngineRuntime go out of scope without calling shutdown() ended in "libc++abi: terminating" (SIGABRT, exit 134) instead of its own exit code. Every early error return does that: kit_lifecycle_test's "combat kit did not load" path aborted rather than reporting its failure.
+- cause:     `~EngineRuntime()` was `= default`, so the engine's worker threads were still running when static destruction began, and std::terminate followed.
+- fix:       the destructor calls shutdown(), which is idempotent, so a host that already called it is unaffected.
+- pinned-by: tests/runtime_raii_exit_test.cpp
+- lane:      unit
+- proof:     runtime_raii_exit_test (an engine started, simulating, and left to go out of scope) exits 134 without the fix and 0 with it.

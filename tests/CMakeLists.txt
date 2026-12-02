@@ -909,6 +909,9 @@ endif()
 # C++ kit's hooks outliving its unload, not about any game. It used to borrow
 # fps_shooter's project, and failed the day that game moved to C kits
 # (WO-096 part 3), which the test cannot run in a host without the C API.
+# An engine destroyed without shutdown() exits cleanly (RAII): it used to
+# end in std::terminate with its worker threads still running.
+engine_test(runtime_raii_exit_test)
 set(KIT_TEST_MODULE
     ${CMAKE_SOURCE_DIR}/Kits/CombatKit/build/libcombat_kit_module.so)
 set(KIT_TEST_PROJECT ${CMAKE_BINARY_DIR}/kit_lifecycle_project)

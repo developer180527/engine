@@ -1,12 +1,13 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-02
 parses-external-input: true
 covers:
   - src/runtime/
 tests:
   - tests/sim_world_test.cpp
+  - tests/runtime_raii_exit_test.cpp
   - tests/determinism_gate_test.cpp
   - tests/sim_command_test.cpp
   - tests/move_composition_test.cpp
@@ -963,6 +964,11 @@ platform down. Physics, scripting and audio come from the build's list in
 `src/plugins/`, which sits above the runtime: `addProviders()` there registers
 them and checks the resolved names. The runtime never includes `src/plugins/`
 (audit LAYER-06).
+
+**Destroying the engine shuts it down** (BUG-0103): `~EngineRuntime()` calls
+`shutdown()`, which is idempotent. It was `= default`, so a host that returned
+early without `shutdown()` left the job pool running into static destruction
+and ended in std::terminate. `runtime_raii_exit_test` holds it.
 
 ## Simulation Lifecycle
 `startSimulation(InPlace|Snapshot)` / `stopSimulation()` / `tickSimulation(dt)`.

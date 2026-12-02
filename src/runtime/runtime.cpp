@@ -88,7 +88,12 @@ bool ensureFlecsAllocatorHooked() {
 // than an argument about ordering.
 EngineRuntime::EngineRuntime()
     : m_renderer(std::make_unique<NullRenderer>()) {}
-EngineRuntime::~EngineRuntime() = default;
+// RAII: an engine destroyed without shutdown() (a host's early error return)
+// shuts down here. It was `= default`, and the worker threads still running
+// into static destruction ended the process in std::terminate instead of its
+// own exit code. shutdown() is idempotent, so a host that called it is
+// unaffected. runtime_raii_exit_test holds it.
+EngineRuntime::~EngineRuntime() { shutdown(); }
 
 void EngineRuntime::attachPlugins() {
     if (!m_initialized) {

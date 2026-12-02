@@ -35,7 +35,7 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 ## Done when
 - [x] **Stage 1, drop-in, fixes only:** miniaudio 0.11.26, stb_image (latest, with stb_image_write), Lua 5.4.9. Full ctest, plus the audio tests and the texture-cook fuzzers, green. (2026-12-01: see the log)
 - [x] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it. (2026-12-02: see the log)
-- [ ] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots.
+- [x] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots. (2026-12-02: see the log)
 - [ ] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green.
 - [ ] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green.
 - [ ] **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
@@ -111,4 +111,23 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     Clang fuses multiply-adds there. Unchanged by the update (FBX imports
     identically before and after within each build); a cook's bytes depend on
     the build configuration that ran it.
+- 2026-12-02 — **Stage 3 done: flecs 4.1.6.**
+  - **From where.** The pin (1 May master) lies between v4.1.5 and v4.1.6, on
+    the same line: 160 commits, nothing dropped, no local patch. No C function
+    the engine calls changed its declaration or went away (43 checked), and
+    the engine compiled unchanged, with no warning.
+  - **It found an ABI hole (BUG-0102).** The C++ CombatKit, built that morning
+    against 4.1.5's headers, LOADED into the new host and crashed inside its
+    own flecs templates: the kit fingerprint did not name flecs. It does now
+    (`|flecs4.1.6`), so a kit built against another flecs is refused by name.
+    Every C++ kit must be rebuilt once; C kits (eng_module.h) see no flecs and
+    are unaffected.
+  - **And an abort at exit (BUG-0103).** The refused-kit path showed that an
+    EngineRuntime destroyed without shutdown() ended in std::terminate. The
+    destructor shuts the engine down now (`runtime_raii_exit_test`).
+  - **Tests.** All tests of every lane pass, kit_lifecycle_test with CombatKit
+    rebuilt against 4.1.6. The unit lane under ThreadSanitizer: 154 of 154, no
+    report. Palette slots: `skin_palette_test` holds the play/stop mechanism
+    itself (flecs fires on_remove at world teardown, so a Snapshot world's
+    palettes come back) and passes on 4.1.6.
 

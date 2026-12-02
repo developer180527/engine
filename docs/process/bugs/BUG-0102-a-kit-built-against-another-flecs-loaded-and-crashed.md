@@ -1,0 +1,11 @@
+## BUG-0102 — A kit built against another flecs loaded, and crashed
+- found:     2026-12-02
+- status:    fixed
+- class:     abi
+- where:     include/engine/game_module.h
+- symptom:   after the flecs 4.1.6 update (WO-101 stage 3), the C++ CombatKit built that morning against 4.1.5's headers loaded into the new host and crashed on its first update: EXC_BAD_ACCESS in `flecs::_::each_delegate` inside the kit's own binary (`kit_lifecycle_test`, SEGFAULT). The kit was not refused.
+- cause:     `ENGINE_ABI_FINGERPRINT` named the compiler, the C++ standard, the game API version and the build mode, but not flecs. A C++ kit compiles flecs' C++ API into itself (its templates, and the structs they lay out, are inline), so a kit and a host built against different flecs disagree about flecs' own structures, and nothing checked it.
+- fix:       the fingerprint carries flecs' major.minor.patch; a kit built against another flecs is refused by name ("ABI mismatch", both fingerprints printed) and the rest of the project runs. Every C++ kit built before this must be rebuilt once.
+- pinned-by: tests/kit_lifecycle_test.cpp
+- lane:      unit
+- proof:     with the stale kit, kit_lifecycle_test crashed before the fix and was refused after it (host `...|debug|flecs4.1.6`, module `...|debug`); rebuilt against 4.1.6, the kit loads and the test passes. The test runs only where the CombatKit repository is built (Kits/), as before.
