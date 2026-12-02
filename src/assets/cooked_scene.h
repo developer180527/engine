@@ -19,6 +19,8 @@
 
 #include <assetlib/scene_asset.h>
 #include <functional>
+#include <utility>
+#include <vector>
 #include <nlohmann/json.hpp>
 
 #include "assets/packed_scene.h"
@@ -42,9 +44,20 @@ using Packer = std::function<bool(const nlohmann::json& scene, assetlib::SceneAs
                                   std::string& why)>;
 
 namespace detail {
+// The bytes every decode below parses from, and the input adapter nlohmann
+// builds over them. nlohmann 3.12 made the DOM builder generic over its input
+// adapter (for JSON_DIAGNOSTIC_POSITIONS, which needs the lexer; no lexer is
+// passed here, so the type only has to be the one sax_parse would use). Taken
+// from nlohmann's own input_adapter() rather than spelled out, since this
+// builder is nlohmann::detail and the next release may move it again.
+using PayloadIter = std::vector<uint8_t>::const_iterator;
+using PayloadAdapter = decltype(nlohmann::detail::input_adapter(std::declval<PayloadIter>(),
+                                                                std::declval<PayloadIter>()));
+
 // The DOM builder, refusing to open a level past the cap.
-class DepthLimitedSax : public nlohmann::detail::json_sax_dom_parser<nlohmann::json> {
-    using Base = nlohmann::detail::json_sax_dom_parser<nlohmann::json>;
+class DepthLimitedSax
+    : public nlohmann::detail::json_sax_dom_parser<nlohmann::json, PayloadAdapter> {
+    using Base = nlohmann::detail::json_sax_dom_parser<nlohmann::json, PayloadAdapter>;
 public:
     explicit DepthLimitedSax(nlohmann::json& r) : Base(r, /*allow_exceptions*/ false) {}
     bool start_object(std::size_t n) { return ++m_depth <= kMaxDepth && Base::start_object(n); }
@@ -64,7 +77,7 @@ inline bool decode(const assetlib::SceneAsset& in, nlohmann::json& out, std::str
     detail::DepthLimitedSax sax(out);
     bool ok = false;
     try {
-        ok = nlohmann::json::sax_parse(in.payload.begin(), in.payload.end(), &sax,
+        ok = nlohmann::json::sax_parse(in.payload.cbegin(), in.payload.cend(), &sax,
                                        nlohmann::json::input_format_t::cbor,
                                        /*strict*/ true);
     } catch (const std::exception& e) {
@@ -144,7 +157,7 @@ inline bool meshPathsOf(const assetlib::SceneAsset& file, std::vector<std::strin
         detail::DepthLimitedSax sax(obj);
         bool ok = false;
         try {
-            ok = nlohmann::json::sax_parse(rest.payload.begin(), rest.payload.end(), &sax,
+            ok = nlohmann::json::sax_parse(rest.payload.cbegin(), rest.payload.cend(), &sax,
                                            nlohmann::json::input_format_t::cbor, true);
         } catch (const std::exception&) { ok = false; }
         if (!ok || sax.is_errored()) { why = "an entity's unpacked components do not decode"; return false; }
