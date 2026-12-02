@@ -310,6 +310,29 @@ int main() {
               "a clip named 'Take 001' in Walk.dae is named 'Walk' (%s)", t && !t.scene().clips.empty() ? t.scene().clips[0].name.c_str() : "-");
     }
 
+    // ── 2c. OBJ numbers read as the correctly rounded float ─────────────────
+    // Assimp 6.0.6's OBJ parser summed the fraction digit by digit in float:
+    // every coordinate below read 2 or 3 ulp off (38% of the numbers in the
+    // repository's OBJ files were off). The engine patches it
+    // (third_party/patches/assimp__obj-float-parse-exact.patch); if an update
+    // drops the patch, this fails.
+    {
+        const char* c[3][3] = {{"-0.384015", "-0.480231", "0.939420"},
+                               {"-0.057527", "0.694554", "-0.089599"},
+                               {"-0.058156", "0.627526", "-0.296625"}};
+        std::string obj;
+        for (auto& v : c) obj += std::string("v ") + v[0] + " " + v[1] + " " + v[2] + "\n";
+        obj += "f 1 2 3\n";
+        const ImportResult t = fe.importScene(put("exact_floats.obj", obj), {});
+        int exact = 0;
+        if (t && t.scene().meshes.size() == 1)
+            for (const Float3& p : t.scene().meshes[0].positions)
+                for (auto& v : c)
+                    exact += p.x == std::strtof(v[0], nullptr) && p.y == std::strtof(v[1], nullptr) &&
+                             p.z == std::strtof(v[2], nullptr);
+        CHECK(exact == 3, "an OBJ's coordinates are the correctly rounded floats: %d of 3 vertices exact", exact);
+    }
+
     // ── 3. Texture paths: as written, else the basename beside the source ───
     // FBX files routinely carry an absolute path from the author's machine
     // (Medieval Village's props name C:\Users\...\Textures\*.png). The one

@@ -326,6 +326,13 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
         target_compile_options(assimp PRIVATE $<$<CONFIG:Debug>:-O2>)
     endif()
+    # Assimp 6.0.6 turns Clang's -Wunsafe-buffer-usage on for its own sources:
+    # about 4 200 warnings a build, every one inside assimp, which would bury
+    # any warning of the engine's in the log. Its own diagnostics are upstream's
+    # to act on; ours stay -Werror. (WO-101 stage 2)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(assimp PRIVATE -Wno-unsafe-buffer-usage)
+    endif()
 endif()
 
 # ── JoltPhysics ──────────────────────────────────────────────────────────

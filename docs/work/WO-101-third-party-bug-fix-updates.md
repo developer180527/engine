@@ -34,7 +34,7 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 
 ## Done when
 - [x] **Stage 1, drop-in, fixes only:** miniaudio 0.11.26, stb_image (latest, with stb_image_write), Lua 5.4.9. Full ctest, plus the audio tests and the texture-cook fuzzers, green. (2026-12-01: see the log)
-- [ ] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it.
+- [x] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it. (2026-12-02: see the log)
 - [ ] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots.
 - [ ] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green.
 - [ ] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green.
@@ -76,4 +76,39 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     session: it executes the downloaded test scripts). Worth running by hand:
     build `third_party/lua/src` with `-fsanitize=address,undefined` and run
     `lua -e"_U=true" all.lua` in the extracted lua-5.4.9-tests.
+- 2026-12-02 — **Stage 2 done: assimp v6.0.6, with one new patch.**
+  - **From where.** The pin was v6.0.5 and 3 commits, not May's master; v6.0.6
+    is 198 commits on top of it, none lost. `assimp__no-zi-debug-info.patch`
+    still applies (upstream still adds /Zi).
+  - **A new warning, kept out.** 6.0.6 turns Clang's `-Wunsafe-buffer-usage` on
+    for its own sources: 4 187 warnings a build, all inside assimp. The engine
+    turns it off for the assimp target (CMakeLists.txt), and the build is back
+    to none.
+  - **An accuracy regression, found and patched.** `import_digest` (new,
+    `tests/import_digest.cpp`: what a front end makes of a file, hashed part
+    by part) over the repository's 373 FBX and OBJ files, before and after:
+    every FBX identical, every OBJ's meshes changed. The cause is the OBJ
+    parser's new `parseFloatDirect` (#6974), which sums the fraction in float:
+    of the 362 993 numbers in those OBJ files it reads 38% wrongly, by up to
+    3 ulp, where the old `fast_atof` was off on 2.3% by 1 ulp. That is not a fix
+    a cook may differ by. `assimp__obj-float-parse-exact.patch` reads the digits
+    as one exact integer and scales once in double: exact against `strtof` on
+    all of those numbers and on 2 million random ones, with upstream's
+    `1e-39` and `0e400` fixes kept.
+  - **What the cooks see now.** With the patch, 278 of the 373 files import
+    exactly as before (all 197 FBX, 81 OBJ). The other 95 are OBJ files, and
+    they are exactly the 95 in which `fast_atof` misread a number: they now
+    hold the correctly rounded value, which is the only change.
+  - **Pinned.** `frontend_assimp_test` 2c imports an OBJ whose coordinates
+    6.0.6 misreads by 2 to 3 ulp, and checks them against `strtof`.
+  - **Tests.** All 198 tests of every lane pass (the board check aside, which
+    was regenerated after it ran). Under ASan+UBSan: frontend_assimp_test, the
+    import contract suite, assimp_weights_test, the cook tests and both
+    import fuzz runs pass, and all 373 models import with no report.
+  - **Seen on the way, not this stage's:** the same FBX files import to
+    slightly different animation keys in the Debug (ASan) build and the
+    untyped default build: the engine compiles assimp at -O2 in Debug only, and
+    Clang fuses multiply-adds there. Unchanged by the update (FBX imports
+    identically before and after within each build); a cook's bytes depend on
+    the build configuration that ran it.
 

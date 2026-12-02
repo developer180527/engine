@@ -696,6 +696,11 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     engine_test(frontend_assimp_test LIB engine_runtime engine_cooking)
     # Its per-vertex weights, with Assimp's own structs: NaN and infinity dropped.
     engine_test(assimp_weights_test LIB engine_runtime engine_cooking)
+    # What each front end makes of a file, as hashes (WO-101): run before and
+    # after a third-party update and diff. Not a test: a tool.
+    add_executable(import_digest import_digest.cpp)
+    target_link_libraries(import_digest PRIVATE engine_runtime engine_cooking)
+    set_target_properties(import_digest PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     # WO-036: a skinned, animated glTF from a REAL exporter (Khronos CesiumMan),
     # the one glTF the tests did not write. Read, checked against the spec's own
     # skinning and posing computed with cgltf's helpers, and cooked.

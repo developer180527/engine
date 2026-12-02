@@ -85,3 +85,14 @@ delete the patch once a release contains it.
   optimization level argument expands to garbage instead of `0` in Debug and
   `3` otherwise. Upstream bug, not a local preference — worth a PR to
   bkaradzic/bgfx.cmake, after which this file can go.
+
+- **`assimp__obj-float-parse-exact.patch`** — assimp 6.0.6's OBJ parser
+  (`ObjFileParser::parseFloatDirect`, from the string_view rewrite, #6974)
+  summed a number's fraction in float, digit by digit, so it rounded at every
+  digit: over the 362 993 numbers in the repository's OBJ files, 38% read up to
+  3 ulp away from the correctly rounded float, where the `fast_atof` it
+  replaced was off on 2.3%, by 1 ulp. The patch reads the digits as one exact
+  integer and scales once in double (exact up to 19 digits and 10^±22), which
+  matches `strtof` on every one of those numbers and on 2 million random ones,
+  and keeps upstream's fixes for `1e-39` and `0e400`. Pinned by
+  `frontend_assimp_test` (2c). Worth upstreaming (WO-101 stage 2).

@@ -1,0 +1,118 @@
+diff --git a/code/AssetLib/Obj/ObjFileParser.cpp b/code/AssetLib/Obj/ObjFileParser.cpp
+index 97a64550f..49a6cbff6 100644
+--- a/code/AssetLib/Obj/ObjFileParser.cpp
++++ b/code/AssetLib/Obj/ObjFileParser.cpp
+@@ -195,11 +195,16 @@ ai_real ObjFileParser::parseFloatDirect() {
+         return 0.0f;
+     }
+ 
++    // Engine patch (third_party/patches/assimp__obj-float-parse-exact.patch):
++    // the digits are read as one exact integer and scaled ONCE, in double.
++    // Accumulating the fraction in ai_real (frac += d * scale, scale *= 0.1f)
++    // rounded at every digit: 38% of the numbers in real OBJ files read up to
++    // 3 ulp away from the correctly rounded value, where fast_atof was off on
++    // 2%, by 1 ulp. Up to 19 significant digits with a decimal exponent of at
++    // most 22 is exact in double (Clinger's fast path), so the result is the
++    // correctly rounded float; past that, it scales as before.
+     const char* ptr = mTokenStart;
+-    ai_real result = 0.0f;
+     bool negative = false;
+-
+-    // Handle sign
+     if (*ptr == '-') {
+         negative = true;
+         ++ptr;
+@@ -207,23 +212,32 @@ ai_real ObjFileParser::parseFloatDirect() {
+         ++ptr;
+     }
+ 
+-    // Integer part
++    uint64_t mantissa = 0;
++    int digits = 0;    // significant digits kept in mantissa
++    int exp10 = 0;     // decimal exponent the mantissa is scaled by
++    auto digit = [&](int d, bool fraction) {
++        if (digits < 19) {
++            if (mantissa != 0 || d != 0) {
++                mantissa = mantissa * 10 + static_cast<uint64_t>(d);
++                ++digits;
++            }
++            if (fraction) {
++                --exp10;
++            }
++        } else if (!fraction) {
++            ++exp10;   // an integer digit past 19: dropped, but it scales
++        }
++    };
+     while (ptr < mTokenEnd && isdigit(static_cast<unsigned char>(*ptr))) {
+-        result = result * 10.0f + (*ptr - '0');
++        digit(*ptr - '0', false);
+         ++ptr;
+     }
+-
+-    // Fractional part
+     if (ptr < mTokenEnd && *ptr == '.') {
+         ++ptr;
+-        ai_real frac = 0.0f;
+-        ai_real scale = 0.1f;
+         while (ptr < mTokenEnd && isdigit(static_cast<unsigned char>(*ptr))) {
+-            frac += (*ptr - '0') * scale;
+-            scale *= 0.1f;
++            digit(*ptr - '0', true);
+             ++ptr;
+         }
+-        result += frac;
+     }
+ 
+     // Exponent (optional - OBJ files rarely use scientific notation)
+@@ -244,27 +258,34 @@ ai_real ObjFileParser::parseFloatDirect() {
+             exponent = std::min(exponent * 10 + (*ptr - '0'), maxExponent);
+             ++ptr;
+         }
+-        if (expNegative) {
+-            exponent = -exponent;
+-        }
+-        // Scale in double and convert to ai_real once. Converting 10^39 to
+-        // float first gives inf, so 1e-39 used to read as 0. A zero mantissa is
+-        // skipped because 0 * inf is NaN (0e400 used to read as NaN).
+-        if (result != 0.0f && exponent != 0) {
+-            double scaled = static_cast<double>(result);
+-            while (exponent > 300) {
+-                scaled *= 1e300;
+-                exponent -= 300;
++        exp10 += expNegative ? -exponent : exponent;
++    }
++
++    // A zero mantissa is zero whatever the exponent (0e400 is not NaN).
++    double value = 0.0;
++    if (mantissa != 0) {
++        static const double kPow10[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,
++                                        1e8,  1e9,  1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
++                                        1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
++        value = static_cast<double>(mantissa);
++        if (mantissa <= (uint64_t(1) << 53) && exp10 >= -22 && exp10 <= 22) {
++            value = exp10 < 0 ? value / kPow10[-exp10] : value * kPow10[exp10];
++        } else {
++            // Scaled in double, never through a float power of ten: 10^39 is
++            // inf as a float, so 1e-39 used to read as 0.
++            int e = exp10;
++            while (e > 300) {
++                value *= 1e300;
++                e -= 300;
+             }
+-            while (exponent < -300) {
+-                scaled *= 1e-300;
+-                exponent += 300;
++            while (e < -300) {
++                value *= 1e-300;
++                e += 300;
+             }
+-            scaled *= pow(10.0, exponent);
+-            result = static_cast<ai_real>(scaled);
++            value *= pow(10.0, e);
+         }
+     }
+-
++    const ai_real result = static_cast<ai_real>(value);
+     return negative ? -result : result;
+ }
+ 
