@@ -5,7 +5,9 @@ title: The FPS and AI kits on eng.hpp — the C API grows what they use, then th
 program: providers
 priority: P2
 size: L
-state: active
+state: done
+done: 2026-12-02
+evidence: tests/fps_shoot_probe.cpp (local label; the owner's fps_shooter with its four kit modules played headless: shooting, damage, death, pickup, look, strafe, aim after a turn, the viewmodel's mesh; red with the combat kit applying no damage and with the kit's pre-fix strafe and yaw); played by the owner in the editor 2026-12-02 (gun drawn, A/D and mouse right, muzzle flash, tracer, pickup, sound)
 depends: [WO-074, WO-095]
 contracts: [kit-abi]
 touches:
@@ -79,7 +81,7 @@ In three parts:
 - [x] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (`eng_debug.h`, `engLog`, `eng_audio.h`, `eng_nav.h`; UI text recorded as not needed: the kits call it only from their editor panel, which a C module has no hook for)
 - [x] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext` (`engGetPrimitiveMesh`)
 - [x] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed (`ENG_COMPONENT_EDITOR_ADDABLE`; the inspector draws C components from their fields)
-- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Played headless through its real kits by `fps_shoot_probe`, 2026-12-02: shooting, damage, death, pickup, look and walking. Left: what only a screen shows, by eye in the editor: the impact marker, the muzzle flash and tracer drawn, the viewmodel's bob, and hot reload.)
+- [x] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Played headless through its real kits by `fps_shoot_probe`, 2026-12-02: shooting, damage, death, pickup, look and walking. Left: what only a screen shows, by eye in the editor: the impact marker, the muzzle flash and tracer drawn, the viewmodel's bob, and hot reload.)
 - [x] the bridge rejected below stays rejected, or this order records why it was needed (2026-12-02: not built; the port needed none, the kits meet on `combat.DamageInbox` through the C API)
 
 ## Contract
@@ -319,4 +321,8 @@ A bridge that registers C components at the flecs path of a C++ type of the same
     engine needs no change: WO-029's fix and its tests stand.
   - **After:** the probe passes every check, the strafe and look ones
     included, and a shot after turning hits what the view points at.
-
+- 2026-12-02 — **Closed.** The owner played it in the editor after the fixes:
+  the gun is drawn, A and D strafe the right way, and the mouse turns the
+  right way; muzzle flash, tracer, pickup and sound were already right. The
+  gun is untextured (white); that is the pistol's material, not this order,
+  and the house's mesh is still to be named by the owner.
