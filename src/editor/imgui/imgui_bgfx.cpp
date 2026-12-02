@@ -108,7 +108,7 @@ void renderDrawData(ImDrawData* drawData, bgfx::ViewId viewId,
     bgfx::setViewRect(viewId, 0, 0, (uint16_t)dispW, (uint16_t)dispH);
     const ImVec2 clipPos   = drawData->DisplayPos;
     const ImVec2 clipScale = drawData->FramebufferScale;
-    for (int n = 0; n < drawData->CmdListsCount; ++n) {
+    for (int n = 0; n < drawData->CmdLists.Size; ++n) {
         const ImDrawList* dl   = drawData->CmdLists[n];
         const uint32_t    numV = (uint32_t)dl->VtxBuffer.size();
         const uint32_t    numI = (uint32_t)dl->IdxBuffer.size();
@@ -309,8 +309,17 @@ void imguiNewFrame() {
     ImGui_ImplGlfw_NewFrame();
 #endif
     ImGui::NewFrame();
+    // ImGui 1.93 stopped writing typed numbers back on every keystroke (Drag,
+    // Slider, InputScalar): the value lands on Enter or when the field loses
+    // focus. Focus is lost by clicking elsewhere, which here can be the
+    // hierarchy selecting another entity, and the inspector then draws THAT
+    // entity under the same widget ID as the value is written. The editor keeps
+    // the behaviour it was built and tested against, for every widget, each
+    // frame. Popped in imguiRender() (WO-101 stage 6).
+    ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, true);
 }
 void imguiRender(bgfx::ViewId viewId) {
+    ImGui::PopItemFlag();   // pushed in imguiNewFrame()
     ImGui::Render();
     ImDrawData* drawData = ImGui::GetDrawData();
     processTextures(drawData);

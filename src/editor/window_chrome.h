@@ -62,7 +62,7 @@ inline void drawWindowButtons(float barHeight,
             break;
         case 1:
             dl->AddRect(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h),
-                        fg, 0.0f, 0, 1.0f);
+                        fg, 0.0f, /*thickness*/ 1.0f);
             break;
         default:
             dl->AddLine(ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), fg, 1.0f);

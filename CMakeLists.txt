@@ -469,7 +469,7 @@ add_library(imgui STATIC
     third_party/imgui/imgui_tables.cpp
     third_party/imgui/imgui_widgets.cpp
     third_party/imgui/imgui_demo.cpp
-    third_party/ImGuizmo/ImGuizmo.cpp
+    third_party/ImGuizmo/src/ImGuizmo.cpp
 )
 # ABSOLUTE, and it has to be: a relative path in an INTERFACE include
 # directory is resolved against the CONSUMING target's source dir, not this
@@ -478,8 +478,14 @@ add_library(imgui STATIC
 target_include_directories(
     imgui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ImGuizmo
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ImGuizmo/src
 )
+# No obsolete ImGui API, in the editor or in ImGuizmo. ImGui 1.92.8 swapped the
+# last two arguments of AddRect/AddPolyline/PathStroke and kept the old order
+# behind inline redirects; with this define the old signatures are deleted, so
+# every call in the old order fails to compile instead of binding a float as
+# flags (WO-101 stage 6).
+target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
 # ── Engine targets ──────────────────────────────────────────────────────────
 #   engine_runtime  — static library: ECS, content, render, animation, audio,

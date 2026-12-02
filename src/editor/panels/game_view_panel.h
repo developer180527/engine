@@ -85,7 +85,7 @@ inline void drawGameViewPanel(bgfx::TextureHandle gameTex, bool hasCam,
             ImGui::GetWindowPos(),
             {ImGui::GetWindowPos().x + ImGui::GetWindowSize().x,
              ImGui::GetWindowPos().y + ImGui::GetWindowSize().y},
-            IM_COL32(40, 200, 60, 120), 0.0f, 0, 2.0f);
+            IM_COL32(40, 200, 60, 120), 0.0f, /*thickness*/ 2.0f);
     }
 
     if (!hasCam) {
