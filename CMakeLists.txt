@@ -358,6 +358,13 @@ set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
 # "libJolt.a: error adding symbols: file format not recognized". Nothing else
 # in the engine is LTO'd; whole-program LTO is one decision for all of it.
 set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+# Jolt 5.6 added GPU compute backends, all ON by default; on macOS they need
+# dxc and spirv-cross (the Vulkan SDK) just to build. The engine simulates on
+# the CPU through EnginePhysicsProviderV1 and runs none of them (WO-101 stage 4).
+set(JPH_USE_DX12         OFF CACHE BOOL "" FORCE)
+set(JPH_USE_VK           OFF CACHE BOOL "" FORCE)
+set(JPH_USE_MTL          OFF CACHE BOOL "" FORCE)
+set(JPH_USE_CPU_COMPUTE  OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/JoltPhysics/Build)
 
 # ── recastnavigation — navmesh (Recast build + Detour runtime query) ──────

@@ -13,7 +13,7 @@ tests:
 covers:
   - include/engine/engine_physics_provider.h
   - src/physics/
-verified: 2026-12-01
+verified: 2026-12-02
 ---
 
 # physics-provider — physics, replaceable behind a C table

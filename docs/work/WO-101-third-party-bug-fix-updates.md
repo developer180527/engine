@@ -36,7 +36,7 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 - [x] **Stage 1, drop-in, fixes only:** miniaudio 0.11.26, stb_image (latest, with stb_image_write), Lua 5.4.9. Full ctest, plus the audio tests and the texture-cook fuzzers, green. (2026-12-01: see the log)
 - [x] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it. (2026-12-02: see the log)
 - [x] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots. (2026-12-02: see the log)
-- [ ] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green.
+- [x] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green. (2026-12-02: see the log)
 - [ ] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green.
 - [ ] **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
 - [ ] Each stage is its own commit, so a regression can be bisected to one library.
@@ -130,4 +130,30 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     report. Palette slots: `skin_palette_test` holds the play/stop mechanism
     itself (flecs fires on_remove at world teardown, so a Snapshot world's
     palettes come back) and passes on 4.1.6.
+- 2026-12-02 — **Stage 4 done: Jolt v5.7.0.**
+  - **From where.** v5.2.0 to v5.7.0, 631 commits on one line, no local patch.
+    Of APIChanges.md 5.3 to 5.7 the engine used none of the renamed or removed
+    API; Jolt stays behind EnginePhysicsProviderV1, and no kit-facing header
+    includes it, so no kit needs rebuilding.
+  - **Two build changes.** Jolt 5.6's GPU compute backends (DX12, Vulkan,
+    Metal, CPU compute) default ON and need dxc and spirv-cross on macOS: the
+    engine turns all four off. And 5.7 added `JobSystem::CreateJobs`, which
+    `PhysicsSystem::Update` now uses for its per-step jobs: `JoltJobsAdapter`
+    implements it as Jolt's own pool does, each job carrying the same depth
+    wrapper as `CreateJob`'s (BUG-0055).
+  - **`JPH_DEBUG` is now a Debug-configuration define**, not `!NDEBUG`: the
+    untyped default build runs Jolt without asserts (it had them before).
+    physics_conformance_test's overflow case still runs only where NDEBUG is
+    defined, which is now more cautious than it needs to be, and safe.
+  - **What moved.** All the physics tests pass; what they measure changed only
+    where Jolt's fixes say it would. Dropped bodies bounce less (the ball's
+    landings 3 to 2, the box's 4 to 3: restitution no longer adds energy); the
+    2 000-box pile rests 1 cm lower (minY 0.48 to 0.47). The contact-overflow
+    fix (BUG-0096) still holds: 0 of 2 048 begins twice.
+  - **Faster.** Release, 2 000 bodies: 1.45 to 1.47 ms a step before, 1.28 to
+    1.29 after (three runs each), about 12%.
+  - **Tests.** All 199 tests of every lane pass. Under ThreadSanitizer the unit
+    lane passes, 154 of 154, and stress_physics three times, with no report
+    (the motivating fix is a race in JobSystemWithBarrier, which the adapter
+    subclasses).
 

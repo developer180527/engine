@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-01
+verified: 2026-12-02
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
@@ -21,7 +21,7 @@ Physics as a provider behind `EnginePhysicsProviderV1`
 | `physics_host_services.h` | the ENGINE's half: the Physics heap, the job pool and the log, as `EnginePhysicsHostServices` |
 | `jolt_capacity.h` | Jolt's capacity tiers (WO-050), shared by the provider and `JoltPlugin`'s stats |
 | `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header |
-| `jolt_jobs_adapter.h` | Jolt's `JobSystem` over the host's `submit` (moved from `src/plugins/`) |
+| `jolt_jobs_adapter.h` | Jolt's `JobSystem` over the host's `submit` (moved from `src/plugins/`); since Jolt 5.7 it implements `CreateJobs` too, which `PhysicsSystem::Update` uses for its per-step jobs (WO-101 stage 4) |
 | `null_physics_provider.cpp` | the null provider: bodies kept and never moved, no contacts, rays miss, no characters |
 
 ## Purpose

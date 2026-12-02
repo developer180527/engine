@@ -171,19 +171,28 @@ public:
         // thread is exactly the case BUG-0055 was, so dropping that coverage
         // trades a real correctness hazard for sub-1%.
         const JobFunction fn = [fnIn] { DepthScope inJob; fnIn(); };
-        // Same policy as JobSystemThreadPool: the free list is sized so
-        // exhaustion is a bug; if it happens, wait for jobs to complete.
-        JPH::uint32 index;
-        for (;;) {
-            index = m_jobs.ConstructObject(name, color, this, fn, numDependencies);
-            if (index != AvailableJobs::cInvalidObjectIndex) break;
-            JPH_ASSERT(false, "No Jolt jobs available!");
-            std::this_thread::sleep_for(std::chrono::microseconds(100));
-        }
-        Job* job = &m_jobs.Get(index);
+        Job* job = allocateJob(name, color, fn, numDependencies);
         JobHandle handle(job);   // takes a reference
         if (numDependencies == 0) QueueJob(job);
         return handle;
+    }
+
+    // ── A batch of the same job (Jolt 5.7, WO-101 stage 4) ──────────────────
+    // PhysicsSystem::Update creates its per-step jobs this way now (gravity,
+    // constraint setup, velocity solving), so this is the hot path, not an
+    // extra. JobSystemThreadPool's shape: allocate them all, hand back their
+    // handles, and queue the batch when nothing holds them back. Every job
+    // carries the same depth wrapper as CreateJob's (BUG-0055), built once for
+    // the batch since the jobs share one function.
+    void CreateJobs(const char* name, JPH::ColorArg color, const JobFunction& fnIn, JobHandle* outJobs,
+                    JPH::uint32 numJobs, JPH::uint32 numDependencies = 0) override {
+        const JobFunction fn = [fnIn] { DepthScope inJob; fnIn(); };
+        for (JPH::uint32 i = 0; i < numJobs; ++i)
+            outJobs[i] = JobHandle(allocateJob(name, color, fn, numDependencies));   // each takes a reference
+        if (numDependencies == 0) {
+            static_assert(sizeof(JobHandle) == sizeof(Job*), "a JobHandle is a Job*, as Jolt's own pool assumes");
+            QueueJobs(reinterpret_cast<Job**>(outJobs), numJobs);
+        }
     }
 
 protected:
@@ -320,6 +329,19 @@ protected:
     }
 
 private:
+    // Same policy as JobSystemThreadPool: the free list is sized so exhaustion
+    // is a bug; if it happens, wait for jobs to complete.
+    Job* allocateJob(const char* name, JPH::ColorArg color, const JobFunction& fn, JPH::uint32 numDependencies) {
+        JPH::uint32 index;
+        for (;;) {
+            index = m_jobs.ConstructObject(name, color, this, fn, numDependencies);
+            if (index != AvailableJobs::cInvalidObjectIndex) break;
+            JPH_ASSERT(false, "No Jolt jobs available!");
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+        return &m_jobs.Get(index);
+    }
+
     const EnginePhysicsHostServices* m_host;
     using AvailableJobs = JPH::FixedSizeFreeList<Job>;
     AvailableJobs m_jobs;
