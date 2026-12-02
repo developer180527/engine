@@ -5,7 +5,7 @@ title: SDL3 is the default window and input backend, proven on every CI leg firs
 program: providers
 priority: P2
 size: M
-state: todo
+state: active
 depends: []
 touches:
   - CMakeLists.txt
@@ -21,6 +21,11 @@ touches:
   - docs/process/open-questions.md
   - docs/process/porting.md
   - docs/process/bugs/BUG-0009-glfw-was-linked-into-every-build-including-sdl3-ones.md
+  - src/core/memory/mem.h
+  - src/core/memory/mem.cpp
+  - tests/sdl3_platform_memory_test.cpp
+  - tests/empty_game_budget_test.cpp
+  - tests/CMakeLists.txt
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -34,14 +39,14 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 
 ## Done when
 - [ ] a CI lane builds `-DENGINE_WINDOW_BACKEND=sdl3` and runs the full suite on macOS, Linux and Windows (SDL3 from the package manager or vendored at `third_party/SDL`; the choice and its build-time cost recorded here)
-- [ ] **main-window control on SDL3**, the largest gap. `Sdl3Platform` implements none of it, so `windowControl()` is false and `monitors()` is empty. Missing: `windowControl`, `monitors`, `monitorById`, `monitorModes`, `canExclusiveFullscreen`, `canPositionWindow`, `setWindowMode`, `setWindowSize`, `setWindowPosition`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowFlags`, `showWindow`, `focusWindow`, `windowState`, `takeWindowEvents`. `eng_window_test` and `device_heap_budget_test` then pass on SDL3 instead of skipping as if there were no display.
+- [x] **main-window control on SDL3**, the largest gap. `Sdl3Platform` implements none of it, so `windowControl()` is false and `monitors()` is empty. Missing: `windowControl`, `monitors`, `monitorById`, `monitorModes`, `canExclusiveFullscreen`, `canPositionWindow`, `setWindowMode`, `setWindowSize`, `setWindowPosition`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowFlags`, `showWindow`, `focusWindow`, `windowState`, `takeWindowEvents`. `eng_window_test` and `device_heap_budget_test` then pass on SDL3 instead of skipping as if there were no display.
 - [ ] parity, checked item by item against `GlfwPlatform` and `window_ops_glfw.cpp`, each with a test or a recorded manual check: window create/resize/close, framebuffer vs window size and DPI, cursor modes, `waitEvents`, the live-resize hook, the native event hook, the hidden title bar, HDR output, UI input (`takeUiEvents`, clipboard, text input, IME rect, UI cursors), and tool windows (the editor's detached ImGui viewports)
 - [ ] the native window handle rows for SDL3 in `docs/process/porting.md` are done or carried forward to the Windows/Linux port by name
 - [ ] the editor runs on SDL3 (`imgui_impl_sdl3`, already wired in `src/editor/CMakeLists.txt`): open a project, Play, Stop, a detached Scene View, quit; the editor's screenshot compared with the GLFW build's
 - [ ] gameplay mouse on Windows and Linux: SDL3 relative mode measured unaccelerated (raw `WM_INPUT` / XInput2 or the Wayland relative-pointer protocol) on the farm or a real machine, and its event-to-sample latency recorded against the macOS `hid_iohid` figure; if it is accelerated or slower, a native backend for that OS becomes a work order, not a hidden default
-- [ ] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
+- [x] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
 - [ ] BUG-0009's proof becomes a test: an SDL3 build's `engine_player` and `editor` contain no GLFW symbol (`nm`, as the `shipping-runtime` lane asserts Assimp is absent)
-- [ ] the idle-cost check holds on SDL3: `empty_game_budget_test` and `device_heap_budget_test` pass with no new allowance
+- [x] the idle-cost check holds on SDL3: `empty_game_budget_test` and `device_heap_budget_test` pass with no new allowance
 - [ ] then the default flips to `sdl3`; `glfw` stays selectable and its CI lane stays green until WO-103
 
 ## Contract
@@ -49,3 +54,25 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
 
 ## Log
 - 2026-12-02 — **Baseline, before any work.** On macOS, `-DENGINE_WINDOW_BACKEND=sdl3` (SDL3 3.4.12 from brew) builds the whole tree, editor included. The suite passes 205 of 207. The other two, `eng_window_test` and `device_heap_budget_test`, skip as if there were no display, because `Sdl3Platform` has no main-window control (the first done-when). The SDL3 `editor` binary has no GLFW symbol (`nm -gU`, by hand), so BUG-0009 holds today; it is just not a test yet.
+- 2026-12-02 — **Main-window control on SDL3.** All sixteen calls, matching `GlfwPlatform`'s contract:
+  - **Events from a state diff.** Window events are the difference between the window's state after each pump and before it, as on GLFW, so both backends report the same events for the same change; SDL's own window events are not used. Close is the exception, as on GLFW: `SDL_EVENT_WINDOW_CLOSE_REQUESTED` and `SDL_EVENT_QUIT` (Cmd+Q, the Dock) are a `CloseRequested`, declined while `kWindowHandleClose` is set.
+  - **Monitor ids** are small, stable and append-only (1, 2, ...), as `eng_window.h` promises. SDL's `SDL_DisplayID` is stable but not small.
+  - **Display modes are reported in pixels** (`modePixelScale` 1). SDL's modes are in points with a density per mode, and macOS lists a 1x and a 2x mode of the same point size. An exclusive mode is picked from the display's list by pixel size, then nearest refresh.
+  - **Setters settle** (`SDL_SyncWindow`) before returning, so a state read right after one sees it, as on GLFW.
+  - **Also fixed on the way:**
+    - `startHidden` was ignored on SDL3.
+    - `waitEvents` popped the event it waited for and pushed it back behind anything queued meanwhile; it now waits without taking it (a null event).
+    - Shutdown called `SDL_Quit`, which would also stop the hid backend's gamepad subsystem; it now quits the video subsystem only.
+  - **Tests:**
+    - `eng_window_test` and `device_heap_budget_test` run on SDL3 instead of skipping: monitors before a window, 72 modes on this Mac, a hidden window with limits and flags, resize and move events, limits enforced, teardown.
+    - **Not covered automatically:** fullscreen switching and the close-twice flow; `eng_window_manual` needs a person and is left for the owner.
+    - The SDL3 suite is 209 of 209, with no skips (before: 205 and two skipped).
+- 2026-12-02 — **SDL's allocations are the engine's.** `SDL_SetMemoryFunctions` routes them into a new tag, `mem::Tag::Platform`, appended last so existing tag numbers (which Lua sees) do not move.
+  - **Installed in `ensureVideo()`**, the platform's first SDL call. Installing late is safe: `mem::free` and `mem::realloc` hand a pointer they do not own to `free` and `realloc`.
+  - **Aligned to 16**, malloc's alignment, which SDL may assume; `alignof(max_align_t)` is 8 on macOS arm64.
+  - **`sdl3_platform_memory_test`:** a `SDL_malloc`/`realloc`/`calloc`/`free` round trip in `Tag::Platform`, and SDL's video init counted there (57 000 bytes on this Mac). With the hook commented out it fails 3 checks.
+- 2026-12-02 — **The CI lane, written, not yet run.**
+  - **Job `sdl3`:** macOS on every push; Linux x64 and Windows x64 on the full matrix.
+  - **SDL3 built from source** at `release-3.4.12` (the version verified here), static, and cached. ubuntu-latest has no `libsdl3-dev` and Windows has no system package. Vendoring is decided at the flip.
+  - **BUG-0009's check:** `nm` of `engine_player` and `editor`, no GLFW symbol.
+  - Its boxes are ticked when CI has run it.

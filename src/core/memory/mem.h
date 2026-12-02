@@ -70,6 +70,7 @@ enum class Tag : uint8_t {
     Nav,          // Recast bake scratch + the Detour navmesh and query
     Sim,          // the tick's command/intent buffers and the command ring
     Replay,       // takes: recording, a loaded take, encode/decode
+    Platform,     // the window backend's own allocations (SDL3, WO-102)
     Count
 };
 const char* tagName(Tag t);

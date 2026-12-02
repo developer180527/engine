@@ -69,7 +69,7 @@ int main() {
         {"ECS", mem::Tag::ECS}, {"Audio", mem::Tag::Audio}, {"Jobs", mem::Tag::Jobs},
         {"Animation", mem::Tag::Animation}, {"Assets", mem::Tag::Assets},
         {"Frame", mem::Tag::Frame}, {"Nav", mem::Tag::Nav}, {"Sim", mem::Tag::Sim},
-        {"Replay", mem::Tag::Replay},
+        {"Replay", mem::Tag::Replay}, {"Platform", mem::Tag::Platform},
     };
     double total = 0;
     for (const Row& r : rows) {

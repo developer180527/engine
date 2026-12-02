@@ -64,8 +64,41 @@ public:
     void  contentOrigin(float& x, float& y) const override;
     bool  globalPointer(float& x, float& y, bool& primaryDown) const override;
 
+    // ── Main-window control (WO-070; on SDL3 since WO-102) ──────────────────
+    bool windowControl() const override { return true; }
+    bool canExclusiveFullscreen() const override;
+    bool canPositionWindow() const override;
+    std::vector<MonitorDesc> monitors() override;
+    std::vector<DisplayModeDesc> monitorModes(uint32_t monitorId) override;
+    bool windowState(WindowState& out) const override;
+    bool setWindowMode(WindowMode mode, uint32_t monitorId,
+                       const DisplayModeDesc* exclusive) override;
+    bool setWindowSize(int w, int h) override;
+    bool setWindowPosition(int x, int y) override;
+    bool setWindowSizeLimits(int minW, int minH, int maxW, int maxH) override;
+    bool setWindowAspect(int numerator, int denominator) override;
+    bool setWindowFlags(uint32_t flags) override;
+    bool showWindow(bool visible) override;
+    bool focusWindow() override;
+    void takeWindowEvents(std::vector<WindowEvent>& out) override;
+
 private:
     friend class Sdl3ToolWindow;
+    // SDL's video subsystem, which monitor listing needs before any window.
+    bool ensureVideo() const;
+    // Monitor ids: small and stable (1, 2, ...), as eng_window.h promises.
+    // SDL_DisplayIDs are stable too, but not small. Append-only.
+    uint32_t idOf(uint32_t displayId) const;
+    uint32_t displayOf(uint32_t monitorId) const;   // 0 if gone
+    void     gatherWindowEvents();
+    void     onCloseRequested();
+    mutable std::vector<uint32_t> m_displayIds;     // id = index + 1
+    int         m_minW = 0, m_minH = 0, m_maxW = 0, m_maxH = 0;   // 0: no limit
+    bool        m_handleClose = false;
+    bool        m_closedReported = false;
+    WindowState m_lastState;
+    bool        m_haveLastState = false;
+    std::vector<WindowEvent> m_windowEvents;
     void translateUiEvent(const SDL_Event& e);
     std::unordered_map<uint32_t, Sdl3ToolWindow*> m_tools;   // by SDL_WindowID
 
@@ -80,5 +113,5 @@ private:
     SDL_Cursor*              m_cursors[(int)uiin::Cursor::Hidden] = {};
     SDL_Window* m_window      = nullptr;
     bool        m_shouldClose = false;
-    bool        m_ownsSdl     = false;   // did WE call SDL_Init?
+    mutable bool m_ownsSdl    = false;   // did WE init SDL's video subsystem?
 };

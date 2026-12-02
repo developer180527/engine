@@ -2,33 +2,33 @@
 #include "runtime/platform/sdl3_platform.h"
 #include "runtime/platform/title_bar.h"
 #include "runtime/input/sdl3_keymap.h"
+#include "core/memory/mem.h"
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 
 bool Sdl3Platform::init(const PlatformConfig& cfg) {
     // Video only. Gamepads are initialized by the hid backend when it lands,
     // so a headless/dedicated build never spins up input subsystems it has no
     // use for. SDL_Init is refcounted, so both can coexist.
-    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
-        if (!SDL_Init(SDL_INIT_VIDEO)) {
-            std::printf("[Platform] SDL_Init failed: %s\n", SDL_GetError());
-            return false;
-        }
-        m_ownsSdl = true;
-    }
+    if (!ensureVideo()) return false;
 
     // No SDL_WINDOW_OPENGL/VULKAN/METAL flag: bgfx creates its own device from
     // the native handle, and asking SDL for a graphics-API window here would
     // make it build a context bgfx then ignores.
-    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE
-                                | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE
+                          | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // The C API's ENG_WINDOW_HIDDEN: shown once its first frame is ready.
+    if (cfg.startHidden) flags |= SDL_WINDOW_HIDDEN;
     m_window = SDL_CreateWindow(cfg.title.c_str(), cfg.width, cfg.height, flags);
     if (!m_window) {
         std::printf("[Platform] SDL_CreateWindow failed: %s\n", SDL_GetError());
-        if (m_ownsSdl) { SDL_Quit(); m_ownsSdl = false; }
         return false;
     }
     // Same seam as the GLFW backend, and for the same reason: the window stays
@@ -46,7 +46,56 @@ void Sdl3Platform::shutdown() {
     for (SDL_Cursor*& c : m_cursors)
         if (c) { SDL_DestroyCursor(c); c = nullptr; }
     if (m_window) { SDL_DestroyWindow(m_window); m_window = nullptr; }
-    if (m_ownsSdl) { SDL_Quit(); m_ownsSdl = false; }
+    // The video subsystem only: SDL_Init is refcounted per subsystem, and the
+    // hid backend may hold the gamepad one.
+    if (m_ownsSdl) { SDL_QuitSubSystem(SDL_INIT_VIDEO); m_ownsSdl = false; }
+}
+
+// ── SDL's own allocations, in the tagged heaps (WO-102) ─────────────────────
+// SDL_SetMemoryFunctions makes every SDL_malloc land in mem::Tag::Platform, so
+// the census and a project's per-tag budget see the window backend too. It is
+// installed before SDL's first allocation that THIS process makes through the
+// platform, and it stays safe if something allocated through SDL earlier (the
+// hid backend, a tool): mem::free and mem::realloc hand a pointer they do not
+// own to std::free and std::realloc, which is what SDL used before.
+namespace {
+// malloc's alignment, which SDL may assume: 16 on every 64-bit target, where
+// alignof(max_align_t) can be 8 (macOS arm64).
+constexpr size_t kSdlAlign = alignof(std::max_align_t) > 16 ? alignof(std::max_align_t) : 16;
+void* SDLCALL sdlMalloc(size_t n) {
+    return mem::alloc(n ? n : 1, kSdlAlign, mem::Tag::Platform);
+}
+void* SDLCALL sdlCalloc(size_t count, size_t size) {
+    if (size && count > SIZE_MAX / size) return nullptr;
+    const size_t n = count * size ? count * size : 1;
+    void* p = mem::alloc(n, kSdlAlign, mem::Tag::Platform);
+    if (p) std::memset(p, 0, n);
+    return p;
+}
+void* SDLCALL sdlRealloc(void* p, size_t n) {
+    if (!p) return sdlMalloc(n);
+    return mem::realloc(p, n ? n : 1, kSdlAlign);   // keeps the block's tag
+}
+void SDLCALL sdlFree(void* p) { mem::free(p); }
+
+void routeSdlMemory() {
+    static bool routed = false;
+    if (routed) return;
+    routed = true;
+    if (!SDL_SetMemoryFunctions(sdlMalloc, sdlCalloc, sdlRealloc, sdlFree))
+        std::printf("[Platform] SDL's allocations stay on the system heap: %s\n", SDL_GetError());
+}
+}  // namespace
+
+bool Sdl3Platform::ensureVideo() const {
+    routeSdlMemory();
+    if (SDL_WasInit(SDL_INIT_VIDEO)) return true;
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::printf("[Platform] SDL video init failed: %s\n", SDL_GetError());
+        return false;
+    }
+    m_ownsSdl = true;
+    return true;
 }
 
 void* Sdl3Platform::nativeWindowHandle() const {
@@ -123,17 +172,27 @@ void Sdl3Platform::pollEvents() {
         if (m_eventHook) m_eventHook(&e);
         translateUiEvent(e);   // no-op unless UI input is on or a tool window exists
         switch (e.type) {
+            // Both are the user asking to close: the window's close button,
+            // and the app-wide quit (Cmd+Q, the Dock, a logout). A game that
+            // handles close decides (kWindowHandleClose).
             case SDL_EVENT_QUIT:
-                m_shouldClose = true;
+                onCloseRequested();
                 break;
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 if (m_window &&
                     e.window.windowID == SDL_GetWindowID(m_window))
-                    m_shouldClose = true;
+                    onCloseRequested();
                 break;
             default: break;
         }
     }
+    gatherWindowEvents();
+}
+
+void Sdl3Platform::onCloseRequested() {
+    WindowEvent ev; ev.type = WindowEvent::Type::CloseRequested;
+    m_windowEvents.push_back(ev);
+    if (!m_handleClose) m_shouldClose = true;
 }
 
 bool Sdl3Platform::shouldClose() const { return m_shouldClose; }
@@ -147,15 +206,14 @@ void Sdl3Platform::framebufferSize(int& w, int& h) const {
 }
 
 void Sdl3Platform::waitEvents(double timeoutSeconds) {
-    SDL_Event e;
     const Sint32 ms = timeoutSeconds <= 0.0
                     ? 0 : (Sint32)(timeoutSeconds * 1000.0);
-    // Peek with a timeout, then drain through the normal path so close
-    // handling lives in exactly one place.
-    if (SDL_WaitEventTimeout(&e, ms)) {
-        SDL_PushEvent(&e);
-        pollEvents();
-    }
+    // Wait WITHOUT taking the event (a null event leaves it queued), then
+    // drain through the normal path so close handling and the window-state
+    // diff live in exactly one place. Popping it and pushing it back, as this
+    // used to, moved it behind anything queued meanwhile.
+    SDL_WaitEventTimeout(nullptr, ms);
+    pollEvents();
 }
 
 void Sdl3Platform::setTitle(const std::string& title) {
@@ -443,4 +501,291 @@ void Sdl3Platform::setTextInput(bool active, float x, float y, float w, float h)
         SDL_StopTextInput(m_window);
     }
     m_textInputOn = active;
+}
+
+// ── Main-window control (WO-070 on GLFW; on SDL3 since WO-102) ──────────────
+// The same contract as GlfwPlatform's, and found the same way: window events
+// are the difference between the window's state after each pump and before
+// it, so both backends report the same events in the same order for the same
+// change. SDL does send its own window events; using them would make the two
+// backends disagree on what a "move" is during a fullscreen switch.
+//
+// Display modes are reported in PIXELS (modePixelScale 1). SDL's modes are in
+// points with a density per mode, and macOS lists a 1x and a 2x mode of the
+// same point size: in points they would be indistinguishable.
+namespace {
+
+bool isWayland() {
+    const char* d = SDL_GetCurrentVideoDriver();
+    return d && SDL_strcmp(d, "wayland") == 0;
+}
+
+DisplayModeDesc pixelsOf(const SDL_DisplayMode* m) {
+    DisplayModeDesc d;
+    if (!m) return d;
+    const float k = m->pixel_density > 0.0f ? m->pixel_density : 1.0f;
+    d.width  = (int)std::lround(m->w * k);
+    d.height = (int)std::lround(m->h * k);
+    d.refreshMilliHz = m->refresh_rate_numerator > 0 && m->refresh_rate_denominator > 0
+        ? (int)((int64_t)m->refresh_rate_numerator * 1000 / m->refresh_rate_denominator)
+        : (int)std::lround(m->refresh_rate * 1000.0f);
+    return d;
+}
+
+// Settle a request before returning, so a state read right after a setter
+// sees it, as on GLFW. Bounded by SDL (it gives up after a short timeout).
+void settle(SDL_Window* w) { SDL_SyncWindow(w); }
+
+}  // namespace
+
+uint32_t Sdl3Platform::idOf(uint32_t displayId) const {
+    if (!displayId) return 0;
+    for (size_t i = 0; i < m_displayIds.size(); ++i)
+        if (m_displayIds[i] == displayId) return (uint32_t)(i + 1);
+    m_displayIds.push_back(displayId);
+    return (uint32_t)m_displayIds.size();
+}
+
+uint32_t Sdl3Platform::displayOf(uint32_t monitorId) const {
+    if (monitorId == 0 || monitorId > m_displayIds.size()) return 0;
+    const SDL_DisplayID want = m_displayIds[monitorId - 1];
+    int n = 0;
+    SDL_DisplayID* all = SDL_GetDisplays(&n);
+    bool connected = false;
+    for (int i = 0; all && i < n; ++i) if (all[i] == want) connected = true;
+    SDL_free(all);
+    return connected ? want : 0;
+}
+
+bool Sdl3Platform::canExclusiveFullscreen() const {
+    return ensureVideo() && !isWayland();   // Wayland gives no mode changes
+}
+bool Sdl3Platform::canPositionWindow() const {
+    return ensureVideo() && !isWayland();   // Wayland lets no client place itself
+}
+
+std::vector<MonitorDesc> Sdl3Platform::monitors() {
+    std::vector<MonitorDesc> out;
+    if (!ensureVideo()) return out;   // listing may precede the window
+    int n = 0;
+    SDL_DisplayID* all = SDL_GetDisplays(&n);
+    const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
+    for (int i = 0; all && i < n; ++i) {
+        MonitorDesc d;
+        d.id = idOf(all[i]);
+        const char* name = SDL_GetDisplayName(all[i]);
+        d.name = name ? name : "";
+        d.primary = all[i] == primary;
+        SDL_Rect r{};
+        if (SDL_GetDisplayBounds(all[i], &r)) { d.x = r.x; d.y = r.y; d.width = r.w; d.height = r.h; }
+        const float cs = SDL_GetDisplayContentScale(all[i]);
+        const SDL_DisplayMode* cur = SDL_GetCurrentDisplayMode(all[i]);
+        // The scale a UI is drawn at: the content scale (Windows' and Linux's
+        // DPI setting) times the mode's pixel density (macOS's 2x).
+        d.contentScale = (cs > 0.0f ? cs : 1.0f) * (cur && cur->pixel_density > 0.0f ? cur->pixel_density : 1.0f);
+        d.modePixelScale = 1.0f;   // modes below are already pixels
+        d.currentMode = pixelsOf(cur);
+        out.push_back(d);
+    }
+    SDL_free(all);
+    return out;
+}
+
+std::vector<DisplayModeDesc> Sdl3Platform::monitorModes(uint32_t monitorId) {
+    std::vector<DisplayModeDesc> out;
+    if (!ensureVideo()) return out;
+    const SDL_DisplayID d = displayOf(monitorId);
+    if (!d) return out;
+    int n = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(d, &n);
+    for (int i = 0; modes && i < n; ++i) {
+        const DisplayModeDesc m = pixelsOf(modes[i]);
+        bool dup = false;
+        for (const DisplayModeDesc& o : out)
+            dup = dup || (o.width == m.width && o.height == m.height && o.refreshMilliHz == m.refreshMilliHz);
+        if (!dup) out.push_back(m);
+    }
+    SDL_free(modes);
+    // Some drivers list no fullscreen modes (Wayland); the desktop mode is
+    // still one a window can be in.
+    if (out.empty()) out.push_back(pixelsOf(SDL_GetCurrentDisplayMode(d)));
+    return out;
+}
+
+bool Sdl3Platform::windowState(WindowState& s) const {
+    if (!m_window) return false;
+    const SDL_WindowFlags f = SDL_GetWindowFlags(m_window);
+    if (f & SDL_WINDOW_FULLSCREEN)
+        s.mode = SDL_GetWindowFullscreenMode(m_window) ? WindowMode::ExclusiveFullscreen
+                                                       : WindowMode::BorderlessFullscreen;
+    else
+        s.mode = WindowMode::Windowed;
+    SDL_GetWindowPosition(m_window, &s.x, &s.y);
+    SDL_GetWindowSize(m_window, &s.width, &s.height);
+    SDL_GetWindowSizeInPixels(m_window, &s.widthPixels, &s.heightPixels);
+    const float ds = SDL_GetWindowDisplayScale(m_window);
+    s.contentScale = ds > 0.0f ? ds : 1.0f;
+    s.focused   = (f & SDL_WINDOW_INPUT_FOCUS) != 0;
+    s.minimised = (f & SDL_WINDOW_MINIMIZED) != 0;
+    s.visible   = (f & SDL_WINDOW_HIDDEN) == 0;
+    // SDL answers "which display" itself: the fullscreen one, else the one
+    // holding most of the window.
+    SDL_DisplayID d = SDL_GetDisplayForWindow(m_window);
+    if (!d) d = SDL_GetPrimaryDisplay();
+    s.monitor = idOf(d);
+    return true;
+}
+
+bool Sdl3Platform::setWindowMode(WindowMode mode, uint32_t monitorId,
+                                 const DisplayModeDesc* exclusive) {
+    if (!m_window) return false;
+    if (mode == WindowMode::Windowed) {
+        // SDL keeps the windowed position and size across fullscreen itself.
+        if (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) {
+            if (!SDL_SetWindowFullscreen(m_window, false)) return false;
+            settle(m_window);
+        }
+        return true;
+    }
+    if (mode == WindowMode::ExclusiveFullscreen && !canExclusiveFullscreen()) return false;
+    SDL_DisplayID d = monitorId ? displayOf(monitorId) : 0;
+    if (monitorId && !d) return false;                  // asked for one that is gone
+    if (!d) d = SDL_GetDisplayForWindow(m_window);
+    if (!d) d = SDL_GetPrimaryDisplay();
+    if (!d) return false;
+
+    // A window goes fullscreen on the display it is on, so put it there first.
+    if (SDL_GetDisplayForWindow(m_window) != d) {
+        if (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) SDL_SetWindowFullscreen(m_window, false);
+        SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED_DISPLAY(d), SDL_WINDOWPOS_CENTERED_DISPLAY(d));
+        settle(m_window);
+    }
+
+    if (mode == WindowMode::BorderlessFullscreen) {
+        // Null: the desktop's own mode. Covering the monitor changes nothing
+        // the OS has to re-mode.
+        if (!SDL_SetWindowFullscreenMode(m_window, nullptr)) return false;
+    } else {
+        // Exclusive takes the requested mode, or the closest the display
+        // lists: exact pixels first, then the nearest refresh. The
+        // MODE_CHANGED event and windowState report what it chose.
+        int n = 0;
+        SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(d, &n);
+        const SDL_DisplayMode* pick = nullptr;
+        if (modes && n > 0) {
+            if (exclusive && exclusive->width > 0) {
+                long best = -1;
+                for (int i = 0; i < n; ++i) {
+                    const DisplayModeDesc m = pixelsOf(modes[i]);
+                    const long sizeMiss = std::labs((long)m.width * m.height -
+                                                    (long)exclusive->width * exclusive->height);
+                    const long hzMiss = exclusive->refreshMilliHz > 0
+                        ? std::labs((long)m.refreshMilliHz - exclusive->refreshMilliHz) : 0;
+                    const long score = sizeMiss * 1000 + hzMiss;
+                    if (best < 0 || score < best) { best = score; pick = modes[i]; }
+                }
+            } else {
+                pick = modes[0];   // SDL lists the best (largest, fastest) first
+            }
+        }
+        SDL_DisplayMode chosen{};
+        if (pick) chosen = *pick;
+        SDL_free(modes);
+        if (!pick) return false;
+        if (!SDL_SetWindowFullscreenMode(m_window, &chosen)) return false;
+    }
+    if (!SDL_SetWindowFullscreen(m_window, true)) return false;
+    settle(m_window);
+    return true;
+}
+
+bool Sdl3Platform::setWindowSize(int w, int h) {
+    if (!m_window || w <= 0 || h <= 0) return false;
+    // The limits are the window's, whoever asks, so a size from code is
+    // clamped too, as on GLFW.
+    if (m_minW) w = std::max(w, m_minW);
+    if (m_minH) h = std::max(h, m_minH);
+    if (m_maxW) w = std::min(w, m_maxW);
+    if (m_maxH) h = std::min(h, m_maxH);
+    if (!SDL_SetWindowSize(m_window, w, h)) return false;
+    settle(m_window);
+    return true;
+}
+
+bool Sdl3Platform::setWindowPosition(int x, int y) {
+    if (!m_window || isWayland()) return false;   // Wayland lets no client place itself
+    if (!SDL_SetWindowPosition(m_window, x, y)) return false;
+    settle(m_window);
+    return true;
+}
+
+bool Sdl3Platform::setWindowSizeLimits(int minW, int minH, int maxW, int maxH) {
+    if (!m_window) return false;
+    // SDL takes 0 as "no limit", as this interface does.
+    if (!SDL_SetWindowMinimumSize(m_window, std::max(minW, 0), std::max(minH, 0))) return false;
+    if (!SDL_SetWindowMaximumSize(m_window, std::max(maxW, 0), std::max(maxH, 0))) return false;
+    m_minW = std::max(minW, 0); m_minH = std::max(minH, 0);
+    m_maxW = std::max(maxW, 0); m_maxH = std::max(maxH, 0);
+    return true;
+}
+
+bool Sdl3Platform::setWindowAspect(int numerator, int denominator) {
+    if (!m_window) return false;
+    const float a = numerator > 0 && denominator > 0 ? (float)numerator / (float)denominator : 0.0f;
+    return SDL_SetWindowAspectRatio(m_window, a, a);   // 0, 0: free
+}
+
+bool Sdl3Platform::setWindowFlags(uint32_t flags) {
+    if (!m_window) return false;
+    bool ok = SDL_SetWindowResizable(m_window, (flags & kWindowFixedSize) == 0);
+    ok = SDL_SetWindowBordered(m_window, (flags & kWindowNoDecoration) == 0) && ok;
+    ok = SDL_SetWindowAlwaysOnTop(m_window, (flags & kWindowAlwaysOnTop) != 0) && ok;
+    m_handleClose = (flags & kWindowHandleClose) != 0;
+    return platwin::setUserFullscreenEnabled(nativeWindowHandle(),
+                                             (flags & kWindowNoUserModeChange) == 0) && ok;
+}
+
+bool Sdl3Platform::showWindow(bool visible) {
+    if (!m_window) return false;
+    const bool ok = visible ? SDL_ShowWindow(m_window) : SDL_HideWindow(m_window);
+    settle(m_window);
+    return ok;
+}
+
+bool Sdl3Platform::focusWindow() {
+    if (!m_window) return false;
+    return SDL_RaiseWindow(m_window);
+}
+
+void Sdl3Platform::gatherWindowEvents() {
+    if (!m_window) return;
+    WindowState s;
+    if (!windowState(s)) return;
+    if (m_haveLastState) {
+        const WindowState& o = m_lastState;
+        using T = WindowEvent::Type;
+        auto push = [&](T t) { WindowEvent e; e.type = t; m_windowEvents.push_back(e); return &m_windowEvents.back(); };
+        if (s.width != o.width || s.height != o.height ||
+            s.widthPixels != o.widthPixels || s.heightPixels != o.heightPixels) {
+            auto* e = push(T::Resized);
+            e->width = s.width; e->height = s.height; e->a = s.widthPixels; e->b = s.heightPixels;
+        }
+        if (s.x != o.x || s.y != o.y) { auto* e = push(T::Moved); e->x = s.x; e->y = s.y; }
+        if (s.focused != o.focused) push(T::FocusChanged)->a = s.focused ? 1 : 0;
+        if (s.minimised != o.minimised) push(T::MinimisedChanged)->a = s.minimised ? 1 : 0;
+        if (s.mode != o.mode) push(T::ModeChanged)->a = (int)s.mode;
+        if (s.monitor != o.monitor) push(T::MonitorChanged)->monitor = s.monitor;
+    }
+    m_lastState = s;
+    m_haveLastState = true;
+    if (!m_closedReported && m_shouldClose) {
+        m_closedReported = true;
+        WindowEvent e; e.type = WindowEvent::Type::Closed;
+        m_windowEvents.push_back(e);
+    }
+}
+
+void Sdl3Platform::takeWindowEvents(std::vector<WindowEvent>& out) {
+    out.insert(out.end(), m_windowEvents.begin(), m_windowEvents.end());
+    m_windowEvents.clear();
 }

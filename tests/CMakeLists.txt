@@ -138,6 +138,9 @@ endif()
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     engine_test(sdl3_input_test TIMEOUT 60)
     target_link_libraries(sdl3_input_test PRIVATE SDL3::SDL3)
+    # SDL's own allocations are counted in mem::Tag::Platform (WO-102).
+    engine_test(sdl3_platform_memory_test TIMEOUT 60)
+    target_link_libraries(sdl3_platform_memory_test PRIVATE SDL3::SDL3)
 endif()
 
 # ── sim-purity gauntlet — compiling IS the test (audit A.1–A.4) ───────────────

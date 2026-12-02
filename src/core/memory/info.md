@@ -41,6 +41,8 @@ std::free/std::realloc.
 | bgfx/bx                    | bx::AllocatorI (renderer.cpp)            | Rendering |
 | Lua                        | lua_newstate alloc fn                    | Scripting |
 | flecs                      | ecs_os_set_api at static init (runtime.cpp) | ECS |
+| SDL3 (window backend)      | SDL_SetMemoryFunctions (sdl3_platform.cpp) | Platform |
+| GLFW (window backend)      | not routed (deleted by WO-103)           | — |
 | ozz                        | SetDefaulAllocator [sic] at runtime init | Animation |
 | miniaudio                  | engine config allocationCallbacks        | Audio |
 | ImGui                      | SetAllocatorFunctions (imgui_bgfx.cpp)   | Editor |
