@@ -4,19 +4,23 @@
 // proven false positive, scoped as narrowly as its stack allows; a real race
 // must never be silenced here.
 //
-// addCompletedHandler and addScheduledHandler (bgfx's Metal renderer): a
-// handler's std::function is copied into a block on the main thread when the
-// command buffer is committed, and Metal later calls it on its own thread when
-// the GPU schedules or finishes the work. Commit happens before both, which
-// Metal guarantees, but that ordering lives inside Metal and libdispatch,
-// which are not built with TSan, so it reports the copy and the call (and the
-// copied object's vptr) as races. First seen when a sanitizer test first
-// rendered through a real Metal device (eng_window_test, WO-070).
+// The handler machinery of bgfx's Metal renderer: a handler's std::function
+// is copied into a block on the render thread when the command buffer is
+// committed, and Metal later calls it on its own thread. Commit happens before
+// the call, which Metal guarantees, but that ordering lives inside Metal and
+// libdispatch, which are not built with TSan, so it reports the copy against
+// the call (and the copied object's vptr).
 //
-// NOT suppressed: what a handler then writes. bgfx's GPU timer wrote its
-// timestamps unsynchronised, a real race, fixed by
-// third_party/patches/bgfx.cmake+bgfx__mtl-timer-query-race.patch.
+// `race_top`, not `race`: only a report whose TOP frame is the std::function
+// call is suppressed. This used to be `race:MTL::CommandBuffer::addCompletedHandler`,
+// which matches ANY frame, and every handler body runs under metal-cpp's
+// "block in MTL::CommandBuffer::addCompletedHandler", so it silently hid real
+// races in what handlers write: bgfx 1.172's GPU timer raced in four places,
+// found only with this list emptied (WO-101 stage 5). Those are fixed by
+// third_party/patches/bgfx__mtl-timer-query-race.patch, and stay visible here.
+// The handler body's reads of its own captures are not suppressed either: the
+// patch annotates that ordering (__tsan_release when registering the handler,
+// __tsan_acquire when it starts running) instead.
 extern "C" const char* __tsan_default_suppressions() {
-    return "race:MTL::CommandBuffer::addCompletedHandler\n"
-           "race:MTL::CommandBuffer::addScheduledHandler\n";
+    return "race_top:std::__1::__function::__value_func<void (MTL::CommandBuffer*)>::operator()\n";
 }

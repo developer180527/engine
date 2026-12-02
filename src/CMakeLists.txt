@@ -8,8 +8,8 @@ include(${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/cmake/bgfxToolUtils.cmake)
 # ── Shaders — compiled to embeddable headers, consumed by the renderer ──────
 set(SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
 set(BGFX_SHADER_INCLUDES
-    "${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bgfx/src"
-    "${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bgfx/examples/common"
+    "${CMAKE_SOURCE_DIR}/third_party/bgfx/src"
+    "${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common"
     # Engine shader includes (colour.sh — the sRGB transfer function).
     "${CMAKE_SOURCE_DIR}/shaders"
 )
@@ -182,7 +182,7 @@ target_include_directories(engine_core PUBLIC
     ${CMAKE_SOURCE_DIR}/third_party/cgltf
     ${CMAKE_SOURCE_DIR}/third_party/stb
     ${CMAKE_SOURCE_DIR}/third_party/tlsf
-    ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bx/include   # bx math (skeleton types in the cooker)
+    ${CMAKE_SOURCE_DIR}/third_party/bx/include   # bx math (skeleton types in the cooker)
 )
 
 target_link_libraries(engine_core PUBLIC
@@ -252,7 +252,7 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # engine_cooking's real dependency surface.
     target_link_libraries(engine_cooking PRIVATE bimg_encode bimg)
     target_include_directories(engine_cooking PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bimg/include)
+        ${CMAKE_SOURCE_DIR}/third_party/bimg/include)
     # Where the ShaderCooker finds the compiler. Baked in rather than searched
     # for at runtime so a cook from any working directory resolves it; the
     # ENGINE_SHADERC env var overrides, which is how a Windows runner points at
@@ -662,8 +662,8 @@ target_include_directories(engine_headers INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/render
     ${CMAKE_SOURCE_DIR}/third_party/nlohmann
     ${CMAKE_SOURCE_DIR}/third_party/flecs/include
-    ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bx/include
-    ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bgfx/include
+    ${CMAKE_SOURCE_DIR}/third_party/bx/include
+    ${CMAKE_SOURCE_DIR}/third_party/bgfx/include
     ${CMAKE_SOURCE_DIR}/modules/assetlib/include
 )
 target_compile_definitions(engine_headers INTERFACE

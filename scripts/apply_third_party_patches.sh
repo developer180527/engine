@@ -9,7 +9,8 @@
 # Filename convention: <submodule-path>__<description>.patch, where '+' in the
 # path segment means '/' so nested submodules can be addressed:
 #   bgfx.cmake__foo.patch        -> third_party/bgfx.cmake
-#   bgfx.cmake+bgfx__foo.patch   -> third_party/bgfx.cmake/bgfx
+#   assimp__foo.patch            -> third_party/assimp
+#   a+b__foo.patch               -> third_party/a/b  (a nested submodule)
 #
 # Patches must be applied from INSIDE the submodule: their paths are relative to
 # that repo's root and --3way needs its object store.

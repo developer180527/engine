@@ -159,6 +159,7 @@ int main() {
     std::printf("mesh_ownership_test: unloading a shared mesh\n");
 
     if (!initTestDevice()) return 1;
+    TestDeviceScope device;   // shuts down after the registries below
 
     const fs::path root = fs::temp_directory_path() / "engine_mesh_ownership_test";
     fs::remove_all(root);

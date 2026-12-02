@@ -190,6 +190,11 @@ set(BGFX_BUILD_TOOLS_SHADER ON CACHE BOOL "")
 set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "")
 set(BGFX_BUILD_TOOLS_TEXTURE OFF CACHE BOOL "")
 set(BGFX_INSTALL OFF CACHE BOOL "")
+# bgfx v1.172 added a hardware video decoder, on by default, which links
+# VideoToolbox, CoreMedia and CoreVideo (Media Foundation on Windows) into every
+# binary that links bgfx. Nothing here plays video through bgfx, and an empty
+# game should not load frameworks it never calls (WO-050).
+set(BGFX_CONFIG_VIDEO OFF CACHE BOOL "" FORCE)
 add_subdirectory(modules/assetlib)
 add_subdirectory(modules/hid)       # raw-input module (devices + timestamped events)
 
@@ -202,6 +207,40 @@ if(ENGINE_WITH_RUST)
     add_subdirectory(modules/net)   # networking core behind a C ABI
 endif()
 
+# bx, bimg and bgfx are this repository's own submodules (third_party/bx, bimg,
+# bgfx), not bgfx.cmake's. Since v1.172 bgfx.cmake has no submodules: it pins
+# the three by commit and, unless told where they are, downloads them with
+# FetchContent at configure time. That would make every configure need the
+# network, and would put the sources somewhere apply_third_party_patches.sh
+# never patches. So they are submodules here, checked out at the commits
+# bgfx.cmake pins, and bgfx.cmake is pointed at them. The check below stops a
+# configure where the two disagree, which is what a bump of bgfx.cmake without
+# its three dependencies (or the reverse) would otherwise build silently.
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx.cmake/CMakeLists.txt _bgfx_cmake_lists)
+foreach(_dep bx bimg bgfx)
+    string(TOUPPER ${_dep} _DEP)
+    set(_dir ${CMAKE_CURRENT_SOURCE_DIR}/third_party/${_dep})
+    if(NOT EXISTS ${_dir}/include/${_dep}/${_dep}.h)
+        message(FATAL_ERROR "third_party/${_dep} is missing: run `git submodule update --init --recursive`")
+    endif()
+    string(REGEX MATCH "FetchContent_Declare\\([ \t\r\n]*${_dep}[ \t\r\n]+[^)]*GIT_TAG[ \t\r\n]+([0-9a-fA-F]+)"
+           _m "${_bgfx_cmake_lists}")
+    set(_pin "${CMAKE_MATCH_1}")
+    if(_pin STREQUAL "")
+        message(FATAL_ERROR "bgfx.cmake no longer pins ${_dep} by FetchContent_Declare: re-check this block")
+    endif()
+    if(EXISTS ${_dir}/.git)
+        execute_process(COMMAND git -C ${_dir} rev-parse HEAD
+                        OUTPUT_VARIABLE _head OUTPUT_STRIP_TRAILING_WHITESPACE
+                        RESULT_VARIABLE _rc ERROR_QUIET)
+        if(_rc EQUAL 0 AND NOT _head STREQUAL _pin)
+            message(FATAL_ERROR
+                "third_party/${_dep} is at ${_head}, but bgfx.cmake pins ${_pin}. "
+                "Check out the pinned commit in the submodule, or run `git submodule update`.")
+        endif()
+    endif()
+    set(${_DEP}_DIR ${_dir} CACHE PATH "" FORCE)
+endforeach()
 add_subdirectory(third_party/bgfx.cmake)
 # UBSan's alignment check cannot pass metal-cpp: it wraps every Objective-C
 # object as a C++ pointer, and the Objective-C runtime packs small strings into
@@ -210,7 +249,7 @@ add_subdirectory(third_party/bgfx.cmake)
 # bgfx's Metal renderer uses metal-cpp, so only that file loses the one check.
 if(APPLE AND ENGINE_SANITIZE MATCHES "undefined")
     set_source_files_properties(
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx.cmake/bgfx/src/renderer_mtl.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx/src/renderer_mtl.cpp
         TARGET_DIRECTORY bgfx PROPERTIES COMPILE_OPTIONS "-fno-sanitize=alignment")
 endif()
 
@@ -230,7 +269,7 @@ target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_MAX_DRAW_CALLS=16383)
 # strip instrumentation from tool-only targets (the engine links bgfx/bx/bimg,
 # never these).
 if(ENGINE_SANITIZE)
-    foreach(t bin2c fcpp glsl-optimizer glslang shaderc spirv-cross spirv-opt)
+    foreach(t bin2c glslang shaderc spirv-cross spirv-opt tint)
         if(TARGET ${t})
             # Compile-time strip only: the tools still link instrumented bx,
             # so the sanitizer runtime must stay in their link line.
@@ -547,8 +586,8 @@ install(DIRECTORY src/ DESTINATION include
 
 # Third-party headers reachable from public engine headers.
 install(DIRECTORY third_party/flecs/include/ DESTINATION include)
-install(DIRECTORY third_party/bgfx.cmake/bx/include/ DESTINATION include)
-install(DIRECTORY third_party/bgfx.cmake/bgfx/include/ DESTINATION include)
+install(DIRECTORY third_party/bx/include/ DESTINATION include)
+install(DIRECTORY third_party/bgfx/include/ DESTINATION include)
 install(DIRECTORY third_party/glfw/include/ DESTINATION include)
 install(DIRECTORY third_party/JoltPhysics/Jolt DESTINATION include
         FILES_MATCHING PATTERN "*.h" PATTERN "*.inl")

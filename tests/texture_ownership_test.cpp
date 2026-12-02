@@ -97,6 +97,7 @@ int main() {
     std::printf("texture_ownership_test: unloading a shared texture\n");
 
     if (!initTestDevice()) return 1;
+    TestDeviceScope device;   // shuts down after the registries below
 
     const fs::path root = fs::temp_directory_path() / "engine_tex_ownership_test";
     fs::remove_all(root);

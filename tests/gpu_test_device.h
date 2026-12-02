@@ -28,8 +28,8 @@ inline bool initTestDevice(uint16_t width = 16, uint16_t height = 16) {
     bgfx::renderFrame();                       // single-threaded, as the engine does
     bgfx::Init init;
     init.type = bgfx::RendererType::Noop;
-    init.resolution.width  = width;
-    init.resolution.height = height;
+    init.swapChain.width   = width;
+    init.swapChain.height  = height;
     if (!bgfx::init(init)) {
         std::printf("FAIL bgfx init\n");
         return false;
@@ -46,3 +46,15 @@ inline void shutdownTestDevice() {
     gpu::setDeviceAvailable(false);
     bgfx::shutdown();
 }
+
+// For a test that keeps its registries in main()'s scope: declared right after
+// initTestDevice(), it shuts the device down after they are destroyed (locals go
+// in reverse order), on every return path. A test that exits with bgfx still up
+// leaks the whole context, and bgfx's debug build reports every block of it at
+// exit, slowly enough to time the test out (WO-101 stage 5).
+struct TestDeviceScope {
+    TestDeviceScope() = default;
+    TestDeviceScope(const TestDeviceScope&) = delete;
+    TestDeviceScope& operator=(const TestDeviceScope&) = delete;
+    ~TestDeviceScope() { shutdownTestDevice(); }
+};

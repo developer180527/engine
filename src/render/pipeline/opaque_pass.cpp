@@ -154,15 +154,10 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
         // many consecutive sorted draws share mesh AND material — the sort key
         // was built so that adjacency means batchability (see world/sort_key.h),
         // and a run longer than 1 collapses into a single instanced submit.
-        const bool caps = 0 != (bgfx::getCaps()->supported & BGFX_CAPS_INSTANCING);
-        if (!caps && !m_warnedNoInstancing) {
-            m_warnedNoInstancing = true;
-            // Silent until now: without instancing every batch run falls through to
-            // per-draw, which is the difference between 299 draws and 41 571 on a
-            // real scene — and nothing said so.
-            LOG_WARN("Renderer", "backend reports no BGFX_CAPS_INSTANCING — every "
-                                 "batch run falls back to per-draw submits");
-        }
+        // Instancing is part of bgfx's renderer baseline since API 159 (every
+        // backend has it, and BGFX_CAPS_INSTANCING is gone), so a run is
+        // instanced whenever it can be; what still falls back to per-draw is a
+        // run the instance buffer cannot hold.
         for (std::size_t di = 0; di < drawList->size(); ) {
             const rworld::VisibleDraw& d = (*drawList)[di];
             const std::size_t runLen = rworld::batchRunLength(*drawList, di);
@@ -361,7 +356,7 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
             // exclude them, and that single clause is why 96 of the kit's 176 meshes
             // never instanced.
             const bool instanceable =
-                   caps && runLen > 1 && !skinned
+                   runLen > 1 && !skinned
                 && !(runMat && usesOwnProgram(*runMat, ctx))
                 && bgfx::isValid(m_instancedProgram);
 

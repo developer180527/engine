@@ -1,6 +1,6 @@
 # Cases that reproduce bugs which were REAL. Found under generator version 1.
 #
-# BUG-0044 — a truncated ozz archive was read into partially uninitialised
+# BUG-0045 — a truncated ozz archive was read into partially uninitialised
 # memory and built into a Skeleton anyway. ozz's IArchive is documented as
 # trusting its input ("reading cannot fail") and enforced that with DEBUG-ONLY
 # asserts, so the same corrupt cooked mesh ABORTED in debug and was SILENTLY

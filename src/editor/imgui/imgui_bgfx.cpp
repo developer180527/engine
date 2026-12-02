@@ -144,6 +144,15 @@ void renderDrawData(ImDrawData* drawData, bgfx::ViewId viewId,
         bgfx::end(enc);
     }
 }
+// A secondary viewport's window. Formats are left to the backend (Count), as
+// the old createFrameBuffer(nwh, w, h) overload did: ImGui draws no depth.
+static bgfx::FrameBufferHandle createWindowFrameBuffer(wsi::WindowHandle win, int w, int h) {
+    bgfx::SwapChain sc;
+    sc.nwh    = wsi::nativeWindowHandle(win);
+    sc.width  = (uint32_t)(w > 0 ? w : 1);
+    sc.height = (uint32_t)(h > 0 ? h : 1);
+    return bgfx::createFrameBuffer(sc);
+}
 void setupViewportCallbacks() {
     ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
     pio.Renderer_CreateWindow = [](ImGuiViewport* vp) {
@@ -151,8 +160,7 @@ void setupViewportCallbacks() {
         d->viewId = g_nextViewId++;
         wsi::WindowHandle win = vp->PlatformHandle;
         int fbW, fbH; wsi::framebufferSize(win, fbW, fbH);
-        d->fb = bgfx::createFrameBuffer(wsi::nativeWindowHandle(win),
-                                        (uint16_t)fbW, (uint16_t)fbH);
+        d->fb = createWindowFrameBuffer(win, fbW, fbH);
         vp->RendererUserData = d;
     };
     pio.Renderer_DestroyWindow = [](ImGuiViewport* vp) {
@@ -168,8 +176,7 @@ void setupViewportCallbacks() {
         wsi::WindowHandle win = vp->PlatformHandle;
         int fbW, fbH; wsi::framebufferSize(win, fbW, fbH);
         if (bgfx::isValid(d->fb)) bgfx::destroy(d->fb);
-        d->fb = bgfx::createFrameBuffer(wsi::nativeWindowHandle(win),
-                                        (uint16_t)fbW, (uint16_t)fbH);
+        d->fb = createWindowFrameBuffer(win, fbW, fbH);
     };
     pio.Renderer_RenderWindow = [](ImGuiViewport* vp, void*) {
         auto* d = (BgfxViewportData*)vp->RendererUserData;

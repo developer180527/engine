@@ -1,0 +1,11 @@
+## BUG-0105 — A TSan suppression hid races in every Metal handler, and bgfx's GPU timer had four
+- found:     2026-12-02
+- status:    fixed
+- class:     threading
+- where:     tests/tsan_suppressions.cpp, third_party/patches/bgfx__mtl-timer-query-race.patch
+- symptom:   none in the TSan lane, which was clean. With the suppression list emptied, bgfx 1.172's Metal timer query raced in four places: the completed handler's stores against `get()`, and `resolve()` (called from the handler) against `shutdown()` and `beginFrame()`.
+- cause:     the suppression `race:MTL::CommandBuffer::addCompletedHandler` was meant for one false positive (the handler's std::function copied on commit, called on Metal's thread). But `race:` matches any frame of either stack, and every handler body runs under metal-cpp's "block in MTL::CommandBuffer::addCompletedHandler", so it silenced every race in any handler too.
+- fix:       the suppression is narrowed to `race_top:` on the std::function call itself. The timer is fixed by a rewritten bgfx patch: the handler publishes only atomics, `resolve()` moves to `beginFrame()` on the render thread, and handler registration and entry are annotated for TSan (`__tsan_release`/`__tsan_acquire`), which can't see Metal's own ordering.
+- pinned-by: tests/eng_window_test.c
+- lane:      tsan
+- proof:     with the patch reversed and the narrowed suppression, eng_window_test under TSan reports the timer races in 4 of 6 runs; with the patch, 30 of 30 runs are clean.

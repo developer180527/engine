@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-02
 parses-external-input: true
 covers:
   - modules/assetlib/

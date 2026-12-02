@@ -1,0 +1,11 @@
+## BUG-0104 — bgfx was handed 8-byte-aligned blocks where it assumes 16
+- found:     2026-12-02
+- status:    fixed
+- class:     memory
+- where:     src/render/renderer/device.cpp
+- symptom:   after the bgfx.cmake v1.172 update (WO-101 stage 5), every window test under AddressSanitizer stopped at bgfx init: *"Blk pointer is not aligned to required alignment (alignment 16)"*.
+- cause:     the engine's bx::AllocatorI adapter answered an `align` of 0 with 8-byte alignment (`alignof(max_align_t)` on Apple arm64). bx 1.172's PointerAllocator, which bgfx's dynamic frame storage now uses, takes the C heap's natural alignment to be `kDefaultNaturalAlignment` (16 on 64-bit) and skips its own alignment step for anything at or below it. Under TLSF a block happened to be 16-aligned anyway; under ASan, where the engine routes allocations to the system heap, it was not.
+- fix:       the adapter raises every request to at least `bx::PointerAllocator::kDefaultNaturalAlignment`, and keeps that alignment on realloc.
+- pinned-by: tests/eng_window_test.c
+- lane:      asan
+- proof:     eng_window_test under ASan+UBSan stops at init on every run without the fix, and is clean in 50 of 50 runs with it, on real Metal.

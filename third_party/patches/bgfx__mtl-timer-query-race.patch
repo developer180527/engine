@@ -1,0 +1,114 @@
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+index 847ce2992..f245a63e6 100644
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -6139,6 +6139,19 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 	{
+ 		BX_UNUSED(_frameNum);
+ 
++		// Resolve, on this thread, every frame whose command buffer has completed
++		// since the last call (engine patch). resolve() reads the sampling slot
++		// and writes m_result; it used to run inside the completed handler, on
++		// Metal's thread, while this thread reset and reused the same slots and
++		// shutdown() released their sample buffers (ThreadSanitizer, WO-101).
++		for (uint32_t ii = 0; ii < BX_COUNTOF(m_sampling); ++ii)
++		{
++			if (0 != __atomic_exchange_n(&m_sampling[ii].m_completed, 0u, __ATOMIC_ACQUIRE) )
++			{
++				resolve(ii);
++			}
++		}
++
+ 		m_samplingIdx = (m_samplingIdx + 1) % BX_COUNTOF(m_sampling);
+ 
+ 		Sampling& sampling = m_sampling[m_samplingIdx];
+@@ -6335,6 +6348,27 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 		}
+ 	}
+ 
++	// Metal calls a command buffer's handlers on its own thread, after the
++	// buffer is committed; registering a handler happens before that commit.
++	// The ordering lives inside Metal and libdispatch, which ThreadSanitizer does
++	// not see, so it reported the handler reading its own captured values as a
++	// race with whatever last wrote that memory (engine patch, WO-101). These
++	// tell it the ordering Metal guarantees; they are nothing outside TSan.
++#if defined(__has_feature)
++#	if __has_feature(thread_sanitizer)
++	extern "C" void __tsan_acquire(void* _addr);
++	extern "C" void __tsan_release(void* _addr);
++#		define BGFX_MTL_HANDLER_REGISTERED(_sync) __tsan_release(_sync)
++#		define BGFX_MTL_HANDLER_ENTERED(_sync)    __tsan_acquire(_sync)
++#	endif // __has_feature(thread_sanitizer)
++#endif // defined(__has_feature)
++#ifndef BGFX_MTL_HANDLER_REGISTERED
++#	define BGFX_MTL_HANDLER_REGISTERED(_sync) BX_NOOP()
++#	define BGFX_MTL_HANDLER_ENTERED(_sync)    BX_NOOP()
++#endif // BGFX_MTL_HANDLER_REGISTERED
++
++	static char s_handlerSync;
++
+ 	void TimerQueryMtl::addHandlers(MTL::CommandBuffer*& _commandBuffer, uint32_t _frameNum)
+ 	{
+ 		while (0 == m_control.reserve(1) )
+@@ -6346,18 +6380,29 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 		const uint32_t samplingIdx = m_samplingIdx;
+ 
+ 		_commandBuffer->addCompletedHandler(
+-			MTL::HandlerFunction([this, offset, samplingIdx, _frameNum](MTL::CommandBuffer* _cmdBuf)
++			// `self`, not `this`: clang loads a captured `this` on entry, before
++			// the first statement, and the annotation has to come first.
++			MTL::HandlerFunction([self = this, offset, samplingIdx, _frameNum](MTL::CommandBuffer* _cmdBuf)
+ 			{
++				BGFX_MTL_HANDLER_ENTERED(&s_handlerSync);
++
++				// Metal's thread. Everything written here is read by the render
++				// thread with nothing else ordering the two, so it is atomic
++				// (engine patch, ThreadSanitizer: WO-070, again at WO-101), and
++				// resolve() is left to beginFrame() on the render thread.
+ 				const double gpuBegin = _cmdBuf->GPUStartTime();
+ 				const double gpuEnd   = _cmdBuf->GPUEndTime();
+-				m_frameResult[offset].m_begin    = uint64_t(gpuBegin * double(kNanosecondsPerSecond) );
+-				m_frameResult[offset].m_end      = uint64_t(gpuEnd   * double(kNanosecondsPerSecond) );
+-				m_frameResult[offset].m_frameNum = _frameNum;
++				Result& frame = self->m_frameResult[offset];
++				__atomic_store_n(&frame.m_begin,    uint64_t(gpuBegin * double(kNanosecondsPerSecond) ), __ATOMIC_RELEASE);
++				__atomic_store_n(&frame.m_end,      uint64_t(gpuEnd   * double(kNanosecondsPerSecond) ), __ATOMIC_RELEASE);
++				__atomic_store_n(&frame.m_frameNum, _frameNum, __ATOMIC_RELEASE);
+ 
+-				resolve(samplingIdx);
++				__atomic_store_n(&self->m_sampling[samplingIdx].m_completed, 1u, __ATOMIC_RELEASE);
+ 			})
+ 			);
+ 
++		BGFX_MTL_HANDLER_REGISTERED(&s_handlerSync);
++
+ 		m_control.commit(1);
+ 	}
+ 
+@@ -6366,10 +6411,10 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 		if (0 != m_control.getNumUsed() )
+ 		{
+ 			uint32_t offset = m_control.m_read;
+-			m_begin    = m_frameResult[offset].m_begin;
+-			m_end      = m_frameResult[offset].m_end;
++			m_begin    = __atomic_load_n(&m_frameResult[offset].m_begin,    __ATOMIC_ACQUIRE);
++			m_end      = __atomic_load_n(&m_frameResult[offset].m_end,      __ATOMIC_ACQUIRE);
+ 			m_elapsed  = m_end - m_begin;
+-			m_frameNum = m_frameResult[offset].m_frameNum;
++			m_frameNum = __atomic_load_n(&m_frameResult[offset].m_frameNum, __ATOMIC_ACQUIRE);
+ 
+ 			m_control.consume(1);
+ 
+diff --git a/src/renderer_mtl.h b/src/renderer_mtl.h
+index bce758159..47c874d9b 100644
+--- a/src/renderer_mtl.h
++++ b/src/renderer_mtl.h
+@@ -761,6 +761,8 @@ namespace bgfx { namespace mtl
+ 			uint32_t m_activeQuery;
+ 			uint64_t m_cpuTimestamp;
+ 			uint64_t m_gpuTimestamp;
++			uint32_t m_completed; // Set by the completed handler (Metal's thread),
++			                      // taken by beginFrame() (render thread). Atomic.
+ 		};
+ 
+ 		uint64_t m_begin;

@@ -10,15 +10,20 @@ applied on every checkout, so the fix travels with the repo.
     <submodule-dir>__<short-description>.patch
 
 The part before `__` is the directory under `third_party/`, which is how CI
-knows where to apply it. `bgfx.cmake__shaderc-optimization-genex.patch` applies
-inside `third_party/bgfx.cmake`.
+knows where to apply it. `bgfx__shaderc-shader-language-defines.patch` applies
+inside `third_party/bgfx`. A `+` in that part stands for `/`, for a submodule
+nested inside another one.
 
 ## Applying
 
 CI does this automatically (`.github/workflows/ci.yml`). By hand:
 
-    git -C third_party/bgfx.cmake apply --3way \
-        "$(pwd)/third_party/patches/bgfx.cmake__shaderc-optimization-genex.patch"
+    ./scripts/apply_third_party_patches.sh
+
+or one patch:
+
+    git -C third_party/bgfx apply --3way \
+        "$(pwd)/third_party/patches/bgfx__shaderc-shader-language-defines.patch"
 
 Patches must be applied from inside the submodule: their paths are relative to
 that repo's root, and `--3way` needs its object store to resolve context.
@@ -42,49 +47,46 @@ delete the patch once a release contains it.
 
 ## Current patches
 
-- **`bgfx.cmake+bgfx__shaderc-shader-language-defines.patch`** — shaderc did not
-  define `BGFX_SHADER_LANGUAGE_SPIRV` / `_WGSL` / `_HLSL` / `_DXIL` for their
-  profiles, so a shader took the wrong preprocessor branch and glslang tried to
-  parse bgfx's dialect as HLSL: *"(75): error at column 19, HLSL parsing
-  failed"*. Every shader in the project fails to compile without this. It lived
-  as an uncommitted edit inside the nested `bgfx` submodule, so it worked on the
-  machine that made it and broke the first fresh checkout — which is exactly the
-  divergence this directory exists to prevent. Worth upstreaming (or bumping the
-  bgfx pin to a commit that has it), after which this file can go.
+- **`bgfx__shaderc-shader-language-defines.patch`** — when shaderc runs on
+  macOS (`--platform osx`) for a non-Metal profile, it did not define
+  `BGFX_SHADER_LANGUAGE_SPIRV` / `_WGSL` / `_HLSL` / `_DXIL`, so a shader took
+  the wrong preprocessor branch and glslang tried to parse bgfx's dialect as
+  HLSL: *"(75): error at column 19, HLSL parsing failed"*. Every SPIR-V shader
+  built on a Mac fails without it. Upstream has since fixed the Linux, Windows
+  and Android branches, but not this one (re-checked at bgfx 9714e32, WO-101
+  stage 5). Worth upstreaming.
 
-- **`bgfx.cmake+bgfx__mtl-null-pointers.patch`** — two member calls on null
-  pointers in bgfx's Metal renderer, harmless in practice (messaging nil does
-  nothing) but undefined in C++, so UBSan stopped on them the first time a
-  sanitizer test rendered through a real Metal device (`eng_window_test`,
-  WO-070): `vertexAttributes()->count()` when Metal returns no attribute list
-  (GitHub's macOS runners, the virtual "Apple Virtual" GPU), and the render
-  encoder at the end of `submit()` when a frame drew nothing (the frame bgfx
-  renders inside `init()`, on every device). Worth upstreaming.
+- **`bgfx__shaderc-hlsl-interface-newer-sdk.patch`** — on Windows SDK
+  10.0.26100, `COM_NO_WINDOWS_H` no longer supplies COM's macro set
+  (`interface`, `STDMETHOD`, `PURE`, ...) that the D3D shader headers use, and
+  shaderc_hlsl.cpp failed with hundreds of errors inside SDK headers. On MSVC
+  the patch lets `<objbase.h>` in, as other D3D consumers do; the
+  Linux/macOS path keeps its d3d4linux shims. Windows-only, so CI's Windows job
+  is its test. Still needed at bgfx 9714e32.
 
-- **`bgfx.cmake+bgfx__mtl-timer-query-race.patch`** — bgfx's Metal GPU timer
-  writes each frame's begin and end timestamps from Metal's scheduled and
-  completed handlers (Metal's thread) and reads them in `TimerQueryMtl::get()`
-  (the render thread) with nothing ordering the two: a real data race, found by
-  the TSan job when `eng_window_test` first rendered through a real device
-  (WO-070). Only bgfx's own `elapsedGpuMs` statistic reads these. The patch
-  makes the write a release store and the reads acquire loads. The handlers'
-  own invocation is a TSan blind spot, not a race, and is suppressed
-  (`tests/tsan_suppressions.cpp`). Worth upstreaming.
+- **`bgfx.cmake__no-dxil-on-arm64-windows.patch`** — `bgfx_compile_shaders`
+  builds `s_6_0` (DXIL) on every Windows host, but shaderc makes DXIL by loading
+  bgfx's `dxcompiler.dll`, which is x86-64 only, so on Windows-on-ARM every
+  shader failed (*"Unable to load DXC compiler"*). The patch skips the profile
+  on ARM64 hosts. Re-made for bgfx.cmake v1.172, where the profile list moved
+  inside `if(NOT ARGS_PROFILES)`.
 
-- **`bgfx.cmake+bx__shift-amount-in-range.patch`** — bx's 32-bit shift
-  helpers mask the shift amount to 0..31. Its branch-free conversions
-  (`halfFromFloat` and friends) compute every case and keep one, so a discarded
-  case can shift by a negative amount (`halfFromFloat(1.0f)` shifts by -14):
-  undefined in C++, found by UBSan in the engine's LUT upload (WO-070). ARM64
-  and x86 shift instructions mask the same way, so every selected result is
-  unchanged. Worth upstreaming.
-
-- **`bgfx.cmake__shaderc-optimization-genex.patch`** — fixes a malformed CMake
-  generator expression in `bgfx_compile_shaders`: `$<IF:$<CONFIG:Debug>:0,3>`
-  uses `:` where `$<IF:cond,true,false>` requires a comma, so the shader
-  optimization level argument expands to garbage instead of `0` in Debug and
-  `3` otherwise. Upstream bug, not a local preference — worth a PR to
-  bkaradzic/bgfx.cmake, after which this file can go.
+- **`bgfx__mtl-timer-query-race.patch`** — bgfx's Metal GPU timer
+  (`TimerQueryMtl`) fills its results from a command buffer's completed
+  handler, which runs on a Metal thread, while the render thread reads them in
+  `get()` and calls `resolve()` from that same handler. At bgfx 9714e32 that
+  raced in four places (handler stores against `get()`, `resolve()` against
+  `shutdown()` and `beginFrame()`). The patch makes the handler publish only
+  atomics (`m_begin`/`m_end`/`m_frameNum` and a per-sampling `m_completed`
+  flag), moves `resolve()` to `beginFrame()` on the render thread, and, under
+  TSan only, adds `__tsan_release`/`__tsan_acquire` around handler
+  registration: Metal orders "handler added" before "handler runs", but TSan
+  can't see that. The closure captures `self = this` rather than `this`, because
+  clang reads a captured `this` before the handler body's first statement, so
+  that read would come before the acquire. Pinned by `eng_window_test` under
+  TSan, which reports the races if the patch is reversed (4 of 6 runs) and is
+  clean with it (30 of 30). Rewritten for bgfx.cmake v1.172; the earlier
+  version only fenced the old timer. Worth upstreaming.
 
 - **`assimp__obj-float-parse-exact.patch`** — assimp 6.0.6's OBJ parser
   (`ObjFileParser::parseFloatDirect`, from the string_view rewrite, #6974)
@@ -96,3 +98,33 @@ delete the patch once a release contains it.
   matches `strtof` on every one of those numbers and on 2 million random ones,
   and keeps upstream's fixes for `1e-39` and `0e400`. Pinned by
   `frontend_assimp_test` (2c). Worth upstreaming (WO-101 stage 2).
+
+- **`ozz-animation__no-asserts-on-untrusted-archive-input.patch`** — ozz's
+  `IArchive` trusts its input ("reading cannot fail"): each read asserts, in
+  debug only, that it got all its bytes. The engine feeds it archives off disk,
+  so a short one aborted a debug build inside `ar >> x`, before
+  `anim::GuardedStream` could refuse it, and a release build went on with
+  uninitialised memory (BUG-0045). The patch removes the READ-side asserts (the
+  type tag, every primitive read, every array read) and keeps the write-side
+  ones, since a short write of our own bytes is a real defect. It also
+  value-initialises each primitive before reading it. Without that, a short
+  read of a count left it indeterminate, and ozz allocated from it before the
+  engine's check ran: an assert in debug, an allocation sized by stack garbage
+  in release (BUG-0106). Pinned by `cooked_skin_truncation_test`, which cuts a skeleton and
+  a clip archive at every length, re-signs each so the mesh v6 digest matches,
+  and requires every one to be refused. Without the primitive hunk it aborts
+  among the skeleton cuts; without the value-initialisation, on the clip cut
+  at 22 bytes.
+
+Removed at bgfx.cmake v1.172 (WO-101 stage 5), because upstream now has each
+fix: `bgfx.cmake__shaderc-optimization-genex` (the `$<IF:...>` comma),
+`bx__shift-amount-in-range` (bx rewrote its half-float conversion and masks
+variable shift amounts; checked under UBSan over 44 million floats and all
+65 536 halves, bit-identical to the patched old bx), `bx__arm64-msvc-arch-detection`
+(bx now recognises `_M_ARM64` and gates SSE on `BX_CPU_X86`), and
+`bgfx__mtl-null-pointers` (bgfx checks the vertex attribute list and creates
+the render encoder before using it at the end of `submit()`). Also removed,
+because it was not needed: `bgfx.cmake__bimg-encode-missing-astcenc`. Core
+`bimg` already compiles astc-encoder, and `engine_cooking` links it after
+`bimg_encode`, so the encoder resolves without a second copy; ASTC cooks
+(`texture_format_test`) encode byte-identically twice without the patch.

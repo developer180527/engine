@@ -44,25 +44,31 @@ struct BlobBuilder {
     void u16(uint16_t v){ b.push_back((uint8_t)(v & 0xFF)); b.push_back((uint8_t)(v >> 8)); }
     void u32(uint32_t v){ for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8*i))); }
 
-    // 'FSH' + version byte, then the two hashes shaderc writes.
+    // The binary format version the next header() writes. 14 is what shaderc
+    // writes at bgfx.cmake v1.172; tests set 12 or 13 for the older layout.
+    uint8_t version = 14;
+
+    // 'FSH' + version byte, the two hashes, and (v12+) the raw binding masks.
     void header(char kind) {
-        u8((uint8_t)kind); u8('S'); u8('H'); u8(11);
+        u8((uint8_t)kind); u8('S'); u8('H'); u8(version);
         u32(0xAAAAAAAA);   // inputHash
         u32(0xBBBBBBBB);   // outputHash
+        if (version >= 12) { u32(0); u32(0); }   // raw SRV / UAV masks
     }
-    void uniform(const char* name, UniformKind kind, uint8_t num,
+    void uniform(const char* name, UniformKind kind, uint16_t num,
                  uint16_t regIndex, uint16_t regCount, bool fragment) {
         uniformRaw(name, (uint8_t)((uint8_t)kind | (fragment ? 0x10 : 0x00)),
                    num, regIndex, regCount);
     }
     // The type byte verbatim, so a backend's exact flag encoding can be tested.
-    void uniformRaw(const char* name, uint8_t typeByte, uint8_t num,
+    void uniformRaw(const char* name, uint8_t typeByte, uint16_t num,
                     uint16_t regIndex, uint16_t regCount) {
         const uint8_t len = (uint8_t)std::strlen(name);
         u8(len);
         for (uint8_t i = 0; i < len; ++i) u8((uint8_t)name[i]);
         u8(typeByte);
-        u8(num); u16(regIndex); u16(regCount);
+        if (version >= 14) u16(num); else u8((uint8_t)num);
+        u16(regIndex); u16(regCount);
         u8(0); u8(0); u16(0);   // texComponent, texDimension, texFormat
     }
 };
@@ -247,6 +253,36 @@ int main() {
         bad[0] = 'X';
         CHECK(!reflectShaderBinary(bad.data(), bad.size()).ok,
               "bad magic rejected");
+
+        // REGRESSION (WO-101 stage 5): the layout moves with the magic's
+        // version byte. v12 added two u32 binding masks after the hashes and
+        // v14 widened `num` to u16; reading v14 as the old layout misread every
+        // uniform table, and every material failed its interface check.
+        for (uint8_t ver : { (uint8_t)12, (uint8_t)13, (uint8_t)14 }) {
+            BlobBuilder vb2;
+            vb2.version = ver;
+            vb2.header('F');
+            vb2.u16(2);
+            vb2.uniform("u_lights", UniformKind::Vec4, 300, 0, 300, true);
+            vb2.uniform("s_baseColor", UniformKind::Sampler, 1, 0, 1, true);
+            const Reflection rr = reflectShaderBinary(vb2.b.data(), vb2.b.size());
+            const auto* l = rr.find("u_lights");
+            const uint16_t want = ver >= 14 ? 300 : (uint16_t)(300 & 0xFF);
+            CHECK(rr.ok && rr.uniforms.size() == 2 && l && l->num == want
+                  && l->regCount == 300 && rr.find("s_baseColor"),
+                  "a v%u uniform table reflects with its own layout (%s)",
+                  ver, rr.error.c_str());
+        }
+        // Versions bgfx will not load are refused by name, not misparsed.
+        for (uint8_t ver : { (uint8_t)11, (uint8_t)15 }) {
+            std::vector<uint8_t> old = fb;
+            old[3] = ver;
+            const Reflection rr = reflectShaderBinary(old.data(), old.size());
+            CHECK(!rr.ok && rr.error.find("version " + std::to_string(ver))
+                                != std::string::npos,
+                  "a v%u binary is refused, naming its version (%s)", ver,
+                  rr.error.c_str());
+        }
         for (size_t cut = 12; cut < fb.size(); cut += 3) {
             const Reflection t = reflectShaderBinary(fb.data(), cut);
             if (t.ok && t.uniforms.size() == 5) {

@@ -30,7 +30,7 @@ const char* uniformKindName(UniformKind k);
 struct ReflectedUniform {
     std::string name;
     UniformKind kind     = UniformKind::Unknown;
-    uint8_t     num      = 0;    // array length
+    uint16_t    num      = 0;    // array length
     uint16_t    regIndex = 0;
     uint16_t    regCount = 0;    // vec4 registers occupied
     bool        fragment = false;
@@ -50,13 +50,15 @@ struct Reflection {
     const ReflectedUniform* find(const std::string& name) const;
 };
 
-// Parse a shaderc output blob. Layout, from shaderc.cpp:1707-1720 and the
-// per-backend writers:
-//   magic u32 ('VSH'/'FSH'/'CSH' + version), inputHash u32, outputHash u32,
-//   count u16, then per uniform:
-//     nameLen u8, name[nameLen], type u8 (|0x10 = fragment), num u8,
-//     regIndex u16, regCount u16, texComponent u8, texDimension u8,
-//     texFormat u16
+// Parse a shaderc output blob. Layout, as bgfx's own loader reads it
+// (Context::createShader in bgfx_p.h):
+//   magic u32 ('VSH'/'FSH'/'CSH' + version byte), inputHash u32,
+//   outputHash u32, rawSrvMask u32, rawUavMask u32, count u16, then per uniform:
+//     nameLen u8, name[nameLen], type u8 (|0x10 = fragment), num (u8 before
+//     v14, u16 from v14), regIndex u16, regCount u16, texComponent u8,
+//     texDimension u8, texFormat u16
+// Versions 12..14 are accepted, the range this bgfx loads; anything else is
+// refused with the version in the error.
 Reflection reflectShaderBinary(const uint8_t* data, size_t size);
 
 } // namespace shadercook

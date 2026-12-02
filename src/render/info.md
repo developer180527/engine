@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-01
+verified: 2026-12-02
 covers:
   - src/render/
 tests:
@@ -481,7 +481,7 @@ Levels mean something here:
 | level | when | example |
 |---|---|---|
 | `LOG_ERROR` | output is wrong or the device is gone | draw ceiling hit (**frame incomplete**), null window handle, bgfx init failed |
-| `LOG_WARN` | silently degraded, still rendering | no `BGFX_CAPS_INSTANCING`, instance buffer exhausted, material's shader missing from the cooked cache |
+| `LOG_WARN` | silently degraded, still rendering | instance buffer exhausted, material's shader missing from the cooked cache |
 | `LOG_INFO`/`SUCCESS` | one-time facts worth seeing | scene framebuffer size, shadow-map size and cost, which standard program was chosen |
 
 **EVERY renderer log site is latched or deduped**, and that is a hard rule rather than

@@ -1,6 +1,7 @@
 #include "assets/cookers/shader/shader_reflect.h"
 
 #include <cstring>
+#include <string>
 
 namespace shadercook {
 
@@ -43,15 +44,25 @@ struct Cursor {
 };
 
 bool isShaderMagic(uint32_t m) {
-    // 'VSH'/'FSH'/'CSH' + a version byte that moves with bgfx. Match the three
-    // letters and ignore the version: rejecting on version would break every
-    // cooked shader on a bgfx bump, and the version we actually care about is
-    // the .cshader container's.
     const uint8_t a = (uint8_t)(m & 0xFF);
     const uint8_t b = (uint8_t)((m >> 8) & 0xFF);
     const uint8_t c = (uint8_t)((m >> 16) & 0xFF);
     return (a == 'V' || a == 'F' || a == 'C') && b == 'S' && c == 'H';
 }
+
+// The magic's fourth byte is the binary format's version, and the LAYOUT moves
+// with it: v12 put two u32 binding masks after the hashes, and v14 widened a
+// uniform's array count from u8 to u16. An earlier version of this file
+// ignored the byte, assuming the layout never changed; at bgfx.cmake v1.172
+// (shaderc writing v14) that misread every uniform table, so every material
+// failed its interface check (WO-101 stage 5).
+//
+// The range is the one this bgfx loads: createShader() refuses below 12
+// (bgfx_p.h), and above 14 is a layout no reader here has seen. Refusing both
+// is right for a cook check: a blob bgfx cannot load is not a shader, whatever
+// its uniform table says.
+constexpr uint8_t kMinBinVersion = 12;
+constexpr uint8_t kMaxBinVersion = 14;
 } // namespace
 
 const char* uniformKindName(UniformKind k) {
@@ -77,8 +88,17 @@ Reflection reflectShaderBinary(const uint8_t* data, size_t size) {
     Cursor c{ data, data + size };
     const uint32_t magic = c.read<uint32_t>();
     if (!isShaderMagic(magic)) { r.error = "bad shader magic"; return r; }
+    const uint8_t version = (uint8_t)(magic >> 24);
+    if (version < kMinBinVersion || version > kMaxBinVersion) {
+        r.error = "shader binary version " + std::to_string(version)
+                + " is not one this bgfx loads (" + std::to_string(kMinBinVersion)
+                + ".." + std::to_string(kMaxBinVersion) + "): re-cook it with this build's shaderc";
+        return r;
+    }
     c.read<uint32_t>();   // inputHash
     c.read<uint32_t>();   // outputHash
+    c.read<uint32_t>();   // raw SRV binding mask (v12+)
+    c.read<uint32_t>();   // raw UAV binding mask (v12+)
 
     const uint16_t count = c.read<uint16_t>();
     r.uniforms.reserve(count);
@@ -97,7 +117,7 @@ Reflection reflectShaderBinary(const uint8_t* data, size_t size) {
         // The sampler BIT is authoritative where present; backends that omit it
         // still encode Sampler as the base type.
         if (u.sampler) u.kind = UniformKind::Sampler;
-        u.num      = c.read<uint8_t>();
+        u.num      = version >= 14 ? c.read<uint16_t>() : c.read<uint8_t>();
         u.regIndex = c.read<uint16_t>();
         u.regCount = c.read<uint16_t>();
         c.read<uint8_t>();    // texComponent

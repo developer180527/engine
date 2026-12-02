@@ -37,7 +37,7 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 - [x] **Stage 2, untrusted input:** assimp v6.0.6, its patch re-applied or dropped as upstreamed. The import contract suite and `frontend_assimp_test` are green, and FBX/Collada/OBJ/PLY cook the same bytes as before or differ only where a fix explains it. (2026-12-02: see the log)
 - [x] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots. (2026-12-02: see the log)
 - [x] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green. (2026-12-02: see the log)
-- [ ] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green.
+- [x] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green. (2026-12-02: see the log)
 - [ ] **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
 - [ ] Each stage is its own commit, so a regression can be bisected to one library.
 - [ ] A short policy in `third_party/patches/README.md` (or beside it): pin to tagged releases where upstream has them, and review pins against upstream release notes each quarter.
@@ -156,4 +156,72 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     lane passes, 154 of 154, and stress_physics three times, with no report
     (the motivating fix is a race in JobSystemWithBarrier, which the adapter
     subclasses).
+- 2026-12-02 — **Stage 5 done: bgfx.cmake v1.172.**
+  - **From where.** bgfx.cmake v1.172.9657-622, which pins bgfx 9714e32,
+    bx 150eb9f and bimg 38ceda5. That release no longer carries bgfx, bx and
+    bimg as submodules: it fetches them at configure time (FetchContent). The
+    engine never fetches during a build, so all three are now this repository's
+    own submodules, at `third_party/{bgfx,bx,bimg}`. The root CMakeLists reads
+    the SHAs out of bgfx.cmake's FetchContent_Declare calls and stops
+    configuring if a checkout differs, so the two can't drift. Clones need
+    `git submodule update --init` once.
+  - **The 8 patches.** Kept: `bgfx__shaderc-shader-language-defines` (the macOS
+    branch still lacks the defines) and `bgfx__shaderc-hlsl-interface-newer-sdk`
+    (Windows SDK 26100; CI's Windows job tests it). Remade for the new layout:
+    `bgfx.cmake__no-dxil-on-arm64-windows` (Windows-on-ARM; CI tests it) and
+    `bgfx__mtl-timer-query-race` (rewritten, see below). Deleted because
+    upstream fixed them: `bgfx.cmake__shaderc-optimization-genex`,
+    `bx__shift-amount-in-range` (UBSan sweep over 44 million floats and all
+    65 536 halves, bit-identical to the patched bx), `bx__arm64-msvc-arch-detection`,
+    `bgfx__mtl-null-pointers`. Deleted because it was never needed:
+    `bgfx.cmake__bimg-encode-missing-astcenc`. Details are in
+    third_party/patches/README.md.
+  - **API port.** bgfx raised its baseline: instancing, 2D-array and 3D
+    textures are no longer caps but guaranteed (the opaque pass's no-instancing
+    fallback and its warning are gone). `Init::resolution` became
+    `Init::swapChain`, reset and window framebuffers take a `SwapChain`, and
+    `bgfx/platform.h` is gone. The video decoder (new, default ON, links
+    VideoToolbox, CoreMedia and CoreVideo) is turned off (WO-050).
+  - **Shader format.** shaderc writes shader binary version 14 (raw SRV/UAV
+    masks from v12; a u16 uniform count from v14), and the runtime refuses
+    anything below 12, so every shader re-cooks (shaderc's mtime is in the DDC
+    key). The cooker's reflector reads 12 to 14 and names any other version in
+    its error instead of misreading it. OpenGL's minimum is now 4.3, so the
+    `glsl` profile is `430`; shaderc no longer knows `150`.
+  - **Player audit.** Core bimg's PNG/BMP writers now reference bimg's WIC stub
+    `imageEncodeWic`, which the "no cook stack in the player" audit took for an
+    encoder. The marker is `imageEncode(?!Wic)` now, still catching every real
+    encoder.
+  - **Two bugs found.** BUG-0104: the engine's allocator adapter gave bgfx
+    8-byte-aligned blocks where bx 1.172 assumes 16 (ASan stopped at init).
+    BUG-0105: the TSan suppression for Metal's handler copy matched any frame,
+    so it had hidden every race in every handler body. bgfx 1.172's GPU timer
+    had four, now fixed by the rewritten timer patch. With the patch reversed,
+    the narrowed suppression lets them through (4 of 6 runs).
+  - **Debug bgfx is stricter.** In a BGFX_CONFIG_DEBUG build (the ASan tree),
+    bgfx now asserts at shutdown on a `bgfx::Memory` never passed to it, and bx
+    reports every block still allocated at exit. gpu_seam_test stranded a blob
+    on purpose, and now hands the same blob to an RGBA8 create after checking the
+    refusal, which also shows the refusal left it intact.
+    texture_ownership_test and mesh_ownership_test never shut bgfx down, and the
+    exit report (printed one character per NSLog call) timed them out. A
+    `TestDeviceScope` in gpu_test_device.h now shuts down on every return path.
+  - **The ozz patch, reconciled.** The committed
+    `ozz-animation__no-asserts-on-untrusted-archive-input.patch` lacked the
+    primitive-read hunk that BUG-0045 describes (it lived only in a local
+    checkout) and named BUG-0044. Since mesh v6 the BUG-0045 seed no longer
+    reaches ozz, so nothing noticed. New `cooked_skin_truncation_test` cuts a
+    skeleton and a clip archive at every length, re-signed so the digest
+    matches. Against the committed patch it aborted among the skeleton cuts.
+    With the hunk, it then aborted on a 22-byte clip: a short count read left
+    the count indeterminate and ozz allocated from it (BUG-0106), fixed by
+    value-initialising each primitive read. The patch is regenerated from the
+    checkout, and the README now has its entry.
+  - **Tests.** Default build: every test of every lane passes (200), including
+    texture_format_test with real ASTC encodes. ThreadSanitizer unit lane: 155
+    of 155. ASan+UBSan unit lane: 154 of 155. OPEN: cooked_skin_truncation_test
+    under ASan finds an out-of-bounds read in ozz `Skeleton::Load`
+    (skeleton.cc:156, strlen over a truncated names buffer). Zero-filling short
+    reads in `IArchive::LoadBinary` did not stop it yet. Windows-only patches
+    (hlsl-interface, no-dxil) are left to CI's Windows jobs.
 

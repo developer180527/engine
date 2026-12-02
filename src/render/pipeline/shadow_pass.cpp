@@ -111,7 +111,6 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
         bgfx::touch(sv);
 
         const uint64_t st = passstate::shadowCaster();
-        const bool shCaps = 0 != (bgfx::getCaps()->supported & BGFX_CAPS_INSTANCING);
         for (std::size_t sdi = 0; sdi < m_shadowVisible.draws.size(); ) {
             const std::size_t runLen = rworld::batchRunLength(m_shadowVisible, sdi);
             const RenderItem& it = v.items[m_shadowVisible.draws[sdi].index];
@@ -144,7 +143,7 @@ void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
             // fixed, so there is no data-driven material to conflict with. Skinned
             // casters still carry a per-item bone palette in uniforms, so they fall
             // through.
-            if (shCaps && runLen > 1 && !skinned && oneDraw
+            if (runLen > 1 && !skinned && oneDraw
                 && bgfx::isValid(m_instancedShadowProgram)) {
                 const uint16_t stride = 64;
                 const uint32_t avail =

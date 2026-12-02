@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-02
 parses-external-input: true
 covers:
   - src/assets/
@@ -155,9 +155,10 @@ format / scheduling).
   ASTC is not on desktop AMD/NVIDIA, so this is a real fork in the output, not a
   quality tier. Notes:
     - ASTC and ETC2-RGB come from `bimg_encode`, which needed no new dependency
-      (bgfx already vendors both encoders) but did need a patch —
-      `bgfx.cmake__bimg-encode-missing-astcenc.patch`: upstream's source glob
-      lists every 3rdparty encoder EXCEPT astcenc, so ASTC linked nowhere.
+      (bgfx already vendors both encoders). Its source glob leaves out
+      astc-encoder, but core `bimg` compiles it, and `engine_cooking` links
+      `bimg_encode bimg` in that order, so it resolves there. A patch that added
+      it to `bimg_encode` as well was removed at bgfx.cmake v1.172 (WO-101).
     - EAC is written here (`texture_eac.cpp`), because bimg has no EAC encoder at
       all — which would have left the ETC2 target unable to cook a cutout leaf
       (ETC2A alpha) or a normal map (EAC RG11), i.e. half of a real game.

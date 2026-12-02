@@ -36,13 +36,23 @@ MARKERS = {
     "CookService":   "the cook service",
     "rgbcx":         "the BC1-5 encoder",
     "bc7enc":        "the BC7 encoder",
-    "imageEncode":   "bimg's encoders (ASTC/ETC2)",
+    # bimg's encode.h entry points (imageEncode, imageEncodeFromRgba8/32f),
+    # NOT imageEncodeWic: since bgfx.cmake v1.172 bimg's own PNG/BMP writers
+    # in core bimg try Windows' WIC encoder first, so its symbol (a stub off
+    # Windows) is in every binary that can write a screenshot. Regex, below.
+    r"imageEncode(?!Wic)": "bimg's encoders (ASTC/ETC2)",
     # Since WO-018 the runtime parses no source format at all, glTF and
     # source images included: these are the cook stack's decoders now.
     "cgltf_":        "cgltf (the glTF parser)",
     "stbi_":         "stb_image (source image decoding)",
 }
-_PAT = re.compile("|".join(re.escape(m) for m in MARKERS), re.I)
+# Keys are literal substrings, except those written as raw strings with regex
+# syntax in them (only the bimg one); escape everything that has none.
+def _marker_re(m: str) -> str:
+    return m if "(?" in m else re.escape(m)
+
+
+_PAT = re.compile("|".join(_marker_re(m) for m in MARKERS), re.I)
 
 
 def symbol_lines(binary: str) -> tuple[list[str] | None, str]:
@@ -88,7 +98,8 @@ def main() -> int:
                 continue
             m = _PAT.search(line)
             if m:
-                key = next(k for k in MARKERS if k.lower() == m.group(0).lower())
+                key = next(k for k in MARKERS
+                           if re.fullmatch(_marker_re(k), m.group(0), re.I))
                 hits.setdefault(key, []).append(line.split()[-1])
         if hits:
             failed = True

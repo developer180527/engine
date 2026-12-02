@@ -7,7 +7,7 @@
 
 #include <atomic>
 
-#include <bx/uint32_t.h>   // bx::halfFromFloat
+#include <bx/math.h>       // bx::halfFromFloat
 
 #include "core/cube_lut.h"
 #include "core/logger.h"
@@ -83,9 +83,10 @@ bool OutputPass::create() {
     uOutput   = bgfx::createUniform("u_output",   bgfx::UniformType::Vec4);
 
     // ── Grading needs a sampleable 3D half-float texture ────────────────────
-    lutSupported = (caps->supported & BGFX_CAPS_TEXTURE_3D) &&
-                   (caps->formats[bgfx::TextureFormat::RGBA16F]
-                    & BGFX_CAPS_FORMAT_TEXTURE_3D);
+    // 3D textures are bgfx baseline (API 159); the FORMAT is what can still
+    // be missing.
+    lutSupported = 0 != (caps->formats[bgfx::TextureFormat::RGBA16F]
+                         & BGFX_CAPS_FORMAT_TEXTURE_3D);
     if (lutSupported) {
         CubeLut identity;
         identity.size = 2;

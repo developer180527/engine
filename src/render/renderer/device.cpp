@@ -19,31 +19,32 @@
 #include <string>
 
 #include <bgfx/bgfx.h>
-#include <bgfx/platform.h>
 #include <bx/allocator.h>
 
 #include "core/logger.h"
 #include "core/memory/mem.h"
+#include <bx/allocators.h>   // bx::PointerAllocator::kDefaultNaturalAlignment
 #include "render/forward_pipeline.h"
 #include "render/shader/shader_library.h"
 
 // bgfx/bx allocations → Rendering heap. bx funnels everything through one
 // realloc-style virtual; the instance must outlive bgfx::shutdown → static.
+//
+// An alignment of 0 (or anything up to it) means the C runtime's natural
+// alignment, which bx takes to be 16 bytes on 64-bit
+// (bx::PointerAllocator::kDefaultNaturalAlignment, what bgfx wraps this in
+// since bgfx.cmake v1.172). It is NOT alignof(max_align_t): that is 8 on Apple
+// arm64, and this used to hand out 8-aligned blocks that bx's block allocator
+// asserts against in debug and silently trusts in release (WO-101 stage 5).
 namespace {
 struct BgfxMemAllocator final : bx::AllocatorI {
+    static constexpr size_t kNatural = bx::PointerAllocator::kDefaultNaturalAlignment;
     void* realloc(void* p, size_t size, size_t align,
                   const char*, uint32_t) override {
         if (size == 0) { mem::free(p); return nullptr; }
-        if (!p) return mem::alloc(size, align ? align : 8, mem::Tag::Rendering);
-        if (align <= 8) return mem::realloc(p, size);
-        // Over-aligned grow: mem::realloc keeps provenance but not alignment,
-        // so move by hand.
-        void* np = mem::alloc(size, align, mem::Tag::Rendering);
-        if (!np) return nullptr;
-        const size_t old = mem::allocSize(p);
-        std::memcpy(np, p, old < size ? old : size);
-        mem::free(p);
-        return np;
+        const size_t a = align > kNatural ? align : kNatural;
+        if (!p) return mem::alloc(size, a, mem::Tag::Rendering);
+        return mem::realloc(p, size, a);   // keeps the block's tag and `a`
     }
 };
 BgfxMemAllocator s_bgfxAllocator;
@@ -70,7 +71,7 @@ bool Renderer::init(void* nwh, int width, int height,
     // bgfx::frame() then renders inline on this thread.
     //
     // The old note here said a render thread "races with platform data / a null
-    // window". That does not reproduce: platformData.nwh is passed through the
+    // window". That does not reproduce: the window handle is passed through the
     // Init struct below, before bgfx::init, which is the documented-safe order.
     // Removing this call runs 600 frames without a crash. What it DOES do is
     // worse and less obvious, over three runs of `engine_host --frames 600`:
@@ -152,10 +153,10 @@ bool Renderer::init(void* nwh, int width, int height,
         bgfx::Init init;
         init.allocator = &s_bgfxAllocator;   // Rendering heap (see above)
         init.type              = type;
-        init.platformData.nwh  = nwh;
-        init.resolution.width  = (uint32_t)width;
-        init.resolution.height = (uint32_t)height;
-        init.resolution.reset  = BGFX_RESET_VSYNC;
+        init.swapChain.nwh     = nwh;
+        init.swapChain.width   = (uint32_t)width;
+        init.swapChain.height  = (uint32_t)height;
+        init.reset             = BGFX_RESET_VSYNC;
         if (!bgfx::init(init)) return "no device: bgfx could not initialise it";
         if (bgfx::getRendererType() != type) {
             const std::string made = bgfx::getRendererName(bgfx::getRendererType());
@@ -182,15 +183,18 @@ bool Renderer::init(void* nwh, int width, int height,
         const bgfx::Caps* caps = bgfx::getCaps();
         std::set<std::string> have;
         if (caps->supported & BGFX_CAPS_INDEX32)          have.insert("index32");
-        if (caps->supported & BGFX_CAPS_INSTANCING)       have.insert("instancing");
         if (caps->supported & BGFX_CAPS_COMPUTE)          have.insert("compute");
-        if (caps->supported & BGFX_CAPS_TEXTURE_2D_ARRAY) have.insert("texture_2d_array");
+        // bgfx API 159 raised its renderer baseline and removed the caps every
+        // backend now has: instancing, 2D texture arrays and 3D textures among
+        // them. A device bgfx initialises has them, so the manifest's names stay
+        // and are simply always met.
+        have.insert("instancing");
+        have.insert("texture_2d_array");
         if (caps->formats[bgfx::TextureFormat::D32F] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)
             have.insert("depth_d32f");
         if (caps->formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER)
             have.insert("render_rgba16f");
-        if ((caps->supported & BGFX_CAPS_TEXTURE_3D) &&
-            (caps->formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_3D))
+        if (caps->formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_3D)
             have.insert("texture3d_rgba16f");
         const rhisel::CapResult cr = rhisel::checkDevice(m_device.decl, have);
         if (!cr.ok()) {
@@ -216,7 +220,7 @@ bool Renderer::init(void* nwh, int width, int height,
     m_output->create();
 
     // ── Colour stage C: an extended-range backbuffer, if asked and possible ──
-    // Done AFTER init rather than through init.resolution.formatColor: the caps
+    // Done AFTER init rather than through init.swapChain.formatColor: the caps
     // that say whether this backend can PRESENT RGBA16F are only known once the
     // device exists, and bgfx asserts on a reset to a format it cannot present.
     if (m_wantHdrBackbuffer) {
@@ -224,8 +228,11 @@ bool Renderer::init(void* nwh, int width, int height,
             0 != (bgfx::getCaps()->formats[bgfx::TextureFormat::RGBA16F]
                   & BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER);
         if (canPresent) {
-            bgfx::reset((uint32_t)width, (uint32_t)height, BGFX_RESET_VSYNC,
-                        bgfx::TextureFormat::RGBA16F);
+            bgfx::SwapChain sc;
+            sc.width       = (uint32_t)width;
+            sc.height      = (uint32_t)height;
+            sc.formatColor = bgfx::TextureFormat::RGBA16F;
+            bgfx::reset(BGFX_RESET_VSYNC, &sc);
             m_hdrBackbuffer = true;
             LOG_INFO("Renderer", "HDR output: RGBA16F backbuffer (extended linear)");
         } else {
@@ -295,12 +302,16 @@ void Renderer::shutdown() {
 
 void Renderer::resize(int w, int h) {
     m_backW = w; m_backH = h;
-    // The FORMAT goes with the reset: bgfx keeps resolution.formatColor only if
-    // it is told Count, and dropping it here would put an HDR window back on an
-    // 8-bit swapchain the first time someone dragged its corner.
-    bgfx::reset((uint32_t)w, (uint32_t)h, BGFX_RESET_VSYNC,
-                m_hdrBackbuffer ? bgfx::TextureFormat::RGBA16F
-                                : bgfx::TextureFormat::Count);
+    // The FORMAT goes with the reset: a field left at its neutral value (Count)
+    // keeps what the swap chain has, so this would keep RGBA16F on its own, but
+    // naming it says an HDR window must never drop to an 8-bit swapchain the
+    // first time someone drags its corner.
+    bgfx::SwapChain sc;
+    sc.width       = (uint32_t)w;
+    sc.height      = (uint32_t)h;
+    sc.formatColor = m_hdrBackbuffer ? bgfx::TextureFormat::RGBA16F
+                                     : bgfx::TextureFormat::Count;
+    bgfx::reset(BGFX_RESET_VSYNC, &sc);
     // The standalone game's HDR target follows the backbuffer; ensureBackHdrFB
     // notices the size mismatch and recreates it on the next frame.
 }

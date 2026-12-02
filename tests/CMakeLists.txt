@@ -524,6 +524,10 @@ set_tests_properties(determinism_gate_gating PROPERTIES LABELS unit TIMEOUT 300)
 # Hermetic: builds skeletons/clips through ozz's offline builders, so it needs
 # no Assimp and no asset files (unlike anim_pose_test/clip_binding_test).
 engine_test(animator_system_test)
+# Pins the ozz no-asserts patch (BUG-0045): every truncation of a skeleton and a
+# clip archive, re-signed so the v6 digest matches, is refused, never aborted on.
+# Needs a build with asserts (no NDEBUG) to mean anything; the default build is.
+engine_test(cooked_skin_truncation_test)
 # GpuResourceCache is payload-agnostic, so its dedup/refcount/LRU/budget logic
 # tests with a fake handle and no GPU — src/render has no render harness yet.
 engine_test(gpu_cache_test)
@@ -741,7 +745,7 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     engine_test(texture_format_test LIB engine_cooking)
     target_link_libraries(texture_format_test PRIVATE bimg)
     target_include_directories(texture_format_test PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bimg/include)
+        ${CMAKE_SOURCE_DIR}/third_party/bimg/include)
 
     # Result-file framing, DDC budget/LRU eviction, registry schema versioning
     engine_test(cook_hardening_test LIB engine_core)
@@ -1282,8 +1286,8 @@ target_include_directories(headless_include_probe PRIVATE
     ${CMAKE_SOURCE_DIR}/third_party/tlsf
     ${CMAKE_SOURCE_DIR}/third_party/flecs/distr
     ${CMAKE_SOURCE_DIR}/third_party/ozz-animation/include
-    ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bx/include
-    ${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/bx/include/compat/${_bx_compat}
+    ${CMAKE_SOURCE_DIR}/third_party/bx/include
+    ${CMAKE_SOURCE_DIR}/third_party/bx/include/compat/${_bx_compat}
 )
 add_test(NAME headless_includes
          COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}

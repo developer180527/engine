@@ -131,9 +131,12 @@ int main() {
     // blob produces no error, no crash and no failed test, just memory that
     // never comes back. So createTexture2D re-checks and says so.
     //
-    // This deliberately strands 4 bytes for the life of this test process.
-    // That is the point being demonstrated, it is the smallest payload that
-    // demonstrates it, and a test process exits seconds later.
+    // The refusal strands the blob, which is the point being demonstrated. The
+    // test then hands that same blob, still intact, to a create the backend
+    // accepts. That frees it, and it proves the refusal did not touch the blob.
+    // The test can't just leave it stranded: since bgfx 1.172 a debug bgfx
+    // counts Memory blocks never passed to it, and asserts at shutdown if any
+    // remain (WO-101 stage 5). That is a second backstop for the same caller bug.
     {
         std::printf("\n-- 4. the backstop --\n");
         static const uint32_t px = 0xFFFFFFFFu;
@@ -144,6 +147,10 @@ int main() {
         CHECK(!th.valid(),
               "createTexture2D refuses it (and prints BUG: above, naming the "
               "stranded byte count)");
+        gpu::TextureHandle rescued =
+            gpu::createTexture2D(1, 1, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear, orphan);
+        CHECK(rescued.valid(), "the refused blob is intact: a 1x1 RGBA8 create consumes it");
+        gpu::destroy(rescued);
     }
 
     shutdownTestDevice();

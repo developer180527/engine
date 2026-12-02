@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-08-26
+verified: 2026-12-02
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp

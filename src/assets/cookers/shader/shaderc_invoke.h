@@ -5,7 +5,7 @@
 // defines) and hand back the bytecode or the compiler's diagnostics.
 //
 // Out-of-process on purpose, matching CookPipeline's worker model: shaderc is
-// a third-party compiler stack (glslang, SPIRV-Cross, fcpp) that is already
+// a third-party compiler stack (glslang, SPIRV-Cross, its preprocessor) that is already
 // excluded from the sanitizer lanes because it aborts under them
 // (CMakeLists.txt:179-185). Linking it into the cooker would drag that
 // exclusion — and any crash in it — into the editor process.

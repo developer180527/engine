@@ -101,7 +101,8 @@ enum class IndexFormat  : uint8_t { U16, U32 };
 //     whether or not the resource was created successfully.
 //   * A Blob that a create*() REFUSES before reaching the backend is
 //     **stranded for the life of the process.** The backend exposes no way to
-//     release staging memory that no command ever consumed.
+//     release staging memory that no command ever consumed. A debug bgfx
+//     (1.172 on) counts such blocks and asserts at shutdown if any are left.
 //   * There is no gpu::free, and never will be. Do not try to free one.
 //
 // The only refusals that can strand a blob are the two FORMAT checks in

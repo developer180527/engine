@@ -222,21 +222,13 @@ static void testInstancedRun(Fixture& fx, ForwardPipeline& pipe) {
     CHECK(s.batchRuns == 1,
           "64 identical draws collapse to ONE batch run (%u)", s.batchRuns);
 
-    const bool instancing =
-        0 != (bgfx::getCaps()->supported & BGFX_CAPS_INSTANCING);
-    if (instancing) {
-        CHECK(s.instancedDraws == 1, "submitted as 1 instanced draw (%u)",
-              s.instancedDraws);
-        CHECK(s.instancedItems == 64, "covering all 64 items (%u)",
-              s.instancedItems);
-        CHECK(s.draws == 1, "so the whole batch is ONE submit (%u)", s.draws);
-    } else {
-        // Recorded rather than skipped: which branch ran is itself information.
-        std::printf("  note  backend reports no BGFX_CAPS_INSTANCING — "
-                    "asserting the per-draw fallback instead\n");
-        CHECK(s.draws == 64, "fallback submits one draw per item (%u)", s.draws);
-        CHECK(s.instancedDraws == 0, "and nothing claims to be instanced");
-    }
+    // Instancing is bgfx baseline (API 159 dropped BGFX_CAPS_INSTANCING), so
+    // there is no per-draw branch left to take here.
+    CHECK(s.instancedDraws == 1, "submitted as 1 instanced draw (%u)",
+          s.instancedDraws);
+    CHECK(s.instancedItems == 64, "covering all 64 items (%u)",
+          s.instancedItems);
+    CHECK(s.draws == 1, "so the whole batch is ONE submit (%u)", s.draws);
     CHECK(s.materialBinds >= 1, "the material was bound at least once (%u)",
           s.materialBinds);
 }

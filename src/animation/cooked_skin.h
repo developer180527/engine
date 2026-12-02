@@ -50,12 +50,12 @@ namespace anim {
 // So the engine guards the one seam it owns — the Stream. Every short read is
 // recorded, and a decode that consumed less than it asked for is refused rather
 // than returned half-built. Found by `tests/fuzz_cooked_skin_test.cpp` on its
-// second case; repro `--seed 12660276661850738527`.
+// second case; repro `--seed 12660276661850738527`. See BUG-0045.
 //
 // RESIDUAL, stated because it is not zero: this catches the read side. A corrupt
 // COUNT field large enough to make ozz allocate before it reads is still an
 // allocation this cannot see, and the real fix for that is integrity the format
-// carries itself. See BUG-0044.
+// carries itself: mesh format v6's digest ahead of each blob. See BUG-0046.
 class GuardedStream : public ozz::io::Stream {
 public:
     explicit GuardedStream(const std::vector<uint8_t>& bytes) {

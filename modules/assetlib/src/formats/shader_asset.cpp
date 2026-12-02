@@ -13,7 +13,9 @@ const ProfileInfo kProfiles[kProfileCount] = {
     { "spirv", "spirv", "linux"   },   // bgfx cooks Vulkan SPIR-V under linux
     { "dx11",  "s_5_0", "windows" },
     { "dx12",  "s_6_0", "windows" },
-    { "glsl",  "150",   "linux"   },
+    // 430, not 150: bgfx's GL renderer requires OpenGL 4.3 since bgfx.cmake
+    // v1.172 (bgfx fde9766) and its shaderc no longer knows profile 150.
+    { "glsl",  "430",   "linux"   },
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'

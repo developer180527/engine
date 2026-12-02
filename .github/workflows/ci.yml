@@ -209,8 +209,10 @@ jobs:
       - name: Checkout (with submodules)
         uses: actions/checkout@v4
         with:
-          # 14 submodules, several with nested submodules of their own
-          # (bgfx.cmake -> bgfx). Shallow: history isn't needed to build.
+          # 16 submodules. bgfx, bx and bimg are this repo's own since
+          # bgfx.cmake v1.172 stopped carrying them (it would otherwise
+          # download them at configure time). Recursive for any that still
+          # nest. Shallow: history isn't needed to build.
           submodules: recursive
           fetch-depth: 1
 
