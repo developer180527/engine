@@ -1,7 +1,9 @@
+#include <cstdio>
 #include <filesystem>
 #include "render/view_math.h"
 #include "render/gpu_bgfx.h"   // toBgfx — the editor draws with ImGui/bgfx
 #pragma once
+#include "runtime/platform/platform.h"   // windowBackendName (--smoke)
 #include "runtime/platform/window_ops.h"
 #include "runtime/platform/title_bar.h"  // traffic-light inset for the menu bar
 #include "runtime/runtime.h"
@@ -182,6 +184,55 @@ public:
         }
     }
 
+    // --smoke: a scripted session that checks the editor works on whichever
+    // window backend this build uses (WO-102): it opens with the project
+    // loaded, Plays, Stops, tears the Scene View off into its own OS window,
+    // and quits. Each step is checked and printed; the return value is the
+    // number of failed checks. Frame counts, not wall time, so a slow machine
+    // runs the same script.
+    int runSmoke() {
+        int failures = 0;
+        auto check = [&](bool ok, const char* what) {
+            std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
+            if (!ok) ++failures;
+        };
+        float dt = 0.0f;
+        auto frames = [&](int n) {
+            for (int i = 0; i < n; ++i) {
+                if (!m_rt.frameBegin(dt)) return false;
+                frame(dt);
+                m_rt.frameEnd();
+            }
+            return true;
+        };
+        std::printf("=== editor --smoke (%s) ===\n", windowBackendName());
+        bool alive = frames(30);
+        check(alive, "the editor runs its first 30 frames");
+        check(m_editor.simState == SimState::Editing && !m_rt.simulating(), "it opens editing");
+        check(m_sceneHostWindow != nullptr && m_sceneHostWindow == m_window,
+              "the Scene View is drawn, in the main window");
+
+        onPlay();
+        alive = alive && frames(60);
+        check(m_editor.simState == SimState::Playing && m_rt.simulating(), "Play starts the simulation");
+        const uint64_t ticks = m_rt.simulationTicks();
+        alive = alive && frames(30);
+        check(m_rt.simulationTicks() > ticks, "and it advances while playing");
+
+        onStop();
+        alive = alive && frames(10);
+        check(m_editor.simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
+
+        m_smokeDetachScene = true;
+        alive = alive && frames(30);
+        check(m_sceneHostWindow != nullptr && m_sceneHostWindow != m_window,
+              "the Scene View torn off is hosted by its own OS window");
+        check(ImGui::GetPlatformIO().Viewports.Size > 1, "which the platform created as a tool window");
+        alive = alive && frames(30);
+        check(alive, "the editor keeps running with a detached panel");
+        return failures;
+    }
+
 private:
     void frame(float dt) {
             // ---- Events (platform polled by runtime in frameBegin) ----
@@ -353,6 +404,7 @@ private:
     bool           m_wasPlaying       = false;
     float          m_sceneAspect      = 16.0f / 9.0f;
     wsi::WindowHandle m_sceneHostWindow = nullptr; // window hosting Scene View
+    bool           m_smokeDetachScene = false;      // --smoke: tear the Scene View off
     wsi::WindowHandle m_gameHostWindow  = nullptr; // window hosting Game View
     wsi::WindowHandle m_lastCaptureWin  = nullptr; // un-hide cursor on host switch
     int            m_desiredSceneW    = 1280;
@@ -473,13 +525,22 @@ private:
         ImGui::SetNextWindowSize(
             ImVec2(_vp->WorkSize.x - 500, _vp->WorkSize.y - 60),
             ImGuiCond_FirstUseEver);
+        if (m_smokeDetachScene) {
+            // Straddle the main window's right edge: a window not wholly inside
+            // a host viewport gets an OS window of its own, as a drag would.
+            m_smokeDetachScene = false;
+            ImGui::SetNextWindowDockID(0, ImGuiCond_Always);
+            ImGui::SetNextWindowPos(ImVec2(_vp->Pos.x + _vp->Size.x - 160.0f, _vp->Pos.y + 80.0f),
+                                    ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(480.0f, 320.0f), ImGuiCond_Always);
+        }
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         ImGui::Begin(ICON_FA_EYE " Scene View", &m_panels.sceneView);
         ImGui::PopStyleVar();
 
         // Track which OS window hosts this panel for camera input.
         if (ImGuiViewport* vp = ImGui::GetWindowViewport())
-            m_sceneHostWindow = vp->PlatformHandle;
+            m_sceneHostWindow = imguiViewportWindow(vp);
 
         ImVec2 avail = ImGui::GetContentRegionAvail();
         if (avail.x < 16.0f) avail.x = 16.0f;

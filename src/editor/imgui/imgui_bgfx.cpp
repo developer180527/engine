@@ -168,12 +168,24 @@ static bgfx::FrameBufferHandle createWindowFrameBuffer(wsi::WindowHandle win, in
     sc.height = (uint32_t)(h > 0 ? h : 1);
     return bgfx::createFrameBuffer(sc);
 }
+}  // namespace (reopened below)
+
+void* imguiViewportWindow(const ImGuiViewport* vp) {
+    if (!vp || !vp->PlatformHandle) return nullptr;
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+    return SDL_GetWindowFromID((SDL_WindowID)(intptr_t)vp->PlatformHandle);
+#else
+    return vp->PlatformHandle;
+#endif
+}
+
+namespace {
 void setupViewportCallbacks() {
     ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
     pio.Renderer_CreateWindow = [](ImGuiViewport* vp) {
         auto* d   = new BgfxViewportData;
         d->viewId = g_nextViewId++;
-        wsi::WindowHandle win = vp->PlatformHandle;
+        wsi::WindowHandle win = imguiViewportWindow(vp);
         int fbW, fbH; wsi::framebufferSize(win, fbW, fbH);
         d->fb = createWindowFrameBuffer(win, fbW, fbH);
         vp->RendererUserData = d;
@@ -188,7 +200,7 @@ void setupViewportCallbacks() {
     pio.Renderer_SetWindowSize = [](ImGuiViewport* vp, ImVec2) {
         auto* d = (BgfxViewportData*)vp->RendererUserData;
         if (!d) return;
-        wsi::WindowHandle win = vp->PlatformHandle;
+        wsi::WindowHandle win = imguiViewportWindow(vp);
         int fbW, fbH; wsi::framebufferSize(win, fbW, fbH);
         if (bgfx::isValid(d->fb)) bgfx::destroy(d->fb);
         d->fb = createWindowFrameBuffer(win, fbW, fbH);

@@ -35,9 +35,15 @@ int main(int argc, char** argv) {
     // --frames N: run N frames then exit cleanly, so the frame-time report the
     // runtime prints at shutdown covers a fixed, repeatable window.
     long frameLimit = 0;
-    for (int i = 1; i < argc; ++i)
+    // --smoke: a scripted Play / Stop / detached-panel session that exits
+    // non-zero if any step fails (EditorApp::runSmoke, WO-102).
+    bool smoke = false;
+    for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--frames" && i + 1 < argc)
             frameLimit = std::strtol(argv[++i], nullptr, 10);
+        else if (std::string(argv[i]) == "--smoke")
+            smoke = true;
+    }
 
     // The editor creates the platform explicitly (rather than letting
     // EngineRuntime default it) because it needs the window handle for the
@@ -100,11 +106,16 @@ int main(int argc, char** argv) {
 
     cookService.start(); // background thread — doesn't block
 
-    editor.run(frameLimit);
+    int smokeFailures = 0;
+    if (smoke) smokeFailures = editor.runSmoke();
+    else       editor.run(frameLimit);
 
     editor.saveScene();
     project.saveAsLastProject();
     editor.shutdown();
     runtime.shutdown();
-    return 0;
+    if (smoke)
+        std::printf("%s (%d failure%s)\n", smokeFailures ? "FAILED" : "PASSED",
+                    smokeFailures, smokeFailures == 1 ? "" : "s");
+    return smokeFailures ? 1 : 0;
 }

@@ -2,6 +2,7 @@
 
 #include <bgfx/bgfx.h>
 
+struct ImGuiViewport;
 
 // Initialize ImGui with the bgfx renderer and the platform input backend.
 // Must be called after bgfx::init() and after the window exists.
@@ -23,3 +24,11 @@ void imguiNewFrame();
 // Call this after all ImGui:: calls for the frame.
 void imguiRender(bgfx::ViewId viewId = 255);
 void imguiRenderViewports();
+
+// The window-ops handle (wsi::WindowHandle) of the OS window an ImGui viewport
+// lives in. NOT `vp->PlatformHandle`: ImGui's GLFW backend stores the
+// GLFWwindow* there, but its SDL3 backend stores the SDL window ID, and window
+// ops given an ID instead of an SDL_Window* fail quietly (no editor-camera
+// input) or crash (a detached panel's swap chain). Null for a viewport with no
+// OS window yet.
+void* imguiViewportWindow(const ImGuiViewport* vp);

@@ -27,6 +27,13 @@ touches:
   - tests/empty_game_budget_test.cpp
   - tests/CMakeLists.txt
   - tests/platform_parity_test.cpp
+  - src/editor/main.cpp
+  - src/editor/editor_app.h
+  - src/editor/imgui/imgui_bgfx.h
+  - src/editor/imgui/imgui_bgfx.cpp
+  - src/editor/panels/game_view_panel.h
+  - scripts/editor_smoke.py
+  - modules/hid
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -43,7 +50,7 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 - [x] **main-window control on SDL3**, the largest gap. `Sdl3Platform` implements none of it, so `windowControl()` is false and `monitors()` is empty. Missing: `windowControl`, `monitors`, `monitorById`, `monitorModes`, `canExclusiveFullscreen`, `canPositionWindow`, `setWindowMode`, `setWindowSize`, `setWindowPosition`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowFlags`, `showWindow`, `focusWindow`, `windowState`, `takeWindowEvents`. `eng_window_test` and `device_heap_budget_test` then pass on SDL3 instead of skipping as if there were no display.
 - [x] parity, checked item by item against `GlfwPlatform` and `window_ops_glfw.cpp`, each with a test or a recorded manual check: window create/resize/close, framebuffer vs window size and DPI, cursor modes, `waitEvents`, the live-resize hook, the native event hook, the hidden title bar, HDR output, UI input (`takeUiEvents`, clipboard, text input, IME rect, UI cursors), and tool windows (the editor's detached ImGui viewports)
 - [x] the native window handle rows for SDL3 in `docs/process/porting.md` are done or carried forward to the Windows/Linux port by name
-- [ ] the editor runs on SDL3 (`imgui_impl_sdl3`, already wired in `src/editor/CMakeLists.txt`): open a project, Play, Stop, a detached Scene View, quit; the editor's screenshot compared with the GLFW build's
+- [x] the editor runs on SDL3 (`imgui_impl_sdl3`, already wired in `src/editor/CMakeLists.txt`): open a project, Play, Stop, a detached Scene View, quit; the editor's screenshot compared with the GLFW build's
 - [ ] gameplay mouse on Windows and Linux: SDL3 relative mode measured unaccelerated (raw `WM_INPUT` / XInput2 or the Wayland relative-pointer protocol) on the farm or a real machine, and its event-to-sample latency recorded against the macOS `hid_iohid` figure; if it is accelerated or slower, a native backend for that OS becomes a work order, not a hidden default
 - [x] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
 - [ ] BUG-0009's proof becomes a test: an SDL3 build's `engine_player` and `editor` contain no GLFW symbol (`nm`, as the `shipping-runtime` lane asserts Assimp is absent)
@@ -93,3 +100,9 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
     - window create, resize and close: `eng_window_test`;
     - SDL3's event plumbing (native-event hook, UI events): `sdl3_input_test`.
 - 2026-12-02 — **Native window handles.** `Sdl3Platform`, its tool windows and `window_ops_sdl3.cpp` retrieve the handle on macOS (Cocoa), Windows (HWND) and Linux (Wayland surface, else X11 window). The three porting.md rows stay by design: the file is generated from the `#error "port: …"` lines and lists what a new OS must provide.
+- 2026-12-02 — **CI's first run of the `sdl3` lane: Linux failed to build.** `modules/hid/src/hid_sdl3.cpp` called `strtol` without `<cstdlib>`. libc++ pulls it in by accident; libstdc++ does not, and no lane had compiled that file with GCC. The other SDL3-only files were checked by hand for the same mistake; none found. The fix is a commit in the `hid` submodule.
+- 2026-12-02 — **The editor on SDL3.**
+  - **Screenshots:** the same 1280x720 project in the GLFW and SDL3 builds, each with a fresh HOME. Menu bar over the hidden title bar, Retina scale, and panel placement match. Only the animated cubes differ, from the moment of capture.
+  - **`editor --smoke`:** a scripted session that opens a project, Plays, Stops, tears the Scene View off into its own OS window and quits, checking each step. `scripts/editor_smoke.py` runs it on a throwaway project with a temporary HOME, because the editor saves the scene on quit and records the last project under `~/.engine`.
+  - **It is ctest `editor_smoke`, labelled `gui`, not `unit`:** it needs a display and a GPU, which CI runners do not reliably have. Run it with `ctest -L gui` on both builds.
+  - **It found BUG-0109 at once.** On SDL3 the editor took ImGui's viewport `PlatformHandle` for a window, but SDL3's ImGui backend stores the window ID there. So the Scene View camera and Play's cursor capture were dead, and tearing off a panel aborted. `imguiViewportWindow()` fixes it. Now 9 of 9 on SDL3 and on GLFW.

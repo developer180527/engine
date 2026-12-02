@@ -491,6 +491,17 @@ if(TARGET editor_imgui_shaders)
     add_dependencies(editor_imgui_shaders_test editor_imgui_shaders)
     target_include_directories(editor_imgui_shaders_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
+# The editor end to end — open, Play, Stop, a detached Scene View, quit — on the
+# backend this build uses (WO-102; scripts/editor_smoke.py). Needs a display and
+# a GPU, so it is `gui`, not `unit`: CI runners do not reliably have either.
+# Run it locally with `ctest -L gui` on the GLFW and the SDL3 build.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(TARGET editor AND TARGET engine_project AND Python3_EXECUTABLE)
+    add_test(NAME editor_smoke
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/editor_smoke.py
+                     $<TARGET_FILE:editor> $<TARGET_FILE:engine_project>)
+    set_tests_properties(editor_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
+endif()
 # The null renderer's BEHAVIOUR. Its completeness is already the compiler's job —
 # IRenderer is pure virtual, so a new method is a build failure until
 # NullRenderer implements it. What a compiler cannot see is the three queries

@@ -1,6 +1,7 @@
 #pragma once
 #include <imgui.h>
 #include "editor/editor_icons.h"
+#include "editor/imgui/imgui_bgfx.h"   // imguiViewportWindow
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <functional>
@@ -73,7 +74,7 @@ inline void drawGameViewPanel(bgfx::TextureHandle gameTex, bool hasCam,
     // separate OS window and play-mode input must be read from IT.
     if (hostWindow)
         if (ImGuiViewport* vp = ImGui::GetWindowViewport())
-            *hostWindow = vp->PlatformHandle;
+            *hostWindow = imguiViewportWindow(vp);
 
     drawPlayBar(simState, onPlay, onPause, onStop);
 
