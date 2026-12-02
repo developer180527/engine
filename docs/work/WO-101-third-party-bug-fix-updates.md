@@ -38,9 +38,9 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
 - [x] **Stage 3, the ECS:** flecs 4.1.6 (not 4.2.0). Full ctest under the thread sanitizer, and the editor's play/stop cycle without leaked palette slots. (2026-12-02: see the log)
 - [x] **Stage 4, physics:** Jolt v5.7.0, through `APIChanges.md` 5.3 to 5.7. The determinism gate is re-baselined only with a stated reason. Character controller and contact-stream tests are green. (2026-12-02: see the log)
 - [x] **Stage 5, renderer:** bgfx.cmake v1.172. Each of the 8 patches is re-applied, or deleted because upstream has it (say which). The renderer conformance suite and the sanitizer jobs, including the Metal UBSan run that motivated `mtl-null-pointers`, are green. (2026-12-02: see the log)
-- [ ] **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
-- [ ] Each stage is its own commit, so a regression can be bisected to one library.
-- [ ] A short policy in `third_party/patches/README.md` (or beside it): pin to tagged releases where upstream has them, and review pins against upstream release notes each quarter.
+- [x] **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked. (2026-12-02: see the log)
+- [x] Each stage is its own commit, so a regression can be bisected to one library. (Stages 5 and 6 went further: one commit per library, with fixes as separate commits.)
+- [x] A short policy in `third_party/patches/README.md` (or beside it): pin to tagged releases where upstream has them, and review pins against upstream release notes each quarter. (2026-12-02: "Pinning policy")
 
 ## Not in scope
 - flecs 4.2.0 (breaking: implicit defer removed) and Lua 5.5. Each needs its own order if wanted.
@@ -263,4 +263,32 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
   - **Tests.** Each library on its own: the full suite, 200 of 200. ozz also
     under ASan+UBSan (unit and fuzz-regress, 166 of 166) and ThreadSanitizer
     (unit, 155 of 155).
-
+  - **Correction (CI).** The ASan+UBSan counts above, and stage 5's, were run
+    without CI's `UBSAN_OPTIONS=halt_on_error=1`, and UBSan recovers by default:
+    `cooked_skin_truncation_test` passed locally while printing two "member
+    access within null pointer" reports from ozz's key loaders, and failed CI's
+    sanitizer job. Fixed in the ozz patch (an empty array is not loaded; see
+    BUG-0106), and the lanes rerun with CI's exact options.
+- 2026-12-02 — **Stage 6, part 2: Dear ImGui v1.93.1-docking and ImGuizmo 1.10, together.**
+  - **ImGuizmo 1.10** moved its sources to `src/`; the `imgui` target follows.
+  - **The API changes the editor met:** `AddRect`'s argument order is now
+    `(rounding, thickness, flags)` (two call sites: the Game View's border and
+    the window chrome's outline), and `ImDrawData::CmdListsCount` is gone
+    (`CmdLists.Size`). The build now defines `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`,
+    so a call in the old argument order fails to compile rather than drawing a
+    1-pixel-rounded, 0-thick border. ImGuizmo 1.10 builds under it unchanged.
+  - **One behaviour change kept as it was:** `ImGuiItemFlags_LiveEditOnInputScalar`
+    now defaults off, so a typed number would apply only on Enter or focus loss.
+    The inspector writes every field as it changes; with the new default, an
+    edit typed and then abandoned by clicking another entity in the hierarchy
+    could land on the wrong entity, or not at all. The editor pushes the flag
+    on each frame (`imguiNewFrame`) and pops it before `Render`.
+  - **The GLFW platform backend** (`imgui_impl_glfw.*`) is now v1.93.1-docking's,
+    with the one local change reapplied (the title-glyph strip); the diff against
+    upstream is that hunk alone. The renderer backend is the engine's own and
+    needed only the two changes above.
+  - **No ImGui or ImGuizmo patch** exists, so none to re-check.
+  - **Tests.** The full suite, 201 of 201, plus ASan+UBSan (unit and fuzz-regress,
+    167 of 167) and ThreadSanitizer (unit, 155 of 155), with CI's sanitizer
+    options. The editor opened `projects/fps_shooter` for 300 frames with no
+    ImGui assert and no shader-creation error.

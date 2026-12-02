@@ -12,10 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 5/8 done. Still open:
-  - **Stage 6, editor and the rest:** ImGui + ImGuizmo together, GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (after WO-053), each with its own patch re-checked.
-  - Each stage is its own commit, so a regression can be bisected to one library.
-  - A short policy in `third_party/patches/README.md` (or beside it): pin to tagged releases where upstream has them, and review pins against upstream release notes each quarter.
+- [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
+  - (all ticked: close it)
 - [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 7/9 done. Still open:
   - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
   - the bridge rejected below stays rejected, or this order records why it was needed
@@ -37,7 +35,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
-| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 5/8 | — |
+| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 8/8 | — |
 
 ## P2 — the planned programmes, in dependency order.
 

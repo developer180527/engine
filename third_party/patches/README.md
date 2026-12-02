@@ -45,6 +45,22 @@ Every patch here is a divergence from upstream and a maintenance cost — it can
 conflict whenever the submodule is bumped. Prefer upstreaming the fix, then
 delete the patch once a release contains it.
 
+## Pinning policy
+
+- **Pin a submodule to a tagged release** wherever upstream tags them. A tag is
+  a version someone else has tested and named, and its release notes are what
+  the review below reads. Pin to an untagged commit only for a fix no release
+  has yet, and say which fix in the bump's commit message.
+- **Where upstream doesn't tag,** pin the commit and note the date. stb, tlsf and
+  recastnavigation have no current tags. bgfx, bx and bimg are pinned by
+  bgfx.cmake's tag, which names their commits.
+- **Each quarter, review every pin** against upstream's release notes since it.
+  Take security and bug fixes through a work order like WO-101: one commit per
+  library, each patch here re-checked (re-applied, or deleted because upstream
+  has it), and the sanitizer lanes run with CI's options.
+- **Leave the vendored copy alone.** An edit goes in a patch here, never only
+  in the submodule.
+
 ## Current patches
 
 - **`bgfx__shaderc-shader-language-defines.patch`** — when shaderc runs on
@@ -113,7 +129,10 @@ delete the patch once a release contains it.
   in release (BUG-0106). Short array reads (`LoadBinary`) are zero-filled the
   same way. And `Skeleton::Load` refuses fewer name chars than joints and
   bounds its name walk: a cut inside the char count read as 0, and its strlen
-  loop ran off the allocation (found by the same test under ASan). Pinned by
+  loop ran off the allocation (found by the same test under ASan). And an
+  empty array is not loaded at all: the key types' loaders form `_keys->values`
+  from a null pointer when the count is 0, which UBSan reports (found by CI,
+  whose UBSan halts on the first report). Pinned by
   `cooked_skin_truncation_test`, which cuts a skeleton and a clip archive at every length, re-signs each so the mesh v6 digest matches,
   and requires every one to be refused. Without the primitive hunk it aborts
   among the skeleton cuts; without the value-initialisation, on the clip cut
