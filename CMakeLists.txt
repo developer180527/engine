@@ -441,22 +441,20 @@ set(ozz_build_postfix  OFF CACHE BOOL "" FORCE)
 # convention and a red herring.
 set(ozz_build_msvc_rt_dll ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/ozz-animation)
-if(MSVC)
-    # ozz's build-utils/cmake/compiler_settings.cmake does an unconditional
-    # add_compile_options(/WX) — no option to turn it off. On the arm64 Windows
-    # leg that turned one warning in blending_job.cc into "C2220: the following
-    # warning is treated as an error" and stopped the build. A vendored animation
-    # runtime's warnings on an architecture its own CI does not cover are not a
-    # signal we can act on.
-    #
-    # /WX- disables warnings-as-errors and, being a target option, comes after
-    # the directory-scope /WX — last flag wins, same mechanism as assimp's /Z7.
-    foreach(_t ozz_base ozz_animation ozz_animation_offline ozz_geometry)
-        if(TARGET ${_t})
-            target_compile_options(${_t} PRIVATE /WX-)
-        endif()
-    endforeach()
-endif()
+# ozz builds its own targets with warnings as errors, and gives no option to
+# turn that off. Up to 0.16 it was an add_compile_options(/WX) on MSVC, which a
+# target-level /WX- overrode (last flag wins). From 0.17 it is
+# set(CMAKE_COMPILE_WARNING_AS_ERROR ON) in its directory scope, for every
+# compiler, and /WX- no longer won: on both Windows legs C4324 ("structure was
+# padded due to alignment specifier", blending_job.cc) stopped the build. The
+# property that variable initialises is turned off on each target instead.
+# A vendored animation runtime's warnings on a compiler or architecture its own
+# CI does not cover are not a signal we can act on.
+foreach(_t ozz_base ozz_animation ozz_animation_offline ozz_geometry)
+    if(TARGET ${_t})
+        set_target_properties(${_t} PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+    endif()
+endforeach()
 
 # The job system is the engine's own (src/core/jobs/, DR-0036); it needs only
 # the platform's threads. enkiTS was removed on 2026-11-14 (WO-079).

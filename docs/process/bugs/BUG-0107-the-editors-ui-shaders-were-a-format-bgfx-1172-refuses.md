@@ -9,3 +9,10 @@
 - pinned-by: tests/editor_imgui_shaders_test.cpp
 - lane:      unit
 - proof:     a probe against bgfx 1.172 refuses the old v11 blob and loads bgfx's own v12 copy. editor_imgui_shaders_test creates every blob in the editor's table under the Noop renderer (bgfx checks the format before the renderer sees it): with the old v11 Metal blob put back in place of the built one it fails ("vs_ocornut_imgui for Metal (format v11) loads"), and with the built ones all 8 load at v14.
+
+**Follow-up (2026-12-02, WO-101 stage 6).** bgfx's current ImGui fragment
+shader didn't build on Windows: `bgfx_compile_shaders` always passes `--Werror`,
+and the DXBC compiler warns about `pow` of a possibly negative value in the
+shader's sRGB decode. The editor compiles its own copy
+(`src/editor/imgui/shaders/`), with that one argument clamped at 0. The CI
+Windows legs are the only place DXBC is compiled.

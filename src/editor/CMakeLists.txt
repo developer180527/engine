@@ -27,7 +27,12 @@ endif()
 # editor's UI program failed to create on every platform. Built, they can't go
 # stale with bgfx again. A target of their own, so the test that pins them
 # (editor_imgui_shaders_test) can depend on them without the editor.
+#
+# The fragment shader is the editor's own copy (imgui/shaders/), because bgfx's
+# fails --Werror under DXBC on Windows; see the note in its imgui_output.sh.
+# The vertex shader and varyings are bgfx's, unchanged.
 set(EDITOR_IMGUI_SHADER_DIR ${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common/imgui)
+set(EDITOR_IMGUI_FS_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders)
 bgfx_compile_shaders(
     TYPE VERTEX
     SHADERS ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
@@ -39,17 +44,18 @@ bgfx_compile_shaders(
 )
 bgfx_compile_shaders(
     TYPE FRAGMENT
-    SHADERS ${EDITOR_IMGUI_SHADER_DIR}/fs_ocornut_imgui.sc
+    SHADERS ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
     VARYING_DEF ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc
     OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
+    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES} ${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common
+    DEPENDS ${EDITOR_IMGUI_FS_DIR}/imgui_output.sh
     AS_HEADERS
     OUT_FILES_VAR _imgui_fs_outputs
 )
 add_custom_target(editor_imgui_shaders
     DEPENDS ${_imgui_vs_outputs} ${_imgui_fs_outputs}
     SOURCES ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
-            ${EDITOR_IMGUI_SHADER_DIR}/fs_ocornut_imgui.sc
+            ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
             ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
 
 add_executable(editor

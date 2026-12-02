@@ -292,3 +292,12 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     167 of 167) and ThreadSanitizer (unit, 155 of 155), with CI's sanitizer
     options. The editor opened `projects/fps_shooter` for 300 frames with no
     ImGui assert and no shader-creation error.
+  - **Correction (CI, Windows).** Both Windows legs failed to build after part 2,
+    for two reasons this Mac could not show. ozz 0.17 makes its warnings errors
+    through `CMAKE_COMPILE_WARNING_AS_ERROR` instead of `/WX`, which our `/WX-`
+    no longer overrode, so C4324 in `blending_job.cc` stopped the arm64 build;
+    the property is now turned off on ozz's targets, for every compiler. And
+    bgfx's new ImGui fragment shader fails `--Werror` under DXBC (X3571, `pow`
+    of a possibly negative value in its sRGB decode), which `bgfx_compile_shaders`
+    always passes; the editor now builds its own copy of that shader
+    (`src/editor/imgui/shaders/`), with the `pow` argument clamped at 0.
