@@ -1055,6 +1055,10 @@ Two supported modes:
   (EngineRuntimeDefinitions.cmake, generated at build time) — Jolt traps
   (SIGTRAP) at runtime if consumers compile with mismatched JPH_* defines,
   so never hand-trim that list.
+  The window backend comes with it (`EngineRuntimeBackend.cmake`): a GLFW SDK
+  bundles `libglfw3`; an SDL3 SDK has SDL's own install beside the engine's
+  (`lib/cmake/SDL3`, built from the vendored `third_party/SDL`), and the config
+  links `SDL3::SDL3-static` from there, frameworks and system libraries included.
 
 ## Accepted Tradeoffs (reviewed, kept deliberately)
 Documented so these don't get re-litigated from scratch — each lists the

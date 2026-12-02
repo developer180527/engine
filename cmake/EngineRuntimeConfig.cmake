@@ -17,6 +17,11 @@ find_dependency(SQLite3)            # assetlib uses the system sqlite3
 
 get_filename_component(_engine_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 
+# The window backend this SDK was built with (glfw or sdl3), written at SDK
+# build time. Older SDKs have no such file and were GLFW.
+set(ENGINE_WINDOW_BACKEND "glfw")
+include("${CMAKE_CURRENT_LIST_DIR}/EngineRuntimeBackend.cmake" OPTIONAL)
+
 # Static libraries bundled in <prefix>/lib. Debug builds carry a 'd' postfix
 # (inherited from the vendored projects), so accept both names.
 set(_engine_libs
@@ -27,7 +32,6 @@ set(_engine_libs
     # cook stack. It used to be required here, which also meant a SHIPPING
     # install (no assimp archive at all) could not be found by this config.
     bgfx bimg bx
-    glfw3
     flecs_static
     Jolt
     lua
@@ -46,6 +50,24 @@ foreach(_lib IN LISTS _engine_libs)
     endif()
     list(APPEND _engine_resolved "${ENGINE_LIB_${_lib}}")
 endforeach()
+
+# The window backend's library. GLFW is a bundled archive like the rest. SDL3
+# is installed into this prefix by its own build, with its own CMake package,
+# which knows the system libraries and frameworks a static SDL needs.
+if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+    find_dependency(SDL3 CONFIG PATHS "${_engine_prefix}" NO_DEFAULT_PATH)
+    list(APPEND _engine_resolved SDL3::SDL3-static)
+else()
+    find_library(ENGINE_LIB_glfw3 NAMES glfw3 glfw3d
+        PATHS "${_engine_prefix}/lib" NO_DEFAULT_PATH)
+    if(NOT ENGINE_LIB_glfw3)
+        set(EngineRuntime_FOUND FALSE)
+        set(EngineRuntime_NOT_FOUND_MESSAGE
+            "missing bundled library 'glfw3' in ${_engine_prefix}/lib")
+        return()
+    endif()
+    list(APPEND _engine_resolved "${ENGINE_LIB_glfw3}")
+endif()
 
 # The definitions the bundled libraries were built with — ABI-critical for
 # Jolt and bx. Generated at SDK build time alongside this file.

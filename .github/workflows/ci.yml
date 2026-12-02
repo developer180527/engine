@@ -846,17 +846,15 @@ jobs:
   # gating rule as the main matrix: macOS on every push, Linux and Windows when
   # the plan runs every leg (nightly, or a portability-sensitive change).
   #
-  # SDL3 is built from a pinned release here, not installed: ubuntu-latest
-  # (24.04) has no libsdl3-dev and Windows has no system package. Static, so no
-  # test needs SDL3.dll beside it. Whether the repository vendors SDL3 instead
-  # is decided when it becomes the default (WO-102's last box).
+  # SDL3 is the vendored submodule (third_party/SDL, pinned to release-3.4.12),
+  # built static as part of the engine, so it shares the compiler cache and no
+  # test needs SDL3.dll beside it. Linux needs SDL's video and input headers
+  # (libdecor, udev, dbus) on top of the main matrix's.
   sdl3:
     name: SDL3 backend (${{ matrix.name }})
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
-    env:
-      SDL3_TAG: release-3.4.12
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.full == '1' && '{"include":[{"name":"macOS","slug":"sdl3-macos","os":"macos-latest"},{"name":"Linux x64","slug":"sdl3-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"sdl3-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"macOS","slug":"sdl3-macos","os":"macos-latest"}]}') }}
@@ -903,27 +901,6 @@ jobs:
           if (Get-Command ninja -ErrorAction SilentlyContinue) { ninja --version; exit 0 }
           choco install ninja -y --no-progress
 
-      - name: SDL3 cache
-        id: sdl3-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/sdl3
-          key: sdl3-${{ env.SDL3_TAG }}-static-${{ matrix.slug }}
-
-      - name: Build SDL3 (${{ env.SDL3_TAG }}, static)
-        if: steps.sdl3-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          git clone --depth 1 --branch "$SDL3_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl3-src"
-          start=$(date +%s)
-          cmake -S "$RUNNER_TEMP/sdl3-src" -B "$RUNNER_TEMP/sdl3-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON \
-            -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3"
-          cmake --build "$RUNNER_TEMP/sdl3-build" --parallel
-          cmake --install "$RUNNER_TEMP/sdl3-build"
-          echo "SDL3 $SDL3_TAG built in $(( $(date +%s) - start )) s" | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Compiler cache
         continue-on-error: true
         uses: hendrikmuhs/ccache-action@v1.2
@@ -946,7 +923,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DENGINE_WINDOW_BACKEND=sdl3 \
-            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/sdl3" \
             "${launch[@]}"
 
       - name: Build

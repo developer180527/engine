@@ -132,11 +132,28 @@ if(NOT ENGINE_WINDOW_BACKEND MATCHES "^(glfw|sdl3)$")
         "'${ENGINE_WINDOW_BACKEND}'")
 endif()
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    # Prefer a vendored submodule if someone adds one; otherwise use an
-    # installed SDL3 (brew/vcpkg/distro). Not vendored by default — a large
-    # dependency shouldn't land in the tree before the backend is chosen.
+    # SDL3 is vendored at third_party/SDL, pinned to a release tag, like every
+    # other dependency (WO-102, owner's choice 2026-12-02): a fresh clone
+    # builds with nothing installed. Static, no SDL tests or examples. SDL
+    # installs itself into the SDK (its own CMake package carries the system
+    # libraries and frameworks a static SDL needs), which
+    # cmake/EngineRuntimeConfig.cmake finds there. An installed SDL3 is the
+    # fallback only for a checkout without the submodule.
     if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
+        set(SDL_SHARED        OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC        ON  CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY  OFF CACHE BOOL "" FORCE)
+        set(SDL_TESTS         OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES      OFF CACHE BOOL "" FORCE)
+        set(SDL_INSTALL       ON  CACHE BOOL "" FORCE)
+        set(SDL_INSTALL_CPACK OFF CACHE BOOL "" FORCE)
+        set(SDL_INSTALL_DOCS  OFF CACHE BOOL "" FORCE)
         add_subdirectory(third_party/SDL)
+        # SDL 3.4 carries its own stb_image for SDL_LoadPNG and camera MJPG
+        # decoding. The engine uses neither, and a shipped player must carry
+        # no source-image decoder (player_has_no_cook_stack failed on it: 261
+        # stb symbols from SDL_stb.c). SDL_DISABLE_STB is SDL's own switch.
+        target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
     else()
         find_package(SDL3 CONFIG QUIET)
         if(NOT SDL3_FOUND)
@@ -303,6 +320,11 @@ target_compile_definitions(flecs_static PUBLIC FLECS_NO_ALWAYS_INLINE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
 set(GLFW_BUILD_TESTS OFF CACHE BOOL "")
 set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
+# GLFW installs itself by default; an SDL3 SDK must not ship it (WO-102). The
+# GLFW SDK installs its archive explicitly (see Install below).
+if(NOT ENGINE_WINDOW_BACKEND STREQUAL "glfw")
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(third_party/glfw)
 
 # ---- Assimp (multi-format mesh importer) ----
@@ -569,9 +591,19 @@ endif()
 # Produces a relocatable SDK: lib/ (engine + bundled third-party archives),
 # include/ (public umbrellas + engine headers + third-party headers), and a
 # hand-written package config so consumers just find_package(EngineRuntime).
-install(TARGETS engine_runtime engine_core assetlib bgfx bimg bx glfw
+install(TARGETS engine_runtime engine_core assetlib bgfx bimg bx
                 flecs_static Jolt lua
         ARCHIVE DESTINATION lib)
+# The window backend's library. GLFW's archive is installed here; SDL3, when
+# vendored, installs itself (SDL_INSTALL above) with its own CMake package.
+# EngineRuntimeBackend.cmake tells the SDK's config which one this SDK has.
+if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
+    install(TARGETS glfw ARCHIVE DESTINATION lib)
+endif()
+file(WRITE ${CMAKE_BINARY_DIR}/EngineRuntimeBackend.cmake
+     "set(ENGINE_WINDOW_BACKEND \"${ENGINE_WINDOW_BACKEND}\")\n")
+install(FILES ${CMAKE_BINARY_DIR}/EngineRuntimeBackend.cmake
+        DESTINATION lib/cmake/EngineRuntime)
 if(ENGINE_WITH_SOURCE_IMPORTERS)
     # Dev SDK only — shipping posture has no cooker CLI. No assimp archive:
     # the SDK's libraries do not link it (WO-017); the cook binaries below
@@ -594,7 +626,9 @@ install(DIRECTORY src/ DESTINATION include
 install(DIRECTORY third_party/flecs/include/ DESTINATION include)
 install(DIRECTORY third_party/bx/include/ DESTINATION include)
 install(DIRECTORY third_party/bgfx/include/ DESTINATION include)
-install(DIRECTORY third_party/glfw/include/ DESTINATION include)
+if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
+    install(DIRECTORY third_party/glfw/include/ DESTINATION include)
+endif()
 install(DIRECTORY third_party/JoltPhysics/Jolt DESTINATION include
         FILES_MATCHING PATTERN "*.h" PATTERN "*.inl")
 install(DIRECTORY third_party/nlohmann/ DESTINATION include
@@ -611,7 +645,10 @@ install(DIRECTORY third_party/lua/src/ DESTINATION include
 # with exactly the definitions the libraries were built with — the installed
 # config replays them. Generator expressions resolve for this build's config,
 # which matches the single set of archives we install.
-set(_sdk_def_targets Jolt bx bgfx bimg flecs_static glfw lua assetlib)
+set(_sdk_def_targets Jolt bx bgfx bimg flecs_static lua assetlib)
+if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
+    list(APPEND _sdk_def_targets glfw)
+endif()
 set(_sdk_defs_genex "")
 foreach(_t ${_sdk_def_targets})
     string(APPEND _sdk_defs_genex "$<TARGET_PROPERTY:${_t},INTERFACE_COMPILE_DEFINITIONS>;")

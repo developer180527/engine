@@ -34,6 +34,9 @@ touches:
   - src/editor/panels/game_view_panel.h
   - scripts/editor_smoke.py
   - modules/hid
+  - .gitmodules
+  - third_party/SDL
+  - cmake/EngineRuntimeConfig.cmake
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -106,3 +109,12 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
   - **`editor --smoke`:** a scripted session that opens a project, Plays, Stops, tears the Scene View off into its own OS window and quits, checking each step. `scripts/editor_smoke.py` runs it on a throwaway project with a temporary HOME, because the editor saves the scene on quit and records the last project under `~/.engine`.
   - **It is ctest `editor_smoke`, labelled `gui`, not `unit`:** it needs a display and a GPU, which CI runners do not reliably have. Run it with `ctest -L gui` on both builds.
   - **It found BUG-0109 at once.** On SDL3 the editor took ImGui's viewport `PlatformHandle` for a window, but SDL3's ImGui backend stores the window ID there. So the Scene View camera and Play's cursor capture were dead, and tearing off a panel aborted. `imguiViewportWindow()` fixes it. Now 9 of 9 on SDL3 and on GLFW.
+- 2026-12-02 — **SDL3 is vendored** (the owner's choice): `third_party/SDL`, a submodule at `release-3.4.12`, like every other dependency. A fresh clone builds the SDL3 backend with nothing installed.
+  - **Build:** static; SDL's tests, examples and CPack are off.
+  - **Cost:** about 40 s of SDL build on a cold CI cache (the old source build in the `sdl3` job measured that on Linux), shared with the compiler cache from then on. The clone is 52 MB.
+  - **The `sdl3` job** now uses the submodule; its own SDL clone, build and cache are gone.
+  - **The SDK.** SDL installs itself into the SDK with its own CMake package, which carries the frameworks and system libraries a static SDL needs; `EngineRuntimeConfig.cmake` finds it there. A new `EngineRuntimeBackend.cmake` records which backend the SDK was built with; an SDK without it is a GLFW one. An SDL3 SDK ships no GLFW (`GLFW_INSTALL` off). Checked by hand: both SDKs installed, and a consumer built through `find_package(EngineRuntime)` runs and reports its backend. The SDL3 consumer has no GLFW symbol. No test installs the SDK yet, on either backend.
+- 2026-12-02 — **CI's `sdl3` lane on Windows: two unit failures**, both fixed.
+  - **`player_has_no_cook_stack`.** A static SDL 3.4 carries stb_image (`SDL_stb.c`, for `SDL_LoadPNG` and camera MJPG), so the player had 261 stb symbols. The same failure reproduced here once the build linked the vendored static SDL; brew's dynamic SDL had hidden it. Built with `SDL_DISABLE_STB`, SDL's own switch. The engine uses neither feature.
+  - **`sdl3_platform_memory_test`.** Windows kept 224 bytes in `Tag::Platform` across one malloc/realloc/calloc/free round trip, after video init. The cause is not confirmed; SDL allocating for itself once video is up is the likely one. The check is now that each round leaves less than its smallest block (8000 bytes); a free that missed the engine leaves 264 KB. It runs two rounds and prints each residue, so a residue that repeats every round, which would be an accounting bug, shows in the log. Here: 0 and 0.
+  - **The default stays `glfw`** until the `sdl3` lane is green on all three OSes.
