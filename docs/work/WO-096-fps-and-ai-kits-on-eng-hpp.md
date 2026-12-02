@@ -290,3 +290,33 @@ A bridge that registers C components at the flecs path of a C++ type of the same
   - **Left, by eye in the editor:** the impact marker (a headless host has no
     meshes, so the kit skips it), the muzzle flash and tracer as drawn, the
     viewmodel's bob, and hot reload.
+- 2026-12-02 — **The owner played it: A and D swapped, no gun.** Muzzle flash,
+  tracer, pickup and sound were right.
+  - **Proven first.** `fps_shoot_probe` gained strafing, mouse-up, W after a
+    turn, a shot after turning and looking up, and the viewmodel's mesh, with
+    "where the view faces" read as the renderer reads it (the camera's world
+    matrix). Red before the fixes: D moved 3 m left and A 3 m right; mouse
+    right turned the view *left* (0.5 rad); the viewmodel had no mesh.
+  - **The cause of both control bugs: WO-033's compensations never reached
+    the kit.** WO-033 (2026-10-06) fixed the mirrored image and, with it, the
+    editor fly camera's yaw (`-=` to `+=`) and strafe. The FPS kit is outside
+    this repository and kept its own pre-fix compensations: `yaw += dx` with
+    forward `(-sin yaw, ..., -cos yaw)`, and the strafe subtracted. Each was
+    right on the mirrored image and has been mirrored since. The port to
+    `eng.hpp` carried both over unchanged (its `quatFromBasis` is the engine's
+    `quatFromMatrix`, same convention; the probe's first reading of the view
+    through `bx::mul` was the one in error, and was replaced).
+  - **The kit's fix** (in its own repository): `m_yaw -= dx * kSens`, and the
+    strafe adds the view's right. Mouse look horizontally was inverted too,
+    though not reported; the owner checks it by eye.
+  - **The gun: the scene had lost it.** `fps_shooter/assets/scenes/main.scene`
+    was last saved 2026-09-30 05:24, the day WO-029 fixed "saving a scene drops
+    a mesh reference it failed to load". Four entities have no mesh: the
+    viewmodel ("Pistol Viewmodel", the camera's child), the pistol in the
+    world, the covered car and the house. The first three are restored from
+    the project's asset registry (pistol: `pistol_without_mag.gltf`, car:
+    `covered_car_2k.fbx`); the house's model is the owner's to name. The
+    engine needs no change: WO-029's fix and its tests stand.
+  - **After:** the probe passes every check, the strafe and look ones
+    included, and a shot after turning hits what the view points at.
+

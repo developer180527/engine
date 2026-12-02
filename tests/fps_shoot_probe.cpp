@@ -9,9 +9,16 @@
 //     C combat kit takes 34 off its combat.Health; a muzzle-flash light lives
 //     and expires; holding fires once (semi-auto); four hits kill (combat.Died);
 //   - F picks up a "Pickup*" entity, carried 1.3 m ahead; F again drops it;
-//   - 200 counts of mouse motion right turn the view 0.5 rad to the right;
-//   - W walks the player forward at 6 m/s, grounded;
+//   - 200 counts of mouse motion right turn the view 0.5 rad to the right, and
+//     mouse up looks up;
+//   - W walks the player forward at 6 m/s, grounded; D strafes right, A left;
+//     after a turn, W walks where the view faces;
+//   - after turning and looking up, a shot hits what the view points at;
+//   - the scene's viewmodel (the camera's child) has a mesh to draw;
 //   - with the crate moved aside, a click misses it.
+// "Where the view faces" is read as the renderer reads it (the camera's world
+// matrix, forward = -row 2: runtime/camera_util.h), not from the kit's own
+// vectors, so a kit whose basis disagrees with the picture fails here.
 // Registered only where fps_shooter/project.json exists (label "local"); the
 // kit modules must be built (each kit's build/ directory). What it cannot see
 // is what a screen shows: the impact marker (a headless host has no meshes),
@@ -22,6 +29,7 @@
 
 #include "capi/eng_internal.h"
 #include "components/camera.h"
+#include "components/transform_hierarchy.h"
 #include "core/logger.h"
 #include "core/transform.h"
 #include "runtime/input/input_manager.h"
@@ -59,11 +67,15 @@ static void click() {
 }
 static bool eye(flecs::world& fw, bx::Vec3& pos, bx::Vec3& fwd) {
     bool found = false;
-    fw.each([&](flecs::entity, const Camera& c, const Transform& t) {
+    fw.each([&](flecs::entity e, const Camera& c, const Transform&) {
         if (found || !c.isPrimary) return;
         found = true;
-        pos = t.position;
-        fwd = bx::mul(bx::Vec3{0, 0, -1}, t.rotation);   // the renderer's -Z forward
+        // Exactly as the renderer builds the game view (runtime/camera_util.h):
+        // the world matrix, forward = -row 2.
+        float wm[16];
+        getWorldMatrix(e, wm);
+        pos = {wm[12], wm[13], wm[14]};
+        fwd = bx::normalize(bx::Vec3{-wm[8], -wm[9], -wm[10]});
     });
     return found;
 }
@@ -127,6 +139,23 @@ int main(int argc, char** argv) {
     auto lights = [&]() { size_t n = 0; fw.each([&](flecs::entity e, const Transform&) {
         if (light && engHasComponent(w, (EngEntity)e.id(), light)) ++n; }); return n; };
 
+
+    std::printf("-- the viewmodel: the camera's child in the scene has a mesh --\n");
+    {
+        std::ifstream sf(std::string(project) + "/assets/scenes/main.scene");
+        std::stringstream sc; sc << sf.rdbuf();
+        const std::string scene = sc.str();
+        // Light reading, enough for the authored file: the entity naming the
+        // camera as parent, and whether its object has a meshRenderer.
+        const size_t at = scene.find("\"parentId\": 1");
+        CHECK(at != std::string::npos, "an entity is parented to the player camera (id 1)");
+        if (at != std::string::npos) {
+            const size_t open = scene.rfind("\n    {", at), close = scene.find("\n    }", at);
+            const std::string obj = scene.substr(open, close - open);
+            CHECK(obj.find("\"meshRenderer\"") != std::string::npos,
+                  "and it has a meshRenderer, so the kit has a gun to draw and bob");
+        }
+    }
     std::printf("-- a click with the crate ahead --\n");
     const uint64_t at = elog::written();
     const size_t lightsBefore = lights();
@@ -217,6 +246,78 @@ int main(int argc, char** argv) {
         const float along = (p1.x - p0.x) * f0.x + (p1.z - p0.z) * f0.z;
         CHECK(along > 2.0f, "half a second of W carries the eye %.2f m forward (6 m/s)", along);
         CHECK(std::fabs(p1.y - p0.y) < 0.05f, "on the ground still (eye %.2f -> %.2f)", p0.y, p1.y);
+    }
+
+    std::printf("-- strafing: D moves toward the view's right, A toward its left --\n");
+    {
+        auto strafe = [&](uint16_t usage) {
+            bx::Vec3 p0{0, 0, 0}, f0{0, 0, 0}, p1{0, 0, 0}, f1{0, 0, 0};
+            eye(fw, p0, f0);
+            g_src->addEvent({g_t, 8, hid::EventType::Key, 0, usage, 1, 0});
+            steps(30);
+            g_src->addEvent({g_t, 8, hid::EventType::Key, 0, usage, 0, 0});
+            steps(10);
+            eye(fw, p1, f1);
+            return (p1.x - p0.x) * (-f0.z) + (p1.z - p0.z) * f0.x;   // along the view's right (-fz, fx)
+        };
+        const float d = strafe(0x07), a = strafe(0x04);   // D, A
+        CHECK(d > 2.0f, "D: %.2f m along the view's right", d);
+        CHECK(a < -2.0f, "A: %.2f m along it (to the left)", a);
+    }
+
+    std::printf("-- after a turn, W walks where the view faces --\n");
+    {
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, 200, 0});   // 0.5 rad right
+        steps(2);
+        bx::Vec3 p0{0, 0, 0}, f0{0, 0, 0}, p1{0, 0, 0}, f1{0, 0, 0};
+        eye(fw, p0, f0);
+        g_src->addEvent({g_t, 8, hid::EventType::Key, 0, 0x1A, 1, 0});
+        steps(30);
+        g_src->addEvent({g_t, 8, hid::EventType::Key, 0, 0x1A, 0, 0});
+        steps(10);
+        eye(fw, p1, f1);
+        const float along = (p1.x - p0.x) * f0.x + (p1.z - p0.z) * f0.z;
+        const float across = (p1.x - p0.x) * (-f0.z) + (p1.z - p0.z) * f0.x;
+        CHECK(along > 2.0f && std::fabs(across) < 0.1f, "forward %.2f m, sideways %.2f m", along, across);
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, -200, 0});
+        steps(2);
+    }
+
+    std::printf("-- mouse up looks up --\n");
+    {
+        bx::Vec3 p0{0, 0, 0}, f0{0, 0, 0}, p1{0, 0, 0}, f1{0, 0, 0};
+        eye(fw, p0, f0);
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, 0, -200});   // up: y counts fall
+        steps(2);
+        eye(fw, p1, f1);
+        CHECK(f1.y > 0.4f, "the view tilts up (forward y %.3f -> %.3f)", f0.y, f1.y);
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, 0, 200});
+        steps(2);
+    }
+
+    std::printf("-- after turning and looking up, a shot goes where the view points --\n");
+    {
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, 200, -80});   // right and a little up
+        steps(2);
+        bx::Vec3 pe{0, 0, 0}, fe{0, 0, 0};
+        eye(fw, pe, fe);
+        EngEntity aimed = 0;
+        engCreateEntity(w, "ProbeAimed", &aimed);
+        EngTransform ta = {{pe.x + fe.x * 6, pe.y + fe.y * 6, pe.z + fe.z * 6}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(w, aimed, tf, &ta);
+        EngRigidBody b2{};
+        b2.body_type = ENG_BODY_STATIC; b2.shape = ENG_SHAPE_BOX; b2.restitution = 0.3f; b2.friction = 0.6f;
+        b2.half_extent = {0.3f, 0.3f, 0.3f}; b2.radius = 0.5f; b2.half_height = 0.5f;
+        engAddComponent(w, aimed, rb, &b2);
+        engAddComponent(w, aimed, hp, &full);
+        steps(10);
+        const uint64_t atA = elog::written();
+        click();
+        char wantA[64]; std::snprintf(wantA, sizeof wantA, "shot -> hit %llu ", (unsigned long long)aimed);
+        CHECK(logged(atA, wantA) == 1, "the 0.6 m crate 6 m along the view is hit");
+        engDestroyEntity(w, aimed);
+        g_src->addEvent({g_t, 7, hid::EventType::MouseMotion, 0, 0, -200, 80});
+        steps(2);
     }
 
     std::printf("-- the crate moved aside: a miss --\n");
