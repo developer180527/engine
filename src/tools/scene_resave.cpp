@@ -14,9 +14,19 @@
 #include "runtime/services/async_loader.h"
 #include "runtime/services/scene_assets_host.h"
 
+#include "cli_args.h"
+
 #include <cstdio>
 
 int main(int argc, char** argv) {
+    if (const int rc = cliCheckPositionalOnly(argc, argv, "scene_resave",
+            "usage: scene_resave [project-dir] [input.scene] [output.scene]\n"
+            "\n"
+            "Loads a scene, waits for its imports, and saves it back: migrates a\n"
+            "legacy scene, or round-trips the serializer. input defaults to the\n"
+            "project's lastScene; output to /tmp/<scene>.resaved.\n",
+            3); rc >= 0)
+        return rc;
     EngineConfig cfg;
     if (argc > 1) cfg.projectRoot = argv[1];
 

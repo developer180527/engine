@@ -40,6 +40,10 @@ void ForwardPipeline::onAttach(RenderContext& attachCtx) {
             // Record which path won, once, at attach. Silently falling back is
             // how "my shader edits do nothing" happens.
             m_programFromAsset = bgfx::isValid(m_program);
+            if (m_programFromAsset) {
+                m_heldBy = attachCtx.shaders;
+                m_standardPath = attachCtx.standardShader;
+            }
             LOG_SUCCESS("Renderer", "standard program: %s",
                         m_programFromAsset ? "cooked .cshader"
                                            : "compiled-in (cook failed/absent)");
@@ -130,6 +134,16 @@ void ForwardPipeline::onDetach() {
         // with any other material on the same variant); destroying it here
         // would pull it out from under them. Only the fallback is ours.
         if (!m_programFromAsset && bgfx::isValid(m_program)) bgfx::destroy(m_program);
+        // ...but the references this pipeline took on cooked programs are, and
+        // must go back, or the library reports them leaked at shutdown (WO-063).
+        if (m_heldBy) {
+            if (m_programFromAsset) m_heldBy->releaseProgram(m_standardPath, 0);
+            for (const auto& [key, h] : m_heldPrograms)
+                m_heldBy->releaseProgram(key.first, key.second);
+        }
+        m_heldPrograms.clear();
+        m_heldBy = nullptr;
+        m_standardPath.clear();
         m_program = BGFX_INVALID_HANDLE;
         m_programFromAsset = false;
         if (bgfx::isValid(m_skinnedProgram))       { bgfx::destroy(m_skinnedProgram);       m_skinnedProgram       = BGFX_INVALID_HANDLE; }

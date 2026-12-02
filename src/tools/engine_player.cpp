@@ -55,6 +55,57 @@ int main(int argc, char** argv) {
     bool headless   = false;  // --headless: no window; with --frames, a smoke run (WO-088)
     bool fixedStep  = false;  // --fixed-step: headless, one 1/60 s step per frame (repeatable runs)
     std::string projectArg;
+    static const char* kUsage =
+        "usage: engine_player [project-dir] [options]\n"
+        "\n"
+        "Runs a project's cooked main scene. With no project-dir, the project is\n"
+        "found by searching up from the current directory.\n"
+        "\n"
+        "  --frames N                 stop after N frames\n"
+        "  --headless                 no window (needs --frames; a smoke run)\n"
+        "  --fixed-step               with --headless: one 1/60 s step per frame\n"
+        "  --gpu-stats                VRAM, draws and handle churn at exit\n"
+        "  --budget low|mid|high      --gpu-stats, judged against a tier\n"
+        "  --list-providers [--json]  the providers this build has, then exit\n"
+        "  --conformance <kind> [--mutate]  (test players only) run a kind's suite\n"
+        "  -h, --help                 this text\n"
+        "\n"
+        "exit: 0 ran, 2 no project or usage error, 3 the project could not start\n";
+    // Every argument is checked BEFORE the engine starts. --help used to be
+    // ignored and the game ran; an unknown option was ignored too (WO-063).
+    // macOS may hand an app launched from Finder a -psn_<serial> argument; that
+    // one is the OS's, not a typo, and is skipped.
+    {
+        static const char* kFlags[]  = {"--gpu-stats", "--headless", "--fixed-step",
+                                        "--list-providers", "--json", "--mutate"};
+        static const char* kValued[] = {"--frames", "--budget", "--conformance"};
+        std::string positional;
+        for (int i = 1; i < argc; ++i) {
+            const std::string a = argv[i];
+            if (a == "--help" || a == "-h") { std::fputs(kUsage, stdout); return 0; }
+            if (a.rfind("-psn_", 0) == 0) continue;
+            bool ok = false;
+            for (const char* f : kFlags) ok |= a == f;
+            for (const char* f : kValued)
+                if (a == f) {
+                    if (i + 1 >= argc) {
+                        std::fprintf(stderr, "engine_player: missing value for '%s'\n%s", a.c_str(), kUsage);
+                        return 2;
+                    }
+                    ++i; ok = true;
+                }
+            if (ok) continue;
+            if (!a.empty() && a[0] == '-') {
+                std::fprintf(stderr, "engine_player: unknown option '%s'\n%s", a.c_str(), kUsage);
+                return 2;
+            }
+            if (!positional.empty()) {
+                std::fprintf(stderr, "engine_player: unexpected argument '%s'\n%s", a.c_str(), kUsage);
+                return 2;
+            }
+            positional = a;
+        }
+    }
     // --list-providers [--json]: the providers this build has, by kind, and
     // nothing else (WO-076). No project, no window.
     for (int i = 1; i < argc; ++i) {

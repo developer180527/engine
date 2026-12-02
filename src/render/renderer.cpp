@@ -44,6 +44,12 @@ void Renderer::setShaderCacheRoot(const std::filesystem::path& cacheRoot) {
         m_shaderCacheRoot = cacheRoot;
         return;
     }
+    // Already searching there: the pipeline attached against this cache, so a
+    // re-attach would only rebuild the same program. The runtime hands the root
+    // over BEFORE init() when it already knows the project, and openProject()
+    // then repeats it — re-attaching on that repeat built the standard program
+    // twice per boot, compiled-in first and cooked second (WO-063).
+    if (cacheRoot == m_shaderCacheRoot) return;
     m_shaderCacheRoot = cacheRoot;
     m_shaderLib->setSearchRoot(cacheRoot);
     if (!m_initialized || !m_pipeline) return;

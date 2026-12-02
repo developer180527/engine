@@ -23,6 +23,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <map>
 #include <set>
 #include <string>
 
@@ -82,8 +84,28 @@ private:
             // drawing — the uniforms are the same either way.
             return m_program;
         }
-        return ctx.shaders->program(path, mat.featureMask);
+        // ONE reference per variant, held until onDetach. program() takes a
+        // reference on every call, and this runs per draw — calling it here
+        // directly grew the count by one per draw and nothing gave them back,
+        // which is the "still referenced at shutdown" the editor printed (WO-063).
+        const auto key = std::make_pair(path.string(), mat.featureMask);
+        if (const auto it = m_heldPrograms.find(key); it != m_heldPrograms.end())
+            return it->second;
+        const bgfx::ProgramHandle h = ctx.shaders->program(path, mat.featureMask);
+        // Only a valid handle holds a reference; a failure is not cached, so a
+        // shader cooked later is picked up (ShaderLibrary logs the failure once).
+        if (bgfx::isValid(h)) {
+            m_heldPrograms.emplace(key, h);
+            m_heldBy = ctx.shaders;
+        }
+        return h;
     }
+
+    // Cooked programs this pipeline holds a reference on, by (path, mask), and
+    // the library they came from. Released in onDetach.
+    std::map<std::pair<std::string, uint32_t>, bgfx::ProgramHandle> m_heldPrograms;
+    ShaderLibrary* m_heldBy = nullptr;
+    std::filesystem::path m_standardPath;   // the cooked standard, when it won
 
     // Named shaders already reported as having no skinned variant (log once).
     std::set<std::string> m_skinnedOwnShader;

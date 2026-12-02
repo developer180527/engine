@@ -90,8 +90,10 @@
 namespace fs = std::filesystem;
 namespace addon = engine::addon;
 
-static int usage() {
-    std::fprintf(stderr,
+// --help prints this to stdout and exits 0; a usage error, to stderr with
+// exit 2 (WO-063: --help used to be an "unknown option").
+static int usage(std::FILE* to = stderr) {
+    std::fprintf(to,
         "usage: engine_module_probe [options] <module> [module...]\n"
         "       engine_module_probe --addon-manifest\n"
         "\n"
@@ -103,8 +105,9 @@ static int usage() {
         "  --addon-result=<path>   write the machine-readable result there. Stdout is a\n"
         "                          human channel: this probe loads untrusted modules and\n"
         "                          they can print, so stdout cannot be parsed.\n"
-        "  --addon-manifest        print this tool's Add-on manifest and exit\n");
-    return addon::exitCode(addon::Exit::Usage);
+        "  --addon-manifest        print this tool's Add-on manifest and exit\n"
+        "  -h, --help              this text\n");
+    return to == stdout ? 0 : addon::exitCode(addon::Exit::Usage);
 }
 
 // What the probe claims about itself, for a host that has not been taught about
@@ -131,7 +134,9 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
-        if (std::strcmp(a, "--reload=never") == 0) {
+        if (std::strcmp(a, "--help") == 0 || std::strcmp(a, "-h") == 0) {
+            return usage(stdout);
+        } else if (std::strcmp(a, "--reload=never") == 0) {
             reload = ModuleLibrary::Reload::Never;
         } else if (std::strcmp(a, "--reload=allowed") == 0) {
             reload = ModuleLibrary::Reload::Allowed;

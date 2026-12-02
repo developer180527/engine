@@ -48,8 +48,25 @@ public:
     // on the live renderer. Returns an invalid handle on any failure, having
     // logged WHY — a renderer with no program draws nothing, and "nothing
     // rendered" with no message is the worst outcome in this whole subsystem.
+    //
+    // EVERY call takes a reference, so every call needs a matching
+    // releaseProgram(). A caller that looks the program up per draw must hold
+    // it once and reuse the handle, not call this per draw (WO-063).
     bgfx::ProgramHandle program(const std::filesystem::path& cookedPath,
                                 uint32_t featureMask);
+
+    // Give back one reference taken by program(). The program stays resident
+    // (eviction is the cache's decision); this only stops it being reported as
+    // still referenced at shutdown. False when nothing was held for that
+    // variant — a double release, worth a test failing on.
+    bool releaseProgram(const std::filesystem::path& cookedPath,
+                        uint32_t featureMask);
+
+    // References held on one variant on the live renderer, and on all of them.
+    // For tests and the shutdown report.
+    uint32_t programRefs(const std::filesystem::path& cookedPath,
+                         uint32_t featureMask) const;
+    size_t   referencedPrograms() const { return m_programs.stillReferenced().size(); }
 
     // The cooked interface, for a material to bind against. Null when the
     // shader could not be loaded.
@@ -72,6 +89,14 @@ public:
     // for the "cooked for the wrong backend" message.
     static rshader::RendererKind currentRenderer();
 
+    // Tests only: answer currentRenderer() with `kind` instead of asking bgfx.
+    // The headless test device is bgfx's Noop backend, which maps to Other and
+    // so selects no variant at all — without this, no test can obtain a cooked
+    // program and the reference counting above is untestable. Noop accepts any
+    // well-formed bgfx shader binary, so a SPIR-V variant creates fine on it.
+    // Pass Other to clear.
+    static void overrideRendererForTest(rshader::RendererKind kind);
+
 private:
     // Cached parse of a .cshader. Keyed by path: the bytecode blob is the bulk
     // of it and is only needed while creating programs, but the declared
@@ -92,4 +117,9 @@ private:
     std::unordered_map<std::string, std::filesystem::path> m_byName;
     bool m_indexed = false;
     void buildIndex();
+
+    // The cache key program() used for this variant, or empty when no profile
+    // applies to the live renderer.
+    std::string keyFor(const std::filesystem::path& cookedPath,
+                       uint32_t featureMask) const;
 };

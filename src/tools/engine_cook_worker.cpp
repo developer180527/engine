@@ -126,11 +126,25 @@ static bool carryable(const std::string& s) {
 }
 
 int main(int argc, char** argv) {
+    // The engine's CLI contract (WO-063): --help to stdout with exit 0, a usage
+    // error to stderr with exit 2. This was exit 64 (EX_USAGE); nothing read
+    // it, and every other tool says 2.
+    static const char* kUsage =
+        "engine_cook_worker: internal tool, spawned by the cook pipeline\n"
+        "usage: engine_cook_worker <source> <output> <result> <memCapMB>\n";
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            std::fputs(kUsage, stdout);
+            return 0;
+        }
+    for (int i = 1; i < argc; ++i)
+        if (argv[i][0] == '-') {
+            std::fprintf(stderr, "engine_cook_worker: unknown option '%s'\n%s", argv[i], kUsage);
+            return 2;
+        }
     if (argc != 5) {
-        std::fprintf(stderr,
-            "engine_cook_worker: internal tool, spawned by the cook pipeline\n"
-            "usage: engine_cook_worker <source> <output> <result> <memCapMB>\n");
-        return 64;
+        std::fputs(kUsage, stderr);
+        return 2;
     }
     const std::filesystem::path sourcePath = argv[1];
     const std::filesystem::path outputPath = argv[2];

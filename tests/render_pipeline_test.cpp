@@ -42,6 +42,13 @@
 #include "render/world/frustum.h"   // extractFrustumPlanes
 #include "render/world/cull_stream.h" // the cull reads SoA streams, not items
 #include "core/bone_limit.h"     // kMaxDrawBones
+#include "render/shader/shader_library.h"
+#include <assetlib/shader_asset.h>
+#include <filesystem>
+// A real bgfx shader binary to cook a .cshader from. SPIR-V because it is built
+// on every host; ShaderLibrary is told the renderer is Vulkan so it picks it.
+#include "spirv/vs_triangle.sc.bin.h"
+#include "spirv/fs_triangle.sc.bin.h"
 #include <fstream>
 #include <sstream>
 
@@ -476,6 +483,84 @@ static void testStatsResetPerView(Fixture& fx, ForwardPipeline& pipe) {
           pipe.submitStats().itemsConsidered);
 }
 
+// ── The pipeline gives back every cooked program it took (WO-063) ──────────
+// The editor printed "program still referenced at shutdown: standard" on every
+// quit: onAttach took a reference on the cooked standard program and onDetach
+// never returned it, and programFor() took ANOTHER reference on every draw of a
+// material with a named shader, so the count grew with frames rendered.
+static void testCookedProgramRefsReturned(Fixture& fx) {
+    std::printf("\n-- the pipeline returns every cooked-program reference --\n");
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "render_pipeline_test_cache";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "shaders");
+    const fs::path cooked = root / "shaders" / "standard.cooked";
+
+    assetlib::ShaderAsset sh;
+    sh.name = "standard";
+    sh.blob.assign(vs_triangle_spv, vs_triangle_spv + sizeof(vs_triangle_spv));
+    sh.blob.insert(sh.blob.end(), fs_triangle_spv, fs_triangle_spv + sizeof(fs_triangle_spv));
+    assetlib::ShaderVariant v;
+    v.featureMask = 0; v.profile = assetlib::kProfileSpirv;
+    v.vsOffset = 0;                        v.vsSize = sizeof(vs_triangle_spv);
+    v.fsOffset = sizeof(vs_triangle_spv);  v.fsSize = sizeof(fs_triangle_spv);
+    sh.variants.push_back(v);
+    CHECK(assetlib::saveShader(sh, cooked), "cooked a standard .cshader");
+
+    ShaderLibrary::overrideRendererForTest(rshader::RendererKind::Vulkan);
+    {
+        ShaderLibrary lib;
+        lib.setSearchRoot(root);
+        CHECK(lib.resolveByName("standard") == cooked, "the library finds it by name");
+
+        ForwardPipeline pipe;
+        RenderContext rc = fx.context();
+        rc.shaders = &lib;
+        rc.standardShader = cooked;
+        pipe.onAttach(rc);
+        CHECK(lib.programRefs(cooked, 0) == 1,
+              "attach holds the cooked standard program once (refs %u)",
+              lib.programRefs(cooked, 0));
+
+        // A material that names the shader, drawn over several frames.
+        Material named;
+        named.shaderName = "standard";
+        MaterialHandle mat = fx.materials.addMaterial(std::move(named));
+        Mesh* mesh = fx.makeMesh(mat);
+        std::vector<RenderItem> items;
+        for (int i = 0; i < 4; ++i)
+            items.push_back(itemAt(mesh, fx.nextMeshKey, mat, (float)i * 2.0f, 0, 0));
+        uint32_t draws = 0;
+        for (int frame = 0; frame < 5; ++frame) {
+            RenderView rv; buildCamera(rv);
+            setViewItems(rv, items.data(), items.size());
+            pipe.render(rv, rc);
+            draws += pipe.submitStats().draws;
+            bgfx::frame();
+        }
+        CHECK(draws > 0, "the named-shader material was drawn (%u draws)", draws);
+        CHECK(lib.programRefs(cooked, 0) == 2,
+              "drawing holds ONE more reference, not one per draw (refs %u after %u draws)",
+              lib.programRefs(cooked, 0), draws);
+
+        pipe.onDetach();
+        CHECK(lib.referencedPrograms() == 0,
+              "after detach no cooked program is still referenced (%zu left, "
+              "standard refs %u)", lib.referencedPrograms(), lib.programRefs(cooked, 0));
+        // Shutdown with a reference still out: reported, and released ONCE.
+        // It used to destroy the handle and keep the entry, so the destructor's
+        // second shutdown() destroyed the same handle again.
+        CHECK(bgfx::isValid(lib.program(cooked, 0)), "a deliberately leaked reference");
+        lib.shutdown();
+        CHECK(lib.referencedPrograms() == 0 && lib.stats().liveCount == 0,
+              "shutdown drops a leaked program from the cache (%zu referenced, %zu live)",
+              lib.referencedPrograms(), (size_t)lib.stats().liveCount);
+    }
+    ShaderLibrary::overrideRendererForTest(rshader::RendererKind::Other);
+    fs::remove_all(root, ec);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("render_pipeline_test: ForwardPipeline submission, headless\n");
@@ -513,6 +598,8 @@ int main() {
         testStatsResetPerView(fx, pipe);
 
         pipe.onDetach();
+
+        testCookedProgramRefsReturned(fx);
     }
 
     bgfx::frame();

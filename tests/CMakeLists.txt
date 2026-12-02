@@ -255,6 +255,25 @@ engine_test(component_abi_test)
 # padding; eng_exports checks the shared library exports eng* and nothing else.
 engine_test(eng_step_test LIB engine_capi)
 target_include_directories(eng_step_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# WO-063: opening a project does its boot work once (input.json was loaded by
+# InputManager::init AND by openProject). Counted from the log line the owner saw.
+engine_test(boot_once_test)
+target_include_directories(boot_once_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# WO-063: every CLI tool answers --help (exit 0, usage on stdout) and refuses an
+# unknown option (exit 2), and neither runs the tool. See the script's header.
+set(_cli_tools)
+foreach(_t engine_cook engine_cook_worker engine_project engine_build engine_host
+           engine_player engine_module_probe profiler_frames scene_resave input_ab)
+    if(TARGET ${_t})
+        list(APPEND _cli_tools $<TARGET_FILE:${_t}>)
+    endif()
+endforeach()
+string(JOIN "|" _cli_tools ${_cli_tools})
+add_test(NAME cli_contract_test
+         COMMAND ${CMAKE_COMMAND} "-DTOOLS=${_cli_tools}"
+                 -DWORK=${CMAKE_BINARY_DIR}/cli_contract_work
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_contract_test.cmake)
+set_tests_properties(cli_contract_test PROPERTIES LABELS unit TIMEOUT 300)
 # WO-096 part 2: what a kit calls beyond the world (input, rays, characters,
 # debug draw, the log), from a C system, on a program engine.
 engine_test(eng_play_test LIB engine_capi)

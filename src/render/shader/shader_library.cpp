@@ -13,7 +13,14 @@ ShaderLibrary::ShaderLibrary()
 
 ShaderLibrary::~ShaderLibrary() { shutdown(); }
 
+namespace { rshader::RendererKind g_rendererOverride = rshader::RendererKind::Other; }
+
+void ShaderLibrary::overrideRendererForTest(rshader::RendererKind kind) {
+    g_rendererOverride = kind;
+}
+
 rshader::RendererKind ShaderLibrary::currentRenderer() {
+    if (g_rendererOverride != rshader::RendererKind::Other) return g_rendererOverride;
     switch (bgfx::getRendererType()) {
         case bgfx::RendererType::Metal:      return rshader::RendererKind::Metal;
         case bgfx::RendererType::Vulkan:     return rshader::RendererKind::Vulkan;
@@ -145,6 +152,24 @@ bgfx::ProgramHandle ShaderLibrary::program(const fs::path& cookedPath,
     return prog;
 }
 
+std::string ShaderLibrary::keyFor(const fs::path& cookedPath,
+                                  uint32_t featureMask) const {
+    uint32_t profile = 0;
+    if (!rshader::profileForRenderer(currentRenderer(), profile)) return {};
+    return rshader::programKey(cookedPath.string(), featureMask, profile);
+}
+
+bool ShaderLibrary::releaseProgram(const fs::path& cookedPath, uint32_t featureMask) {
+    const std::string key = keyFor(cookedPath, featureMask);
+    return !key.empty() && m_programs.release(key);
+}
+
+uint32_t ShaderLibrary::programRefs(const fs::path& cookedPath,
+                                    uint32_t featureMask) const {
+    const std::string key = keyFor(cookedPath, featureMask);
+    return key.empty() ? 0u : m_programs.refCount(key);
+}
+
 bgfx::UniformHandle ShaderLibrary::uniform(const std::string& name,
                                            bgfx::UniformType::Enum type,
                                            uint16_t num) {
@@ -163,12 +188,18 @@ void ShaderLibrary::shutdown() {
     // Whatever survives is still referenced, which at shutdown means a pipeline
     // forgot to release rather than that the program is in use. The cache
     // deliberately refuses to evict referenced entries (that would be a
-    // use-after-free mid-frame), so destroy these directly and say so.
+    // use-after-free mid-frame), so drop the leaked references, say so, and
+    // let the cache destroy them.
+    //
+    // This used to bgfx::destroy the handle directly and leave the entry in the
+    // cache, so the destructor's second shutdown() found it again and destroyed
+    // the same handle twice (WO-063).
     for (const auto& r : m_programs.stillReferenced()) {
         LOG_WARN("ShaderLibrary", "program still referenced at shutdown: %s "
                  "(refs %u)", r.owner.c_str(), r.refs);
-        if (bgfx::isValid(r.handle)) bgfx::destroy(r.handle);
+        while (m_programs.release(r.key)) {}
     }
+    m_programs.evictAllUnreferenced();
     for (auto& [name, h] : m_uniforms)
         if (bgfx::isValid(h)) bgfx::destroy(h);
     m_uniforms.clear();

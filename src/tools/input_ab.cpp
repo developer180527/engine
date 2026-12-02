@@ -20,6 +20,7 @@
 // and how long an event sits before the app can see it. That is the part where
 // the two backends actually differ.
 #include "hid/hid.h"
+#include "cli_args.h"
 
 #include <SDL3/SDL.h>
 
@@ -109,6 +110,13 @@ void row(const char* label, const char* fmt, double a, double b) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (const int rc = cliCheckPositionalOnly(argc, argv, "input_ab",
+            "usage: input_ab [seconds]\n"
+            "\n"
+            "Captures SDL3 mouse motion and the native hid backend's from the same\n"
+            "hand movement for [seconds] (default 10), then compares them.\n",
+            1); rc >= 0)
+        return rc;
     const double seconds = argc > 1 ? std::atof(argv[1]) : 10.0;
 
     // Measure SDL's RAW relative deltas, not OS-accelerated ones: the whole

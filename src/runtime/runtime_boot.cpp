@@ -386,6 +386,10 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
     // map is created at the right size the first time (a later openProject
     // re-applies it). This is the engine's largest single GPU allocation.
     m_renderer->setShadowResolution(m_project.graphics.shadowResolution);
+    // Where the cooked shaders are, for the same reason: the pipeline attaches
+    // inside init(), and without the root it builds the compiled-in standard
+    // program only for openProject() to re-attach with the cooked one (WO-063).
+    if (hasProject()) m_renderer->setShaderCacheRoot(m_project.projectRoot / ".cache");
     const bool ok = m_renderer->init(nwh, cfg.width, cfg.height,
                                      m_ecs, m_assets, m_textures, m_materials,
                                      m_skeletons);
@@ -464,8 +468,11 @@ bool EngineRuntime::initSystems(const EngineConfig& cfg) {
     m_scriptHost->setNavService(&m_nav);   // engine navmesh over the nav C-API
 
     // Input: raw hid source when available (Input Monitoring on macOS),
-    // window fallback otherwise. Bindings from the project's input.json.
-    m_input.init(m_project.projectRoot);
+    // window fallback otherwise. NO bindings here: openProject() loads the
+    // project's input.json, and init() always calls it when there is a project.
+    // Passing the root here as well loaded every project's bindings twice per
+    // boot (WO-063, tests/boot_once_test.cpp).
+    m_input.init({});
     engineInputBindManager(&m_input);
     m_renderer->setDebugDraw(&m_debugDraw);          // collector -> line pass
     engineApiBindHost(m_scriptHost.get());

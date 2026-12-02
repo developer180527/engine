@@ -376,8 +376,10 @@ static std::string engineRevision(const fs::path& engineRoot) {
     return out.empty() ? "unknown" : out;
 }
 
-static int usage() {
-    std::fprintf(stderr,
+// --help prints this to stdout and exits 0; a usage error, to stderr with
+// exit 2 (WO-063: --help used to be an "unknown option").
+static int usage(std::FILE* to = stderr) {
+    std::fprintf(to,
         "usage: engine_build <project-dir> [--dist <dir>] [options]\n"
         "       engine_build --addon-manifest\n"
         "\n"
@@ -396,8 +398,9 @@ static int usage() {
         "  --conformance           build the player with --conformance (the provider\n"
         "                          suites against what it linked). For CI's test\n"
         "                          packages only: never ship one (WO-093)\n"
-        "  --addon-manifest        print this tool's Add-on manifest and exit\n");
-    return addon::exitCode(addon::Exit::Usage);
+        "  --addon-manifest        print this tool's Add-on manifest and exit\n"
+        "  -h, --help              this text\n");
+    return to == stdout ? 0 : addon::exitCode(addon::Exit::Usage);
 }
 
 int main(int argc, char** argv) {
@@ -410,6 +413,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--addon-manifest") { emitManifest(); return addon::exitCode(addon::Exit::Ran); }
+        if (a == "--help" || a == "-h") return usage(stdout);
         if (a == "--strict")         { g_strict = true; continue; }
         if (a == "--explain-providers") { explain = true; continue; }
         if (a == "--json")           { explainJson = true; continue; }

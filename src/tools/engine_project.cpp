@@ -14,18 +14,33 @@
 #include <cstring>
 #include <string>
 
-static int usage() {
-    std::fprintf(stderr,
-        "usage:\n"
-        "  engine_project create <dir> [--name <name>] [--template <id>]\n"
-        "  engine_project list\n"
-        "  engine_project templates\n");
+static const char* kUsage =
+    "usage:\n"
+    "  engine_project create <dir> [--name <name>] [--template <id>]\n"
+    "  engine_project list\n"
+    "  engine_project templates\n"
+    "  engine_project --help\n"
+    "\n"
+    "exit: 0 done, 1 the command failed, 2 usage error (nothing was created)\n";
+
+// Usage errors go to stderr with exit 2, and say WHAT was wrong; --help goes to
+// stdout with exit 0. --help used to exit 2, and `create --help` created a
+// project directory called "--help" (WO-063).
+static int usageError(const char* what, const char* arg) {
+    std::fprintf(stderr, "engine_project: %s '%s'\n%s", what, arg, kUsage);
     return 2;
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) return usage();
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            std::fputs(kUsage, stdout);
+            return 0;
+        }
+    if (argc < 2) { std::fputs(kUsage, stderr); return 2; }
     const std::string cmd = argv[1];
+    if ((cmd == "templates" || cmd == "list") && argc > 2)
+        return usageError("unexpected argument", argv[2]);
 
     if (cmd == "templates") {
         for (const auto& t : project::templates())
@@ -45,14 +60,16 @@ int main(int argc, char** argv) {
     }
 
     if (cmd == "create") {
-        if (argc < 3) return usage();
+        if (argc < 3) { std::fputs(kUsage, stderr); return 2; }
+        if (argv[2][0] == '-') return usageError("expected a directory, got option", argv[2]);
         std::filesystem::path dir = argv[2];
         std::string name       = dir.filename().string();
         std::string templateId = "basic3d";
-        for (int i = 3; i + 1 < argc; i += 2) {
-            if      (!std::strcmp(argv[i], "--name"))     name       = argv[i + 1];
-            else if (!std::strcmp(argv[i], "--template")) templateId = argv[i + 1];
-            else return usage();
+        for (int i = 3; i < argc; i += 2) {
+            const bool known = !std::strcmp(argv[i], "--name") || !std::strcmp(argv[i], "--template");
+            if (!known)        return usageError(argv[i][0] == '-' ? "unknown option" : "unexpected argument", argv[i]);
+            if (i + 1 >= argc) return usageError("missing value for", argv[i]);
+            (!std::strcmp(argv[i], "--name") ? name : templateId) = argv[i + 1];
         }
 
         std::string error;
@@ -66,5 +83,5 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    return usage();
+    return usageError(cmd[0] == '-' ? "unknown option" : "unknown command", cmd.c_str());
 }

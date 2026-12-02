@@ -32,6 +32,7 @@
 
 #include <cstdio>
 #include <cstdlib>   // strtol — --frames
+#include <cstring>
 #include <filesystem>
 #include <string>
 
@@ -95,13 +96,24 @@ private:
 int main(int argc, char** argv) {
     // Dev tool: line-buffer stdout so logs stream to pipes/files live.
     stdoutLive();
-    if (argc < 2) {
-        std::fprintf(stderr,
+    static const char* kUsage =
             "usage: engine_host <project-dir> [dev-module.dylib]\n"
             "       [--record-input <file.irec>]\n"
             "       [--frames N]            exit after N frames\n"
             "       [--hdr]                 extended-range output (colour stage C)\n"
-            "       [--frame-csv <file>]    per-frame timings for plotting\n");
+            "       [--frame-csv <file>]    per-frame timings for plotting\n"
+            "       [-h, --help]            this text\n";
+    // Every argument is checked before the window opens. `--help` used to be
+    // taken as the project directory — the host opened a window and scaffolded
+    // a project called "--help" — and unknown options were ignored (WO-063).
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            std::fputs(kUsage, stdout);
+            return 0;
+        }
+    if (argc < 2 || argv[1][0] == '-') {
+        if (argc >= 2) std::fprintf(stderr, "engine_host: unknown option '%s' (the project directory comes first)\n", argv[1]);
+        std::fputs(kUsage, stderr);
         return 2;
     }
     const fs::path projectDir = argv[1];
@@ -118,10 +130,23 @@ int main(int argc, char** argv) {
     bool     hdrOutput = false;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
-        if      (a == "--record-input" && i + 1 < argc) recordPath = argv[++i];
-        else if (a == "--frames"       && i + 1 < argc) frameLimit = std::strtol(argv[++i], nullptr, 10);
-        else if (a == "--hdr")                          hdrOutput  = true;
-        else if (a == "--frame-csv"    && i + 1 < argc) frameCsv   = argv[++i];
+        const bool hasValue = i + 1 < argc;
+        if      (a == "--record-input" && hasValue) recordPath = argv[++i];
+        else if (a == "--frames"       && hasValue) frameLimit = std::strtol(argv[++i], nullptr, 10);
+        else if (a == "--hdr")                      hdrOutput  = true;
+        else if (a == "--frame-csv"    && hasValue) frameCsv   = argv[++i];
+        else if (a == "--record-input" || a == "--frames" || a == "--frame-csv") {
+            std::fprintf(stderr, "engine_host: missing value for '%s'\n%s", a.c_str(), kUsage);
+            return 2;
+        }
+        else if (a[0] == '-') {
+            std::fprintf(stderr, "engine_host: unknown option '%s'\n%s", a.c_str(), kUsage);
+            return 2;
+        }
+        else if (i != 2) {   // only argv[2] may be the dev module
+            std::fprintf(stderr, "engine_host: unexpected argument '%s'\n%s", a.c_str(), kUsage);
+            return 2;
+        }
     }
     // argv[2] is the optional dev module ONLY if it isn't a --flag.
     const bool     hasDevModule = argc >= 3 && argv[2][0] != '-';

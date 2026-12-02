@@ -11,8 +11,16 @@
 #include "runtime/platform/headless_platform.h"
 #include "core/profiler.h"
 #include "runtime/mem_channel.h"
+#include "cli_args.h"
 
 int main(int argc, char** argv) {
+    if (const int rc = cliCheckPositionalOnly(argc, argv, "profiler_frames",
+            "usage: profiler_frames [project-dir]\n"
+            "\n"
+            "Boots a headless engine, ticks 120 frames and prints one frame's\n"
+            "profiler phase breakdown. With a project, its kits run in those frames.\n",
+            1); rc >= 0)
+        return rc;
     EngineConfig cfg;
     cfg.autoDetectProject = false;
     cfg.openAssetDatabase = false;

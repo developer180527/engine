@@ -69,10 +69,12 @@ public:
     // time and never resized. That happens on project open, not per frame.
     void setShadowResolution(uint32_t px) override;
 
-    // Where cooked shaders live (the project's .cache). Set from openProject,
-    // which happens AFTER init() — so this re-attaches the pipeline, exactly as
-    // setShadowResolution does, or the programs would already have been built
-    // from the compiled-in fallback.
+    // Where cooked shaders live (the project's .cache). The runtime sets it
+    // BEFORE init() when it already knows the project, so the pipeline attaches
+    // once, against the cooked program. Set after init() (the editor hub opens
+    // a project later) it re-attaches, exactly as setShadowResolution does, or
+    // the programs would stay the compiled-in fallback. Setting the root it
+    // already has does nothing (WO-063: that repeat built the program twice).
     void setShaderCacheRoot(const std::filesystem::path& cacheRoot) override;
 
     // Frame flip + device caps — the runtime orchestrates THROUGH these so
