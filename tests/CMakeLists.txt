@@ -259,6 +259,13 @@ target_include_directories(eng_step_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # debug draw, the log), from a C system, on a program engine.
 engine_test(eng_play_test LIB engine_capi)
 target_include_directories(eng_play_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# The owner's FPS game played headless through its real kits (WO-096). The
+# project and its kits are local (gitignored), so it exists only where they do;
+# label "local" keeps it out of every CI lane, which select by label.
+if(EXISTS ${CMAKE_SOURCE_DIR}/fps_shooter/project.json)
+    engine_test(fps_shoot_probe LIB engine_capi LABEL local ARGS ${CMAKE_SOURCE_DIR}/fps_shooter)
+    target_include_directories(fps_shoot_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
 set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX

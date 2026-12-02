@@ -79,8 +79,8 @@ In three parts:
 - [x] debug draw, logging, UI text, a sound and a navigation path through the C API, or each recorded as not needed by the port (`eng_debug.h`, `engLog`, `eng_audio.h`, `eng_nav.h`; UI text recorded as not needed: the kits call it only from their editor panel, which a C module has no hook for)
 - [x] a mesh handle a kit can get (the primitive sphere) without `RuntimeContext` (`engGetPrimitiveMesh`)
 - [x] a C component a designer can add in the editor (what `EditorAddable` does for C++ ones), or recorded as not needed (`ENG_COMPONENT_EDITOR_ADDABLE`; the inspector draws C components from their fields)
-- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
-- [ ] the bridge rejected below stays rejected, or this order records why it was needed
+- [ ] the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Played headless through its real kits by `fps_shoot_probe`, 2026-12-02: shooting, damage, death, pickup, look and walking. Left: what only a screen shows, by eye in the editor: the impact marker, the muzzle flash and tracer drawn, the viewmodel's bob, and hot reload.)
+- [x] the bridge rejected below stays rejected, or this order records why it was needed (2026-12-02: not built; the port needed none, the kits meet on `combat.DamageInbox` through the C API)
 
 ## Contract
 Nothing: until this lands, `engFindComponent` returns 0 for these engine components, with the message naming what is exposed. The FPS and AI kits keep dealing damage through the C++ CombatKit's flecs contract, so a project that uses them keeps the C++ CombatKit.
@@ -265,3 +265,28 @@ A bridge that registers C components at the flecs path of a C++ type of the same
     are the box's last part, to play in the editor.
   - **Scenes:** fps_shooter's scenes hold no kit component (the game adds
     them at run time), so none needs moving from the C++ names.
+- 2026-12-02 — **Part 3, played: the FPS game's mechanics, headless.**
+  - **Why not in the editor.** The owner's eye is still the check for what is
+    drawn, but nothing a screen shows is needed to know the game *plays*: the
+    editor's buttons and keys reach the kits through the window input source,
+    and a replayed device takes the same path. So `tests/fps_shoot_probe.cpp`
+    loads `fps_shooter` with its four kit modules through `engCreateEngine`,
+    as `engine_player` does, gets the simulating world through
+    `engCreateWorld`, and plays through a `ReplaySource` with the project's
+    own `input.json`.
+  - **What it plays.** A click fires once; the FPS kit's ray hits a crate
+    placed 5 m ahead, and the C combat kit takes 34 off its `combat.Health`
+    (66). A muzzle-flash light exists while the shot is fresh and is gone
+    after its life. Holding the button a second fires once (semi-auto). Four
+    hits leave 0 and `combat.Died`. F carries a `Pickup*` entity 1.3 m ahead
+    and F again drops it 1.6 m ahead. 200 counts of mouse motion right turn
+    the view 0.5 rad to the right. Half a second of W walks the eye 3.0 m
+    forward, grounded. With the crate moved aside, a click misses it.
+  - **Break caught.** The C combat kit made to apply no damage: four checks
+    red (66, 32, 0 and Died), green again when restored.
+  - **Where it runs.** `fps_shooter/` and `Kits/` are the owner's, gitignored,
+    so the test is registered only where `fps_shooter/project.json` exists,
+    labelled `local`, which no CI lane selects. The kit modules must be built.
+  - **Left, by eye in the editor:** the impact marker (a headless host has no
+    meshes, so the kit skips it), the muzzle flash and tracer as drawn, the
+    viewmodel's bob, and hot reload.

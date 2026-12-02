@@ -14,9 +14,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 - [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
   - (all ticked: close it)
-- [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 7/9 done. Still open:
-  - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Left: shooting, played in the editor.)
-  - the bridge rejected below stays rejected, or this order records why it was needed
+- [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) **The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit** — 8/9 done. Still open:
+  - the FPS and AI kits, in their own repositories, build against `include/eng/` alone and deal damage through `combat.DamageInbox`; then the C combat kit replaces the C++ CombatKit in a project, and the FPS game plays the same. Scenes saved with the C++ kits' components still load. (Ported, with the game module, and run headless: see part 3's log. Played headless through its real kits by `fps_shoot_probe`, 2026-12-02: shooting, damage, death, pickup, look and walking. Left: what only a screen shows, by eye in the editor: the impact marker, the muzzle flash and tracer drawn, the viewmodel's bob, and hot reload.)
 
 ## Next up
 
@@ -57,7 +56,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
-| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **active** 7/9 | kit-abi |
+| [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | Providers & modules | L | **active** 8/9 | kit-abi |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099 | renderer-provider |
 
 ## P3 — later. Real, but nothing is waiting on it.
