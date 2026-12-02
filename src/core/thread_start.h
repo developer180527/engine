@@ -6,9 +6,10 @@
 // Two reasons it is one place:
 //
 //   * Memory. std::thread makes a small bookkeeping object with `new` that the
-//     system's C++ library deletes at thread exit. It must come from the system
-//     allocator, or a shared-library build of the engine aborts at the first
-//     thread exit (mem::SystemNewScope, core/memory/mem.h; eng_shared_test).
+//     system's C++ library deletes at thread exit, so it is made under
+//     mem::SystemNewScope. That was libeng's fix for it; since BUG-0108 libeng's
+//     global new is the system allocator anyway, so the scope is no longer
+//     load-bearing (core/memory/mem.h says what happens to it).
 //   * It is where a thread is given its scheduling class (core/thread_qos.h).
 //     The overload without one keeps the OS default, and is there for threads
 //     that classify themselves or have not been classified yet.

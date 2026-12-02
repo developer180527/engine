@@ -174,7 +174,7 @@ if(ENGINE_SANITIZE)
     endif()
     # Heap sanitizers need allocations to keep SYSTEM provenance — the tagged
     # TLSF pools would hide use-after-free/overflow inside recycled pool
-    # memory. mem_counters.cpp documents this switch; flip it automatically.
+    # memory. core/global_new.cpp documents this switch; flip it automatically.
     if(ENGINE_SANITIZE MATCHES "address|leak|memory")
         add_compile_definitions(ENGINE_MEM_ROUTE=0)
         message(STATUS "engine: ENGINE_MEM_ROUTE=0 (heap sanitizer owns allocations)")

@@ -3,7 +3,7 @@
 #include <cstdint>
 
 // ── Process-wide C++ allocation counters ────────────────────────────────────
-// The global operator new/delete overrides (mem_counters.cpp) COUNT here and
+// The global operator new/delete overrides (global_new.cpp) COUNT here and
 // — since the memory manager landed — ROUTE through mem:: tagged heaps by
 // default (ENGINE_MEM_ROUTE=1). Build with -DENGINE_MEM_ROUTE=0 to restore
 // the original count+forward-to-malloc behavior, which keeps system pointer

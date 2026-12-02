@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-11-14
+verified: 2026-12-02
 covers:
   - src/core/memory/
 tests:
@@ -35,7 +35,8 @@ std::free/std::realloc.
 ## Routing — who lands where
 | Source                     | Mechanism                                | Tag |
 |----------------------------|------------------------------------------|-----|
-| C++ new/delete (all TUs)   | global override (mem_counters.cpp)       | MEM_SCOPE, default Core |
+| C++ new/delete (all TUs)   | global override (global_new.cpp)         | MEM_SCOPE, default Core |
+| C++ new/delete in libeng   | system malloc (capi/eng_global_new.cpp), counted, not tagged | — |
 | Jolt                       | JPH::Allocate/… fn ptrs (jolt_plugin.h)  | Physics |
 | bgfx/bx                    | bx::AllocatorI (renderer.cpp)            | Rendering |
 | Lua                        | lua_newstate alloc fn                    | Scripting |
@@ -79,6 +80,9 @@ std::string/vector resized or destroyed inside a kit — would hand a TLSF
 pointer to libc++ free() and corrupt: kits must mutate engine state through
 the C API, never by resizing engine-owned containers in components. Fixed
 properly by making the engine core a shared library (Future Work).
+
+`libeng`, the shared C API library, is on the same side of this line as a kit:
+its global new is the system allocator (BUG-0108, `src/capi/eng_global_new.cpp`).
 
 ## Testing
 `mem_test` (src/tools/) is the gauntlet: alignment, scope attribution, large

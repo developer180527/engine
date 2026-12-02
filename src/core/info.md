@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-02
 covers:
   - src/core/
 tests:
@@ -147,9 +147,9 @@ it is the math library, the same exclusion `check_gpu_seam.py` makes.
   GPU/ECS-free so it times boot and works in engine_core tools. Hardened:
   fixed-capacity buffers (overflow drops+warns), parent IDs, platform clock
   seam, cache-line-aligned recorders. See `docs/guides/performance.md`.
-- **`mem_counters.h/.cpp`** — the process-wide `operator new`/`delete`
-  replacement. Two independent switches, and the description here was stale by
-  one of them: **ENGINE_MEM_ROUTE defaults to 1**, so the default build ROUTES
+- **`mem_counters.h/.cpp`, `global_new.cpp`** — the process-wide `operator new`/`delete`
+  replacement (`global_new.cpp`; the counters and `mem::SystemNewScope`'s depth
+  are in `mem_counters.cpp`). Two independent switches: **ENGINE_MEM_ROUTE defaults to 1**, so the default build ROUTES
   every allocation into the tagged heaps (`mem::alloc` with the thread's
   MEM_SCOPE tag) — that is what makes std containers land in tagged heaps with
   no container rewrites. `ENGINE_MEM_ROUTE=0` falls back to count+malloc, which
@@ -157,18 +157,23 @@ it is the math library, the same exclusion `check_gpu_seam.py` makes.
   under ASan/LSan so allocations keep SYSTEM provenance. ENGINE_MEM_COUNT adds
   the counters independently; read per-frame deltas via runtime's MemoryChannel.
 
-  **What the system's C++ library frees must not come from here.** `std::thread`
-  makes a bookkeeping object with `new` that libc++ deletes at thread exit, with
-  the system allocator. Linked statically the engine's `operator delete`
-  replaces the system's and it works; in a shared library (`libeng`) nothing can
-  replace it, and the process aborted. So the engine starts threads in one
-  place, `engine::threads::start` (`thread_start.h`), which holds a
-  `mem::SystemNewScope`: on that thread, for that call, global new is the system
-  allocator. Everything else stays in the tagged heaps, in `libeng` too.
-  The job pool's and the I/O lane's threads start the same way, and the
-  raw-input source around the hid module's. Audit rule
-  THREAD-01 keeps `std::thread(` out of the rest of `src/`. Tests:
-  `eng_shared_test` (fails without the scope), `mem_test`.
+  **Only an image whose operator delete is the process's may use it.** In a
+  program that links the engine statically the engine's `operator delete`
+  replaces the system's, so libc++ frees through it too. A shared library
+  cannot replace it: libc++ keeps the system's, and any `std` object that one
+  side allocates and the other frees crosses allocators. `libeng` hit it twice:
+  `std::thread`'s bookkeeping (2026-11-11), then a `std::string` that libc++
+  grew out of line, in Release only (BUG-0108). So `libeng` defines its own
+  global new and delete on the system allocator (`src/capi/eng_global_new.cpp`;
+  counted, not tagged), and `global_new.cpp` is its own archive member so the
+  linker never pulls it into an image that defines its own. `eng_global_new_owner`
+  reads libeng's link map to keep it that way; `eng_shared_test` runs it.
+
+  `engine::threads::start` (`thread_start.h`) still holds a
+  `mem::SystemNewScope` around `std::thread`'s creation, the first fix for the
+  same fault. It is no longer load-bearing anywhere. Audit rule THREAD-01 keeps
+  `std::thread(` out of the rest of `src/`, which also places every thread's
+  scheduling class. Tests: `mem_test`, `eng_global_new_owner`, `eng_shared_test`.
 
   **The alignment contract is the part to get right.** The plain
   `operator new(size_t)` must return storage aligned to

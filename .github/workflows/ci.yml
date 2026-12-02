@@ -627,6 +627,16 @@ jobs:
           fi
           echo "OK: no Assimp symbols in engine_player"
 
+      # The only lane that tests a Release build. Every `-L unit` lane is Debug,
+      # and a Release libeng aborted at engine start for weeks unseen (BUG-0108):
+      # libc++ freed engine-heap memory, which only Release inlining hands it.
+      # eng_global_new_owner reads libeng's link map and would catch the cause
+      # in any build type; eng_shared_test is the symptom, which needs Release.
+      - name: Release-only checks (libeng)
+        run: |
+          cmake --build build-ship --target eng eng_shared_test transform_authority_test --parallel
+          ctest --test-dir build-ship -R '^(eng_shared_test|eng_global_new_owner|transform_authority_test)$' --output-on-failure
+
   # ── The no-editor path ──────────────────────────────────────────────────────
   # Every tool in this engine is a CLI and every source format is text, so a
   # complete game can be built with the SDK, a text editor and a Makefile — no

@@ -310,7 +310,7 @@ private:
                 "  ozz writes this buffer with aligned SIMD stores; on x86 that\n"
                 "  faults. The allocator behind std::vector did not honour the\n"
                 "  type's alignas(16) — check the aligned operator new overloads\n"
-                "  in src/core/mem_counters.cpp and mem::alloc's align handling.\n",
+                "  in src/core/global_new.cpp and mem::alloc's align handling.\n",
                 what, p, (unsigned)(addr & (~addr + 1)));
             std::abort();
         }

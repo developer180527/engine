@@ -2,11 +2,12 @@
  *
  * Links libeng (not the static engine_capi) the way a Python, Swift or C host
  * would: create a headless engine, step it, destroy it. The engine starts and
- * joins threads on the way. That aborted ("pointer being freed was not
- * allocated"): std::thread's bookkeeping came from the engine's heap and the
- * system's C++ library freed it. The engine's heap is still what global new
- * uses in here; only thread creation asks the system allocator
- * (engine::threads::start, mem::SystemNewScope). Passing means exit 0. */
+ * joins threads on the way. Twice it aborted ("pointer being freed was not
+ * allocated") because the system's C++ library freed memory from the engine's
+ * heap: std::thread's bookkeeping (2026-11-11), then a std::string libc++ grew
+ * out of line, in Release only (BUG-0108). libeng's global new is now the
+ * system allocator (src/capi/eng_global_new.cpp); eng_global_new_owner checks
+ * that in every build type. Passing means exit 0. */
 #include <eng/engine.h>
 
 #include <stdio.h>

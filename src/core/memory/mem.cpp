@@ -1,6 +1,6 @@
 // ── mem:: implementation — 2MB block backend + TLSF tagged heaps ────────────
 // RECURSION RULE: nothing in this file may allocate through operator new —
-// the routed global new (mem_counters.cpp) lands here. Diagnostics use
+// the routed global new (global_new.cpp) lands here. Diagnostics use
 // fprintf (no std::string), state is constant-initialized statics (no static
 // init order hazard), locks are immortal OS primitives (no allocation).
 #include "core/memory/mem.h"

@@ -36,6 +36,7 @@ target_include_directories(perf_tlsf PUBLIC ${ROOT}/third_party/tlsf)
 set(CORE_SOURCES
     ${ROOT}/src/core/memory/mem.cpp
     ${ROOT}/src/core/mem_counters.cpp
+    ${ROOT}/src/core/global_new.cpp
     ${ROOT}/src/core/thread_qos.cpp
     ${ROOT}/src/core/jobs/jobs_shared.cpp)
 

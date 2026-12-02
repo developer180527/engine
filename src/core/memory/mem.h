@@ -30,7 +30,7 @@
 //            standard) growing 2MB at a time. Allocations >= ~1MB bypass
 //            TLSF and get dedicated aligned mappings (LARGE blocks).
 //   Layer 2  Tags + MEM_SCOPE — every allocation belongs to a Tag. Explicit
-//            calls pass it; routed global new (mem_counters.cpp) reads the
+//            calls pass it; routed global new (global_new.cpp) reads the
 //            thread-local scope stack: MEM_SCOPE(Tag::Assets) attributes
 //            every std::string/vector/map underneath it, no container
 //            rewrites (the Naughty Dog trick).
@@ -117,6 +117,14 @@ struct ScopedTag {
 // While one of these is alive on a thread, global new on THAT thread uses the
 // system allocator. Everything else stays in the engine's heaps. Use it through
 // engine::threads::start (core/thread_start.h), not directly.
+//
+// 2026-12-02: this covered ONE case of a general fault. A Release libeng
+// aborted the same way inside std::string, which libc++ grows out of line, so
+// any std type can cross. libeng now defines its own global new on the system
+// allocator (capi/eng_global_new.cpp) and engine-heap memory never reaches
+// libc++ there. In a program that links the engine statically the engine's
+// delete is the process's, so the scope is no longer load-bearing anywhere; it
+// stays until it is removed on its own, with the audit rule that names it.
 struct SystemNewScope {
     SystemNewScope();
     ~SystemNewScope();
@@ -124,6 +132,10 @@ struct SystemNewScope {
     SystemNewScope& operator=(const SystemNewScope&) = delete;
 };
 bool systemNewActive();
+// The scope's depth on this thread, read by global new (core/global_new.cpp).
+// Defined in mem_counters.cpp so that using a scope never pulls the engine's
+// operator new into an image that defines its own.
+extern constinit thread_local int t_systemNewDepth;
 
 // ── Telemetry ───────────────────────────────────────────────────────────────
 struct TagStats {

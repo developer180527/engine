@@ -227,12 +227,23 @@ int main() {
         CHECK(v.violations > 0,
               "a plugin writing a dynamic body's position in onUpdate IS "
               "reported (%zu times)", v.violations);
+#if ENGINE_TRANSFORM_AUTHORITY >= 2
         CHECK(v.field == "position",
               "and the FIELD is named (%s) — a per-entity digest could not "
               "have said which", v.field.c_str());
         CHECK(v.phase == "onUpdate",
               "and the PHASE is named (%s), so the report points at the writer",
               v.phase.c_str());
+#else
+        // Level 1 (NDEBUG's default) counts and keeps no records: no field,
+        // no phase, no strings. That is the level's contract, so check it
+        // rather than skip it. Not forced to 2 here: Watcher is a member of
+        // EngineRuntime, and a different level in this file than in the
+        // engine's would be two layouts of one class.
+        CHECK(v.field.empty() && v.phase.empty(),
+              "and, at level %d, no record is kept (field '%s', phase '%s')",
+              ENGINE_TRANSFORM_AUTHORITY, v.field.c_str(), v.phase.c_str());
+#endif
         // The write is dropped, which is what makes it worth reporting.
         CHECK(std::fabs(v.finalX) < 3.0f,
               "and the write was in fact discarded (x=%.3f after six ticks of "

@@ -161,6 +161,7 @@ add_library(engine_core STATIC
     # global new/delete that feeds it
     core/memory/mem.cpp
     core/mem_counters.cpp
+    core/global_new.cpp    # the global operator new/delete; libeng defines its own
     # The job system. In engine_core, with memory: both are what every other
     # part stands on, and a tool that links only engine_core (the cooker) gets
     # the same pool as the runtime. It was compiled into engine_runtime while
@@ -704,11 +705,20 @@ target_compile_definitions(engine_capi PUBLIC ENG_STATIC)
 add_library(engine::capi ALIAS engine_capi)
 
 if(APPLE)
-    add_library(eng SHARED capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp)
+    # capi/eng_global_new.cpp: libeng's own global new and delete, on the
+    # system allocator. A shared library cannot replace them for the process,
+    # so the engine's (core/global_new.cpp) handed libc++ memory that libc++
+    # then freed with the system's free. Defining every form here keeps the
+    # linker from pulling the engine's out of engine_core.
+    add_library(eng SHARED capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp
+                capi/eng_global_new.cpp)
     target_link_libraries(eng PRIVATE engine_runtime)
     target_include_directories(eng PUBLIC ${CMAKE_SOURCE_DIR}/include)
     set_target_properties(eng PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     target_link_options(eng PRIVATE "LINKER:-exported_symbol,_eng[A-Z]*")
+    # The link map says which object each symbol came from: eng_global_new_owner
+    # (tests/) reads it to prove operator new is libeng's own, not the engine's.
+    target_link_options(eng PRIVATE "LINKER:-map,${CMAKE_BINARY_DIR}/libeng.map")
 endif()
 
 # ── engine_player — the shipped-game runtime ─────────────────────────────────

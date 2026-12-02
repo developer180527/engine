@@ -1028,6 +1028,14 @@ if(TARGET eng AND Python3_EXECUTABLE)
                      $<TARGET_FILE:eng> ${CMAKE_SOURCE_DIR}/include/eng
                      ${CMAKE_CURRENT_SOURCE_DIR}/eng_header_check.c)
     set_tests_properties(eng_exports PROPERTIES LABELS unit TIMEOUT 60)
+    # libeng's operator new and delete are its own, on the system allocator,
+    # not the engine's routed ones (src/capi/eng_global_new.cpp says why). Read
+    # from the link map, so it fails in every build type, not only in the one
+    # whose inlining happens to hand libc++ an engine pointer.
+    add_test(NAME eng_global_new_owner
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_eng_global_new.py
+                     ${CMAKE_BINARY_DIR}/libeng.map)
+    set_tests_properties(eng_global_new_owner PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 # The C API's functions by name are generated from its headers: the client
 # stub kits build against and the engine's get_proc table (WO-094).
