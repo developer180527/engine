@@ -233,4 +233,34 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     char count read as 0; fixed in a follow-up commit (BUG-0106's patch now
     covers skeleton.cc). Windows-only patches
     (hlsl-interface, no-dxil) are left to CI's Windows jobs.
+- 2026-12-02 — **Stage 6, part 1: GLFW 3.5.1, nlohmann 3.12.0, ozz 0.17.0 (ImGui and ImGuizmo next).**
+  - **Found first: the editor's UI drew nothing since stage 5 (BUG-0107).** Its
+    ImGui shaders were checked-in binaries in shader format v11, which bgfx 1.172
+    refuses. No test created the editor's ImGui program, so nothing noticed. They
+    are now compiled at build time from bgfx's own sources (target
+    `editor_imgui_shaders`), pinned by `editor_imgui_shaders_test`, and the
+    renderer logs an error if its program fails to create. bgfx's current
+    fragment shader adds an output-conversion uniform (`u_imguiOutput`); the
+    renderer sets it to passthrough, matching the old shader.
+  - **GLFW 3.4+99 → 3.5.1** (13 commits, no API change, no patch). On macOS,
+    Ctrl+Tab, Ctrl+Esc and Cmd+Period now reach the app (ImGui's window switcher
+    uses Ctrl+Tab). The real-window test ran (not skipped).
+  - **nlohmann 3.11.3 → 3.12.0.** Both vendored copies were byte-identical to
+    upstream 3.11.3; 3.12.0's single header is the same from the tag and the
+    release asset (SHA-256 aaf127c0...). It didn't build at first:
+    `cooked_scene.h` subclasses nlohmann's internal DOM builder, which gained a
+    second template parameter (the input adapter, for diagnostic positions). The
+    builder now names the adapter type nlohmann's own `input_adapter()` makes for
+    the payload's const iterators. The scene fixtures, which pin output byte for
+    byte, are unchanged, and the depth-cap fuzzer passes. No kit header reaches
+    nlohmann, so its ABI namespace change touches no kit.
+  - **ozz 0.16.0 → 0.17.0.** The patch applies unchanged: neither file it
+    touches changed upstream. 0.17's math types now initialise themselves
+    (SoaTransform and Transform to identity); layouts are the same and the kit
+    surface reaches no ozz. `Cross3` changed its SSE formula; the engine calls
+    neither it nor the IK jobs, and the determinism gate passed against its
+    existing baseline.
+  - **Tests.** Each library on its own: the full suite, 200 of 200. ozz also
+    under ASan+UBSan (unit and fuzz-regress, 166 of 166) and ThreadSanitizer
+    (unit, 155 of 155).
 
