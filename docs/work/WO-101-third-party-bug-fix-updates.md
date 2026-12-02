@@ -218,10 +218,10 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     value-initialising each primitive read. The patch is regenerated from the
     checkout, and the README now has its entry.
   - **Tests.** Default build: every test of every lane passes (200), including
-    texture_format_test with real ASTC encodes. ThreadSanitizer unit lane: 155
-    of 155. ASan+UBSan unit lane: 154 of 155. OPEN: cooked_skin_truncation_test
-    under ASan finds an out-of-bounds read in ozz `Skeleton::Load`
-    (skeleton.cc:156, strlen over a truncated names buffer). Zero-filling short
-    reads in `IArchive::LoadBinary` did not stop it yet. Windows-only patches
+    texture_format_test with real ASTC encodes. ThreadSanitizer and
+    ASan+UBSan unit lanes: every test passes. The ASan lane first found an
+    out-of-bounds strlen in ozz `Skeleton::Load` on a truncated archive whose
+    char count read as 0; fixed in a follow-up commit (BUG-0106's patch now
+    covers skeleton.cc). Windows-only patches
     (hlsl-interface, no-dxil) are left to CI's Windows jobs.
 

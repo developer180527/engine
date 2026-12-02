@@ -96,3 +96,51 @@ index ddf3a3b4..d169d501 100644
      if (_archive.endian_swap()) { /*Can swap in-place.*/                    \
        EndianSwapper<_type>::Swap(array, count);                             \
      }                                                                       \
+diff --git a/src/animation/runtime/skeleton.cc b/src/animation/runtime/skeleton.cc
+index 3094a412..198216ae 100644
+--- a/src/animation/runtime/skeleton.cc
++++ b/src/animation/runtime/skeleton.cc
+@@ -137,7 +137,8 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
+   _archive >> num_joints;
+ 
+   // Early out if skeleton's empty.
+-  if (!num_joints) {
++  // ENGINE PATCH: also on a negative count, which Allocate would size as huge.
++  if (num_joints <= 0) {
+     return;
+   }
+ 
+@@ -145,6 +146,14 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
+   int32_t chars_count;
+   _archive >> chars_count;
+ 
++  // ENGINE PATCH: every name ends in a NUL, so fewer chars than joints cannot
++  // be a skeleton. A short read yields chars_count 0, and the fix-up loop below
++  // then ran strlen off the end of the allocation (BUG-0106). The engine's
++  // GuardedStream refuses the archive afterwards.
++  if (chars_count < num_joints) {
++    return;
++  }
++
+   // Allocates all skeleton data members.
+   char* cursor = Allocate(chars_count, num_joints);
+ 
+@@ -152,8 +161,16 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
+   _archive >> ozz::io::MakeArray(cursor, chars_count);
+ 
+   // Fixes up array of pointers.
+-  for (int i = 0; i < num_joints;
+-       joint_names_[i] = cursor, cursor += std::strlen(cursor) + 1, ++i) {
++  // ENGINE PATCH: bounded by the buffer. The last byte is forced to NUL, so no
++  // strlen leaves it; a name list that runs out early leaves the remaining
++  // joints pointing at that empty string instead of past the end.
++  char* const last = cursor + chars_count - 1;
++  *last = 0;
++  for (int i = 0; i < num_joints; ++i) {
++    joint_names_[i] = cursor;
++    if (cursor < last) {
++      cursor += std::strlen(cursor) + 1;
++    }
+   }
+ 
+   _archive >> ozz::io::MakeArray(joint_parents_);

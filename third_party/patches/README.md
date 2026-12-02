@@ -110,11 +110,15 @@ delete the patch once a release contains it.
   value-initialises each primitive before reading it. Without that, a short
   read of a count left it indeterminate, and ozz allocated from it before the
   engine's check ran: an assert in debug, an allocation sized by stack garbage
-  in release (BUG-0106). Pinned by `cooked_skin_truncation_test`, which cuts a skeleton and
-  a clip archive at every length, re-signs each so the mesh v6 digest matches,
+  in release (BUG-0106). Short array reads (`LoadBinary`) are zero-filled the
+  same way. And `Skeleton::Load` refuses fewer name chars than joints and
+  bounds its name walk: a cut inside the char count read as 0, and its strlen
+  loop ran off the allocation (found by the same test under ASan). Pinned by
+  `cooked_skin_truncation_test`, which cuts a skeleton and a clip archive at every length, re-signs each so the mesh v6 digest matches,
   and requires every one to be refused. Without the primitive hunk it aborts
   among the skeleton cuts; without the value-initialisation, on the clip cut
-  at 22 bytes.
+  at 22 bytes; without the skeleton.cc hunk, ASan reports a heap overflow in
+  `Skeleton::Load`.
 
 Removed at bgfx.cmake v1.172 (WO-101 stage 5), because upstream now has each
 fix: `bgfx.cmake__shaderc-optimization-genex` (the `$<IF:...>` comma),
