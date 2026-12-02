@@ -52,7 +52,12 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
-| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099 | renderer-provider |
+| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
+| [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | Providers & modules | M | **ready** | — |
+| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
+| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
+| [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -63,7 +68,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | M | **ready** | render-pipeline |
 | [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
-| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **ready** | game-ui (new) |
+| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | blocked by WO-104 | game-ui (new) |
 
 ## Parked — on purpose, with what would unpark it
 

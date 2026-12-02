@@ -6,7 +6,7 @@ program: providers
 priority: P3
 size: L
 state: todo
-depends: []
+depends: [WO-104]
 new-contracts: [game-ui]
 touches:
   - CMakeLists.txt
@@ -17,7 +17,7 @@ A game needs UI: a HUD, menus, and for something like the Apollo LM, panels on s
 
 ## Done when
 - [ ] a `game-ui` contract in `docs/contracts/` names what a game sees: a UI service (`engine.ui.v1` in the new API) with begin/end frame, input routed from the view it belongs to, and output drawn as a view layer or into a texture
-- [ ] libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded
+- [ ] libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
 - [ ] a HUD in one sample: health, crosshair and a pause menu, driven by keyboard, mouse and gamepad
 - [ ] UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera
 - [ ] an idle HUD costs nothing measurable: `empty_game_budget_test` with a static HUD shows no per-frame UI work
@@ -30,11 +30,11 @@ Nothing: without the UI service a game draws no UI, and `engFindService("engine.
 
 ## Steps
 1. The contract, written against `docs/plans/engine-api.md`.
-2. libgui in the build, renderer backend from `experiments/libgui_sandbox/libgui_bgfx.cpp` (the owner's local sandbox: `experiments/` is not in the repository, so the code moves into a tracked directory as part of this step).
+2. libgui in the build, done by WO-104 for the editor; the renderer it moves into the repository serves the game's UI too, or is shared with it.
 3. Screen-space HUD, then UI into a texture, then world-space input.
 4. Idle cost and the audit rule.
 
 ## Not in scope
-- Moving the editor from ImGui to libgui. That is separate and does not block this.
+- Moving the editor from ImGui to libgui. That is WO-105 and does not block this.
 - Accessibility (screen readers). It is on libgui's own roadmap and blocks shipping to consumers, so it is recorded here as a known gap.
 - A designer-facing layout file format.
