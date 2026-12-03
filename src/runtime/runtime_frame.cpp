@@ -26,22 +26,17 @@ bool EngineRuntime::frameBegin(float& dt, bool poll) {
         m_platform->pollEvents();
     }
 
-    // While minimized (zero-size framebuffer), block on events instead of
-    // spinning. Headless platforms report 0x0 too but never resize — skip
-    // the wait for them so servers don't stall.
+    // A zero-size window has nothing to resize to. The frame still runs: the
+    // simulation keeps its rate while nothing can be seen (DR-0040), and
+    // paceFrame() above has waited. Hosts skip drawing on !canPresent().
     if (!m_headless) {
         int fbw = 0, fbh = 0;
         m_platform->framebufferSize(fbw, fbh);
-        // Inside a live-resize hook we cannot wait for events: skip a
-        // zero-size frame instead (the caller draws nothing).
+        // Inside a live-resize hook: skip a zero-size frame (the caller draws
+        // nothing).
         if (!poll && (fbw <= 0 || fbh <= 0)) return false;
-        while ((fbw <= 0 || fbh <= 0) && !m_platform->shouldClose()) {
-            m_platform->waitEvents(0.1);
-            m_platform->pollEvents();
-            m_platform->framebufferSize(fbw, fbh);
-        }
         if (m_platform->shouldClose()) return false;
-        resize(fbw, fbh); // no-op when unchanged
+        if (fbw > 0 && fbh > 0) resize(fbw, fbh);   // no-op when unchanged
     }
 
     // Clamped frame delta — first frame gets 0 so a long init doesn't
@@ -90,7 +85,7 @@ EngineRuntime::NextFrame EngineRuntime::planNextFrame() {
             LOG_WARN("Runtime", "the display's refresh rate is unknown: pacing at 60 Hz");
         }
         const double cap = (!m_pacedFocused && m_unfocusedCapFps > 0) ? m_unfocusedCapFps : m_capFps;
-        m_pacer.setRate(milliHz, cap);
+        m_pacer.setRate(milliHz, cap, m_renderer->vsync());
     }
     f.untilNs = m_pacer.next(now);
     return f;

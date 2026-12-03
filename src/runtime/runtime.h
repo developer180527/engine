@@ -220,6 +220,8 @@ public:
     void setFrameCap(double fps, double unfocusedFps = 0) {
         m_capFps = fps; m_unfocusedCapFps = unfocusedFps; m_refreshReadNs = 0;
     }
+    // Starts as the project's graphics.vsync.
+    void setVsync(bool on) { if (m_renderer) m_renderer->setVsync(on); m_refreshReadNs = 0; }
     double frameRate() const { return m_pacer.rate(); }   // the rate in use
     void frameEnd();
     void run(const std::function<void(float dt)>& frame);

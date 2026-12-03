@@ -99,6 +99,8 @@ public:
     void renderScene(const float view[16], const float proj[16]) override;
     void setDisplayTransform(DisplayView view, const DisplayTransform& t) override;
     void requestHdrBackbuffer(bool on) override { m_wantHdrBackbuffer = on; }
+    void setVsync(bool on) override;
+    bool vsync() const override { return m_vsync; }
     bool hdrBackbufferActive() const override { return m_hdrBackbuffer; }
     // Before init (WO-089): the backends to try, in order, and the device
     // capabilities this renderer's manifest names. Empty order: the platform's.
@@ -404,6 +406,8 @@ private:
     // caps during it. resize() must keep the format or the swapchain silently
     // reverts to 8-bit on the first window resize.
     bool m_wantHdrBackbuffer = false;
+    bool m_vsync = true;
+    uint32_t resetFlags() const;
     rhisel::DeviceRequest m_device;       // WO-089
     std::string m_initError;              // why init() failed, by name
     std::string m_backendName;            // the backend that made the device

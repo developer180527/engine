@@ -129,6 +129,9 @@ struct IRenderer {
     // hdrBackbufferActive() afterwards for what actually happened. Defaults do
     // nothing, so a renderer without an HDR path is correct by inheritance.
     virtual void requestHdrBackbuffer(bool /*on*/) {}
+    // Whether presenting waits for the display. Any time.
+    virtual void setVsync(bool /*on*/) {}
+    virtual bool vsync() const { return true; }
     virtual bool hdrBackbufferActive() const { return false; }
     // Why init() returned false, by name (WO-089): no backend in the order
     // created a device, or the device lacks a capability the renderer needs.

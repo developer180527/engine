@@ -63,6 +63,11 @@ void onMain(std::function<void()> fn) {
     g_mainQueue.push_back(std::move(fn));
 }
 
+bool mainPending() {
+    std::lock_guard<std::mutex> lk(g_mainMu);
+    return !g_mainQueue.empty();
+}
+
 size_t pumpMain() {
     // Frame-loop only, main thread only.
     if (!detail::onMainThread()) {

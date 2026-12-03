@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include "render/view_math.h"
 #include "render/gpu_bgfx.h"   // toBgfx — the editor draws with ImGui/bgfx
@@ -40,6 +41,10 @@
 #include "editor/panels/project_settings_window.h"
 #include "editor/gizmo.h"
 #include "editor/core/editor_commands.h"
+#include "editor/core/redraw.h"
+#include "core/jobs/jobs.h"
+#include "components/animator.h"
+#include "components/spinner.h"
 #include "editor/imgui_shortcuts.h"
 #include <fstream>
 #include <sstream>
@@ -173,11 +178,11 @@ public:
     void run(long frameLimit = 0) {
         // The runtime owns the loop skeleton (events, timing, resize, async
         // drain, frame flip); the editor supplies the per-frame body.
+        float dt = 0.0f;
         if (frameLimit <= 0) {
-            m_rt.run([this](float dt) { frame(dt); });
+            while (step()) {}
             return;
         }
-        float dt = 0.0f;
         for (long n = 0; n < frameLimit && m_rt.frameBegin(dt); ++n) {
             frame(dt);
             m_rt.frameEnd();
@@ -223,6 +228,39 @@ public:
         alive = alive && frames(10);
         check(m_editor.simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
 
+        // Left alone it stops drawing; a Spinner, or work another thread
+        // finished, starts it again. The user's mouse crossing the window is a
+        // reason too, so the quiet stretch gets three tries.
+        if (!anythingVisible()) std::printf("  skip  drawing only for a reason: the window is covered\n");
+        else {
+            int n = 0;
+            double cpu = 0;
+            m_rt.ctx().ecs.each([](Spinner& sp) { sp = {}; });   // a template may have one
+            for (int tries = 0; alive && tries < 3; ++tries) {
+                stepFor(2.0, alive);
+                const std::clock_t c = std::clock();   // CPU time; wall time on Windows
+                n = stepFor(3.0, alive);
+                cpu = 100.0 * (double)(std::clock() - c) / CLOCKS_PER_SEC / 3.0;
+                if (n <= 6) break;
+            }
+            std::printf("        left alone: %d frames in 3 s, %.1f %% of a core (last reason: %s)\n", n, cpu, m_redraw.why());
+            check(alive && n <= 6, "left alone it draws about once a second");
+            auto spin = m_rt.ctx().ecs.entity().set<Spinner>({1.0f, 0.0f});
+            n = stepFor(2.0, alive);
+            std::printf("        with a Spinner: %d frames in 2 s\n", n);
+            check(alive && n >= 15, "a playing animation is drawn");   // 10 fps unfocused
+            spin.destruct();
+            stepFor(2.0, alive);
+            bool ran = false;
+            jobs::onMain([&] { ran = true; });
+            stepFor(0.5, alive);
+            check(ran, "a job's main-thread callback is picked up while idle");
+            m_redraw.continuous = true;
+            n = stepFor(2.0, alive);
+            m_redraw.continuous = false;
+            check(alive && n >= 15, "Update Continuously draws every frame");
+        }
+
         m_smokeDetachScene = true;
         alive = alive && frames(30);
         check(m_sceneHostWindow != nullptr && m_sceneHostWindow != m_window,
@@ -234,6 +272,101 @@ public:
     }
 
 private:
+    // ── Drawing only for a reason (WO-061) ──────────────────────────────────
+    // One turn of the editor's loop. False: the window closed.
+    bool step() {
+        float dt = 0.0f;
+        if (!waitForReason()) return true;
+        if (!m_rt.frameBegin(dt)) return false;
+        drawOrTick(dt);
+        return true;
+    }
+    // --smoke: turns of the loop for a time; the frames drawn.
+    int stepFor(double secs, bool& alive) {
+        const uint64_t before = m_redraw.frames();
+        for (const double end = seconds() + secs; alive && seconds() < end;) alive = step();
+        return (int)(m_redraw.frames() - before);
+    }
+    static double seconds() { return steadyNowNs() / 1e9; }
+
+    // Whether any of the editor can be seen: the main window, or a detached
+    // panel, which can be on another display while the main window is covered.
+    bool anythingVisible() {
+        if (m_rt.canPresent()) return true;
+        const auto& vps = ImGui::GetPlatformIO().Viewports;
+        for (int i = 1; i < vps.Size; ++i)
+            if (!(vps[i]->Flags & ImGuiViewportFlags_IsMinimized)) return true;
+        return false;
+    }
+
+    // False: nothing to draw yet, and a wait has passed. With no reason to
+    // draw this waits for an event, waking ten times a second to look for work
+    // other threads finished.
+    bool waitForReason() {
+        findReasons();
+        if (m_editor.simState == SimState::Playing || m_redraw.active(seconds()) ||
+            m_rt.platform().shouldClose()) return true;
+        if (m_rt.platform().waitEvents(0.1)) m_redraw.request(seconds(), "event");
+        findReasons();
+        // A blinking text cursor needs a few frames a second.
+        return m_rt.platform().shouldClose() ||
+               m_redraw.due(seconds(), ImGui::GetIO().WantTextInput ? 0.25 : edui::Redraw::kKeepAlive);
+    }
+
+    // Everything that changes the picture, or that a frame must pick up. It is
+    // asked ten times a second while idle, so each question is cheap.
+    void findReasons() {
+        const double now = seconds();
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        bool key = false;
+        for (const ImGuiKeyData& k : g.IO.KeysData) key = key || k.Down;
+        // Held keys and buttons (a fly camera, a drag) send no events.
+        if (g.InputEventsQueue.Size > 0 || key || ImGui::IsAnyMouseDown()) m_redraw.request(now, "input");
+        if (m_editor.simState == SimState::Playing) m_redraw.request(now, "playing");
+        if (m_editor.simState != m_redrawnState) { m_redrawnState = m_editor.simState; m_redraw.request(now, "play state"); }
+        if (m_showProfiler) m_redraw.request(now, "profiler");
+        if (m_loader.pendingCount() > 0 || m_loader.parkedCount() > 0 ||
+            m_rt.assetService().pendingCount() > 0) m_redraw.request(now, "loading");
+        if (m_cookService && m_cookService->isCooking()) m_redraw.request(now, "cooking");
+        if (jobs::mainPending()) m_redraw.request(now, "job finished");
+        if (const uint64_t n = elog::written(); n != m_logSeen) { m_logSeen = n; m_redraw.request(now, "log"); }
+        // Spinners and animators play in the viewport while editing.
+        if (m_editor.simState == SimState::Editing && !m_redraw.active(now) && animating()) m_redraw.request(now, "animation");
+    }
+    bool animating() {
+        bool on = false;
+        auto& ecs = m_rt.ctx().ecs;
+        ecs.each([&](const Spinner& s) { on = on || s.speedYaw != 0.0f || s.speedPitch != 0.0f; });
+        if (!on) ecs.each([&](const Animator& a) { on = on || a.playing; });
+        return on;
+    }
+
+    // One frame, after frameBegin. Nothing of it can be seen: no drawing, but
+    // loading and a running simulation go on.
+    void drawOrTick(float dt) {
+        if (anythingVisible()) {
+            findReasons();   // what frameBegin's events brought
+            m_redraw.drawn(seconds());
+            frame(dt);
+            m_rt.frameEnd();
+            return;
+        }
+        updateFrameCap();
+        InputSystem::get().processEvents();
+        drainLoader();
+        if (m_editor.simState == SimState::Playing) m_rt.tickNoRender(dt);
+        else                                        jobs::pumpMain();
+        m_rt.frameEnd(false);
+    }
+    void drainLoader() {
+        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials,
+                             m_rt.ctx().skeletons, m_rt.ctx().clips};
+        m_loader.drainOne(storage);   // legacy loader — one per frame
+    }
+    edui::Redraw m_redraw;
+    uint64_t     m_logSeen = 0;
+    SimState     m_redrawnState = SimState::Editing;
+
     // Editing in no focused window: ten frames a second (DR-0040). A detached
     // panel is a window too. Playing, it is the game, under the game's caps.
     void updateFrameCap() {
@@ -257,14 +390,7 @@ private:
             InputSystem::get().processEvents(); // drain queue → update double-buffer
 
             // ---- Drain legacy async loader (runtime drains AssetService) ----
-            {
-                AssetStorage storage{m_rt.ctx().assets,
-                                     m_rt.ctx().textures,
-                                     m_rt.ctx().materials,
-                                     m_rt.ctx().skeletons,
-                                     m_rt.ctx().clips};
-                m_loader.drainOne(storage); // legacy loader — one per frame
-            }
+            drainLoader();
 
             // ---- ImGui frame start (must come before any ImGui calls) ----
             imguiNewFrame();
@@ -651,7 +777,8 @@ private:
             [this]{ platwin::toggleWindowZoom(m_rt.platform().nativeWindowHandle()); },
             [this]{ platwin::minimizeWindow(m_rt.platform().nativeWindowHandle()); },
             platwin::titleBarNeedsCustomButtons(),
-            &m_shortcuts
+            &m_shortcuts,
+            &m_redraw.continuous
         });
 
         // Editor commands (editor/core/editor_commands.h). These were
@@ -714,6 +841,11 @@ private:
         ImGui::Begin(ICON_FA_CHART_LINE " Stats", &m_panels.stats);
         ImGui::Text("FPS: %.1f",      ImGui::GetIO().Framerate);
         ImGui::Text("Frame: %.2f ms", 1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
+#if !defined(NDEBUG)
+        // The redraw indicator: it turns once a frame, so drawing for nothing
+        // shows at once, and it names the reason.
+        ImGui::Text("Redraw: %c  %s", "|/-\\"[m_redraw.frames() % 4], m_redraw.why());
+#endif
         ImGui::Text("Renderer: Metal");
         ImGui::Text("Camera: (%.2f, %.2f, %.2f)",
                     m_cam.position.x, m_cam.position.y, m_cam.position.z);

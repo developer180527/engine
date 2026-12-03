@@ -176,7 +176,7 @@ bool Renderer::init(void* nwh, int width, int height,
         init.swapChain.nwh     = nwh;
         init.swapChain.width   = (uint32_t)width;
         init.swapChain.height  = (uint32_t)height;
-        init.reset             = BGFX_RESET_VSYNC;
+        init.reset             = resetFlags();
         // ── Sized for what this host draws (WO-062) ─────────────────────────
         // ONE encoder: the engine submits from the main thread only (DR-0008,
         // single-threaded bgfx), and the editor's ImGui pass begins its encoder
@@ -264,7 +264,7 @@ bool Renderer::init(void* nwh, int width, int height,
             sc.width       = (uint32_t)width;
             sc.height      = (uint32_t)height;
             sc.formatColor = bgfx::TextureFormat::RGBA16F;
-            bgfx::reset(BGFX_RESET_VSYNC, &sc);
+            bgfx::reset(resetFlags(), &sc);
             m_hdrBackbuffer = true;
             LOG_INFO("Renderer", "HDR output: RGBA16F backbuffer (extended linear)");
         } else {
@@ -336,6 +336,14 @@ void Renderer::shutdown() {
     m_initialized = false;
 }
 
+uint32_t Renderer::resetFlags() const { return m_vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE; }
+
+void Renderer::setVsync(bool on) {
+    if (on == m_vsync) return;
+    m_vsync = on;
+    if (m_initialized && m_backW > 0 && m_backH > 0) resize(m_backW, m_backH);
+}
+
 void Renderer::resize(int w, int h) {
     m_backW = w; m_backH = h;
     m_blankFrames = kBlankFrames;   // new buffers: nothing is in them
@@ -348,7 +356,7 @@ void Renderer::resize(int w, int h) {
     sc.height      = (uint32_t)h;
     sc.formatColor = m_hdrBackbuffer ? bgfx::TextureFormat::RGBA16F
                                      : bgfx::TextureFormat::Count;
-    bgfx::reset(BGFX_RESET_VSYNC, &sc);
+    bgfx::reset(resetFlags(), &sc);
     // The standalone game's HDR target follows the backbuffer; ensureBackHdrFB
     // notices the size mismatch and recreates it on the next frame.
 }

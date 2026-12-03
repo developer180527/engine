@@ -251,7 +251,10 @@ static int toolMain(int argc, char** argv) {
         loader.drainOne(storage);
         if (watcher && watcher->changed(dt))
             game.reload(modulePath, engine);
-        engine.tick(dt);
+        // Unseen: the simulation goes on, nothing is drawn (DR-0040).
+        const bool present = engine.canPresent();
+        if (present) engine.tick(dt);
+        else         engine.tickNoRender(dt);
         // Dev runner: dump the frame profile every ~5s so windowed runs (the
         // only place GPU/present cost is real) leave numbers in the log.
         // Counted in every build: --frames stops on it (it never did without ENGINE_PROFILE).
@@ -292,7 +295,7 @@ static int toolMain(int argc, char** argv) {
             }
             renderStats.report("engine_host");
         }
-        engine.frameEnd();
+        engine.frameEnd(present);
         if (frameLimit > 0 && profFrame >= frameLimit) break;
     }
     renderStats.report("engine_host final");

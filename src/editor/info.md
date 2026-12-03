@@ -5,6 +5,7 @@ verified: 2026-12-03
 covers:
   - src/editor/
 tests:
+  - tests/editor_redraw_test.cpp  # when a frame is drawn
   - tests/editor_undo_test.cpp    # UndoStack: the editor's most consequential logic
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
 # The PANELS remain untested — an ImGui application whose behavior is
@@ -21,6 +22,18 @@ tests:
 While not playing and with no focused window, detached panels included, the
 editor runs at 10 fps (`EditorApp::updateFrameCap`, DR-0040). Playing, the
 project's own caps apply.
+
+The editor draws only for a reason (WO-061, `editor/core/redraw.h`):
+- OS events and held keys or buttons; Play; the profiler panel
+- loading, cooking, jobs' main-thread callbacks, new log lines
+- a Spinner or playing Animator in the edited scene
+
+It goes on for 0.75 s after the last reason. With none it draws once a second,
+so a change nobody reported still shows, and looks for finished work ten times
+a second. A panel that moves by itself must give a reason
+(`EditorApp::findReasons`). View > Update Continuously draws every frame. In
+builds without NDEBUG the Stats panel shows the redraw indicator and the reason.
+With every window covered or minimised nothing is drawn.
 
 ## Window chrome — no title bar
 The editor draws to the top edge: the main menu bar occupies the row where the

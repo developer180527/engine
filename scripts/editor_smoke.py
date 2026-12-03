@@ -48,7 +48,7 @@ def main() -> int:
         # The editor's log is long; its own check lines are what matter, and
         # on a crash the tail is.
         lines = run.stdout.splitlines()
-        mine = [l for l in lines if l.startswith(("  ok", "  FAIL", "===", "PASSED", "FAILED"))]
+        mine = [l for l in lines if l.startswith(("  ok", "  FAIL", "  skip", "        ", "===", "PASSED", "FAILED"))]
         print("\n".join(mine))
         if run.returncode != 0:
             print("--- last 40 lines of the editor's output ---")

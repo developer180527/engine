@@ -109,12 +109,15 @@ void GlfwPlatform::framebufferSize(int& w, int& h) const {
     else { w = 0; h = 0; }
 }
 
-void GlfwPlatform::waitEvents(double timeoutSeconds) {
+bool GlfwPlatform::waitEvents(double timeoutSeconds) {
     // glfwWaitEventsTimeout asserts on NaN and infinity (a debug build
     // aborted on engWaitEvents(e, INFINITY); BUG-0114) and refuses negatives.
-    if (std::isnan(timeoutSeconds)) return;
+    if (std::isnan(timeoutSeconds)) return false;
+    // GLFW does not say whether an event came: waking early is all there is.
+    const double t0 = glfwGetTime();
     if (timeoutSeconds < 0.0 || std::isinf(timeoutSeconds)) glfwWaitEvents();
     else                                                    glfwWaitEventsTimeout(timeoutSeconds);
+    return timeoutSeconds < 0.0 || glfwGetTime() - t0 < timeoutSeconds - 0.001;
 }
 
 void GlfwPlatform::setTitle(const std::string& title) {

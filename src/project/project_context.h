@@ -95,6 +95,9 @@ struct ProjectContext {
         double maxFps = 0;
         // Cap while the window is not focused; 0 = the same as focused.
         double unfocusedMaxFps = 0;
+        // false: frames are not held for the display (tearing is possible), and
+        // a cap is used as it is. With no cap the refresh still limits the rate.
+        bool vsync = true;
     };
 
     // Component namespaces the project's scenes use beyond the engine core
@@ -177,6 +180,7 @@ struct ProjectContext {
         j["graphics"]  = {{"shadowResolution", graphics.shadowResolution}};
         // Written only when set, so a project without a cap keeps its file.
         if (graphics.maxFps > 0)          j["graphics"]["maxFps"] = graphics.maxFps;
+        if (!graphics.vsync)              j["graphics"]["vsync"] = false;
         if (graphics.unfocusedMaxFps > 0) j["graphics"]["unfocusedMaxFps"] = graphics.unfocusedMaxFps;
 
         std::ofstream f(projectRoot / "project.json");
@@ -253,6 +257,7 @@ struct ProjectContext {
                     // becomes 1024, never something the driver rejects).
                     ctx.graphics.maxFps = std::max(0.0, g->value("maxFps", 0.0));
                     ctx.graphics.unfocusedMaxFps = std::max(0.0, g->value("unfocusedMaxFps", 0.0));
+                    ctx.graphics.vsync = g->value("vsync", true);
                     uint32_t r = (uint32_t)bounded(*g, "shadowResolution",
                                                    ctx.graphics.shadowResolution, 256, 8192);
                     if (r < 256)  r = 256;

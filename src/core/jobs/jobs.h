@@ -190,6 +190,9 @@ void onMain(std::function<void()> fn);
 // under the lock before anything runs), which is why the count is returned and
 // why drainMain() exists.
 size_t pumpMain();
+// Whether pumpMain() has anything to run. For a host that only runs a frame
+// when there is a reason to (the editor, WO-061).
+bool mainPending();
 
 // ── Drain before anything a queued callback might point INTO goes away ───────
 // pumpMain() empties one batch. That is not enough before unloading code: a

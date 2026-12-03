@@ -10,12 +10,16 @@
 #include <SDL3/SDL.h>
 #endif
 
+#include "components/camera.h"
+#include "core/transform.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <thread>
+#include <vector>
 
 static int g_bad = 0;
 #define CHECK(c, ...) do { std::printf((c) ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
@@ -97,6 +101,77 @@ int main() {
     }
 #endif
     rt.setFrameCap(0);
+
+    // 3b. Vsync off: the limiter alone holds the rate, and a cap that does not
+    // divide the refresh is used as it is.
+    rt.setVsync(false);
+    const Run v = empty(rt, 2.0);
+    CHECK(v.fps <= refresh * 1.05 && v.fps >= refresh * 0.5, "vsync off: %.1f fps on a %.0f Hz display", v.fps, refresh);
+    rt.setFrameCap(50);
+    const Run v50 = empty(rt, 2.0);
+    CHECK(v50.fps > 46 && v50.fps < 52 && rt.frameRate() > 49.9 && rt.frameRate() < 50.1,
+          "vsync off, a 50 fps cap: %.1f fps (%.1f reported)", v50.fps, rt.frameRate());
+    {   // Presenting a picture each frame, at 30: how even are the frames?
+        rt.setFrameCap(30);
+        rt.ctx().ecs.entity().set<Camera>({}).set<Transform>({});
+        std::vector<double> ms;
+        float dt = 0;
+        for (int i = 0; i < 20 && rt.frameBegin(dt); ++i) { rt.tick(dt); rt.frameEnd(); }
+        double last = wall();
+        for (int i = 0; i < 90 && rt.frameBegin(dt); ++i) {
+            rt.tick(dt); rt.frameEnd();
+            const double now = wall();
+            ms.push_back(1000 * (now - last)); last = now;
+        }
+        std::sort(ms.begin(), ms.end());
+        double sum = 0; for (double m : ms) sum += m;
+        const double fps = ms.empty() ? 0 : 1000.0 * (double)ms.size() / sum;
+        CHECK(fps > 28 && fps < 31.5, "vsync off, a 30 fps cap, drawing: %.1f fps; p50 %.2f, p99 %.2f ms", fps,
+              ms.empty() ? 0 : ms[ms.size() / 2], ms.empty() ? 0 : ms[ms.size() * 99 / 100]);
+        rt.ctx().ecs.delete_with<Camera>();
+    }
+    rt.setVsync(true);
+    rt.setFrameCap(0);
+
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+    {   // 3c. Fully covered by another window: not drawn. Only where the OS
+        // says so (macOS, X11, Wayland); elsewhere this is skipped.
+        auto* own = (SDL_Window*)plat->backendWindowHandle();
+        int x = 0, y = 0, w = 0, h = 0;
+        SDL_GetWindowPosition(own, &x, &y);
+        SDL_GetWindowSize(own, &w, &h);
+        SDL_Window* cover = SDL_CreateWindow("cover", w + 200, h + 200, SDL_WINDOW_ALWAYS_ON_TOP | SDL_WINDOW_BORDERLESS);
+        SDL_SetWindowPosition(cover, x - 100, y - 100);
+        SDL_Surface* s = SDL_GetWindowSurface(cover);   // opaque pixels
+        if (s) { SDL_FillSurfaceRect(s, nullptr, 0xFF202020u); SDL_UpdateWindowSurface(cover); }
+        const double giveUp = wall() + 5;
+        do { plat->waitEvents(0.05); plat->windowState(st); } while (!st.occluded && wall() < giveUp);
+        if (!st.occluded) std::printf("  skip  the OS did not report the window as covered\n");
+        else {
+            CHECK(!rt.canPresent(), "covered: the frame is not drawn");
+            SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+            SDL_AddEventWatch(countEvent, nullptr);
+            const int ev = g_events;
+            const double t0 = wall();
+            int loops = 0;
+            float dt = 0;
+            while (wall() - t0 < 2.0 && rt.frameBegin(dt)) { rt.frameEnd(rt.canPresent()); ++loops; }
+            SDL_RemoveEventWatch(countEvent, nullptr);
+            CHECK(loops - (g_events - ev) <= 24, "covered, no simulation: %d frames in 2 s, %d OS event(s)", loops, g_events - ev);
+            rt.startSimulation();
+            const uint64_t before = rt.simulationTicks();
+            const double t1 = wall();
+            while (wall() - t1 < 1.0 && rt.frameBegin(dt)) { rt.tickNoRender(dt); rt.frameEnd(false); }
+            const int ticks = (int)(rt.simulationTicks() - before);
+            CHECK(ticks >= 50 && ticks <= 62, "covered, simulating: %d steps in 1 s", ticks);
+            rt.stopSimulation();
+        }
+        SDL_DestroyWindow(cover);
+        const double back = wall() + 5;
+        do { plat->waitEvents(0.05); plat->windowState(st); } while (st.occluded && wall() < back);
+        CHECK(!st.occluded && rt.canPresent(), "uncovered: drawn again");
+    }
+#endif
 
 #if defined(ENGINE_WINDOW_BACKEND_SDL3)
     // 4. Minimised: nothing can be presented, and nothing polls.

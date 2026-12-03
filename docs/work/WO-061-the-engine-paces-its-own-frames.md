@@ -21,6 +21,8 @@ touches:
   - tests/frame_pacer_test.cpp
   - tests/frame_pacing_window_test.cpp
   - tests/eng_wait_events_window_test.cpp
+  - src/editor/core/redraw.h
+  - tests/editor_redraw_test.cpp
   - src/runtime/runtime.h
   - src/runtime/runtime_boot.cpp
   - src/capi/eng_capi.cpp
@@ -58,16 +60,16 @@ The editor also draws continuously: 3 164 frames in 26.4 s (120 fps) on the WO-0
 - [x] ~~nothing drawn is still a frame~~ **changed by the owner, 2026-12-03:** when no view rendered the last picture is cleared and then nothing is presented; the limiter holds the rate
 - [x] **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
 - [x] **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
-- [ ] **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
-- [ ] **three window states**:
+- [x] **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
+- [x] **three window states**:
   - *focused*: full rate (or the cap);
   - *unfocused*: a separate rate, set separately for games and for the editor (defaults written in the decision record, starting from the researched ones: games keep their rate, the editor drops to about 10 fps);
   - *unseen*, meaning minimised, or fully covered where the OS reports it (macOS `NSWindow.occlusionState`; on Windows and Linux, what the platform offers or written down as unavailable): nothing is rendered.
-- [ ] **unseen does not poll**: the wait blocks on window events until the next simulation step is due, and at most 0.1 s when the simulation is paused or stopped (it was no timeout until BUG-0121). Before, it was `waitEvents(0.1)`, ten wake-ups a second whatever the simulation needs. The simulation keeps its fixed rate unless the game pauses it
-- [ ] **the editor redraws only for a reason**: input, a change to the scene or a panel, a running simulation, a playing animation, an asset finishing loading, or an explicit request. An "update continuously" switch exists for debugging, and a redraw indicator (Godot's spinner) shows each redraw in development builds. An editor left alone draws about nothing, measured
+- [x] **unseen does not poll**: the wait blocks on window events until the next simulation step is due, and at most 0.1 s when the simulation is paused or stopped (it was no timeout until BUG-0121). Before, it was `waitEvents(0.1)`, ten wake-ups a second whatever the simulation needs. The simulation keeps its fixed rate unless the game pauses it
+- [x] **the editor redraws only for a reason**: input, a change to the scene or a panel, a running simulation, a playing animation, an asset finishing loading, or an explicit request. An "update continuously" switch exists for debugging, and a redraw indicator (Godot's spinner) shows each redraw in development builds. An editor left alone draws about nothing, measured
 - [ ] **measured after**, same machine and build as before: the empty project at or under the refresh rate, with its CPU recorded here as the budget; camera + light + cube unchanged or better; the idle editor's frame rate, focused and unfocused
-- [ ] **a gate**: a windowed check (runs where there is a display; skipped, and says so, where there is not) opens an empty project for a few seconds and fails if frames exceed the refresh rate by more than 5 % or CPU exceeds the recorded budget. Removing the limiter turns it red, checked
-- [ ] **the same check with vsync off, and with a 30 fps cap**: the limiter alone holds the rate, and frame-time spread at the cap is recorded (the stutter Swappy describes is what this would show)
+- [x] **a gate**: a windowed check (runs where there is a display; skipped, and says so, where there is not) opens an empty project for a few seconds and fails if frames exceed the refresh rate by more than 5 % or CPU exceeds the recorded budget. Removing the limiter turns it red, checked
+- [x] **the same check with vsync off, and with a 30 fps cap**: the limiter alone holds the rate, and frame-time spread at the cap is recorded (the stutter Swappy describes is what this would show)
 
 ## Contract
 Nothing: a game that sets no cap gets the display's refresh rate. A platform that cannot report the refresh rate uses 60 Hz and logs it once. A platform that cannot report occlusion treats a covered window as unfocused. The headless runtime has no frames to pace: its fixed tick is unchanged.
@@ -108,3 +110,18 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
   - `engSetFrameCap`, any time. `EngStepInfo` gains `frame_rate` (the rate in use) and `next_frame_seconds` (host pacing: when the next frame is due). `eng_wait_events_window_test`, both backends: a host sleeping `next_frame_seconds` with a 30 fps cap gets 30 frames in a second.
   - The editor is capped at 10 fps while not playing and no window of it, detached panels included, has the focus. Playing, the project's caps apply. Measured on SDL3: 10.0 fps. The focused editor was not measured: macOS did not focus it when launched from a script.
   - **Left:** redraw on change and its indicator, vsync off, a covered window in a test, `frameBegin` hosts drawing while unseen, the measurements table.
+- 2026-12-03 — **The editor draws only for a reason; vsync off; covered windows; unseen `frameBegin` hosts.** 120 Hz Mac, SDL3 and GLFW, no build type.
+
+  | | frames | CPU |
+  |---|---|---|
+  | idle editor, focused, before | 120 a second | not recorded |
+  | idle editor, after | 1 a second | 1.4 % (GLFW), 1.3 % (SDL3) |
+  | editor with a Spinner in the scene | 120 a second | not recorded |
+
+  - `edui::Redraw` decides, `editor_redraw_test` (unit) and four new `--smoke` checks prove it on a real editor. The idle check failed at 361 frames in 3 s while a reason was present (a template's spinning cube).
+  - `graphics.vsync: false` and `setVsync`. Vsync off: 122.4 fps with no cap (limit 126), 50.0 with a 50 cap, 30.0 drawing at a 30 cap, p50 33.3 ms, p99 35.2 to 35.5 ms. With the pacer not told about vsync, the 50 cap ran at 40 and the test failed, checked.
+  - A covered window (SDL3, macOS): not drawn, 10 wake-ups a second with no simulation, 60 steps a second with one, drawn again when uncovered.
+  - The editor, the project hub and `engine_host` skip drawing while unseen; `frameBegin` no longer stops on a zero-size window.
+  - **Not run:** Windows and Linux windows; a window that reports zero size (macOS does not). GLFW cannot say a window is covered.
+  - A small scene (`basic3d`, `engine_host`, Release, GLFW, 1500 frames): 2.2 s of CPU with the unseen checks in the frame loop and 2.2 s without, so they cost nothing measurable.
+  - **Left:** the measurements on the old build type.

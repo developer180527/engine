@@ -19,7 +19,7 @@ public:
     bool  shouldClose() const override;
     void  requestClose() override;
     void  framebufferSize(int& w, int& h) const override;
-    void  waitEvents(double timeoutSeconds) override;
+    bool  waitEvents(double timeoutSeconds) override;
     void  setTitle(const std::string& title) override;
     void  setCursorMode(CursorMode mode) override;
     // Colour stage C — both backends hand back an NSWindow on macOS, so

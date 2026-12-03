@@ -365,11 +365,12 @@ systems → animation → `flecs::world::progress()` → scene render.
 display's refresh, to `graphics.maxFps`, or to `graphics.unfocusedMaxFps` without
 focus (project.json; `setFrameCap` at run time). `frameBegin` calls it before the
 events; `engStep` calls it at its end under `ENG_PACING_ENGINE`. Unseen, `engStep`
-draws nothing and waits for events or the next simulation step. Not built yet: the
-editor and `engine_host` (`frameBegin` hosts) still stop while minimised, and
-the editor redraws every frame.
+draws nothing and waits for events or the next simulation step. So do the editor
+and `engine_host`: they ask `canPresent()` and skip drawing. `graphics.vsync: false`
+(`setVsync` at run time) stops presenting from waiting for the display; the
+limiter then holds the rate alone.
 
-**The step primitives (WO-070).** `frameBegin` is now pump + minimised wait +
+**The step primitives (WO-070).** `frameBegin` is now pump + pacing wait +
 resize + dt + `frameHousekeeping()` (profiler frame, frame arena, debug-draw
 reset, uploads, residency sweep). The C API's `engStep` (`src/capi/`) calls the
 pieces itself, because it must never pump or wait (DR-0030):

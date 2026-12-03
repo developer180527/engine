@@ -153,6 +153,8 @@ public:
     // Remove from loaded cache — enables hot-reload by allowing re-queue.
     void unload(const std::string& path);
     int  pendingCount() const;
+    // Main thread only. Waiting for a cook; drains retry them.
+    int  parkedCount() const { return (int)m_parked.size(); }
 
 private:
     struct LoadRequest   { std::string path, name; OnLoaded cb;

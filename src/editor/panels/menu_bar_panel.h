@@ -63,6 +63,8 @@ struct MenuBarCallbacks {
     // Mac, Ctrl+S elsewhere). These were literal "Cmd+S" strings, which was
     // wrong on every platform but one. Null: no hints.
     const shortcuts::ShortcutMap* keys = nullptr;
+    // Draw every frame rather than only for a reason (editor/core/redraw.h).
+    bool* updateContinuously = nullptr;
 };
 
 inline void drawMenuBar(const MenuBarCallbacks& cb) {
@@ -165,6 +167,8 @@ inline void drawMenuBar(const MenuBarCallbacks& cb) {
             ImGui::EndMenu();
         }
         ImGui::Separator();
+        if (cb.updateContinuously)
+            ImGui::MenuItem("Update Continuously", nullptr, cb.updateContinuously);
         if (ImGui::MenuItem("Reset Layout") && cb.resetLayout) cb.resetLayout();
         ImGui::EndMenu();
     }

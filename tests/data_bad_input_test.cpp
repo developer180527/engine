@@ -75,6 +75,11 @@ int main() {
         ProjectContext b = ProjectContext::load(p);
         CHECK(b.graphics.shadowResolution == 256, "shadowResolution -1 is the smallest, 256, not a wrap to 8192 (%u)",
               b.graphics.shadowResolution);
+        write(p / "project.json", R"({"name":"t","graphics":{"vsync":false}})");
+        ProjectContext v = ProjectContext::load(p);
+        CHECK(!v.graphics.vsync && b.graphics.vsync, "graphics.vsync is read, and is on by default");
+        v.save();
+        CHECK(!ProjectContext::load(p).graphics.vsync, "and survives a save");
     }
     {   // 2. Nesting.
         std::string deep(100000, '['); deep += std::string(100000, ']');

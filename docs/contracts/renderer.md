@@ -12,7 +12,7 @@ tests:
   - tests/null_renderer_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-12-02
+verified: 2026-12-03
 ---
 
 # renderer — what the runtime asks of a renderer

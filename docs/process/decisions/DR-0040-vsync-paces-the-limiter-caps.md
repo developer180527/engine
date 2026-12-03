@@ -29,6 +29,9 @@ Three window states:
   (BUG-0121). A hidden
   window is not unseen, because it must be able to draw its first frame.
 
+The editor draws only for a reason, and once a second without one. With vsync
+off (`graphics.vsync`) the limiter alone holds the rate, and a cap is used as it is.
+
 A covered window is known on SDL3 on macOS, X11 and Wayland. Windows, and every
 GLFW build, cannot say; it counts as unfocused there.
 

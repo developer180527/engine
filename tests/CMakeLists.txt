@@ -1033,6 +1033,8 @@ engine_test(asset_browser_model_test LIB engine_runtime engine_cooking)
 # Ctrl elsewhere. The shortcuts used to be "LeftSuper + key", i.e. dead off
 # macOS. GUI-free, so it links editor_core only.
 engine_test(editor_shortcuts_test LIB editor_core)
+# WO-061: when the editor draws. No GUI, no clock.
+engine_test(editor_redraw_test)
 # The Hierarchy and Inspector models: what add / delete / reparent / edit do,
 # shared by every editor front end. Fails to build if the models include ImGui.
 engine_test(editor_panel_models_test)

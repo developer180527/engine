@@ -167,6 +167,13 @@ void Sdl3Platform::pollEvents() {
     // pump.
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        // What a window may have to redraw for (waitEvents).
+        m_sawWindowEvent = m_sawWindowEvent ||
+            (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST &&
+             e.type != SDL_EVENT_WINDOW_HDR_STATE_CHANGED) ||
+            (e.type >= SDL_EVENT_KEY_DOWN && e.type < SDL_EVENT_CLIPBOARD_UPDATE) ||
+            (e.type >= SDL_EVENT_DROP_FILE && e.type <= SDL_EVENT_DROP_POSITION) ||
+            e.type == SDL_EVENT_QUIT;
         // Observers first (ImGui, the window input source) — they must see
         // every event, including the close request we act on below.
         if (m_eventHook) m_eventHook(&e);
@@ -205,7 +212,7 @@ void Sdl3Platform::framebufferSize(int& w, int& h) const {
     SDL_GetWindowSizeInPixels(m_window, &w, &h);
 }
 
-void Sdl3Platform::waitEvents(double timeoutSeconds) {
+bool Sdl3Platform::waitEvents(double timeoutSeconds) {
     // Rounded up: a wait that ends early wakes the caller to do nothing. NaN
     // does not wait; negative, infinite, or longer than SDL can count (about
     // 24 days of milliseconds) waits for an event. Converting those to Sint32
@@ -219,7 +226,9 @@ void Sdl3Platform::waitEvents(double timeoutSeconds) {
     // diff live in exactly one place. Popping it and pushing it back, as this
     // used to, moved it behind anything queued meanwhile.
     SDL_WaitEventTimeout(nullptr, ms);
+    m_sawWindowEvent = false;
     pollEvents();
+    return m_sawWindowEvent;
 }
 
 void Sdl3Platform::setTitle(const std::string& title) {

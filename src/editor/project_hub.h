@@ -37,6 +37,7 @@ public:
         std::filesystem::path picked;
         float dt = 0.0f;
         while (picked.empty() && !m_quit && rt.frameBegin(dt)) {
+            if (!rt.canPresent()) { rt.frameEnd(false); continue; }   // unseen
             imguiNewFrame();
             picked = drawHub(rt.platform().nativeWindowHandle());
             imguiRender();

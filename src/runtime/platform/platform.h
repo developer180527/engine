@@ -156,7 +156,10 @@ public:
     // Block up to timeoutSeconds waiting for events (used while the window is
     // unseen). Negative or infinite: until an event arrives. NaN: no wait.
     // Default: no wait — fine for headless platforms.
-    virtual void waitEvents(double /*timeoutSeconds*/) {}
+    // True: something happened that a window may have to show (input, or a
+    // window change). What the OS says about a display does not count: macOS
+    // can report its HDR state 87 times a second.
+    virtual bool waitEvents(double /*timeoutSeconds*/) { return false; }
 
     // ── HDR output (colour pipeline stage C) ────────────────────────────────
     // Configure this window's surface for extended-range output, returning true

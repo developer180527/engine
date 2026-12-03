@@ -39,7 +39,7 @@ public:
     bool  shouldClose() const override;
     void  requestClose() override;
     void  framebufferSize(int& w, int& h) const override;
-    void  waitEvents(double timeoutSeconds) override;
+    bool  waitEvents(double timeoutSeconds) override;
     void  setTitle(const std::string& title) override;
     void  setCursorMode(CursorMode mode) override;
     // Colour stage C — both backends hand back an NSWindow on macOS, so
@@ -113,5 +113,6 @@ private:
     SDL_Cursor*              m_cursors[(int)uiin::Cursor::Hidden] = {};
     SDL_Window* m_window      = nullptr;
     bool        m_shouldClose = false;
+    bool        m_sawWindowEvent = false;   // since waitEvents cleared it
     mutable bool m_ownsSdl    = false;   // did WE init SDL's video subsystem?
 };
