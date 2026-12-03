@@ -9,9 +9,8 @@ case": the engine's own input::usageFromGlfw and nameFromGlfw translate the
 engine's Key values, which use GLFW's numbering, and are in every build.
 
 It reads the whole symbol table, as shipping-runtime's Assimp check does: a
-static library's symbols are DEFINED in the binary. nm runs to completion
-before anything is matched. A CI step that piped nm into `grep -q` under
-pipefail passed on macOS exactly when it should have failed (2026-12-02).
+static library's symbols are DEFINED in the binary. How nm is run, and why it
+is not piped into `grep -q`: scripts/symbol_absence.py.
 
 Run: python3 scripts/check_no_glfw.py <binary>...
 Exit 0 clean, 1 GLFW found or nm failed, 77 when no binary exists.
@@ -19,9 +18,10 @@ Exit 0 clean, 1 GLFW found or nm failed, 77 when no binary exists.
 from __future__ import annotations
 
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+from symbol_absence import check
 
 GLFW = re.compile(r"^_*glfw")
 
@@ -31,21 +31,7 @@ def main() -> int:
     if not bins:
         print("SKIP none of the binaries exists:", " ".join(sys.argv[1:]))
         return 77
-    bad = 0
-    for b in bins:
-        r = subprocess.run(["nm", str(b)], capture_output=True, text=True)
-        if r.returncode != 0:
-            print(f"FAIL  nm {b} exited {r.returncode}: {r.stderr.strip()[:300]}")
-            bad = 1
-            continue
-        names = [ln.split()[-1] for ln in r.stdout.splitlines() if ln.split()]
-        found = sorted({n for n in names if GLFW.match(n)})
-        if found:
-            print(f"FAIL  {b}: {len(found)} GLFW symbol(s), e.g. {', '.join(found[:5])}")
-            bad = 1
-        else:
-            print(f"ok    {b}: no GLFW symbol in {len(names)}")
-    return bad
+    return check("GLFW", GLFW, bins)
 
 
 if __name__ == "__main__":

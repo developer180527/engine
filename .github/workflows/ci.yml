@@ -617,19 +617,12 @@ jobs:
       - name: Build engine_player
         run: cmake --build build-ship --target engine_player --parallel
 
-      # Assimp links statically, so its symbols would be DEFINED in the binary
-      # rather than undefined — check the whole symbol table, not just `nm -u`.
+      # The cooked-runtime invariant: the runtime never parses source formats.
+      # A script, not `nm | grep -q`: under pipefail that printed OK exactly when
+      # Assimp WAS linked (BUG-0110). ctest assimp_check_sees_assimp, in the
+      # builds that have Assimp, proves the script can fail.
       - name: Assert Assimp is not linked in
-        shell: bash
-        run: |
-          bin=build-ship/engine_player
-          test -f "$bin" || { echo "::error::$bin was not produced"; exit 1; }
-          if nm "$bin" 2>/dev/null | grep -qi assimp; then
-            echo "::error::engine_player contains Assimp symbols — the cooked-runtime invariant (runtime never parses source formats) is broken."
-            nm "$bin" | grep -i assimp | head -20
-            exit 1
-          fi
-          echo "OK: no Assimp symbols in engine_player"
+        run: python3 scripts/check_no_assimp.py build-ship/engine_player
 
       # The only lane that tests a Release build. Every `-L unit` lane is Debug,
       # and a Release libeng aborted at engine start for weeks unseen (BUG-0108):

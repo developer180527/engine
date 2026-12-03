@@ -161,6 +161,16 @@ if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND Python3_EXECUTABLE AND NOT MSVC)
     endif()
 endif()
 
+# BUG-0110: CI's "Assimp is not linked in" check could not fail. This runs the
+# same script on a tool that does link Assimp, and it must find it there.
+if(ENGINE_WITH_SOURCE_IMPORTERS AND TARGET engine_cook_worker
+   AND Python3_EXECUTABLE AND NOT MSVC)
+    add_test(NAME assimp_check_sees_assimp
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_assimp.py
+                     --expect-present $<TARGET_FILE:engine_cook_worker>)
+    set_tests_properties(assimp_check_sees_assimp PROPERTIES LABELS unit TIMEOUT 120)
+endif()
+
 # ── sim-purity gauntlet — compiling IS the test (audit A.1–A.4) ───────────────
 # Poisoned bgfx/assimp headers sit FIRST on the include path: a sim-facing
 # header that transitively includes either fails the build with a message
