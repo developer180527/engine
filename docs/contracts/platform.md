@@ -6,8 +6,8 @@ state: provisional
 owner: src/runtime/platform
 header: src/runtime/platform/platform.h
 implementations:
-  - real: src/runtime/platform/glfw_platform.h
   - real: src/runtime/platform/sdl3_platform.h
+  - real: src/runtime/platform/glfw_platform.h
   - null: src/runtime/platform/headless_platform.h
 covers:
   - src/runtime/platform/platform.h
@@ -16,6 +16,12 @@ verified: 2026-12-02
 ---
 
 # platform — the OS window, events, and everything a GUI needs from them
+
+**Backends.** `makeDefaultPlatform()` returns the one `ENGINE_WINDOW_BACKEND`
+selects: `Sdl3Platform` by default since 2026-12-03 (WO-102), `GlfwPlatform`
+when a build asks for `glfw`, until WO-103 removes it. Both are held to this
+contract by the same tests (`platform_parity_test`, `eng_window_test`), run on
+each backend's CI lane.
 
 `IPlatform` (one window and the event pump), `IToolWindow` (secondary windows
 for torn-off panels), and UI input (`ui_input.h`: pointer, wheel, keys, text,

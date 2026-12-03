@@ -114,17 +114,19 @@ option(ENGINE_BUILD_TOOLS   "Build the CLI tools (cook/build/host/…)" ON)
 option(ENGINE_BUILD_SAMPLES "Build the sample games and kits"      ON)
 
 # ── Window / raw-input backend ───────────────────────────────────────────────
-# GLFW is the default and fully supported. SDL3 is being brought up as the
-# window + raw-input PROVIDER behind the engine's own input abstraction — the
-# draw is its controller support (mapping database, hotplug, rumble, gyro),
-# which is the one part of raw input not worth writing three times.
+# SDL3 is the window and raw-input PROVIDER behind the engine's own input
+# abstraction (WO-102). The draw is its controller support (mapping database,
+# hotplug, rumble, gyro), which is the one part of raw input not worth writing
+# three times. It is vendored at third_party/SDL; nothing needs installing.
 #
-#   cmake -B build-sdl3 -DENGINE_WINDOW_BACKEND=sdl3
+# GLFW stays selectable, and its CI lane stays green, until WO-103 removes it:
 #
-# Both backends stay compiling so the migration never breaks `main`. See
-# src/runtime/platform/sdl3_platform.h for the current limits.
-set(ENGINE_WINDOW_BACKEND "glfw" CACHE STRING
-    "Window/input backend: glfw (default, complete) or sdl3 (in progress)")
+#   cmake -B build-glfw -DENGINE_WINDOW_BACKEND=glfw
+#
+# An existing build directory keeps the backend it was configured with (it is
+# a cache variable); a new one gets SDL3.
+set(ENGINE_WINDOW_BACKEND "sdl3" CACHE STRING
+    "Window/input backend: sdl3 (default) or glfw (until WO-103)")
 set_property(CACHE ENGINE_WINDOW_BACKEND PROPERTY STRINGS glfw sdl3)
 if(NOT ENGINE_WINDOW_BACKEND MATCHES "^(glfw|sdl3)$")
     message(FATAL_ERROR

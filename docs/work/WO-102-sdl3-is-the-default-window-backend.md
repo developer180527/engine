@@ -50,7 +50,7 @@ No decision was ever recorded to keep GLFW. It is still the default because nobo
 What SDL3 is and is not here does not change. Gameplay binds to actions through `InputManager` and never sees SDL (input directives). macOS mouse and keyboard stay on the native `hid_iohid` backend. On Windows and Linux there is no native mouse backend, so SDL3's relative mode is the gameplay mouse there, and that is the open question this order has to answer with a measurement, not an assumption.
 
 ## Done when
-- [ ] a CI lane builds `-DENGINE_WINDOW_BACKEND=sdl3` and runs the full suite on macOS, Linux and Windows (SDL3 from the package manager or vendored at `third_party/SDL`; the choice and its build-time cost recorded here)
+- [x] a CI lane builds `-DENGINE_WINDOW_BACKEND=sdl3` and runs the full suite on macOS, Linux and Windows (SDL3 from the package manager or vendored at `third_party/SDL`; the choice and its build-time cost recorded here)
 - [x] **main-window control on SDL3**, the largest gap. `Sdl3Platform` implements none of it, so `windowControl()` is false and `monitors()` is empty. Missing: `windowControl`, `monitors`, `monitorById`, `monitorModes`, `canExclusiveFullscreen`, `canPositionWindow`, `setWindowMode`, `setWindowSize`, `setWindowPosition`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowFlags`, `showWindow`, `focusWindow`, `windowState`, `takeWindowEvents`. `eng_window_test` and `device_heap_budget_test` then pass on SDL3 instead of skipping as if there were no display.
 - [x] parity, checked item by item against `GlfwPlatform` and `window_ops_glfw.cpp`, each with a test or a recorded manual check: window create/resize/close, framebuffer vs window size and DPI, cursor modes, `waitEvents`, the live-resize hook, the native event hook, the hidden title bar, HDR output, UI input (`takeUiEvents`, clipboard, text input, IME rect, UI cursors), and tool windows (the editor's detached ImGui viewports)
 - [x] the native window handle rows for SDL3 in `docs/process/porting.md` are done or carried forward to the Windows/Linux port by name
@@ -59,7 +59,7 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 - [x] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
 - [x] BUG-0009's proof becomes a test: an SDL3 build's `engine_player` and `editor` contain no GLFW symbol (`nm`, as the `shipping-runtime` lane asserts Assimp is absent)
 - [x] the idle-cost check holds on SDL3: `empty_game_budget_test` and `device_heap_budget_test` pass with no new allowance
-- [ ] then the default flips to `sdl3`; `glfw` stays selectable and its CI lane stays green until WO-103
+- [x] then the default flips to `sdl3`; `glfw` stays selectable and its CI lane stays green until WO-103
 
 ## Contract
 Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDOW_BACKEND=glfw` still works until WO-103. The installed SDK gains a dependency on SDL3, which the CMake package config has to find; that is part of the CI lane.
@@ -124,3 +124,8 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
   - **Blind on macOS.** Under `pipefail`, `grep -q` closed the pipe at the first match, `nm` died of SIGPIPE, and the `if` printed "OK" exactly when it should have failed. The macOS leg's pass meant nothing.
   - **Now a ctest, `no_glfw_in_sdl3_build`,** in the unit lane of every SDL3 build (`scripts/check_no_glfw.py`). `nm` runs to completion first, then the check matches symbols that start with `glfw` after leading underscores, which is how GLFW names its API and internals. Here: 0 in the SDL3 player and editor, 365 in the GLFW ones. Not on Windows (no `nm` with MSVC). BUG-0009's box is ticked.
   - **The flip waits** for a run where the Linux leg's unit tests have actually run.
+- 2026-12-03 — **SDL3 is the default.** 9e0acbf's run is the first where the `sdl3` lane ran its unit tests on all three OSes, `no_glfw_in_sdl3_build` among them, and passed.
+  - **`ENGINE_WINDOW_BACKEND` defaults to `sdl3`.** It is a cache variable, so an existing build directory keeps the backend it was configured with; a new one gets SDL3. `-DENGINE_WINDOW_BACKEND=glfw` still selects GLFW until WO-103.
+  - **CI.** The main `build` job now builds SDL3 on every leg; its Linux dependencies gain `libdecor-0-dev`, `libudev-dev` and `libdbus-1-dev`. The `sdl3` job became `glfw` ("GLFW backend"), which keeps GLFW green until WO-103. BUG-0009's proof needs no CI step: the ctest runs in the main job's unit lane.
+  - **Local, on the flipped tree:** SDL3 unit 168/168, GLFW unit 164/164, ASan (SDL3) 165/165, TSan (SDL3) 164/164.
+  - **Still open:** the raw-mouse measurement on Windows and Linux needs the farm or a real machine. The work order stays active for it.

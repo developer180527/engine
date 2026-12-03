@@ -225,9 +225,11 @@ jobs:
         shell: bash
         run: ./scripts/apply_third_party_patches.sh
 
-      # GLFW needs X11 + Wayland + xkbcommon; miniaudio needs ALSA; bgfx needs
-      # GL headers. `xorg-dev` is the umbrella that covers the X11 extension
-      # headers (Xrandr/Xinerama/Xcursor/Xi) GLFW looks for individually.
+      # SDL3 (the window backend, vendored) and GLFW (the glfw lane) need X11 +
+      # Wayland + xkbcommon; SDL also wants libdecor (Wayland decorations), udev
+      # (device hotplug) and dbus. miniaudio needs ALSA; bgfx needs GL headers.
+      # `xorg-dev` is the umbrella for the X11 extension headers
+      # (Xrandr/Xinerama/Xcursor/Xi) both look for individually.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -235,8 +237,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ninja-build pkg-config \
             xorg-dev libx11-dev libgl1-mesa-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols \
-            libasound2-dev libpulse-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
+            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
             libsqlite3-dev
 
       - name: Install macOS dependencies
@@ -411,6 +413,8 @@ jobs:
       #
       # Letting each runner use its default shell (bash on Unix, pwsh on Windows)
       # keeps MSVC's linker first. The command is identical in both.
+      # BUG-0009's proof (an SDL3 build, the default, links no GLFW) is ctest
+      # no_glfw_in_sdl3_build in this lane; scripts/check_no_glfw.py.
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
 
@@ -840,24 +844,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # ── The SDL3 window backend (WO-102) ───────────────────────────────────────
-  # ENGINE_WINDOW_BACKEND=sdl3 had no lane at all, so nothing stopped it rotting
-  # while GLFW stayed the default. The full suite on the SDL3 build, the same
-  # gating rule as the main matrix: macOS on every push, Linux and Windows when
-  # the plan runs every leg (nightly, or a portability-sensitive change).
-  #
-  # SDL3 is the vendored submodule (third_party/SDL, pinned to release-3.4.12),
-  # built static as part of the engine, so it shares the compiler cache and no
-  # test needs SDL3.dll beside it. Linux needs SDL's video and input headers
-  # (libdecor, udev, dbus) on top of the main matrix's.
-  sdl3:
-    name: SDL3 backend (${{ matrix.name }})
+  # ── The GLFW window backend, until WO-103 (WO-102) ─────────────────────────
+  # SDL3 became the default on 2026-12-02 and the main matrix builds it. GLFW
+  # stays selectable until WO-103 deletes it, and this lane keeps it from
+  # rotting meanwhile: the full suite on a GLFW build, macOS on every push,
+  # Linux and Windows when the plan runs every leg.
+  glfw:
+    name: GLFW backend (${{ matrix.name }})
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.full == '1' && '{"include":[{"name":"macOS","slug":"sdl3-macos","os":"macos-latest"},{"name":"Linux x64","slug":"sdl3-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"sdl3-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"macOS","slug":"sdl3-macos","os":"macos-latest"}]}') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.full == '1' && '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"},{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"}]}') }}
     steps:
       - name: Disable git line-ending conversion (Windows)
         if: runner.os == 'Windows'
@@ -912,7 +911,7 @@ jobs:
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Configure (ENGINE_WINDOW_BACKEND=sdl3)
+      - name: Configure (ENGINE_WINDOW_BACKEND=glfw)
         shell: bash
         run: |
           tool=""
@@ -922,14 +921,12 @@ jobs:
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DENGINE_WINDOW_BACKEND=sdl3 \
+            -DENGINE_WINDOW_BACKEND=glfw \
             "${launch[@]}"
 
       - name: Build
         run: cmake --build build --parallel
 
-      # BUG-0009's proof (no GLFW in an SDL3 build) is ctest
-      # no_glfw_in_sdl3_build, in the unit lane below.
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
 
@@ -943,7 +940,7 @@ jobs:
   # main only: a pull request's token cannot delete caches.
   cache-prune:
     name: Prune old compiler caches
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, sdl3]
+    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw]
     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -970,7 +967,7 @@ jobs:
   # test_alarm checks the path itself, with the issue titled as a test.
   nightly-alarm:
     name: Nightly alarm
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, sdl3]
+    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw]
     if: always() && (github.event_name == 'schedule' || inputs.test_alarm)
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -117,7 +117,9 @@ These are known, unpinned, and deliberately visible rather than tidied away.
   **2026-12-02, SDL3's half is done (WO-102):** `Sdl3Platform` routes SDL's
   allocations into `mem::Tag::Platform` through `SDL_SetMemoryFunctions`
   (`tests/sdl3_platform_memory_test.cpp`). GLFW's half is left to die with it
-  (WO-103) rather than be wired for a backend on its way out.
+  (WO-103) rather than be wired for a backend on its way out. SDL3 has been
+  the default since 2026-12-03, so a default build's window backend now
+  allocates through the engine; only a build that selects `glfw` does not.
 
   The volume is low and bounded — both allocate at init and window creation, not
   per frame — which is the honest reason this is deferred rather than urgent. It
