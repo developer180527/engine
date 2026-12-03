@@ -13,6 +13,7 @@
 // Reload loop:  edit C++  →  rebuild the module target  →  host picks it up
 // in ~a second, calling onSimulationStart on the fresh code with the SAME
 // running world.
+#include "cli_args.h"
 #include <engine/engine.h>
 #include <engine/input.h>
 #include "scene/scene_serializer.h"
@@ -93,7 +94,7 @@ private:
     std::shared_ptr<IEnginePlugin> m_plugin;   // host-side adapter
 };
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     // Dev tool: line-buffer stdout so logs stream to pipes/files live.
     stdoutLive();
     static const char* kUsage =
@@ -132,7 +133,13 @@ int main(int argc, char** argv) {
         const std::string a = argv[i];
         const bool hasValue = i + 1 < argc;
         if      (a == "--record-input" && hasValue) recordPath = argv[++i];
-        else if (a == "--frames"       && hasValue) frameLimit = std::strtol(argv[++i], nullptr, 10);
+        else if (a == "--frames"       && hasValue) {
+            if (!cliParseCount(argv[++i], kCliMaxFrames, &frameLimit)) {
+                std::fprintf(stderr, "engine_host: --frames needs a whole number from 1 to %ld, not '%s'\n",
+                             kCliMaxFrames, argv[i]);
+                return 2;
+            }
+        }
         else if (a == "--hdr")                      hdrOutput  = true;
         else if (a == "--frame-csv"    && hasValue) frameCsv   = argv[++i];
         else if (a == "--record-input" || a == "--frames" || a == "--frame-csv") {
@@ -247,7 +254,9 @@ int main(int argc, char** argv) {
         engine.tick(dt);
         // Dev runner: dump the frame profile every ~5s so windowed runs (the
         // only place GPU/present cost is real) leave numbers in the log.
-        if (ENGINE_PROFILE && ++profFrame % 300 == 0) {
+        // Counted in every build: --frames stops on it (it never did without ENGINE_PROFILE).
+        ++profFrame;
+        if (ENGINE_PROFILE && profFrame % 300 == 0) {
             prof::Profiler::get().timer().logLastFrame("engine_host frame");
             mem::logStats("engine_host");   // tagged heaps + map-event total
             if (engine.inputLatency())
@@ -305,4 +314,8 @@ int main(int argc, char** argv) {
     if (hasDevModule) game.shutdown(engine);  // detach + release + dlclose
     engine.shutdown();        // stock plugins detach, world/devices die
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_host", 1, [&] { return toolMain(argc, argv); });
 }

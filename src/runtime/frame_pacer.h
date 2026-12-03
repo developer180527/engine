@@ -17,6 +17,7 @@ class FramePacer {
 public:
     static constexpr int    kFallbackMilliHz = 60000;  // the display did not say
     static constexpr double kHeadroom = 1.02;          // faster than the refresh
+    static constexpr double kMinCapFps = 1.0;          // slower caps become this
 
     // refreshMilliHz 0 or less: unknown, so 60 Hz. capFps 0 or less: no cap.
     // A cap below the refresh is rounded DOWN to the refresh divided by a whole
@@ -27,6 +28,10 @@ public:
         const double refresh =
             (refreshMilliHz > 0 ? refreshMilliHz : kFallbackMilliHz) / 1000.0;
         double rate = refresh, limit = refresh * kHeadroom;
+        // At least 1 fps: a cap of 0.0001 slept 10,000 s a frame (a hung game),
+        // and 1e-300 made the period infinite, an undefined conversion to
+        // int64. project.json's maxFps is anyone's typo.
+        if (capFps > 0 && capFps < kMinCapFps) capFps = kMinCapFps;
         if (capFps > 0 && (capFps < refresh || !vsync)) {
             // 1e-4: a display that reports a hair above its nominal rate
             // (60.001 Hz, cap 60) keeps the full rate. It was 0.01, which also

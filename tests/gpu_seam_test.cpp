@@ -167,6 +167,24 @@ int main() {
         CHECK(!stale.valid(), "destroying a stale handle is a no-op, not a crash");
     }
 
+    // ── 6. The payload is the size the upload will read (BUG-0118) ─────────
+    // bgfx works out the size of the mip chain itself and reads that much. A
+    // .ctex cut short reached it anyway: a debug bgfx trapped, a release one
+    // read past the buffer. A pure function of the header; no device needed.
+    {
+        std::printf("\n-- 6. payload size --\n");
+        using assetlib::kTexRGBA8; using assetlib::kTexBC7;
+        CHECK(gpu::textureSizeMatches(4, 4, 1, kTexRGBA8, 64), "RGBA8 4x4, one level: 64 bytes");
+        CHECK(gpu::textureSizeMatches(4, 4, 3, kTexRGBA8, 64 + 16 + 4), "with its mips: 84");
+        CHECK(!gpu::textureSizeMatches(4, 4, 3, kTexRGBA8, 83), "a byte short is refused");
+        CHECK(!gpu::textureSizeMatches(4, 4, 3, kTexRGBA8, 42), "half is refused");
+        CHECK(!gpu::textureSizeMatches(4, 4, 1, kTexRGBA8, 65), "a byte over is refused");
+        CHECK(gpu::textureSizeMatches(8, 8, 1, kTexBC7, 4 * 16), "BC7 8x8: four 16-byte blocks");
+        CHECK(!gpu::textureSizeMatches(0, 4, 1, kTexRGBA8, 0), "width 0 is refused");
+        CHECK(!gpu::textureSizeMatches(70000, 1, 1, kTexRGBA8, 280000), "a width past 65535 is refused");
+        CHECK(!gpu::textureSizeMatches(4, 4, 1, 0xDEADBEEFu, 64), "an unknown format is refused");
+    }
+
     if (g_failures) {
         std::printf("\ngpu_seam_test: %d FAILURE(S)\n", g_failures);
         return 1;

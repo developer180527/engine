@@ -6,6 +6,7 @@
 //
 // SDK users without the editor scaffold projects with this; the editor's
 // project hub calls the same engine_core code.
+#include "cli_args.h"
 #include "project/project_scaffold.h"
 #include "project/known_projects.h"
 #include "project/project_context.h"
@@ -31,7 +32,7 @@ static int usageError(const char* what, const char* arg) {
     return 2;
 }
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
             std::fputs(kUsage, stdout);
@@ -62,7 +63,10 @@ int main(int argc, char** argv) {
     if (cmd == "create") {
         if (argc < 3) { std::fputs(kUsage, stderr); return 2; }
         if (argv[2][0] == '-') return usageError("expected a directory, got option", argv[2]);
+        if (!*argv[2]) return usageError("expected a directory, got", "\"\"");
         std::filesystem::path dir = argv[2];
+        // "games/new/" names the directory "new": its filename() is empty.
+        if (dir.filename().empty() && dir.has_parent_path()) dir = dir.parent_path();
         std::string name       = dir.filename().string();
         std::string templateId = "basic3d";
         for (int i = 3; i < argc; i += 2) {
@@ -84,4 +88,8 @@ int main(int argc, char** argv) {
     }
 
     return usageError(cmd[0] == '-' ? "unknown option" : "unknown command", cmd.c_str());
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_project", 1, [&] { return toolMain(argc, argv); });
 }

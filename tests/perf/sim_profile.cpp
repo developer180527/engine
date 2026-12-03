@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -82,8 +83,25 @@ static Transform at(float x, float y, float z) { return {{x, y, z}, {0, 0, 0, 1}
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    const int scale = argc > 1 ? std::max(1, std::atoi(argv[1])) : 1;
-    const int ticks = argc > 2 ? std::max(10, std::atoi(argv[2])) : 600;
+    // Whole numbers, bounded: 5000 * scale entities is an int, and atoi took
+    // "--help" as a scale of 1 and ran the whole profile.
+    static const char* kUsage = "usage: sim_profile [scale 1..1000] [ticks 10..1000000]\n";
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) { std::fputs(kUsage, stdout); return 0; }
+        if (argv[i][0] == '-') { std::fprintf(stderr, "sim_profile: unknown option '%s'\n%s", argv[i], kUsage); return 2; }
+    }
+    auto arg = [&](int i, int def, int lo, int hi) {
+        if (argc <= i) return def;
+        char* end = nullptr;
+        const long v = std::strtol(argv[i], &end, 10);
+        if (!*argv[i] || *end || v < lo || v > hi) {
+            std::fprintf(stderr, "sim_profile: '%s' is out of range\n%s", argv[i], kUsage);
+            std::exit(2);
+        }
+        return (int)v;
+    };
+    const int scale = arg(1, 1, 1, 1000);
+    const int ticks = arg(2, 600, 10, 1000000);
     std::printf("sim_profile: scale %d, %d measured ticks%s\n", scale, ticks,
 #if ENGINE_PROFILE
                 ""

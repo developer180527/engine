@@ -18,7 +18,7 @@
 
 #include <cstdio>
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     if (const int rc = cliCheckPositionalOnly(argc, argv, "scene_resave",
             "usage: scene_resave [project-dir] [input.scene] [output.scene]\n"
             "\n"
@@ -48,6 +48,16 @@ int main(int argc, char** argv) {
     std::filesystem::path scenePath = (argc > 2)
         ? std::filesystem::path(argv[2])
         : engine.project().projectRoot / engine.project().lastScene;
+    {   // A path that cannot be read is said so here, not as an exception
+        // from inside the loader (a symlink loop, a name too long).
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(scenePath, ec)) {
+            std::fprintf(stderr, "scene_resave: cannot read %s%s%s\n", scenePath.string().c_str(),
+                         ec ? ": " : "", ec ? ec.message().c_str() : "");
+            engine.shutdown();
+            return 1;
+        }
+    }
     const SceneAssets sceneAssets = sceneAssetsFor(ctx.assetService, &loader);
     if (!SceneSerializer::loadAsync(scenePath, ctx.ecs, storage, sceneAssets,
                                     ctx.primitives,
@@ -76,4 +86,8 @@ int main(int argc, char** argv) {
                 ok ? "ok" : "FAILED");
     engine.shutdown();
     return ok ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("scene_resave", 1, [&] { return toolMain(argc, argv); });
 }

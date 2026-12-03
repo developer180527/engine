@@ -179,11 +179,22 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         assetsRoot.lexically_normal().lexically_relative(rootNorm).generic_string();
     if (scanPrefix == ".") scanPrefix.clear();
 
+    // Walked with increment(ec), not a range-for: the range-for's ++ is the
+    // throwing overload, so a symlink loop, an unreadable entry or a path past
+    // PATH_MAX threw out of scan() and took the tool, player or editor with it
+    // (BUG-0118). The ec constructor above was never enough on its own.
     std::error_code walkEc;
-    for (auto& entry : std::filesystem::recursive_directory_iterator(
-             assetsRoot, std::filesystem::directory_options::skip_permission_denied,
-             walkEc)) {
-        if (!entry.is_regular_file()) continue;
+    std::filesystem::recursive_directory_iterator walk(
+        assetsRoot, std::filesystem::directory_options::skip_permission_denied, walkEc);
+    for (; !walkEc && walk != std::filesystem::recursive_directory_iterator(); walk.increment(walkEc)) {
+        const std::filesystem::directory_entry& entry = *walk;
+        std::error_code entryEc;
+        if (!entry.is_regular_file(entryEc)) {   // a loop or a dangling link: skipped
+            if (entryEc)
+                std::printf("[AssetLib] scan: skipped %s: %s\n",
+                            entry.path().string().c_str(), entryEc.message().c_str());
+            continue;
+        }
         auto ext=entry.path().extension().string();
         for (auto& c:ext) c=static_cast<char>(std::tolower(c));
         if (assetTypeFromExtension(ext)==AssetType::Unknown) continue;
@@ -294,7 +305,10 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     // Missing, the engine scan marked every project asset Missing, and a plain
     // editor boot marked all the engine defaults Missing every time. A scan of
     // root X can only make claims about assets under X.
-    for (auto& rec:all()) {
+    // A walk that stopped early has not seen everything, so it cannot say
+    // what is gone: no sweep then, or every asset after the error would be
+    // marked Missing.
+    for (auto& rec : walkEc ? std::vector<AssetRecord>{} : all()) {
         if (rec.state==AssetState::Missing) continue;
         if (!underScannedRoot(rec.sourcePath, scanPrefix)) continue;
         if (seen.count(rec.sourcePath)) continue;
@@ -304,7 +318,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     }
     txn.commit();
     if (walkEc)
-        std::printf("[AssetLib] scan: %s (partial scan committed)\n",
+        std::printf("[AssetLib] scan: %s (partial scan committed; nothing marked Missing)\n",
                     walkEc.message().c_str());
     const double ms = std::chrono::duration<double, std::milli>(
                           std::chrono::steady_clock::now() - t0).count();

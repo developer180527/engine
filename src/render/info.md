@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-02
+verified: 2026-12-03
 covers:
   - src/render/
 tests:
@@ -504,3 +504,12 @@ lines per report into the editor console would be noise.
 ## Future Work
 - Pass injection API (add a custom pass without replacing the pipeline).
 - Material system beyond base-color/normal (PBR params, shader variants).
+
+## A texture payload must match its header (BUG-0118)
+`gpu::textureSizeMatches` compares a cooked texture's bytes with the size bgfx
+will compute for its width, height, format and mip chain, through
+`bgfx::calcTextureSize`, which is pure and safe on a worker. The three
+cooked-texture upload sites ask it before staging, next to
+`textureFormatSupported`. A truncated .ctex is now "payload does not match its
+header" and the white fallback, not a SIGTRAP in a debug bgfx or a read past the
+buffer in a release one. `gpu_seam_test` section 6 pins it.

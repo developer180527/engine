@@ -63,7 +63,7 @@ std::unordered_set<std::string> collectSceneRefs(
     std::ifstream f(jsonPath);
     if (!f) return out;
     nlohmann::json scene;
-    try { scene = nlohmann::json::parse(f); }
+    try { scene = jsonread::parseBounded(f); }
     catch (...) { return out; }         // broken scene — no refs, no edges
     for (const auto& je : entitiesOf(scene)) {
         if (!je.is_object() || !je.contains("meshRenderer")) continue;
@@ -86,7 +86,7 @@ static std::optional<assetlib::AssetRecord> resolveMaterialByName(
         std::ifstream f(projectRoot / rec.sourcePath);
         if (!f) continue;
         nlohmann::json j;
-        try { j = nlohmann::json::parse(f); } catch (...) { continue; }
+        try { j = jsonread::parseBounded(f); } catch (...) { continue; }
         const std::string declared = jsonread::readString(
             j, "name", std::filesystem::path(rec.sourcePath).stem().string());
         if (declared == name) return rec;
@@ -109,7 +109,7 @@ std::unordered_set<std::string> collectSceneAssetClosure(
             std::ifstream f(entry.path());
             if (!f) continue;
             nlohmann::json scene;
-            try { scene = nlohmann::json::parse(f); }
+            try { scene = jsonread::parseBounded(f); }
             catch (...) { continue; }   // a broken scene mustn't abort the walk
             for (const auto& je : entitiesOf(scene)) {
                 if (!je.is_object() || !je.contains("meshRenderer")) continue;
@@ -154,7 +154,7 @@ bool cookSceneFile(const std::filesystem::path& jsonPath,
     nlohmann::json scene;
     try {
         std::ifstream f(jsonPath);
-        scene = nlohmann::json::parse(f);
+        scene = jsonread::parseBounded(f);
     } catch (const std::exception& e) {
         LOG_ERROR("SceneCook", "Parse error in %s: %s",
                   jsonPath.filename().string().c_str(), e.what());
@@ -233,7 +233,7 @@ bool sceneDependsOnNewerAssets(const std::filesystem::path& jsonPath,
     nlohmann::json scene;
     try {
         std::ifstream f(jsonPath);
-        scene = nlohmann::json::parse(f);
+        scene = jsonread::parseBounded(f);
     } catch (const std::exception&) {
         return false;   // broken scene: surfaced by the cook itself, not here
     }

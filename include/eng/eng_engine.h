@@ -70,6 +70,9 @@ typedef struct EngEngineDesc {
 /* Refuses, by name, an unknown provider or a missing required module. Call
  * engine functions from this thread unless a comment says otherwise. */
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out);
+/* Refused (the engine stays, engGetLastErrorMessage says why) from a module's
+ * callback, from inside engRun (quit, then destroy after it returns), from
+ * inside a system, or with a query iteration open. */
 ENG_API void engDestroyEngine(EngEngine* engine);
 
 /* False once engRequestQuit was called or the last automatic window closed. */
@@ -103,13 +106,16 @@ typedef struct EngStepInfo {
  * the simulation still steps and only rendering is skipped (DR-0030). Without
  * a window the first step starts the engine headless. out may be NULL. */
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out);
+/* Both are ENG_ERROR_REFUSED from inside a system or with a query iteration
+ * open (engQueryEnd it first). */
 /* The same, with your own clock: tests, tools, offline capture. */
 ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds,
                                    EngStepInfo* out);
 
 /* Convenience: pump, frame_fn, step, until quit. It blocks, so it returns
  * ENG_ERROR_UNSUPPORTED where a loop may not block (web, iOS): call engStep
- * from requestAnimationFrame or a display link there. */
+ * from requestAnimationFrame or a display link there. Not re-entrant: a nested
+ * engRun is ENG_ERROR_REFUSED. */
 typedef void (*EngFrameFn)(void* user, EngEngine* engine);
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user);
 

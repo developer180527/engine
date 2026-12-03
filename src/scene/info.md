@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-03
 parses-external-input: true
 covers:
   - src/scene/
@@ -64,6 +64,16 @@ One subtlety worth keeping: the check is NOT `is_number_unsigned()` alone.
 nlohmann stores a positive literal built in-process from an `int` as SIGNED, so
 that spelling rejected valid ids depending only on how the JSON was
 constructed — parsed-from-disk and built-in-memory disagreed.
+
+### Numbers too big for their field, and nesting (BUG-0118)
+`JsonValue::number<N>()` and `CborValue::number<N>()` convert a float to an
+integer type through `cbor::fromDouble`. NaN gives 0, and a value outside the
+type's range gives the nearest end of it: `"id": 1e300` is UINT64_MAX, and
+`"type": 1e300` is INT_MAX. Before this both readers used a plain conversion,
+which is undefined for such values (UBSan reported it from the cooker and from
+scene_resave). The two readers still agree. A scene nested more than 256 levels
+deep is a parse error (`jsonread::parseBounded`), not a stack overflow. The
+loader's existence check no longer throws on a symlink loop.
 
 ## The schema registry (WO-071, 2026-11-26)
 Every saved component is a schema in one registry (`component_schema.h`): a

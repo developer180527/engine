@@ -41,6 +41,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
 | [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 8/8 | — |
+| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 

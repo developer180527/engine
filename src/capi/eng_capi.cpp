@@ -132,6 +132,7 @@ struct EngEngine {
     };
     std::vector<Module> modules;
     bool inModuleCall = false;   // a callback is running: no world created or destroyed under it
+    bool inRun = false;          // engRun is looping: engDestroyEngine would free it under the loop
 
     EngWindow windowHandle() const { return windowAlive ? ((windowGeneration << 8) | 1u) : 0; }
     bool validWindow(EngWindow w) const { return windowAlive && w == windowHandle(); }
@@ -447,6 +448,14 @@ void engDestroyEngine(EngEngine* e) {
             engInternalSetError("engDestroyEngine refused: called from a module's callback");
             return 0;
         }
+        if (e->inRun) {   // BUG-0116: engRun would read the freed engine
+            engInternalSetError("engDestroyEngine refused: engRun is running (engRequestQuit, then destroy after it returns)");
+            return 0;
+        }
+        if (e->world && engInternalWorldBusy(e->world)) {   // BUG-0116: flecs aborts on a deferred world
+            engInternalSetError("engDestroyEngine refused: a system is running or a query iteration is open");
+            return 0;
+        }
         if (e->world) {
             engInternalStopModules(e, e->world);
             engInternalDestroyWorld(e->world);
@@ -503,6 +512,10 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
             return fail(ENG_ERROR_INVALID_ARGUMENT, "delta_seconds must be zero or positive, and finite");
         if (out && badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
         if (e->quit) return fail(ENG_ERROR_REFUSED, "the engine has quit (engRequestQuit)");
+        // BUG-0116: from inside a system it recursed without end; with an
+        // iteration open flecs aborts (the world is deferred).
+        if (e->world && engInternalWorldBusy(e->world))
+            return fail(ENG_ERROR_REFUSED, "a step was asked for from inside a system, or with a query iteration open (engQueryEnd it first)");
         if (!e->started) {
             if (EngResult r = start(e, nullptr); r != ENG_OK) return r;
         }
@@ -553,6 +566,9 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
 EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (e->inRun) return fail(ENG_ERROR_REFUSED, "engRun is already running");
+        e->inRun = true;
+        struct Clear { EngEngine* e; ~Clear() { e->inRun = false; } } clear{e};
         while (engIsRunning(e)) {
             if (EngResult r = engPumpEvents(e); r != ENG_OK) return r;
             // engStep paces (ENG_PACING_ENGINE) and waits while the window is

@@ -39,6 +39,11 @@ TextureGPUData stageTexture(const assetlib::TextureAsset& t, const std::string& 
     // refuses, so checking first is the difference between one skipped
     // texture and leaking the whole set.
     if (t.header.width == 0 || !gpu::textureFormatSupported(t.header.format, cs)) return {};
+    if (!gpu::textureSizeMatches(t.header.width, t.header.height, t.header.mipCount, t.header.format, t.pixels.size())) {
+        LOG_ERROR("AsyncLoader", "%s: texture payload does not match its header (truncated or damaged)",
+                  name.c_str());
+        return {};
+    }
     TextureGPUData g;
     g.cs     = cs;
     g.mem    = gpu::copy(t.pixels.data(), (uint32_t)t.pixels.size());

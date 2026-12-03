@@ -14,6 +14,7 @@
 //   1  one or more assets failed to cook
 //   2  no project found, or a usage error (an unknown option, a project-dir
 //      that is not a directory). Nothing is cooked.
+#include "cli_args.h"
 #include "assets/cookers/cook_service.h"
 #include "scene/entity_serializer.h"   // EntitySerde::scenePacker
 #include "project/project_context.h"
@@ -39,7 +40,7 @@ static const char* kUsage =
     "\n"
     "exit: 0 cooked or up to date, 1 an asset failed, 2 no project or usage error\n";
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     stdoutLive();   // logs stream live to pipes/files
 
     // Every argument is checked BEFORE any work. `--help` used to fall through to
@@ -112,4 +113,8 @@ int main(int argc, char** argv) {
     const auto run = cook.cookOnce();   // cumulative, not the last pass
     LOG_INFO("Cook", "Done — %d cooked, %d failed", run.cooked, run.failed);
     return run.failed > 0 ? 1 : 0;
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_cook", 1, [&] { return toolMain(argc, argv); });
 }

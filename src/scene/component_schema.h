@@ -235,7 +235,9 @@ struct JsonValue {
     bool isNumber()   const { return j->is_number(); }
     bool isUnsigned() const { return j->is_number_unsigned(); }
     bool isInteger()  const { return j->is_number_integer(); }
-    template <class N> N number() const { return j->template get<N>(); }
+    template <class N> N number() const {   // as CborValue's, defined for every float
+        return j->is_number_float() ? cbor::fromDouble<N>(j->template get<double>()) : j->template get<N>();
+    }
     bool isBool()     const { return j->is_boolean(); }
     bool asBool()     const { return j->template get<bool>(); }
     bool isString()   const { return j->is_string(); }

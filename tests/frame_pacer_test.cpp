@@ -59,6 +59,11 @@ int main() {
         is(144000, 143, true, 72); is(120000, 119, true, 60); is(60000, 59.5, true, 30);
         is(60001, 60, true, 60.001); is(59941, 59.94, true, 59.941);
         is(120000, 50, false, 50); is(120000, 200, false, 200);
+        // A cap under 1 fps is 1 fps: 0.0001 slept 10,000 s a frame, and 1e-300
+        // made the period infinite (UBSan: inf converted to int64).
+        is(60000, 0.0001, true, 1); is(60000, 1e-300, true, 1); is(60000, 5e-324, false, 1);
+        p.setRate(60000, 1e-300);
+        CHECK(p.periodNs() == 1000 * kMs, "a 1e-300 cap: one frame a second (%lld ns)", (long long)p.periodNs());
         p.setRate(120000, 30);
         int64_t now = 0; int frames = 0;
         while (now < 1000 * kMs) { const int64_t t = p.next(now); if (t > now) now = t; now += 30000; ++frames; }

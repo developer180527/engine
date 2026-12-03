@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-27
+verified: 2026-12-03
 parses-external-input: true
 covers:
   - src/project/
@@ -46,3 +46,11 @@ itself) keep working — loaders fall back, nothing migrates in place.
   "empty".
 - **`known_projects.h`** — the hub's project list at `~/.engine/projects.json`
   (name, path, lastOpened). Merges the legacy `last_project.txt` on load.
+
+## Hostile project.json (BUG-0118)
+`version` and `graphics.shadowResolution` are read as doubles and range-checked
+before they become integers: `1e30` and `1e20` were undefined conversions, and
+`shadowResolution: -1` wrapped to 8192. It is now clamped to 256..8192 as the
+comment there always said. A parse error, or a key of the wrong type, is now
+logged with the file and the reason. The rest of the file is still ignored
+rather than refused; refusing it is WO-107.

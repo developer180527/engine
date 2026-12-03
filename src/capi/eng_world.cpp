@@ -126,6 +126,7 @@ static_assert((uint32_t)PhysicsShape::Box == ENG_SHAPE_BOX && (uint32_t)PhysicsS
 static_assert(sizeof(EngEntity) == sizeof(flecs::entity_t), "an EngEntity is a flecs id");
 
 namespace {
+constexpr uint32_t kMaxComponentBytes = 16u << 20;   // eng_world.h: EngComponentDesc.size
 
 EngResult fail(EngResult code, std::string msg) {
     engInternalSetError(std::move(msg));
@@ -952,7 +953,8 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
             std::memcpy(&d, desc, std::min<size_t>(desc->struct_size, sizeof d));
             if (d.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, "reserved must be zero");
             // 1/60: EngineRuntime::kSimDt, the one step this version runs.
-            if (d.fixed_step_seconds != 0.0 && std::fabs(d.fixed_step_seconds - 1.0 / 60.0) > 1e-9)
+            // Written so NaN fails too (BUG-0116).
+            if (d.fixed_step_seconds != 0.0 && !(std::fabs(d.fixed_step_seconds - 1.0 / 60.0) <= 1e-9))
                 return fail(ENG_ERROR_UNSUPPORTED, "this version runs one fixed step, 1/60 s; fixed_step_seconds was " +
                                                    std::to_string(d.fixed_step_seconds));
         }
@@ -1167,6 +1169,9 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
                                                     "(a component never saved cannot be authored)");
         if (d.migrate) return fail(ENG_ERROR_UNSUPPORTED, name + ": migrate is not in this version");
         if (!d.size) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size is 0 (a tag is not a component here)");
+        if (d.size > kMaxComponentBytes)   // BUG-0116: flecs sizes are int32; 2 GiB aborted it
+            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size " + std::to_string(d.size) +
+                                                    " is over the limit of 16 MiB a component");
         if (!d.align || (d.align & (d.align - 1)) || d.align > 64 || d.size % d.align)
             return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": align " + std::to_string(d.align) +
                                                     " is not a power of two up to 64 that divides size " + std::to_string(d.size));

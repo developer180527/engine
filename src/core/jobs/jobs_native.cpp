@@ -65,6 +65,7 @@
 #include <exception>
 #include <memory>
 #include <mutex>
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
@@ -585,8 +586,25 @@ int  spinMicros() { return g_spinMicros; }
 
 const char* backendName() { return "native"; }
 
+void shutdown();
+
+namespace {
+// exit() with the pool up (a program that never shut the engine down): the
+// workers are joined here, before g_threads' destructor, which would otherwise
+// find joinable threads and call std::terminate (BUG-0117). Off the main thread
+// joining could deadlock, so the threads are let go; the process is ending.
+void shutdownAtExit() {
+    if (!g_init.load()) return;
+    if (std::this_thread::get_id() == g_mainThread) { shutdown(); return; }
+    for (std::thread& t : g_threads) if (t.joinable()) t.detach();
+}
+} // namespace
+
 void init(uint32_t numWorkers, int spinMicros) {
     if (g_init.load()) return;
+    // Registered after g_threads was constructed, so it runs before it is destroyed.
+    static const bool atExitRegistered = (std::atexit(shutdownAtExit), true);
+    (void)atExitRegistered;
     g_mainThread = std::this_thread::get_id();
     g_spinMicros = spinMicros < 0 ? kDefaultSpinMicros : spinMicros;
     g_stop.store(false);

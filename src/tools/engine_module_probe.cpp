@@ -76,6 +76,7 @@
 // one to declare a contract is the one that pins it. Provoking a mismatch needs
 // two modules in one process, in order, with the first still loaded. Every
 // library stays alive until the probe exits for exactly that reason.
+#include "cli_args.h"
 #include "runtime/module_loader.h"
 
 #include <engine/addon_protocol.h>
@@ -127,7 +128,7 @@ static void emitManifest() {
 
 using modload::ModuleLibrary;
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     auto reload = ModuleLibrary::Reload::Allowed;
     std::vector<fs::path> paths;
     std::string resultPath;
@@ -165,7 +166,9 @@ int main(int argc, char** argv) {
     // catch, because the file it describes is perfectly intact.
     if (!resultPath.empty()) {
         std::error_code ec;
-        fs::remove(resultPath, ec);
+        // Never a directory: fs::remove deletes an empty one, and the path is
+        // the caller's (the write below then fails, exit 4).
+        if (!fs::is_directory(fs::symlink_status(resultPath, ec))) fs::remove(resultPath, ec);
     }
 
     // Checked up front, before anything is loaded. A missing file would
@@ -223,4 +226,8 @@ int main(int argc, char** argv) {
         }
     }
     return addon::exitCode(addon::Exit::Ran);
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_module_probe", 4, [&] { return toolMain(argc, argv); });
 }

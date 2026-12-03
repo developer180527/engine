@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-01
+verified: 2026-12-03
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -216,6 +216,11 @@ Concretely:
 | `"id": "3"` | a fresh id | must be a JSON integer |
 | `"exposureMode": 300` | the default | an integer field takes only values that fit its type |
 | `"fov": 1e999` | **the whole scene fails to cook** | see below — this one is not a default |
+
+Two limits are not field-shaped. A number too big for an integer field is
+clamped to that field's range (`"id": 1e300` is the largest id, never undefined),
+and a scene nested more than 256 levels deep is refused as a parse error
+(BUG-0118).
 
 ### The one that is not a silent default
 

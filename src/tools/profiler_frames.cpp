@@ -13,7 +13,7 @@
 #include "runtime/mem_channel.h"
 #include "cli_args.h"
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     if (const int rc = cliCheckPositionalOnly(argc, argv, "profiler_frames",
             "usage: profiler_frames [project-dir]\n"
             "\n"
@@ -64,4 +64,8 @@ int main(int argc, char** argv) {
             m->logLastFrame("Headless frame");
     engine.shutdown();
     return 0;
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("profiler_frames", 1, [&] { return toolMain(argc, argv); });
 }

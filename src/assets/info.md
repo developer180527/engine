@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-02
+verified: 2026-12-03
 parses-external-input: true
 covers:
   - src/assets/
@@ -374,6 +374,12 @@ entity its packed records and a CBOR rest. This module reads the layout only; th
 scene layer packs (the cooker takes its `cooked_scene::Packer`, and with none
 writes CBOR). `meshPathsOf` lists meshes from either encoding.
 Until WO-091 the cook wrote a fixed record of nine components and dropped the rest.
+
+### Hostile scene sources (BUG-0118)
+The scene cooker parses with `jsonread::parseBounded`: more than 256 levels of
+nesting is a parse error, not a stack overflow on a cook worker. Numbers too
+large for their field are clamped by `cbor::fromDouble` (`cbor_reader.h`) in both
+readers. Note that engine_cook still exits 0 after a failed scene cook (WO-107).
 
 ## Loaders (`loaders/`)
 `mesh_loader` — reads a `.cooked` mesh and creates GPU buffers **through

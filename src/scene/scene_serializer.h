@@ -1,4 +1,5 @@
 #pragma once
+#include "core/json_read.h"
 #include "components/transform_hierarchy.h"
 #include "scene/entity_serializer.h"
 #include <filesystem>
@@ -158,14 +159,14 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
                       const std::filesystem::path& projectRoot = {},
                       assetlib::AssetRegistry*     assetLib = nullptr,
                       ClipLibrary*                 clipLib = nullptr) {
-    if (!std::filesystem::exists(scenePath)) {
+    if (std::error_code ec; !std::filesystem::exists(scenePath, ec)) {   // a loop or a long name: not found, not a throw
         LOG_WARN("Scene", "Not found: %s", scenePath.string().c_str());
         return false;
     }
     nlohmann::json scene;
     try {
         std::ifstream f(scenePath);
-        scene = nlohmann::json::parse(f);
+        scene = jsonread::parseBounded(f);
     } catch (const std::exception& e) {
         LOG_ERROR("Scene", "Parse error: %s", e.what());
         return false;
@@ -274,7 +275,7 @@ inline std::string saveToString(flecs::world& ecs, AssetStorage& assets) {
 inline void loadIntoWorld(const std::string& snapshot, flecs::world& world,
                           AssetStorage& /*assets*/) {
     nlohmann::json scene;
-    try { scene = nlohmann::json::parse(snapshot); }
+    try { scene = jsonread::parseBounded(snapshot); }
     catch (const std::exception& ex) {
         LOG_ERROR("Scene", "loadIntoWorld parse error: %s", ex.what());
         return;

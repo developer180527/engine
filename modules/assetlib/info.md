@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-02
+verified: 2026-12-03
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -232,6 +232,15 @@ contents, so neither can rot unnoticed behind a platform nobody builds locally.
 - **`DependencyGraph`** — asset→asset dependencies so cooking can cascade.
 - **`FileWatcher`** — change notifications driving re-scan requests.
 - **`uuid`** — stable asset identity that survives renames/moves.
+
+## The scan does not throw (BUG-0118)
+`AssetRegistry::scan` walks with `increment(ec)`. The range-for it had used
+calls the throwing `++`, so a symlink loop, an unreadable entry, or a path past
+PATH_MAX anywhere under the root threw out of scan(), and engine_cook, the player
+and the editor all failed to open the project. Entries that cannot be statted
+are logged and skipped. A walk that stops on an error commits what it saw and
+does NOT sweep for Missing: it has not seen everything, so it cannot say what is
+gone. Pinned by `tests/data_bad_input_test.cpp`.
 
 ## Concurrency Model
 WAL mode: exactly one writer connection (the cook thread / CLI) plus any

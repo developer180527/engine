@@ -12,7 +12,7 @@ tests:
   - tests/gpu_seam_test.cpp
 covers:
   - src/render/gpu.h
-verified: 2026-09-27
+verified: 2026-12-03
 ---
 
 # gpu-seam — the renderer's own GPU vocabulary
@@ -35,4 +35,8 @@ Not yet written.
 Not yet written.
 
 ## Errors
-Not yet written.
+A cooked texture's payload must be exactly what `createTexture2D` will read:
+`textureSizeMatches(w, h, mips, format, bytes)` says so, and callers ask it next
+to `textureFormatSupported()`, before staging. bgfx computes the size of the mip
+chain itself, so a truncated .ctex trapped a debug bgfx and was read past by a
+release one (BUG-0118).

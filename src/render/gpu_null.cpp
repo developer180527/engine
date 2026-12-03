@@ -59,6 +59,7 @@ IndexBufferHandle  createIndexBuffer(Blob*, IndexFormat)   { return {}; }
 // GPU to sample anything, so no format is supported, and a loader asking this
 // before staging correctly decides to skip the work entirely.
 bool textureFormatSupported(uint32_t, ColourSpace) { return false; }
+bool textureSizeMatches(uint32_t, uint32_t, uint32_t, uint32_t, size_t) { return false; }
 
 TextureHandle createTexture2D(uint16_t, uint16_t, uint16_t, uint32_t, ColourSpace, Blob*) {
     return {};

@@ -1,0 +1,37 @@
+## BUG-0118 — bad files and bad arguments crashed, hung, or deleted things
+- found:     2026-12-03
+- status:    fixed
+- class:     parse
+- where:     src/tools/cli_args.h, src/tools/engine_build.cpp, src/tools/engine_module_probe.cpp, src/tools/engine_player.cpp, src/tools/engine_host.cpp, src/tools/engine_project.cpp, src/tools/scene_resave.cpp, tests/fuzz/fuzz.h, tests/perf/sim_profile.cpp, src/project/project_context.h, src/scene/component_schema.h, src/assets/cbor_reader.h, src/core/json_read.h, src/scene/scene_serializer.h, src/assets/cookers/scene/scene_cooker.cpp, modules/assetlib/src/registry/scanner.cpp, src/render/gpu.h, src/render/gpu.cpp, src/runtime/services/asset_service.cpp, src/runtime/services/async_loader/parse.cpp, src/runtime/frame_pacer.h
+- symptom:   an adversarial pass (2026-12-03) fed the CLI tools, project.json, .scene files, cooked files and kits about a thousand bad inputs under ASan and UBSan. The crashes, hangs and data loss were:
+  - **Aborts on paths.** A path too long for the OS, a symlink loop, a file where a directory was expected, or a non-UTF-8 name aborted engine_cook, engine_build, engine_project, engine_module_probe, scene_resave, profiler_frames and engine_host. Each was an uncaught exception: exit 134, and libc++'s line was the only message.
+  - **The asset scan threw.** A symlink loop or an unreadable entry anywhere under assets/ threw out of AssetRegistry::scan, so the player and editor could not open the project.
+  - **A directory deleted.** `--addon-result=<an empty directory>` deleted the directory (engine_module_probe, engine_build), even when the run then failed.
+  - **Undefined number conversions.** A number too big for its integer was converted anyway: `"id": 1e300` in a scene; `"version": 1e30` or `"shadowResolution": 1e20` in project.json. UBSan flagged it; a plain build read whatever the CPU gave. `shadowResolution: -1` wrapped to 8192, the most expensive setting.
+  - **Deep nesting.** A scene nested 100,000 levels deep parsed, then overflowed the stack when the loader copied the tree (SIGSEGV in a plain build).
+  - **A truncated texture.** A truncated cooked .ctex reached bgfx's createTexture2D. A debug bgfx trapped (SIGTRAP); a release bgfx was handed a buffer shorter than the size it computes, and engine_cook kept calling the damaged file up to date.
+  - **Tiny frame caps.** `maxFps: 0.0001` hung the game, sleeping 10,000 s per frame. `1e-300` made the frame period infinite (UBSan: inf converted to int64).
+  - **Hangs on --frames.** `engine_player --frames 99999999999999999999` and engine_host with `--frames abc` never stopped. `--frames 1e3` ran 1 frame. engine_host counted frames only in ENGINE_PROFILE builds, so `--frames` never stopped a release build.
+  - **Fuzzer arguments.** The fuzzers took `--iterations -1` as 2^64 iterations, so the run hung. `--corpus` with no directory ran an explore and printed ALL PASS. `--help` and `--bogus` both ran an explore.
+  - **sim_profile.** `--help` ran the whole profile; a scale of 1000000 was a signed overflow (UBSan).
+  - **Trailing slash.** `engine_project create dir/` said "project name is empty".
+- cause:     the tools' mains called throwing std::filesystem overloads with nothing above them to catch, and the scanner's range-for used the throwing `++` even though its iterator was built with an error_code. Numbers were converted with nlohmann's `get<int>()` and a plain static_cast. Nothing limited nesting depth or compared a texture payload with its header. FramePacer had no lower bound on the cap. Counts were parsed with strtol/strtoull/atoi with no check of the end pointer or the range.
+- fix:       
+  - **Tool mains.** Every tool's main runs inside `cliGuardedMain` (cli_args.h), which prints the error and returns an exit code. `cliParseCount` takes only a whole number from 1 to a limit; `--frames` uses it in engine_player and engine_host, and engine_host counts frames in every build.
+  - **Asset scan.** The walk uses `increment(ec)` and skips entries it cannot stat. A walk that stops early no longer sweeps, so nothing it did not reach is marked Missing.
+  - **Result paths.** `--addon-result` removes only something that is not a directory.
+  - **Numbers.** `cbor::fromDouble` converts a float to an integer with NaN giving 0 and anything out of range clamped. Both scene readers use it, so they still agree. project.json's numbers are range-checked before they become integers.
+  - **Nesting.** `jsonread::parseBounded` refuses nesting deeper than 256 levels, for scenes in the loader and the cooker.
+  - **Textures.** `gpu::textureSizeMatches` is asked before staging, at all three cooked-texture upload sites.
+  - **Frame caps.** A cap below 1 fps is treated as 1 fps.
+  - **Fuzzers and sim_profile.** Unknown flags, missing values and bad numbers exit 2, and `--help` prints usage.
+  - **project.json errors.** A parse error is now logged instead of swallowed. Refusing a bad project.json is WO-107.
+- pinned-by: tests/cli_bad_input_test.cmake, tests/data_bad_input_test.cpp, tests/gpu_seam_test.cpp, tests/frame_pacer_test.cpp
+- lane:      unit
+- proof:     
+  - cli_bad_input_test against the old tools: 31 of 32 cases fail, aborts reported as "Subprocess aborted"; with the fixes all pass.
+  - data_bad_input_test with the fixes removed, in the asan tree: UBSan reports at nlohmann's get<int>/get<unsigned long long> and cbor_reader.h's cast, and 5 cases fail (version, shadowResolution -1, the depth limit, both scan cases).
+  - frame_pacer_test without the clamp: 4 failures, one of them a period of 9223372036854775807 ns.
+  - The data agent's repro scripts: the truncated .ctex gives "texture payload does not match its header" and exit 0 instead of SIGTRAP, and a valid project loads its textures with no such error. Deep nesting gives "nested more than 256 levels deep". Every filesystem case in engine_cook is an exit 1 with the path named.
+
+Not fixed here, and recorded in WO-107: silent acceptance of a broken project.json, kit failures that still end in "no errors" and exit 0, engine_cook exiting 0 after failed cooks, cooked files with no integrity check (a bit-flipped .cshader still aborts bgfx), tools that scaffold a project in whatever directory they are given, and log lines cut at 200 characters.

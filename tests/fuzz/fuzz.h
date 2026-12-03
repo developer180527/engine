@@ -21,6 +21,7 @@
 // the target's corpus/ directory is what converts a one-off discovery into a
 // permanent regression test.
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -160,17 +161,35 @@ struct Options {
     bool                  verbose    = false;
 };
 
+// A mistyped command must not run something else and pass: "--corpus" with
+// no directory used to become an explore run that printed ALL PASS, and
+// "--iterations -1" became 2^64 iterations. Usage errors exit 2.
 inline Options parseArgs(int argc, char** argv) {
+    static const char* kUsage =
+        "usage: <fuzzer> [--seed N] [--iterations N] [--corpus DIR] [--verbose]\n";
+    auto bad = [&](const std::string& why) {
+        std::fprintf(stderr, "%s: %s\n%s", argv[0], why.c_str(), kUsage);
+        std::exit(2);
+    };
     Options o;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&](uint64_t& dst) {
-            if (i + 1 < argc) dst = std::strtoull(argv[++i], nullptr, 10);
+            if (i + 1 >= argc) bad("missing value for '" + a + "'");
+            const char* s = argv[++i];
+            char* end = nullptr;
+            errno = 0;
+            const unsigned long long v = (*s >= '0' && *s <= '9') ? std::strtoull(s, &end, 10) : 0;
+            if (!end || *end || errno) bad("'" + a + "' needs a whole number, not '" + s + "'");
+            dst = v;
         };
         if      (a == "--seed")       { val(o.seed); o.haveSeed = true; }
         else if (a == "--iterations") { val(o.iterations); }
-        else if (a == "--corpus")    { if (i + 1 < argc) o.corpus = argv[++i]; }
-        else if (a == "--verbose")   { o.verbose = true; }
+        else if (a == "--corpus")     { if (i + 1 >= argc || !*argv[i + 1]) bad("missing value for '--corpus'");
+                                        o.corpus = argv[++i]; }
+        else if (a == "--verbose")    { o.verbose = true; }
+        else if (a == "--help" || a == "-h") { std::fputs(kUsage, stdout); std::exit(0); }
+        else bad("unknown option '" + a + "'");
     }
     return o;
 }

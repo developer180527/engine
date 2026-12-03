@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -193,7 +194,16 @@ struct ProjectContext {
                 std::ifstream _pjf(pjPath);
             nlohmann::json j = nlohmann::json::parse(_pjf);
                 ctx.name       = j.value("name",      "Untitled Project");
-                ctx.version    = j.value("version",   1);
+                // Numbers are read as double and range-checked before they
+                // become integers: 1e300 converted straight to int is undefined
+                // (UBSan, BUG-0118).
+                auto bounded = [](const nlohmann::json& o, const char* key, double def, double lo, double hi) {
+                    auto it = o.find(key);
+                    if (it == o.end()) return def;
+                    const double v = it->get<double>();   // not a number: type_error, as before
+                    return v != v ? def : std::clamp(v, lo, hi);
+                };
+                ctx.version    = (int)bounded(j, "version", 1, -1e9, 1e9);
                 ctx.lastScene  = j.value("lastScene", "scenes/main.scene");
                 std::string ar = j.value("assetRoot", "assets");
                 ctx.assetsRoot = std::filesystem::weakly_canonical(ctx.projectRoot / ar);
@@ -242,8 +252,8 @@ struct ProjectContext {
                     // becomes 1024, never something the driver rejects).
                     ctx.graphics.maxFps = std::max(0.0, g->value("maxFps", 0.0));
                     ctx.graphics.unfocusedMaxFps = std::max(0.0, g->value("unfocusedMaxFps", 0.0));
-                    uint32_t r = g->value("shadowResolution",
-                                          ctx.graphics.shadowResolution);
+                    uint32_t r = (uint32_t)bounded(*g, "shadowResolution",
+                                                   ctx.graphics.shadowResolution, 256, 8192);
                     if (r < 256)  r = 256;
                     if (r > 8192) r = 8192;
                     uint32_t pot = 256;
@@ -262,7 +272,11 @@ struct ProjectContext {
                         if (!k.module.empty()) ctx.kits.push_back(std::move(k));
                     }
                 }
-            } catch (...) {
+            } catch (const std::exception& e) {
+                // Still not refused (WO-107), but no longer silent: what was
+                // read before the error is kept, the rest is defaults.
+                std::fprintf(stderr, "[Project] %s: %s; the rest of it is ignored\n",
+                             pjPath.string().c_str(), e.what());
                 ctx.assetsRoot = ctx.projectRoot / "assets";
             }
         } else {

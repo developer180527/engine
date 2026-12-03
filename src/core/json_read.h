@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace jsonread {
 
@@ -110,6 +111,27 @@ inline bool readBool(const nlohmann::json& j, const char* key, bool dflt) {
     if (!j.is_object() || !j.contains(key)) return dflt;
     const auto& v = j[key];
     return v.is_boolean() ? v.get<bool>() : dflt;
+}
+
+// Parse, refusing nesting deeper than `maxDepth`. nlohmann parses iteratively,
+// but copying a tree is recursive: a .scene with one field nested 100000 deep
+// parsed fine and then overflowed the stack when the loader copied it (ASan;
+// SIGSEGV in a plain build; BUG-0118). No scene, project or manifest comes
+// near 256 levels. Throws nlohmann's parse_error, as parse() does, so the
+// callers' catch blocks are unchanged.
+template <class Input>
+nlohmann::json parseBounded(Input&& in, int maxDepth = 256) {
+    bool tooDeep = false;
+    nlohmann::json j = nlohmann::json::parse(
+        std::forward<Input>(in),
+        [&](int depth, nlohmann::json::parse_event_t, nlohmann::json&) {
+            if (depth > maxDepth) tooDeep = true;
+            return !tooDeep;   // discards from there on, so nothing deep is built
+        });
+    if (tooDeep)
+        throw nlohmann::json::parse_error::create(
+            101, 0, "nested more than " + std::to_string(maxDepth) + " levels deep", nullptr);
+    return j;
 }
 
 } // namespace jsonread

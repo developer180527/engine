@@ -103,7 +103,7 @@ typedef struct EngComponentDesc {
     uint32_t struct_size;
     uint32_t revision;  /* bump when the same bytes start to mean something else */
     const char* name;   /* namespaced: "apollo.Thruster". Saved under this name. */
-    uint32_t size;
+    uint32_t size;      /* bytes, 1 to 16 MiB (16777216); larger is refused */
     uint32_t align;
     const EngFieldDesc* fields;
     uint32_t field_count;

@@ -74,6 +74,10 @@ static TexGPU stageTexGPU(const assetlib::TextureAsset& t) {
     // staged bytes for the process lifetime (render/gpu.h), and a mis-targeted
     // build takes that path for every texture in the scene.
     if (!gpu::textureFormatSupported(t.header.format, cs)) return out;
+    if (!gpu::textureSizeMatches(t.header.width, t.header.height, t.header.mipCount, t.header.format, t.pixels.size())) {
+        LOG_ERROR("AssetService", "streamed texture: payload does not match its header (truncated or damaged)");
+        return out;
+    }
     out.mem    = gpu::copy(t.pixels.data(), (uint32_t)t.pixels.size());
     out.w      = (uint16_t)t.header.width;
     out.h      = (uint16_t)t.header.height;
@@ -951,6 +955,11 @@ TextureHandle AssetService::loadTextureFromCooked(
             if (!gpu::textureFormatSupported(texAsset.header.format, cs)) {
                 LOG_ERROR("AssetService", "unsupported texture format: %s",
                           absPath.string().c_str());
+                return false;
+            }
+            if (!gpu::textureSizeMatches(texAsset.header.width, texAsset.header.height, texAsset.header.mipCount, texAsset.header.format, texAsset.pixels.size())) {
+                LOG_ERROR("AssetService", "texture payload does not match its header "
+                          "(truncated or damaged; re-cook): %s", absPath.string().c_str());
                 return false;
             }
             gpu::TextureHandle th = gpu::createTexture2D(

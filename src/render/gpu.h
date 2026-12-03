@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 
 // ── gpu — the ONLY thing outside src/render/renderer that names a GPU API ────
@@ -163,6 +164,14 @@ enum class ColourSpace : uint8_t { Linear, Srgb };
 // Per-texture reporting drowned the real message in a scene where every texture
 // fails for the same reason — which is exactly when this fires.
 bool textureFormatSupported(uint32_t format, ColourSpace cs);
+
+// Whether `bytes` is exactly the payload createTexture2D will read for this
+// size, format and mip chain (mips > 1: the whole chain down to 1x1). bgfx
+// works the size out itself and reads that much: a truncated .ctex reached it
+// short, which a debug bgfx traps on and a release one reads past (BUG-0118).
+// Ask it next to textureFormatSupported(), before staging. Safe on a worker.
+bool textureSizeMatches(uint32_t width, uint32_t height, uint32_t mips,
+                        uint32_t format, size_t bytes);
 
 // `format` is an assetlib::kTex* id — the ENGINE's format vocabulary, not a
 // backend's. Keeping it that way is what lets this signature survive a backend

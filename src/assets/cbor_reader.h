@@ -23,8 +23,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 namespace cbor {
 
@@ -182,12 +184,27 @@ inline bool validate(const uint8_t* data, std::size_t size) {
 inline bool isNumber(const Item& v) {
     return v.kind == Kind::UInt || v.kind == Kind::NegInt || v.kind == Kind::Float;
 }
+// A float as an integer type, defined for every input: NaN is 0, and a value
+// past the type's range is its nearest end. static_cast alone is undefined
+// there, and a scene saying "id": 1e300 reached it (UBSan, BUG-0118). Both
+// scene readers use this, so they still agree (fuzz_scene_reader_parity_test).
+template <class T>
+inline T fromDouble(double d) {
+    if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+        if (d != d) return T(0);
+        if (d <= (double)std::numeric_limits<T>::min()) return std::numeric_limits<T>::min();
+        if (d >= (double)std::numeric_limits<T>::max()) return std::numeric_limits<T>::max();
+        return static_cast<T>(d);
+    } else {
+        return static_cast<T>(d);
+    }
+}
 template <class T>
 inline T numberAs(const Item& v) {   // nlohmann's get<T>() on a number
     switch (v.kind) {
         case Kind::UInt:   return static_cast<T>(v.u);
         case Kind::NegInt: return static_cast<T>(v.i);
-        default:           return static_cast<T>(v.d);
+        default:           return fromDouble<T>(v.d);
     }
 }
 

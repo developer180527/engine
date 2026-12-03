@@ -23,6 +23,7 @@
 // takes from inside the engine is development-side measurement and posture
 // (the render stats channel, quietForShipping, finding a project), which the
 // C API does not offer yet.
+#include "cli_args.h"
 #include <eng/engine.h>
 #include "stdout_live.h"
 
@@ -41,7 +42,7 @@
 
 namespace fs = std::filesystem;
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     stdoutLive();   // logs stream live to pipes/files
 
     // Diagnostic flags. A shipped player needs these because the numbers that
@@ -134,7 +135,13 @@ int main(int argc, char** argv) {
     }
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        if (a == "--frames" && i + 1 < argc)  frameLimit = std::strtol(argv[++i], nullptr, 10);
+        if (a == "--frames" && i + 1 < argc) {
+            if (!cliParseCount(argv[++i], kCliMaxFrames, &frameLimit)) {
+                std::fprintf(stderr, "engine_player: --frames needs a whole number from 1 to %ld, not '%s'\n",
+                             kCliMaxFrames, argv[i]);
+                return 2;
+            }
+        }
         else if (a == "--gpu-stats")          gpuStats   = true;
         else if (a == "--budget" && i + 1 < argc) { budgetTier = argv[++i]; gpuStats = true; }
         else if (a == "--headless")           headless   = true;
@@ -252,4 +259,8 @@ int main(int argc, char** argv) {
 
     engDestroyEngine(engine);
     return exitCode;
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_player", 3, [&] { return toolMain(argc, argv); });
 }

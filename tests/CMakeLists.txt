@@ -387,6 +387,15 @@ engine_test(platform_parity_test TIMEOUT 60)
 set_tests_properties(platform_parity_test PROPERTIES SKIP_RETURN_CODE 77)
 engine_test(device_heap_budget_test)
 set_tests_properties(device_heap_budget_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+# BUG-0116: C API calls that crashed are refused (headless).
+engine_test(eng_api_misuse_test LIB engine_capi TIMEOUT 120)
+# BUG-0117: exit() with the engine alive exits with the code asked for.
+add_executable(eng_exit_without_destroy_test eng_exit_without_destroy_test.c)
+target_link_libraries(eng_exit_without_destroy_test PRIVATE engine_capi)
+set_target_properties(eng_exit_without_destroy_test PROPERTIES LINKER_LANGUAGE CXX
+                      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} C_STANDARD 11 C_STANDARD_REQUIRED ON)
+add_test(NAME eng_exit_without_destroy_test COMMAND eng_exit_without_destroy_test)
+set_tests_properties(eng_exit_without_destroy_test PROPERTIES LABELS unit TIMEOUT 120)
 # WO-073: the world through the C API, from plain C11 with only <eng/engine.h>:
 # a kit's component by schema, entities, query columns read and written in
 # place, the change stream under WRITE and WRITE_MARKED, stale handles.
@@ -889,6 +898,8 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
 
     # Result-file framing, DDC budget/LRU eviction, registry schema versioning
     engine_test(cook_hardening_test LIB engine_core)
+    # BUG-0118: project.json, .scene and assets/ made hostile.
+    engine_test(data_bad_input_test LIB engine_runtime)
 
     # ── The no-editor path ──────────────────────────────────────────────────
     # Every tool is a CLI and every source format is text, so a complete game can
@@ -1654,3 +1665,20 @@ add_executable(scene_load_bench scene_load_bench.cpp)
 target_link_libraries(scene_load_bench PRIVATE engine_runtime engine_cooking)
 set_target_properties(scene_load_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 endif()
+
+# BUG-0118: CLI tools given bad input refuse it with a message and an exit
+# code: no abort, no hang, nothing of the caller's deleted. Here, at the end,
+# so every tool target exists by now (the fuzzers are defined late).
+set(_bad_input_tools)
+foreach(_t engine_cook engine_build engine_project engine_module_probe scene_resave profiler_frames
+           engine_player fuzz_take_decode fuzz_cube_lut sim_profile)
+    if(TARGET ${_t})
+        list(APPEND _bad_input_tools $<TARGET_FILE:${_t}>)
+    endif()
+endforeach()
+string(JOIN "|" _bad_input_tools ${_bad_input_tools})
+add_test(NAME cli_bad_input_test
+         COMMAND ${CMAKE_COMMAND} "-DTOOLS=${_bad_input_tools}"
+                 -DWORK=${CMAKE_BINARY_DIR}/cli_bad_input_work
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_bad_input_test.cmake)
+set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)

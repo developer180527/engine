@@ -57,6 +57,7 @@
 //     protocol reserves 1 for "unknown, treat as a crash" precisely because it is
 //     the exit code of every accident. A failed kit build and a segfault in cmake
 //     were indistinguishable; now they are not.
+#include "cli_args.h"
 #include "tools/packaging/package_closure.h"
 #include "stdout_live.h"
 
@@ -403,7 +404,7 @@ static int usage(std::FILE* to = stderr) {
     return to == stdout ? 0 : addon::exitCode(addon::Exit::Usage);
 }
 
-int main(int argc, char** argv) {
+static int toolMain(int argc, char** argv) {
     stdoutLive();
 
     std::string projectArg, distArg;
@@ -462,7 +463,9 @@ int main(int argc, char** argv) {
     // catch, because the file it describes is perfectly intact.
     if (!g_resultPath.empty()) {
         std::error_code rc;
-        fs::remove(g_resultPath, rc);
+        // Never a directory: fs::remove deletes an empty one, and the path is
+        // the caller's (the write below then fails, exit 4).
+        if (!fs::is_directory(fs::symlink_status(g_resultPath, rc))) fs::remove(g_resultPath, rc);
     }
 
     const fs::path engineRoot = ENGINE_SOURCE_ROOT;
@@ -834,4 +837,8 @@ int main(int argc, char** argv) {
             g_warnings);
 
     return finish(addon::Verdict::Ok);
+}
+
+int main(int argc, char** argv) {
+    return cliGuardedMain("engine_build", 4, [&] { return toolMain(argc, argv); });
 }

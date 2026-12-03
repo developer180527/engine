@@ -169,6 +169,16 @@ bool textureFormatSupported(uint32_t format, ColourSpace cs) {
     return true;
 }
 
+bool textureSizeMatches(uint32_t width, uint32_t height, uint32_t mips,
+                        uint32_t format, size_t bytes) {
+    if (width == 0 || height == 0 || width > 0xFFFF || height > 0xFFFF) return false;
+    const bgfx::TextureFormat::Enum fmt = cookedTexBgfxFormat(format);
+    if (fmt == bgfx::TextureFormat::Count) return false;
+    bgfx::TextureInfo info{};
+    bgfx::calcTextureSize(info, (uint16_t)width, (uint16_t)height, 1, false, mips > 1, 1, fmt);
+    return (size_t)info.storageSize == bytes;
+}
+
 TextureHandle createTexture2D(uint16_t width, uint16_t height, uint16_t mips,
                               uint32_t format, ColourSpace cs, Blob* data) {
     if (!g_device.load() || !data) return {};

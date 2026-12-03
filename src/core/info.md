@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-02
+verified: 2026-12-03
 covers:
   - src/core/
 tests:
@@ -213,6 +213,13 @@ it is the math library, the same exclusion `check_gpu_seam.py` makes.
   float form did, and an `"id": "3"` in a hand-edited scene must not become an
   exception escaping a cook thread. `readU32` additionally refuses a value that
   does not fit rather than truncating it into a different id.
+
+### `json_read.h`: nesting depth (BUG-0118)
+`jsonread::parseBounded(input, maxDepth = 256)` parses as `json::parse` does and
+throws the same `parse_error` when the input is nested deeper than `maxDepth`.
+nlohmann parses iteratively, but copying a tree recurses, so a scene nested
+100,000 deep used to parse and then overflow the stack when the loader copied
+it. The scene loader and the scene cooker parse with it.
 
 ## Rules
 - Keep this layer header-only and free of engine state; it should compile in
