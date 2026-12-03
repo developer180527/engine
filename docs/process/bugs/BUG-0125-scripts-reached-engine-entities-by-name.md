@@ -1,0 +1,11 @@
+## BUG-0125 — a script could destroy or reuse the engine's own entities by name
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/runtime/scripting/script_host.h
+- symptom:   `World.find("flecs"):destroy()`, `World.create("flecs.core")` and names starting with `#` aborted flecs.
+- cause:     find and create used flecs names directly, which include components, modules and entity numbers.
+- fix:       find never returns them, create refuses such names with a reason, and destroy and setParent refuse them.
+- pinned-by: scripts/script_torture.py
+- lane:      unit
+- proof:     values_names, values_create_engine_names and timing_parent_to_engine crash before, none after.

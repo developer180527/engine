@@ -3,6 +3,12 @@
 #include <memory>
 #include <flecs.h>
 #include <cctype>
+#include <cmath>
+#include <cstring>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <unordered_set>
 #include <cstdint>
 #include "core/transform.h"
 #include "components/transform_hierarchy.h"   // safeReparent (depth/cycle-guarded parenting)
@@ -87,6 +93,7 @@ public:
         // spawners exist). Observers keep it fresh. Primed with pre-existing
         // names.
         m_nameIndex.clear();
+        m_pendingParents.clear();
         if (!w) return;
         std::weak_ptr<char> alive = m_aliveToken;
         m_nameObsSet = w->observer<const Name>().event(flecs::OnSet)
@@ -111,14 +118,55 @@ public:
     // Backend sets per-frame state before dispatching onUpdate.
     void setFrame(float dt, double elapsed, uint64_t frame) {
         m_dt = dt; m_elapsed = elapsed; m_frame = frame;
+        m_pendingParents.clear();   // between ticks nothing is queued
     }
 
     // ── Entity ──────────────────────────────────────────────────────────
-    flecs::entity create(const char* name) {
-        Transform t{}; t.position = {0,0,0}; t.rotation = {0,0,0,1}; t.scale = {1,1,1};
-        return m_world->entity(name).set<Transform>(t).set<Name>({name});
+    // Engine and flecs own entities too (components, systems, modules, the flecs
+    // root), and names reach them: World.find("flecs"):destroy() aborted the
+    // process (BUG-0125). Gameplay never sees them.
+    static bool isEngineEntity(flecs::entity e) {
+        if (!e.id()) return false;
+        for (int i = 0; e && e.id() && i < 128; e = e.target(flecs::ChildOf), ++i)
+            if ((uint32_t)e.id() < EcsFirstUserEntityId || e.has<flecs::Component>() || e.has(flecs::Module) ||
+                e.has(flecs::System) || e.has(flecs::Observer) || e.has(flecs::Query)) return true;
+        return false;
     }
-    void          destroy(flecs::entity e)            { if (e.is_alive()) e.destruct(); }
+    // Names gameplay may create. Why not, or null.
+    const char* badName(const char* name) const {
+        if (!name) return "no name";
+        if (std::strlen(name) > kMaxNameLength) return "the name is too long";
+        if (name[0] == '#') return "a name starting with '#' means an entity number";
+        // "::" nests, as it always has; only empty parts are refused.
+        const std::string_view n = name;
+        for (size_t at = 0, next; (next = n.find("::", at)) != std::string_view::npos; at = next + 2)
+            if (next == at) return "an empty part between '::'";
+        if (n.size() >= 2 && n.substr(n.size() - 2) == "::") return "an empty part after '::'";
+        for (size_t end = n.find("::"); ; end = n.find("::", end + 2)) {
+            const std::string part(n.substr(0, end));
+            if (!part.empty() && isEngineEntity(m_world->lookup(part.c_str()))) return "the engine uses that name";
+            if (end == std::string_view::npos) break;
+        }
+        return nullptr;
+    }
+    static constexpr size_t kMaxNameLength = 1024;
+    // Usable by a call: in the bound world and alive. Every verb below checks,
+    // because asking flecs about a dead entity aborts it (BUG-0123).
+    bool live(flecs::entity e) const {
+        return m_world && e.id() && ecs_is_valid(m_world->c_ptr(), e.id()) && ecs_is_alive(m_world->c_ptr(), e.id());
+    }
+
+    // Null, with the reason in the log, for a name that cannot be used.
+    flecs::entity create(const char* name) {
+        if (const char* why = badName(name)) {
+            LOG_WARN("Script", "create: %s", why);
+            return flecs::entity();
+        }
+        Transform t{}; t.position = {0,0,0}; t.rotation = {0,0,0,1}; t.scale = {1,1,1};
+        flecs::entity e = m_world->entity(name[0] ? name : nullptr);
+        return e.set<Transform>(t).set<Name>({name});
+    }
+    void          destroy(flecs::entity e)            { if (live(e) && !isEngineEntity(e)) e.destruct(); }
     flecs::entity find(const char* name) {
         // Scene entities are named via the Name component, not flecs' builtin
         // name. HOT PATH: the observer-maintained index answers in O(1);
@@ -136,23 +184,46 @@ public:
             if (!found && n.value == name) found = e;
         });
         if (found) { m_nameIndex[name] = found.id(); return found; }
-        return m_world->lookup(name); // flecs-named (script-created) entities
+        found = m_world->lookup(name);   // flecs-named (script-created) entities
+        return isEngineEntity(found) ? flecs::entity() : found;
     }
-    bool          isAlive(flecs::entity e) const      { return e.is_alive(); }
+    bool          isAlive(flecs::entity e) const      { return live(e); }
     void          setParent(flecs::entity c, flecs::entity p) {
-        safeReparent(c, p);   // refuses cycles + over-deep chains (flecs abort)
+        if (!live(c) || !live(p) || isEngineEntity(c) || isEngineEntity(p)) return;
+        safeReparent(c, p, &m_pendingParents);   // refuses cycles + over-deep chains (flecs abort)
     }
-    void          clearParent(flecs::entity c)        { if (c.is_alive()) c.remove(flecs::ChildOf, flecs::Wildcard); }
+    void          clearParent(flecs::entity c)        {
+        if (!live(c) || isEngineEntity(c)) return;
+        c.remove(flecs::ChildOf, flecs::Wildcard);
+        if (m_world->is_deferred()) m_pendingParents.set(c.id(), 0);
+    }
 
     // ── Transform (only typed component for v1) ─────────────────────────
-    bool hasTransform(flecs::entity e) const          { return e.is_alive() && e.has<Transform>(); }
+    bool hasTransform(flecs::entity e) const          { return live(e) && e.has<Transform>(); }
     bool getTransform(flecs::entity e, Transform& out) const {
-        if (!e.is_alive()) return false;
+        if (!live(e)) return false;
         const Transform* t = e.try_get<Transform>();
         if (!t) return false;
         out = *t; return true;
     }
-    void setTransform(flecs::entity e, const Transform& t) { if (e.is_alive()) e.set<Transform>(t); }
+    void setTransform(flecs::entity e, const Transform& t) {
+        if (!finite({t.position.x, t.position.y, t.position.z, t.rotation.x, t.rotation.y, t.rotation.z,
+                     t.rotation.w, t.scale.x, t.scale.y, t.scale.z}, "setTransform")) return;
+        if (live(e) && !isEngineEntity(e)) e.set<Transform>(t);
+    }
+    // NaN and infinity are refused at the door: one in a pose reaches physics,
+    // which asserts, and spreads (BUG-0128). Warned once for each verb's name.
+    // 3e38 is finite, and its square is not: physics asserts on those as well.
+    static constexpr float kMaxMagnitude = 1e9f;
+    bool finite(std::initializer_list<float> vs, const char* verb) {
+        for (float v : vs)
+            if (!std::isfinite(v) || std::fabs(v) > kMaxMagnitude) {
+                if (m_warnedFinite.insert(verb).second)
+                    LOG_WARN("Script", "%s: refused a value that is not a number, or is beyond %g (shown once)", verb, kMaxMagnitude);
+                return false;
+            }
+        return true;
+    }
 
     // ── Input ───────────────────────────────────────────────────────────
     bool  keyDown(const char* key)    const { return Input::isKeyDown(keyFromName(key)); }
@@ -190,6 +261,7 @@ public:
     // value from before. Nothing in the tree does that; `Kits/` is gitignored
     // and not visible here.
     void applyImpulse(flecs::entity e, float x, float y, float z) {
+        if (!live(e) || !finite({x, y, z}, "applyImpulse")) return;
         if (const uint64_t id = commandTarget(e)) {
             m_commands->submit(simcmd::phys::impulse(
                 id, simcmd::Source::Gameplay, x, y, z));
@@ -198,6 +270,7 @@ public:
         if (auto* p = physicsOrWarn()) p->applyImpulse(*m_world,e.id(),x,y,z);
     }
     void setVelocity(flecs::entity e, float x, float y, float z) {
+        if (!live(e) || !finite({x, y, z}, "setVelocity")) return;
         if (const uint64_t id = commandTarget(e)) {
             m_commands->submit(simcmd::phys::velocity(
                 id, simcmd::Source::Gameplay, x, y, z));
@@ -205,8 +278,9 @@ public:
         }
         if (auto* p = physicsOrWarn()) p->setVelocity(*m_world,e.id(),x,y,z);
     }
-    bool getVelocity (flecs::entity e, float& x, float& y, float& z) { auto* p = physicsOrWarn(); return p ? p->getVelocity(*m_world,e.id(),x,y,z) : false; }
+    bool getVelocity (flecs::entity e, float& x, float& y, float& z) { if (!live(e)) return false; auto* p = physicsOrWarn(); return p ? p->getVelocity(*m_world,e.id(),x,y,z) : false; }
     RaycastHit raycast(float ox,float oy,float oz, float dx,float dy,float dz, float maxDist) {
+        if (!finite({ox, oy, oz, dx, dy, dz}, "raycast") || std::isnan(maxDist)) return RaycastHit{};
         auto* p = physicsOrWarn();
         return p ? p->raycast(ox,oy,oz,dx,dy,dz,maxDist) : RaycastHit{};
     }
@@ -238,6 +312,7 @@ public:
     // WO-097, mintEntityId gives replayable ids inside a simulation, so this
     // could mint one; it has not been changed to.)
     void charMove(flecs::entity e, float vx, float vz) {
+        if (!live(e) || !finite({vx, vz}, "charMove")) return;
         if (m_commands) {
             const EntityId* id = e.try_get<EntityId>();
             if (id && id->value) {
@@ -270,7 +345,7 @@ public:
         m_localControllerSlot = localController;
     }
     const simintent::Intent* intentFor(flecs::entity e) const {
-        if (!m_intentBuf) return nullptr;
+        if (!m_intentBuf || !live(e)) return nullptr;
         const EntityId* id = e.try_get<EntityId>();
         return (id && id->value) ? m_intentBuf->find(id->value) : nullptr;
     }
@@ -281,7 +356,7 @@ public:
         return (m_actionSet && name) ? m_actionSet->indexOf(name) : -1;
     }
     bool intentSetLocalController(flecs::entity e) {
-        if (!m_localControllerSlot) return false;
+        if (!m_localControllerSlot || !live(e)) return false;
         const EntityId* id = e.try_get<EntityId>();
         if (!id || !id->value) return false;
         *m_localControllerSlot = id->value;
@@ -301,6 +376,7 @@ public:
     // fallback is unambiguous, because a direct teleport is exactly what the
     // command would have executed, only unordered.
     bool teleport(flecs::entity e, float x, float y, float z) {
+        if (!live(e) || isEngineEntity(e) || !finite({x, y, z}, "teleport")) return false;
         if (m_commands) {
             const EntityId* id = e.try_get<EntityId>();
             if (id && id->value)
@@ -318,6 +394,7 @@ public:
         return moved;
     }
     void charJump(flecs::entity e, float speed) {
+        if (!live(e) || !finite({speed}, "charJump")) return;
         if (const uint64_t id = commandTarget(e)) {
             m_commands->submit(simcmd::phys::jump(
                 id, simcmd::Source::Gameplay, speed));
@@ -325,7 +402,7 @@ public:
         }
         if (auto* p = physicsOrWarn()) p->charJump(*m_world,e.id(),speed);
     }
-    bool charGrounded(flecs::entity e)                 { auto* p = physicsOrWarn(); return p ? p->charIsGrounded(*m_world,e.id()) : false; }
+    bool charGrounded(flecs::entity e)                 { if (!live(e)) return false; auto* p = physicsOrWarn(); return p ? p->charIsGrounded(*m_world,e.id()) : false; }
 
     // ── Audio (no-op + ONE warning until a service is registered) ───────
     uint32_t playSound  (const char* path)                          { auto* a = audioOrWarn(); return a ? a->play(path) : 0; }
@@ -380,14 +457,14 @@ public:
     void setAnimService(IAnimService* s) { m_anim = s; }
 
     bool animPlay(flecs::entity e, const char* clipPath, float fade) {
-        return m_anim && m_anim->play(*m_world, e.id(), clipPath, fade);
+        return live(e) && m_anim && m_anim->play(*m_world, e.id(), clipPath, fade);
     }
-    void animSetSpeed(flecs::entity e, float s)    { if (m_anim) m_anim->setSpeed(*m_world, e.id(), s); }
-    void animSetLooping(flecs::entity e, bool l)   { if (m_anim) m_anim->setLooping(*m_world, e.id(), l); }
-    void animSetPlaying(flecs::entity e, bool p)   { if (m_anim) m_anim->setPlaying(*m_world, e.id(), p); }
-    bool animIsPlaying(flecs::entity e) const      { return m_anim && m_anim->isPlaying(*m_world, e.id()); }
-    float animTime(flecs::entity e) const          { return m_anim ? m_anim->time(*m_world, e.id()) : 0.0f; }
-    float animDuration(flecs::entity e) const      { return m_anim ? m_anim->duration(*m_world, e.id()) : 0.0f; }
+    void animSetSpeed(flecs::entity e, float s)    { if (live(e) && m_anim) m_anim->setSpeed(*m_world, e.id(), s); }
+    void animSetLooping(flecs::entity e, bool l)   { if (live(e) && m_anim) m_anim->setLooping(*m_world, e.id(), l); }
+    void animSetPlaying(flecs::entity e, bool p)   { if (live(e) && m_anim) m_anim->setPlaying(*m_world, e.id(), p); }
+    bool animIsPlaying(flecs::entity e) const      { return live(e) && m_anim && m_anim->isPlaying(*m_world, e.id()); }
+    float animTime(flecs::entity e) const          { return live(e) && m_anim ? m_anim->time(*m_world, e.id()) : 0.0f; }
+    float animDuration(flecs::entity e) const      { return live(e) && m_anim ? m_anim->duration(*m_world, e.id()) : 0.0f; }
 
     uint32_t assetLoadMesh(const char* cookedPath) {
         return m_assetService ? m_assetService->loadMesh(cookedPath).id : 0;
@@ -404,7 +481,7 @@ public:
     // Point an entity's MeshRenderer at a material. This is how a game applies
     // an authored look without the engine knowing anything about that look.
     bool entitySetMaterial(flecs::entity e, uint32_t materialId) {
-        if (!e.is_alive()) return false;
+        if (!live(e)) return false;
         MeshRenderer* mr = e.try_get_mut<MeshRenderer>();
         if (!mr) return false;
         mr->materialOverride = MaterialHandle{ materialId };
@@ -513,6 +590,8 @@ private:
         return 0;
     }
 
+    PendingParents m_pendingParents;
+    std::unordered_set<std::string> m_warnedFinite;
     bool m_warnedPhysics  = false;
     bool m_warnedAudio    = false;
     bool m_warnedCharNoId = false;

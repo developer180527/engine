@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-01
+verified: 2026-12-03
 covers:
   - src/plugins/
 tests:
@@ -177,7 +177,8 @@ Both run through the same `PluginRegistry` broadcasts.
     A 30 s stall is already undefined behaviour; leaking removes one dangling
     pointer of several, and is chosen for being survivable long enough to save,
     not for being correct.
-- **`LuaScriptPlugin`** (`lua_script_plugin.h`) — sandboxed Lua 5.4
+- **`LuaScriptPlugin`** (`lua_script_plugin.h`) — all script code, method lookup included, runs under
+  `lua_pcall`; hostile scripts are tested by `scripts/script_torture.py` (WO-108) — sandboxed Lua 5.4
   (no io/os/package/debug). Each `ScriptComponent` entity gets an instance
   table; lifecycle `onStart/onUpdate/onDestroy`; modules cached per path and
   cleared on Stop so Play reloads edited scripts. FFI driven by MetaRegistry

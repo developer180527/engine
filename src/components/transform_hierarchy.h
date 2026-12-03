@@ -27,6 +27,9 @@
 #include <flecs.h>
 #include <bx/math.h>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 #include "core/transform.h"
 #include "core/transform_utils.h"      // the matrix math half
@@ -48,21 +51,71 @@ inline int hierarchyDepth(flecs::entity e) {
     return d;
 }
 
+// ── Parents that are not applied yet ─────────────────────────────────────────
+// While a world is deferred (scripts and systems always are), a new parent is
+// queued, and asking flecs still gives the old one. Checked against the old
+// ones alone, "a under b" then "b under a" in one frame both passed, and flecs
+// died applying them (BUG-0124). So the queued parents are kept here and asked
+// first. Whoever owns this clears it each tick, when nothing is queued.
+struct PendingParents {
+    std::unordered_map<flecs::entity_t, flecs::entity_t> parent;                  // 0: none
+    std::unordered_map<flecs::entity_t, std::vector<flecs::entity_t>> children;   // may be out of date: check parent
+    void set(flecs::entity_t c, flecs::entity_t p) {
+        parent[c] = p;
+        if (p) children[p].push_back(c);
+    }
+    void clear() { parent.clear(); children.clear(); }
+};
+
+inline flecs::entity parentOf(flecs::entity e, const PendingParents* pending) {
+    if (pending)
+        if (auto it = pending->parent.find(e.id()); it != pending->parent.end())
+            return it->second ? flecs::entity(e.world(), it->second) : flecs::entity();
+    return e.target(flecs::ChildOf);
+}
+
+// How many levels hang below e, counted up to `limit`.
+inline int levelsBelow(flecs::entity e, const PendingParents* pending, int limit) {
+    std::vector<flecs::entity> level{e}, next;
+    std::unordered_set<flecs::entity_t> seen{e.id()};
+    int n = 0;
+    for (; n < limit; ++n) {
+        next.clear();
+        for (flecs::entity p : level) {
+            auto take = [&](flecs::entity c) {
+                if (c.is_alive() && parentOf(c, pending) == p && seen.insert(c.id()).second) next.push_back(c);
+            };
+            p.children([&](flecs::entity c) { take(c); });
+            if (pending)
+                if (auto it = pending->children.find(p.id()); it != pending->children.end())
+                    for (flecs::entity_t c : it->second) take(flecs::entity(e.world(), c));
+        }
+        if (next.empty()) break;
+        level.swap(next);
+    }
+    return n;
+}
+
 // Reparent child under parent, refusing CYCLES (child would be its own ancestor
 // → getWorldMatrix infinite-recurses) and OVER-DEEP chains (flecs would abort).
 // Returns false with a logged reason instead of crashing. The single safe entry
 // point for every engine parenting site.
-inline bool safeReparent(flecs::entity child, flecs::entity parent) {
+// `pending`: see PendingParents; without it only applied parents are known.
+inline bool safeReparent(flecs::entity child, flecs::entity parent, PendingParents* pending = nullptr) {
     if (!child.is_alive() || !parent.is_alive() || child == parent) return false;
-    for (flecs::entity a = parent; a && a.is_alive(); a = a.target(flecs::ChildOf))
+    int depth = 0;   // of the parent
+    for (flecs::entity a = parent; a && a.is_alive() && depth < 4096; a = parentOf(a, pending), ++depth)
         if (a == child) { LOG_WARN("Scene", "reparent refused — would create a cycle"); return false; }
-    if (hierarchyDepth(parent) + 1 >= kMaxHierarchyDepth) {
+    // `depth` counted the parent itself, so it is the child's own depth. What
+    // hangs below the child moves down with it.
+    if (depth >= kMaxHierarchyDepth || depth + levelsBelow(child, pending, kMaxHierarchyDepth) >= kMaxHierarchyDepth) {
         LOG_WARN("Scene", "reparent refused — hierarchy deeper than %d (flecs would abort)",
                  kMaxHierarchyDepth);
         return false;
     }
     child.remove(flecs::ChildOf, flecs::Wildcard);
     child.add(flecs::ChildOf, parent);
+    if (pending && child.world().is_deferred()) pending->set(child.id(), parent.id());
     return true;
 }
 

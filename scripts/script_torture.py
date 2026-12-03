@@ -6,7 +6,10 @@ well-behaved one (the witness), through two Play sessions. The report says what
 happened to the engine and to the witness. A script starting with `--@body` is
 attached to a falling box, so it gets collisions; the others are autorun.
 
-Run: python3 scripts/script_torture.py <script_torture_host> [-k TEXT] [-o report.md]
+--check fails on a crash, a number that is not finite left behind, or a witness
+that stopped, except for PENDING: what is known and not fixed yet.
+
+Run: python3 scripts/script_torture.py <script_torture_host> [-k TEXT] [-o report.md] [--check]
 """
 from __future__ import annotations
 
@@ -25,6 +28,14 @@ SCRIPTS = ROOT / "tests" / "torture" / "scripts"
 TICKS = 120
 TIMEOUT = 20.0            # seconds; a run takes about one
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
+# Known, agreed, and not fixed yet (WO-108). Take a line out with its fix.
+PENDING = ("runaway_loop_", "runaway_recursion_tail", "runaway_pattern", "runaway_memory_",
+           "runaway_coroutines", "runaway_entities", "escape_paths", "tamper_")
+# Deliberate: they destroy the witness itself.
+KILLS_WITNESS = ("dead_destroy_everything",)
+# Deep C recursion needs more stack in an ASan build than the main thread has.
+# The last one is only slow: a million entities made and destroyed, over 90 s in TSan.
+NOT_UNDER_ASAN = ("runaway_recursion_", "runaway_coroutine_nesting", "runaway_create_destroy")
 MAX_LOG = 400 * 1024 * 1024
 
 PRELUDE = """local _pcall, _tostring, _info, _n = pcall, tostring, Log.info, 0
@@ -117,8 +128,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("host"); ap.add_argument("-k", default=""); ap.add_argument("-o"); ap.add_argument("--logs")
     ap.add_argument("-j", type=int, default=4)
+    ap.add_argument("--check", action="store_true"); ap.add_argument("--asan", action="store_true")
     a = ap.parse_args()
+    global TIMEOUT
+    if a.asan: TIMEOUT = 90.0
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
+    if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING)]
+    if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         res = list(ex.map(lambda s: run(a.host, s), scripts))
     rows = []
@@ -131,13 +147,19 @@ def main() -> int:
             os.makedirs(a.logs, exist_ok=True)
             pathlib.Path(a.logs, r["name"] + ".log").write_text(r["log"][-200000:])
     body = "| script | engine | witness | notes |\n|---|---|---|---|\n" + "\n".join(rows) + "\n"
-    print(body)
+    if not a.check: print(body)
     if a.o: pathlib.Path(a.o).write_text(body)
     counts: dict[str, int] = {}
     for r in res:
         k = r["what"] + (", witness stopped" if r["what"] == "survived" and "STOPPED" in r["w"] else "")
         counts[k] = counts.get(k, 0) + 1
     print(counts)
+    if a.check:
+        bad = [r for r in res if r["what"] != "survived" or any("NOT-A-NUMBER" in n for n in r["notes"])
+               or ("STOPPED" in r["w"] and r["name"] not in KILLS_WITNESS)]
+        for r in bad: print("FAIL", r["name"], r["what"], r["w"], r["notes"])
+        print("FAILED" if bad else "PASSED", f"({len(res)} scripts)")
+        return 1 if bad or not res else 0
     return 0
 
 

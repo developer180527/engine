@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-01
+verified: 2026-12-03
 covers:
   - src/components/
 tests:
@@ -119,7 +119,7 @@ the ABI is the plain-data structs listed below, not the helpers beside them.
   both. The first holder keeps it. The scene loader still renumbers its own
   way, before the set (`EntityIdIndex`).
 - `transform_hierarchy.h` — world poses through the `ChildOf` chain:
-  `getWorldMatrix`, `getWorldMatrixLerp` / `...From`, `safeReparent` (refuses
+  `getWorldMatrix`, `getWorldMatrixLerp` / `...From`, `safeReparent` (with `PendingParents`, also against parents queued while deferred; refuses
   cycles, and chains deeper than the limit flecs *aborts* the process on),
   `hierarchyDepth`, `isAncestorOf`, and (since WO-046) `localMatrixLerp`,
   which takes a `PrevTransform`. Split from `core/transform_utils.h` on

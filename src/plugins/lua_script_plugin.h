@@ -206,8 +206,8 @@ private:
             LOG_ERROR("Script", "load %s: %s", path.c_str(), lua_tostring(m_L, -1));
             lua_pop(m_L, 1); return LUA_NOREF;
         }
-        if (lua_pcall(m_L, 0, 1, 0) != LUA_OK) {
-            LOG_ERROR("Script", "run %s: %s", path.c_str(), lua_tostring(m_L, -1));
+        if (protectedCall(0, 1) != LUA_OK) {
+            LOG_ERROR("Script", "run %s: %s", path.c_str(), errorText(m_L));
             lua_pop(m_L, 1); return LUA_NOREF;
         }
         if (!lua_istable(m_L, -1)) {
@@ -239,36 +239,70 @@ private:
         dispatch(m_instances.back(), "onStart", false, 0.0f);
     }
 
-    // instance:method([dt]) via __index → module. pcall-guarded.
-    void dispatch(Instance& inst, const char* method, bool hasDt, float dt) {
-        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);  // instance
-        lua_getfield(m_L, -1, method);                  // method
-        if (!lua_isfunction(m_L, -1)) { lua_pop(m_L, 2); return; }
-        lua_pushvalue(m_L, -2);                         // self
-        int nargs = 1;
-        if (hasDt) { lua_pushnumber(m_L, dt); nargs = 2; }
-        if (lua_pcall(m_L, nargs, 0, 0) != LUA_OK) {
-            LOG_ERROR("Script", "%s: %s", method, lua_tostring(m_L, -1));
+    // Everything of the script's runs in here, under lua_pcall, finding its
+    // method included: a metatable may make that lookup call the script's own
+    // code, and an error there used to be outside any pcall, which Lua answers
+    // by aborting the process (BUG-0126).
+    // Stack: instance, method name (light userdata, a literal), then one
+    // optional argument.
+    static int callMethod(lua_State* L) {
+        const char* method = static_cast<const char*>(lua_touserdata(L, 2));
+        const int type = lua_getfield(L, 1, method);
+        if (type == LUA_TNIL) return 0;             // it does not handle this
+        if (type != LUA_TFUNCTION && !luaL_getmetafield(L, -1, "__call"))
+            return luaL_error(L, "'%s' is a %s, not a function", method, lua_typename(L, type));
+        if (type != LUA_TFUNCTION) lua_pop(L, 1);   // the __call
+        const int nargs = lua_gettop(L) - 3;        // 0 or 1
+        lua_pushvalue(L, 1);                        // self
+        if (nargs == 1) lua_pushvalue(L, 3);
+        lua_call(L, 1 + nargs, 0);
+        return 0;
+    }
+    // The message for any error value: error(nil) and error({}) are legal, and
+    // were logged as "(null)".
+    static int describeError(lua_State* L) {
+        if (lua_type(L, 1) == LUA_TSTRING) return 1;
+        if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) return 1;
+        lua_pushfstring(L, "an error that is not text (%s)", luaL_typename(L, 1));
+        return 1;
+    }
+    static const char* errorText(lua_State* L) {
+        return lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "an error that could not be described";
+    }
+    // Runs the function below its nargs arguments, with describeError.
+    int protectedCall(int nargs, int nresults) {
+        const int base = lua_gettop(m_L) - nargs;
+        lua_pushcfunction(m_L, describeError);
+        lua_insert(m_L, base);
+        const int r = lua_pcall(m_L, nargs, nresults, base);
+        lua_remove(m_L, base);
+        return r;
+    }
+    void finishDispatch(Instance& inst, const char* method, int nargs) {
+        if (protectedCall(nargs, 0) != LUA_OK) {
+            LOG_ERROR("Script", "%s: %s", method, errorText(m_L));
             lua_pop(m_L, 1);
             inst.errored = true;   // stop re-running a broken script
         }
-        lua_pop(m_L, 1);           // pop instance
+    }
+
+    // instance:method([dt])
+    void dispatch(Instance& inst, const char* method, bool hasDt, float dt) {
+        lua_pushcfunction(m_L, callMethod);
+        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);
+        lua_pushlightuserdata(m_L, const_cast<char*>(method));
+        if (hasDt) lua_pushnumber(m_L, dt);
+        finishDispatch(inst, method, hasDt ? 3 : 2);
     }
 
     // Like dispatch(), but passes another entity as the sole argument:
     // instance:method(other). Used for collision callbacks.
     void dispatchEntity(Instance& inst, const char* method, flecs::entity_t otherId) {
-        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);  // instance
-        lua_getfield(m_L, -1, method);                  // method
-        if (!lua_isfunction(m_L, -1)) { lua_pop(m_L, 2); return; }
-        lua_pushvalue(m_L, -2);                         // self
+        lua_pushcfunction(m_L, callMethod);
+        lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);
+        lua_pushlightuserdata(m_L, const_cast<char*>(method));
         LuaBindings::pushEntity(m_L, m_host->world()->entity(otherId), m_host);
-        if (lua_pcall(m_L, 2, 0, 0) != LUA_OK) {        // self + other
-            LOG_ERROR("Script", "%s: %s", method, lua_tostring(m_L, -1));
-            lua_pop(m_L, 1);
-            inst.errored = true;
-        }
-        lua_pop(m_L, 1);                                // pop instance
+        finishDispatch(inst, method, 3);
     }
 
     Instance* findInstance(flecs::entity_t id) {

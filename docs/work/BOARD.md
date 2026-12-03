@@ -14,6 +14,12 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 - [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
   - (all ticked: close it)
+- [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) **A hostile or broken script cannot take the game down** — 1/6 done. Still open:
+  - **Endless loops stop.** A call that runs longer than 2 seconds (the owner's number) is stopped and its script with it, wherever it runs: load, start, update, collision, destroy, finalizers, inside pcall. A project setting changes it or turns it off
+  - **Limits for each script.** Memory, and entities created
+  - **Files.** Loads open files inside the project only, and never a device
+  - **Shared tables are read-only.** A script cannot break `Log`, `World` or the entity methods for another
+  - Each fixed group leaves `PENDING` in `scripts/script_torture.py`; `PENDING` is empty at the end
 
 ## Next up
 
@@ -31,6 +37,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
 | [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 8/8 | — |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
+| [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | Process & context | M | **active** 1/6 | — |
 
 ## P2 — the planned programmes, in dependency order.
 

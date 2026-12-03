@@ -4,7 +4,10 @@
 
 // ── FNV-1a 32-bit compile-time hash ───────────────────────────────────────
 constexpr uint32_t fnv1a32(const char* s, uint32_t h = 2166136261u) noexcept {
-    return *s ? fnv1a32(s + 1, (h ^ (uint8_t)*s) * 16777619u) : h;
+    // A loop, not recursion: a name of a million letters overflowed the stack
+    // in an unoptimised build (BUG-0127).
+    for (; *s; ++s) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h;
 }
 
 // ── StringID ───────────────────────────────────────────────────────────────

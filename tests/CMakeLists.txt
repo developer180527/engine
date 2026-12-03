@@ -1691,8 +1691,18 @@ add_test(NAME cli_bad_input_test
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_bad_input_test.cmake)
 set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)
 
-# Hostile Lua scripts, one process each (scripts/script_torture.py). Not a ctest
-# yet: it reports what happens, and what SHOULD happen is the owner's to decide.
+# Hostile Lua scripts, one process each (scripts/script_torture.py). POSIX only:
+# the runner reads a process's memory with ps.
 add_executable(script_torture_host torture/script_torture_host.cpp)
 target_link_libraries(script_torture_host PRIVATE engine_runtime)
 set_target_properties(script_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+if(NOT WIN32 AND Python3_EXECUTABLE)
+    set(_torture_args --check)
+    if(ENGINE_SANITIZE)
+        list(APPEND _torture_args --asan)
+    endif()
+    add_test(NAME script_torture
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
+                     $<TARGET_FILE:script_torture_host> ${_torture_args})
+    set_tests_properties(script_torture PROPERTIES LABELS unit TIMEOUT 600 PROCESSORS 4)
+endif()

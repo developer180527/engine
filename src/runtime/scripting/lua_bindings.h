@@ -1,6 +1,7 @@
 #pragma once
 #include <lua.hpp>
 #include <flecs.h>
+#include <cmath>
 #include "runtime/scripting/script_host.h"
 #include "core/transform.h"
 #include "components/name.h"
@@ -21,8 +22,19 @@
 //   Audio.play(path) / playAt(path,x,y,z)   (no-op until audio service)
 namespace LuaBindings {
 
+// Outside Play there is no world: a script's finalizer (__gc) can still run
+// then, when the VM closes, and reached through a null world (BUG-0126).
 inline ScriptHost* host(lua_State* L) {
-    return static_cast<ScriptHost*>(lua_touserdata(L, lua_upvalueindex(1)));
+    auto* h = static_cast<ScriptHost*>(lua_touserdata(L, lua_upvalueindex(1)));
+    if (!h || !h->world()) luaL_error(L, "the game is not running");
+    return h;
+}
+// A number the engine can use: NaN and infinity (as a float) are an error.
+inline float checkFinite(lua_State* L, int idx) {
+    const float v = (float)luaL_checknumber(L, idx);
+    if (!std::isfinite(v) || std::fabs(v) > ScriptHost::kMaxMagnitude)
+        luaL_argerror(L, idx, "not a number the engine can use (NaN, infinite, or beyond 1e9)");
+    return v;
 }
 
 static const char* kEntityMT = "Engine.Entity";
@@ -42,6 +54,13 @@ inline flecs::entity checkEntity(lua_State* L, int idx, ScriptHost* h) {
     if (p->epoch != h->epoch())
         luaL_error(L, "stale entity reference from a previous play session");
     return h->world()->entity((flecs::entity_t)p->id);
+}
+
+// The entity must still exist: flecs aborts on questions about a dead one.
+inline flecs::entity checkLive(lua_State* L, int idx, ScriptHost* h) {
+    flecs::entity e = checkEntity(L, idx, h);
+    if (!h->live(e)) luaL_error(L, "the entity no longer exists (it was destroyed)");
+    return e;
 }
 
 // ── Transform marshalling ───────────────────────────────────────────────
@@ -65,6 +84,8 @@ inline void pushTransform(lua_State* L, const Transform& t) {
 inline float fieldNum(lua_State* L, int tbl, const char* k, float def) {
     lua_getfield(L, tbl, k);
     float v = lua_isnumber(L, -1) ? (float)lua_tonumber(L, -1) : def;
+    if (!std::isfinite(v) || std::fabs(v) > ScriptHost::kMaxMagnitude)
+        luaL_error(L, "'%s' is not a number the engine can use (NaN, infinite, or beyond 1e9)", k);
     lua_pop(L, 1);
     return v;
 }
@@ -101,7 +122,7 @@ inline int e_isAlive(lua_State* L) {
     ScriptHost* h = host(L); lua_pushboolean(L, h->isAlive(checkEntity(L, 1, h))); return 1;
 }
 inline int e_name(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L, 1, h);
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L, 1, h);
     const Name* n = e.try_get<Name>(); lua_pushstring(L, n ? n->value.c_str() : ""); return 1;
 }
 inline int e_destroy(lua_State* L) {
@@ -114,21 +135,21 @@ inline int e_clearParent(lua_State* L) {
     ScriptHost* h = host(L); h->clearParent(checkEntity(L,1,h)); return 0;
 }
 inline int e_applyImpulse(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
-    h->applyImpulse(e, (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3), (float)luaL_checknumber(L,4));
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
+    h->applyImpulse(e, checkFinite(L,2), checkFinite(L,3), checkFinite(L,4));
     return 0;
 }
 inline int e_setVelocity(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
-    h->setVelocity(e, (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3), (float)luaL_checknumber(L,4));
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
+    h->setVelocity(e, checkFinite(L,2), checkFinite(L,3), checkFinite(L,4));
     return 0;
 }
 // Moving a physics-owned entity by writing its transform does nothing — the
 // physics write-back overwrites it. This is the call that works.
 inline int e_teleport(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
-    h->teleport(e, (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3),
-                   (float)luaL_checknumber(L,4));
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
+    h->teleport(e, checkFinite(L,2), checkFinite(L,3),
+                   checkFinite(L,4));
     return 0;
 }
 // ── Intents: what a script should read instead of the device ────────────
@@ -136,7 +157,7 @@ inline int e_teleport(lua_State* L) {
 // nil. e:intentDown(name) / e:intentPressed(name) test one declared action.
 // Code reading these replays; code reading input.* reads the live device.
 inline int e_intent(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
     const simintent::Intent* in = h->intentFor(e);
     if (!in) { lua_pushnil(L); return 1; }
     lua_createtable(L, 0, 7);
@@ -150,7 +171,7 @@ inline int e_intent(lua_State* L) {
     return 1;
 }
 inline int intentBitTest(lua_State* L, bool pressed) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
     const int32_t bit = h->intentActionBit(luaL_checkstring(L,2));
     const simintent::Intent* in = h->intentFor(e);
     const uint32_t bits = in ? (pressed ? in->pressed : in->held) : 0u;
@@ -161,17 +182,17 @@ inline int e_intentDown(lua_State* L)    { return intentBitTest(L, false); }
 inline int e_intentPressed(lua_State* L) { return intentBitTest(L, true); }
 // ── Input / Log / Time / World / Audio ──────────────────────────────────
 inline int e_move(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
-    h->charMove(e, (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3));
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
+    h->charMove(e, checkFinite(L,2), checkFinite(L,3));
     return 0;
 }
 inline int e_jump(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
-    h->charJump(e, (float)luaL_optnumber(L,2, 5.0));
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
+    h->charJump(e, lua_isnoneornil(L,2) ? 5.0f : checkFinite(L,2));
     return 0;
 }
 inline int e_isGrounded(lua_State* L) {
-    ScriptHost* h = host(L); flecs::entity e = checkEntity(L,1,h);
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L,1,h);
     lua_pushboolean(L, h->charGrounded(e)); return 1;
 }
 
@@ -202,7 +223,10 @@ inline int world_find(lua_State* L) {
     if (e.id() != 0 && e.is_alive()) pushEntity(L, e, h); else lua_pushnil(L); return 1;
 }
 inline int world_create(lua_State* L) {
-    ScriptHost* h = host(L); pushEntity(L, h->create(luaL_checkstring(L,1)), h); return 1;
+    ScriptHost* h = host(L);
+    const char* name = luaL_checkstring(L, 1);
+    if (const char* why = h->badName(name)) return luaL_error(L, "World.create: %s", why);
+    pushEntity(L, h->create(name), h); return 1;
 }
 
 inline int audio_play(lua_State* L)   { lua_pushinteger(L, (lua_Integer)host(L)->playSound(luaL_checkstring(L,1))); return 1; }
