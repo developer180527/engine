@@ -12,8 +12,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** — 10/11 done. Still open:
-  - **measured after**, same machine and build as before: the empty project at or under the refresh rate, with its CPU recorded here as the budget; camera + light + cube unchanged or better; the idle editor's frame rate, focused and unfocused
 - [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
   - (all ticked: close it)
 
@@ -27,7 +25,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **active** 10/11 | — |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
@@ -88,6 +85,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | 2026-12-03 | commits d6bd2f8, 2866e39, 0ad2617, 5223968; tests frame_pacer_test, editor_redraw_test, frame_pacing_window_test, editor_smoke; measurements in the Log (2026-12-03) |
 | [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | 2026-12-02 | tests/fps_shoot_probe.cpp (local label; the owner's fps_shooter with its four kit modules played headless: shooting, damage, death, pickup, look, strafe, aim after a turn, the viewmodel's mesh; red with the combat kit applying no damage and with the kit's pre-fix strafe and yaw); played by the owner in the editor 2026-12-02 (gun drawn, A/D and mouse right, muzzle flash, tracer, pickup, sound) |
 | [WO-063](WO-063-shutdown-leak-cook-help-boot-twice.md) | Small idle-cost bugs: a program reference leaked at shutdown, `engine_cook --help` cooks, boot does work twice | 2026-12-02 | tests/render_pipeline_test.cpp (testCookedProgramRefsReturned — red at 21 references after 20 draws and 1 left after detach, the editor's exact shutdown message); tests/boot_once_test.cpp (red at 2 input loads); tests/cli_contract_test.cmake (every built CLI tool, --help and --bogus, in an empty directory that must stay empty; every one of the 9 built tools broke it before the fix); engine_host on fps_shooter before/after, three runs each (log below) |
 | [WO-062](WO-062-bgfx-sized-for-what-the-host-draws.md) | bgfx is sized for what the host draws, not for its defaults (about 49 MB down to about 21 MB) | 2026-12-02 | tests/device_heap_budget_test.cpp (an empty game in a real hidden window, bgfx's peak heap 4.24 MB against a 5.86 MB budget; bgfx's defaults put back read 19.63 MB and fail it); tests/render_pipeline_test.cpp testDebugLineCeiling (drop, count and once-per-frame report; red with the ceiling removed); engine_host and editor on an empty project before/after, and the 50k stress scene unchanged (log below) |

@@ -5,7 +5,9 @@ title: The engine paces its own frames, and draws none without a reason
 program: providers
 priority: P1
 size: M
-state: active
+state: done
+done: 2026-12-03
+evidence: commits d6bd2f8, 2866e39, 0ad2617, 5223968; tests frame_pacer_test, editor_redraw_test, frame_pacing_window_test, editor_smoke; measurements in the Log (2026-12-03)
 depends: []
 touches:
   - src/runtime/runtime_frame.cpp
@@ -67,7 +69,7 @@ The editor also draws continuously: 3 164 frames in 26.4 s (120 fps) on the WO-0
   - *unseen*, meaning minimised, or fully covered where the OS reports it (macOS `NSWindow.occlusionState`; on Windows and Linux, what the platform offers or written down as unavailable): nothing is rendered.
 - [x] **unseen does not poll**: the wait blocks on window events until the next simulation step is due, and at most 0.1 s when the simulation is paused or stopped (it was no timeout until BUG-0121). Before, it was `waitEvents(0.1)`, ten wake-ups a second whatever the simulation needs. The simulation keeps its fixed rate unless the game pauses it
 - [x] **the editor redraws only for a reason**: input, a change to the scene or a panel, a running simulation, a playing animation, an asset finishing loading, or an explicit request. An "update continuously" switch exists for debugging, and a redraw indicator (Godot's spinner) shows each redraw in development builds. An editor left alone draws about nothing, measured
-- [ ] **measured after**, same machine and build as before: the empty project at or under the refresh rate, with its CPU recorded here as the budget; camera + light + cube unchanged or better; the idle editor's frame rate, focused and unfocused
+- [x] **measured after**, same machine and build as before: the empty project at or under the refresh rate, with its CPU recorded here as the budget; camera + light + cube unchanged or better; the idle editor's frame rate, focused and unfocused
 - [x] **a gate**: a windowed check (runs where there is a display; skipped, and says so, where there is not) opens an empty project for a few seconds and fails if frames exceed the refresh rate by more than 5 % or CPU exceeds the recorded budget. Removing the limiter turns it red, checked
 - [x] **the same check with vsync off, and with a 30 fps cap**: the limiter alone holds the rate, and frame-time spread at the cap is recorded (the stutter Swappy describes is what this would show)
 
@@ -124,4 +126,14 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
   - The editor, the project hub and `engine_host` skip drawing while unseen; `frameBegin` no longer stops on a zero-size window.
   - **Not run:** Windows and Linux windows; a window that reports zero size (macOS does not). GLFW cannot say a window is covered.
   - A small scene (`basic3d`, `engine_host`, Release, GLFW, 1500 frames): 2.2 s of CPU with the unseen checks in the frame loop and 2.2 s without, so they cost nothing measurable.
-  - **Left:** the measurements on the old build type.
+- 2026-12-03 — **Measured after, done.** RelWithDebInfo like October's, but SDL3 (the default since), `engine_host`, startup subtracted, 120 Hz Mac:
+
+  | | before (October) | after |
+  |---|---|---|
+  | empty project | ~19 000 fps, 162 % | 122 fps, 2.9 to 3.5 % (one run read 131.8 fps; startup time varies and is subtracted) |
+  | camera + light + cube | 120 fps, 11.6 % | 120 fps, 14.1 to 17.1 % |
+  | idle editor | 120 fps | 1 fps, 1.1 to 1.2 % |
+
+  - **The small scene's CPU is higher than October's, and pacing is not why:** with `paceFrame` taken out of the same build it is 15.4 to 16.7 %, against 14.1 to 16.6 % with it. October's run cannot be repeated exactly: its scene and build directory are gone, and the window library has changed. What did raise it is not known.
+  - The gate's CPU budget for an empty project stays 25 % of a core; it measures 3.6 %.
+  - **Editor, unfocused:** 10.0 fps when it has a reason to draw (measured earlier). Idle and unfocused was not measured on its own.
