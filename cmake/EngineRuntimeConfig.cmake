@@ -55,6 +55,13 @@ endforeach()
 # is installed into this prefix by its own build, with its own CMake package,
 # which knows the system libraries and frameworks a static SDL needs.
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+    # Only this SDK's SDL3, never an installed one (BUG-0113). PATHS and
+    # NO_DEFAULT_PATH are not enough: find_package tries SDL3_DIR first, so a
+    # consumer whose cache already named brew's or a distro's SDL3 got that.
+    # The engine's SDL3 is the one its libraries were built against, so the
+    # consumer's SDL3_DIR is pointed here.
+    set(SDL3_DIR "${_engine_prefix}/lib/cmake/SDL3" CACHE PATH
+        "SDL3's package: the engine SDK's own copy" FORCE)
     find_dependency(SDL3 CONFIG PATHS "${_engine_prefix}" NO_DEFAULT_PATH)
     list(APPEND _engine_resolved SDL3::SDL3-static)
 else()

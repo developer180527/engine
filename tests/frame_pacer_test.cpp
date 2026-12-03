@@ -47,12 +47,17 @@ int main() {
         FramePacer p;
         auto is = [&](int mhz, double cap, bool vs, double want) {
             const double got = p.setRate(mhz, cap, vs);
-            CHECK(got > want - 0.01 && got < want + 0.01, "%.2f Hz, cap %.0f%s: %.2f fps",
+            CHECK(got > want - 0.01 && got < want + 0.01, "%.3f Hz, cap %.2f%s: %.3f fps",
                   mhz / 1000.0, cap, vs ? "" : ", vsync off", got);
         };
         is(120000, 60, true, 60);  is(120000, 50, true, 40);  is(120000, 30, true, 30);
         is(120000, 200, true, 120); is(120000, 0, true, 120); is(60000, 59, true, 30);
         is(59940, 59.94, true, 59.94); is(59940, 60, true, 59.94);
+        // A cap just under the refresh is rounded down too, not ignored: 143 on
+        // 144 Hz is 72, not 144. Only a display reporting a hair above its
+        // nominal rate (60.001 Hz, cap 60) keeps the full rate.
+        is(144000, 143, true, 72); is(120000, 119, true, 60); is(60000, 59.5, true, 30);
+        is(60001, 60, true, 60.001); is(59941, 59.94, true, 59.941);
         is(120000, 50, false, 50); is(120000, 200, false, 200);
         p.setRate(120000, 30);
         int64_t now = 0; int frames = 0;

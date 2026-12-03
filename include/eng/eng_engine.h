@@ -1,9 +1,9 @@
 /* UNSTABLE (0.x): see eng_base.h.
  *
  * eng_engine.h: create the engine and advance it. Your program owns the loop:
- * engStep does one frame and returns. It never pumps OS events and never waits
- * for a window to come back from being minimised. Whether it sleeps to pace
- * frames is EngPacing. */
+ * engStep does one frame and returns. Gathering OS events is yours
+ * (engPumpEvents), and it never waits for a window to come back from being
+ * minimised. Whether it sleeps to pace frames is EngPacing. */
 #ifndef ENG_ENGINE_H
 #define ENG_ENGINE_H
 #include "eng_base.h"
@@ -77,7 +77,10 @@ ENG_API EngBool engIsRunning(const EngEngine* engine);
 ENG_API void engRequestQuit(EngEngine* engine);
 
 /* OS events: gather them explicitly. Neither call exists on a platform whose
- * OS delivers events itself; there they return ENG_ERROR_UNSUPPORTED. */
+ * OS delivers events itself; there they return ENG_ERROR_UNSUPPORTED.
+ * engWaitEvents waits up to timeout_seconds for an event, then gathers: 0 does
+ * not wait; negative or infinite waits until an event arrives; NaN is
+ * ENG_ERROR_INVALID_ARGUMENT. */
 ENG_API EngResult engPumpEvents(EngEngine* engine);
 ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds);
 
@@ -90,10 +93,13 @@ typedef struct EngStepInfo {
     uint32_t windows_presented; /* 0 when everything is minimised or hidden */
 } EngStepInfo;
 
-/* One frame: fixed-step simulation, frame systems, then rendering. It never
- * pumps events. With ENG_PACING_HOST it never waits; with ENG_PACING_ENGINE it
- * sleeps at the end of the frame, no faster than about the display's refresh
- * rate (not headless). While the window cannot be shown (minimised)
+/* One frame: fixed-step simulation, frame systems, then rendering. Events are
+ * delivered by engPumpEvents and engWaitEvents only. With ENG_PACING_HOST it
+ * never waits; with ENG_PACING_ENGINE it sleeps at the end of the frame, no
+ * faster than about the display's refresh rate (not headless). While the
+ * window cannot be seen, that sleep is a wait for OS events (they are held for
+ * your next pump, none is lost) or for the next simulation step. While the
+ * window cannot be shown (minimised)
  * the simulation still steps and only rendering is skipped (DR-0030). Without
  * a window the first step starts the engine headless. out may be NULL. */
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out);

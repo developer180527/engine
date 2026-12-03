@@ -133,40 +133,44 @@ if(NOT ENGINE_WINDOW_BACKEND MATCHES "^(glfw|sdl3)$")
         "ENGINE_WINDOW_BACKEND must be 'glfw' or 'sdl3', got "
         "'${ENGINE_WINDOW_BACKEND}'")
 endif()
+# The engine never uses an installed SDL3 (brew, a distro, vcpkg), only the
+# vendored one: a system copy is another version, built another way, and it
+# was taken silently whenever the submodule was missing or hid asked for SDL3
+# in a GLFW build (BUG-0113). This turns every find_package(SDL3) in the build,
+# hid's included, into "not found".
+set(CMAKE_DISABLE_FIND_PACKAGE_SDL3 TRUE)
+if(HID_BACKEND STREQUAL "sdl3" AND NOT ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+    message(FATAL_ERROR
+        "HID_BACKEND=sdl3 needs ENGINE_WINDOW_BACKEND=sdl3: the engine builds "
+        "SDL3 only from third_party/SDL, for the SDL3 window backend.")
+endif()
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     # SDL3 is vendored at third_party/SDL, pinned to a release tag, like every
     # other dependency (WO-102, owner's choice 2026-12-02): a fresh clone
     # builds with nothing installed. Static, no SDL tests or examples. SDL
     # installs itself into the SDK (its own CMake package carries the system
     # libraries and frameworks a static SDL needs), which
-    # cmake/EngineRuntimeConfig.cmake finds there. An installed SDL3 is the
-    # fallback only for a checkout without the submodule.
-    if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
-        set(SDL_SHARED        OFF CACHE BOOL "" FORCE)
-        set(SDL_STATIC        ON  CACHE BOOL "" FORCE)
-        set(SDL_TEST_LIBRARY  OFF CACHE BOOL "" FORCE)
-        set(SDL_TESTS         OFF CACHE BOOL "" FORCE)
-        set(SDL_EXAMPLES      OFF CACHE BOOL "" FORCE)
-        set(SDL_INSTALL       ON  CACHE BOOL "" FORCE)
-        set(SDL_INSTALL_CPACK OFF CACHE BOOL "" FORCE)
-        set(SDL_INSTALL_DOCS  OFF CACHE BOOL "" FORCE)
-        add_subdirectory(third_party/SDL)
-        # SDL 3.4 carries its own stb_image for SDL_LoadPNG and camera MJPG
-        # decoding. The engine uses neither, and a shipped player must carry
-        # no source-image decoder (player_has_no_cook_stack failed on it: 261
-        # stb symbols from SDL_stb.c). SDL_DISABLE_STB is SDL's own switch.
-        target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
-    else()
-        find_package(SDL3 CONFIG QUIET)
-        if(NOT SDL3_FOUND)
-            message(FATAL_ERROR
-                "ENGINE_WINDOW_BACKEND=sdl3 but SDL3 was not found.\n"
-                "  macOS:  brew install sdl3\n"
-                "  Linux:  apt install libsdl3-dev  (or build from source)\n"
-                "  Windows: vcpkg install sdl3\n"
-                "Or vendor it at third_party/SDL.")
-        endif()
+    # cmake/EngineRuntimeConfig.cmake finds there.
+    if(NOT EXISTS ${CMAKE_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
+        message(FATAL_ERROR
+            "ENGINE_WINDOW_BACKEND=sdl3 but third_party/SDL is not checked out.\n"
+            "  git submodule update --init third_party/SDL\n"
+            "An installed SDL3 is never used (BUG-0113).")
     endif()
+    set(SDL_SHARED        OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC        ON  CACHE BOOL "" FORCE)
+    set(SDL_TEST_LIBRARY  OFF CACHE BOOL "" FORCE)
+    set(SDL_TESTS         OFF CACHE BOOL "" FORCE)
+    set(SDL_EXAMPLES      OFF CACHE BOOL "" FORCE)
+    set(SDL_INSTALL       ON  CACHE BOOL "" FORCE)
+    set(SDL_INSTALL_CPACK OFF CACHE BOOL "" FORCE)
+    set(SDL_INSTALL_DOCS  OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/SDL)
+    # SDL 3.4 carries its own stb_image for SDL_LoadPNG and camera MJPG
+    # decoding. The engine uses neither, and a shipped player must carry
+    # no source-image decoder (player_has_no_cook_stack failed on it: 261
+    # stb symbols from SDL_stb.c). SDL_DISABLE_STB is SDL's own switch.
+    target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
 endif()
 message(STATUS "engine: window backend = ${ENGINE_WINDOW_BACKEND}")
 

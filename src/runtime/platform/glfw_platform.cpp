@@ -2,6 +2,7 @@
 #include "runtime/platform/glfw_platform.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 // Platform-specific native window handle for bgfx
@@ -109,8 +110,11 @@ void GlfwPlatform::framebufferSize(int& w, int& h) const {
 }
 
 void GlfwPlatform::waitEvents(double timeoutSeconds) {
-    if (timeoutSeconds < 0.0) glfwWaitEvents();
-    else                      glfwWaitEventsTimeout(timeoutSeconds);
+    // glfwWaitEventsTimeout asserts on NaN and infinity (a debug build
+    // aborted on engWaitEvents(e, INFINITY); BUG-0114) and refuses negatives.
+    if (std::isnan(timeoutSeconds)) return;
+    if (timeoutSeconds < 0.0 || std::isinf(timeoutSeconds)) glfwWaitEvents();
+    else                                                    glfwWaitEventsTimeout(timeoutSeconds);
 }
 
 void GlfwPlatform::setTitle(const std::string& title) {

@@ -486,6 +486,7 @@ EngResult engPumpEvents(EngEngine* e) {
 EngResult engWaitEvents(EngEngine* e, double timeout) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (std::isnan(timeout)) return fail(ENG_ERROR_INVALID_ARGUMENT, "timeout is NaN");
         if (e->started && !e->headless && e->plat) {
             e->plat->waitEvents(timeout);
             e->plat->pollEvents();   // gathers what the wait delivered

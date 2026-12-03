@@ -206,9 +206,14 @@ void Sdl3Platform::framebufferSize(int& w, int& h) const {
 }
 
 void Sdl3Platform::waitEvents(double timeoutSeconds) {
-    // Rounded up: a wait that ends early wakes the caller to do nothing.
-    const Sint32 ms = timeoutSeconds < 0.0 ? -1
-                    : (Sint32)std::ceil(timeoutSeconds * 1000.0);
+    // Rounded up: a wait that ends early wakes the caller to do nothing. NaN
+    // does not wait; negative, infinite, or longer than SDL can count (about
+    // 24 days of milliseconds) waits for an event. Converting those to Sint32
+    // was undefined (UBSan, engWaitEvents(e, INFINITY); BUG-0114).
+    const double msWanted = std::ceil(timeoutSeconds * 1000.0);
+    const Sint32 ms = std::isnan(timeoutSeconds) ? 0
+                    : (timeoutSeconds < 0.0 || !(msWanted < (double)INT32_MAX)) ? -1
+                    : (Sint32)msWanted;
     // Wait WITHOUT taking the event (a null event leaves it queued), then
     // drain through the normal path so close handling and the window-state
     // diff live in exactly one place. Popping it and pushing it back, as this

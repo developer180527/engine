@@ -154,7 +154,8 @@ public:
     virtual void framebufferSize(int& w, int& h) const = 0;
 
     // Block up to timeoutSeconds waiting for events (used while the window is
-    // unseen). Negative: until an event arrives. Default: no wait — fine for headless platforms.
+    // unseen). Negative or infinite: until an event arrives. NaN: no wait.
+    // Default: no wait — fine for headless platforms.
     virtual void waitEvents(double /*timeoutSeconds*/) {}
 
     // ── HDR output (colour pipeline stage C) ────────────────────────────────

@@ -194,6 +194,25 @@ if(ENGINE_WITH_SOURCE_IMPORTERS AND TARGET engine_cook_worker
     set_tests_properties(assimp_check_sees_assimp PROPERTIES LABELS unit TIMEOUT 120)
 endif()
 
+# BUG-0113: the engine never uses an installed SDL3. The build names no SDL3
+# file from outside the source and build trees, and a game built on an SDL3 SDK
+# gets the SDK's SDL3 even when its own SDL3_DIR names another. The SDK check
+# links a game against the installed libraries, which a sanitizer build's are
+# not fit for without the sanitizer's flags.
+if(Python3_EXECUTABLE)
+    add_test(NAME no_system_sdl3
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_system_sdl.py
+                     ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+    set_tests_properties(no_system_sdl3 PROPERTIES LABELS unit TIMEOUT 60 SKIP_RETURN_CODE 77)
+    if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND NOT MSVC AND NOT ENGINE_SANITIZE)
+        add_test(NAME sdk_uses_its_own_sdl3
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_sdk_sdl3.py
+                         ${CMAKE_COMMAND} ${CMAKE_BINARY_DIR})
+        set_tests_properties(sdk_uses_its_own_sdl3 PROPERTIES
+                             LABELS unit TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
 # ── sim-purity gauntlet — compiling IS the test (audit A.1–A.4) ───────────────
 # Poisoned bgfx/assimp headers sit FIRST on the include path: a sim-facing
 # header that transitively includes either fails the build with a message
@@ -348,6 +367,11 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/fps_shooter/project.json)
     engine_test(fps_shoot_probe LIB engine_capi LABEL local ARGS ${CMAKE_SOURCE_DIR}/fps_shooter)
     target_include_directories(fps_shoot_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
+# engWaitEvents' timeouts and engStep's wait while unseen, in a real window
+# (review of WO-061). gui: needs a display, so not CI.
+engine_test(eng_wait_events_window_test LIB engine_capi LABEL gui TIMEOUT 60)
+target_include_directories(eng_wait_events_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+set_tests_properties(eng_wait_events_window_test PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
 set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX

@@ -28,8 +28,11 @@ public:
             (refreshMilliHz > 0 ? refreshMilliHz : kFallbackMilliHz) / 1000.0;
         double rate = refresh, limit = refresh * kHeadroom;
         if (capFps > 0 && (capFps < refresh || !vsync)) {
-            // 0.01: 59.94 fps on a 59.94 Hz display must not become a half.
-            rate = vsync ? refresh / std::ceil(refresh / capFps - 0.01) : capFps;
+            // 1e-4: a display that reports a hair above its nominal rate
+            // (60.001 Hz, cap 60) keeps the full rate. It was 0.01, which also
+            // ignored real caps within 1 % of the refresh: 143 on 144 Hz ran at
+            // 144 (BUG-0115).
+            rate = vsync ? refresh / std::ceil(refresh / capFps - 1e-4) : capFps;
             limit = rate;   // no headroom: a cap is never exceeded
         }
         m_periodNs = (int64_t)(1e9 / limit);
