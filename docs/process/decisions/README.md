@@ -44,3 +44,4 @@ backfilled only when someone trips on them (WO-022).
 | [DR-0037](DR-0037-providers-are-declared-once-and-resolved-before-the-game-runs.md) | Providers are declared once and resolved before the game runs | 2026-11-26 | decided |
 | [DR-0038](DR-0038-physics-is-a-bulk-array-seam.md) | Physics is a bulk-array seam; the engine keeps the sync with the world | 2026-11-29 | decided |
 | [DR-0039](DR-0039-the-renderer-contract-is-a-versioned-c-table.md) | The renderer contract is a versioned C table that names no GPU API | 2026-11-30 | decided |
+| [DR-0040](DR-0040-vsync-paces-the-limiter-caps.md) | The display sets the frame timing; the engine's sleep only caps it and holds it | 2026-12-03 | decided |

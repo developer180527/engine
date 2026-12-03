@@ -283,6 +283,8 @@ engine_test(change_stream_test)
 # front again. Stock plugins, empty simulation: every tagged heap together and
 # the median tick, against fixed limits.
 engine_test(empty_game_budget_test)
+# WO-061: the frame limiter's arithmetic, and one real sleep.
+engine_test(frame_pacer_test)
 # WO-010: the import-frontend contract. The ImportedScene invariants, each shown
 # failing on a scene broken its way; and the contract suite every front end must
 # pass (tests/import_contract.h), shown passing the fake AND failing front ends

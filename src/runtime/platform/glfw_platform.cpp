@@ -109,7 +109,8 @@ void GlfwPlatform::framebufferSize(int& w, int& h) const {
 }
 
 void GlfwPlatform::waitEvents(double timeoutSeconds) {
-    glfwWaitEventsTimeout(timeoutSeconds);
+    if (timeoutSeconds < 0.0) glfwWaitEvents();
+    else                      glfwWaitEventsTimeout(timeoutSeconds);
 }
 
 void GlfwPlatform::setTitle(const std::string& title) {

@@ -5,7 +5,7 @@ title: The engine paces its own frames, and draws none without a reason
 program: providers
 priority: P1
 size: M
-state: todo
+state: active
 depends: []
 touches:
   - src/runtime/runtime_frame.cpp
@@ -16,6 +16,17 @@ touches:
   - src/editor/editor_app.h
   - src/tools/engine_player.cpp
   - tests/empty_game_budget_test.cpp
+  - src/runtime/frame_pacer.h
+  - src/runtime/frame_pacer.cpp
+  - tests/frame_pacer_test.cpp
+  - src/runtime/runtime.h
+  - src/runtime/runtime_boot.cpp
+  - src/capi/eng_capi.cpp
+  - include/eng/eng_engine.h
+  - src/project/project_context.h
+  - src/render/renderer.h
+  - src/render/renderer/extract.cpp
+  - docs/process/decisions/DR-0040-vsync-paces-the-limiter-caps.md
 source: review 2026-10-07 (empty project, build-prof, Metal), item 1; owner rule on idle cost (DR-0011); industry research 2026-10-07 (below)
 ---
 ## Why
@@ -41,8 +52,8 @@ The editor also draws continuously: 3 164 frames in 26.4 s (120 fps) on the WO-0
 - **Waiting for the display before a frame starts** is better still (DXGI waitable swap chain, `CAMetalDisplayLink`, Vulkan/Android present timing), but bgfx hides the swap chain. That belongs to the RHI: [`open-decisions.md`](../rhi/open-decisions.md) decision 8.
 
 ## Done when
-- [ ] **a decision record**: the display (vsync) sets the frame timing whenever it does; the engine's sleep limiter caps the rate below it and holds the rate when waiting for vsync does not block. It names the three window states below, and says the RHI's display clock (decision 8) replaces the sleep where it exists
-- [ ] **nothing drawn is still a frame**: when no view rendered, the back buffer is cleared and presented, so vsync is waited for exactly as in a frame that drew
+- [x] **a decision record**: the display (vsync) sets the frame timing whenever it does; the engine's sleep limiter caps the rate below it and holds the rate when waiting for vsync does not block. It names the three window states below, and says the RHI's display clock (decision 8) replaces the sleep where it exists
+- [x] **nothing drawn is still a frame**: when no view rendered, the back buffer is cleared and presented, so vsync is waited for exactly as in a frame that drew
 - [ ] **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
 - [ ] **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
 - [ ] **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
@@ -71,3 +82,17 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
 - Unreal: [`UEditorPerformanceSettings`](https://dev.epicgames.com/documentation/unreal-engine/API/Editor/UnrealEd/UEditorPerformanceSettings), [editor frame-rate caps](https://larstofus.com/2024/05/19/unreals-secret-editor-framerate-caps/)
 - Bevy: [`UpdateMode`](https://docs.rs/bevy/latest/bevy/winit/enum.UpdateMode.html), [`WinitSettings`](https://github.com/bevyengine/bevy/blob/main/crates/bevy_winit/src/winit_config.rs)
 - Platforms: [Android Frame Pacing](https://developer.android.com/games/sdk/frame-pacing), [DXGI 1.3 waitable swap chains](https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains), [`CAMetalDisplayLink`](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink), [`NSWindow.occlusionState`](https://developer.apple.com/documentation/appkit/nswindow/occlusionstate-swift.property)
+
+## Log
+- 2026-12-03 — **The limiter, the blank frame, caps and the engStep window states.** SDL3 build, no build type set, 120 Hz Mac, `engine_host`, empty project:
+
+  | | frame rate | CPU |
+  |---|---|---|
+  | no camera, before | ~27 000 fps | 133 % |
+  | no camera, blank frame and limiter | 118 fps (startup included) | 19 % |
+  | no camera, limiter alone | 118 fps | 5.5 % |
+  | no camera, blank frame alone | 115 fps | 19 % |
+  | camera, 30 fps cap | 30.0 fps, p50 33.33 ms, p99 34.3 ms, none late | not recorded |
+
+  - **Finding: the blank frame costs 14 points of CPU over the limiter alone.** Both hold the rate. Kept, because this order asks for it; worth a decision against the idle-cost rule.
+  - **Not built yet:** the next frame's deadline for host pacing; the run-time cap through the C API; `frameBegin` hosts (the editor, `engine_host`) ticking while unseen; the editor's redraw-on-change and 10 fps unfocused rate; the windowed gate; vsync off. Unfocused and unseen have not been tested with a real window.

@@ -541,7 +541,11 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
         if (dt > 0.05) dt = 0.05;
         e->last = now;
         e->firstStep = false;
-        return engStepWithDelta(e, dt, out);
+        const EngResult r = engStepWithDelta(e, dt, out);
+        // ENG_PACING_ENGINE: wait out the rest of the frame, here at its end so
+        // the host's next pump sees fresh input (WO-061). Not headless.
+        if (r == ENG_OK && e->pacing == ENG_PACING_ENGINE) e->rt->paceFrame();
+        return r;
     });
 }
 
@@ -550,15 +554,8 @@ EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
         if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
         while (engIsRunning(e)) {
             if (EngResult r = engPumpEvents(e); r != ENG_OK) return r;
-            // ENG_PACING_ENGINE: today's behaviour, block while minimised. The
-            // frame limiter goes here (WO-061). Host pacing never blocks.
-            if (e->pacing == ENG_PACING_ENGINE && e->started && !e->headless) {
-                WindowState s;
-                if (e->plat->windowState(s) && s.minimised) {
-                    e->plat->waitEvents(0.1);
-                    continue;
-                }
-            }
+            // engStep paces (ENG_PACING_ENGINE) and waits while the window is
+            // unseen; host pacing never blocks.
             if (frame_fn) frame_fn(user, e);
             if (!engIsRunning(e)) break;
             if (EngResult r = engStep(e, nullptr); r != ENG_OK) return r;

@@ -206,8 +206,9 @@ void Sdl3Platform::framebufferSize(int& w, int& h) const {
 }
 
 void Sdl3Platform::waitEvents(double timeoutSeconds) {
-    const Sint32 ms = timeoutSeconds <= 0.0
-                    ? 0 : (Sint32)(timeoutSeconds * 1000.0);
+    // Rounded up: a wait that ends early wakes the caller to do nothing.
+    const Sint32 ms = timeoutSeconds < 0.0 ? -1
+                    : (Sint32)std::ceil(timeoutSeconds * 1000.0);
     // Wait WITHOUT taking the event (a null event leaves it queued), then
     // drain through the normal path so close handling and the window-state
     // diff live in exactly one place. Popping it and pushing it back, as this
@@ -627,6 +628,7 @@ bool Sdl3Platform::windowState(WindowState& s) const {
     s.contentScale = ds > 0.0f ? ds : 1.0f;
     s.focused   = (f & SDL_WINDOW_INPUT_FOCUS) != 0;
     s.minimised = (f & SDL_WINDOW_MINIMIZED) != 0;
+    s.occluded  = (f & SDL_WINDOW_OCCLUDED) != 0;
     s.visible   = (f & SDL_WINDOW_HIDDEN) == 0;
     // SDL answers "which display" itself: the fullscreen one, else the one
     // holding most of the window.

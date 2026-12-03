@@ -369,6 +369,7 @@ public:
     void setRetainedTable(bool on, bool diff = false) { m_tableOn = on || diff; m_tableDiff = diff; }
 private:
 
+    bool               m_viewRendered  = false;  // any view built this frame (frame())
     gpu::ViewId        m_viewCursor    = 5; // first free view past reserved 0..4
     gpu::TextureHandle m_flatNormalTex;
     gpu::TextureHandle m_whiteTex;

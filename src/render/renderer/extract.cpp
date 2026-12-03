@@ -130,6 +130,7 @@ RenderView Renderer::buildView(flecs::world& world, const float view[16],
                                const float proj[16], const RenderTarget& target,
                                gpu::ViewId baseViewId) {
     ENGINE_PROFILE_SCOPE("Render.extract");
+    m_viewRendered = true;
     RenderView rv;
     rv.view       = Mat4::from(view);
     rv.proj       = Mat4::from(proj);

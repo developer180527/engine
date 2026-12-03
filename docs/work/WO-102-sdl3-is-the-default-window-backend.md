@@ -5,7 +5,8 @@ title: SDL3 is the default window and input backend, proven on every CI leg firs
 program: providers
 priority: P2
 size: M
-state: active
+state: parked
+parked-until: a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item
 depends: []
 touches:
   - CMakeLists.txt

@@ -56,6 +56,12 @@ struct WindowState {
     int        widthPixels = 0, heightPixels = 0;
     float      contentScale = 1.0f;
     bool       focused = false, minimised = false, visible = false;
+    // Fully covered, where the OS says so (SDL3: macOS, X11, Wayland). False
+    // elsewhere: a covered window there counts as unfocused (WO-061).
+    bool       occluded = false;
+    // Nothing of it can be seen. A hidden window is NOT unseen: a game shows
+    // it after its first frame, so it must be able to draw that frame.
+    bool unseen() const { return minimised || (occluded && visible); }
 };
 
 // Behaviour flags a game may change at any time. Values match the C API's
@@ -147,8 +153,8 @@ public:
     virtual void requestClose()                     = 0;
     virtual void framebufferSize(int& w, int& h) const = 0;
 
-    // Block up to timeoutSeconds waiting for events (used while minimized
-    // to avoid spinning). Default: no wait — fine for headless platforms.
+    // Block up to timeoutSeconds waiting for events (used while the window is
+    // unseen). Negative: until an event arrives. Default: no wait — fine for headless platforms.
     virtual void waitEvents(double /*timeoutSeconds*/) {}
 
     // ── HDR output (colour pipeline stage C) ────────────────────────────────

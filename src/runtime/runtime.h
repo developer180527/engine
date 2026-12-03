@@ -4,6 +4,7 @@
 #include "core/debug_draw.h"
 #include "scene/reflected_serde.h"
 #include "render/primitive_library.h"
+#include "runtime/frame_pacer.h"
 #include "runtime/services/asset_service.h"
 #include "runtime/services/scene_service.h"
 #include "runtime/services/nav_service.h"
@@ -199,6 +200,18 @@ public:
     // that hook runs INSIDE pollEvents (the OS's modal resize loop), so the
     // frame must not pump events again. Everything else is the same.
     bool frameBegin(float& dt, bool poll = true);
+    // Sleeps until the next frame is due, at most about the display's refresh
+    // rate (WO-061). frameBegin() calls it; a host with its own loop does not.
+    // Does nothing headless.
+    // While the window is unseen it waits on events until the next simulation
+    // step, or for an event with no simulation running.
+    void paceFrame();
+    // The cap, changeable at any time (a game dropping to 30 on battery); it
+    // starts as the project's graphics.maxFps. 0: none. unfocused 0: same.
+    void setFrameCap(double fps, double unfocusedFps = 0) {
+        m_capFps = fps; m_unfocusedCapFps = unfocusedFps; m_refreshReadNs = 0;
+    }
+    double frameRate() const { return m_pacer.rate(); }   // the rate in use
     void frameEnd();
     void run(const std::function<void(float dt)>& frame);
 
@@ -458,6 +471,10 @@ private:
     // Frame-loop timing
     std::chrono::steady_clock::time_point m_lastFrameTime;
     bool m_firstFrame = true;
+    FramePacer m_pacer;                 // paceFrame()
+    double     m_capFps = 0, m_unfocusedCapFps = 0;
+    bool       m_pacedFocused = true;
+    int64_t    m_refreshReadNs = 0;     // when the display's rate was last read
     int  m_residencyTick = 0;   // frames since the last eviction sweep
 
     // Content systems — stable addresses, declared before m_ctx and m_renderer.

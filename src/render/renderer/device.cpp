@@ -416,6 +416,16 @@ uint32_t Renderer::droppedExternalDraws() const {
 }
 
 void Renderer::frame() {
+    // A frame in which no view rendered still clears and presents the back
+    // buffer, so vsync is waited for as in any other frame (WO-061). Without
+    // this bgfx had nothing to present and returned at once.
+    if (!m_viewRendered && m_initialized) {
+        bgfx::setViewFrameBuffer(kBgView, BGFX_INVALID_HANDLE);
+        bgfx::setViewClear(kBgView, BGFX_CLEAR_COLOR, 0x000000ff);
+        bgfx::setViewRect(kBgView, 0, 0, (uint16_t)m_backW, (uint16_t)m_backH);
+        bgfx::touch(kBgView);
+    }
+    m_viewRendered = false;
     bgfx::frame();
     endFrame();
 }

@@ -12,22 +12,30 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
+- [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** — 2/11 done. Still open:
+  - **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
+  - **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
+  - **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
+  - **three window states**:
+  - **unseen does not poll**: the wait blocks on window events until the next simulation step is due, and with no timeout when the simulation is paused or stopped. Today it is `waitEvents(0.1)`, ten wake-ups a second whatever the simulation needs. The simulation keeps its fixed rate unless the game pauses it
+  - **the editor redraws only for a reason**: input, a change to the scene or a panel, a running simulation, a playing animation, an asset finishing loading, or an explicit request. An "update continuously" switch exists for debugging, and a redraw indicator (Godot's spinner) shows each redraw in development builds. An editor left alone draws about nothing, measured
+  - **measured after**, same machine and build as before: the empty project at or under the refresh rate, with its CPU recorded here as the budget; camera + light + cube unchanged or better; the idle editor's frame rate, focused and unfocused
+  - **a gate**: a windowed check (runs where there is a display; skipped, and says so, where there is not) opens an empty project for a few seconds and fails if frames exceed the refresh rate by more than 5 % or CPU exceeds the recorded budget. Removing the limiter turns it red, checked
+  - **the same check with vsync off, and with a 30 fps cap**: the limiter alone holds the rate, and frame-time spread at the cap is recorded (the stutter Swappy describes is what this would show)
 - [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
   - (all ticked: close it)
-- [WO-102](WO-102-sdl3-is-the-default-window-backend.md) **SDL3 is the default window and input backend, proven on every CI leg first** — 9/10 done. Still open:
-  - gameplay mouse on Windows and Linux: SDL3 relative mode measured unaccelerated (raw `WM_INPUT` / XInput2 or the Wayland relative-pointer protocol) on the farm or a real machine, and its event-to-sample latency recorded against the macOS `hid_iohid` figure; if it is accelerated or slower, a native backend for that OS becomes a work order, not a hidden default
 
 ## Next up
 
-1. [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** · P1 · size M — With no camera, an empty project runs at about 19 000 frames a second on 1.6 CPU cores: the loop's only brake is waiting for vsync, and nothing waits for vsync when nothing is presented.
-2. [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** · P1 · size S — The new job scheduler (WO-078) was measured on one Mac. Its numbers and its fuzz proof have to hold on every platform the engine ships to, and the measurement has to run without anyone remembering to.
-3. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
+1. [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** · P1 · size S — The new job scheduler (WO-078) was measured on one Mac. Its numbers and its fuzz proof have to hold on every platform the engine ships to, and the measurement has to run without anyone remembering to.
+2. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
+3. [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** · P1 · size M — `renderer-contract.md` §5 step 3 proves the bgfx renderer's move behind `EngRendererProvider` by "the same pixels (the existing golden images…)". There are none: no test reads pixels back, and nothing in the tree calls a GPU readback. Without them the move (WO-099) can only be checked by looking.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **ready** | — |
+| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **active** 2/11 | — |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
@@ -55,7 +63,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
-| [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | Providers & modules | M | **active** 9/10 | — |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
 | [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
@@ -78,6 +85,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 |---|---|---|---|
 | [WO-070](WO-070-engstep-and-main-window.md) | `engStep` and main-window control on today's internals — the C API's first, usable step | M | the owner checks the window by eye (build/eng_window_manual), the one open item; everything else is done |
 | [WO-006](WO-006-unknown-os-is-a-compile-error.md) | An unknown OS is a compile error with a to-do list, not silently POSIX | M | WO-038 turns the Linux and Windows CI legs green; the one open item is that confirmation |
+| [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | M | a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item |
 | [WO-025](WO-025-static-module-registration.md) | Static module registration for platforms without dlopen | M | a console or iOS target is real |
 | [WO-027](WO-027-custom-rhi.md) | Custom RHI implementation | XL | WO-056 (the G2 prerequisites) is done, then split into G-phase orders of size L or less |
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |

@@ -1,0 +1,73 @@
+// The frame limiter's arithmetic, on a made-up clock, and one real sleep (WO-061).
+#include "runtime/frame_pacer.h"
+#include <cstdio>
+
+static int g_bad = 0;
+#define CHECK(c, ...) do { std::printf((c) ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
+                           std::printf("\n"); if (!(c)) ++g_bad; } while (0)
+constexpr int64_t kMs = 1000000;
+
+int main() {
+    {   // Nothing else blocks: the limiter alone holds the rate.
+        FramePacer p; p.setRefresh(120000);
+        int64_t now = 0; int frames = 0;
+        while (now < 1000 * kMs) {
+            const int64_t t = p.next(now);
+            if (t > now) now = t;
+            now += 30000;   // 0.03 ms of work
+            ++frames;
+        }
+        CHECK(frames >= 118 && frames <= 126, "120 Hz, nothing blocks: %d frames in 1 s", frames);
+    }
+    {   // Vsync works: the limiter must not sleep.
+        FramePacer p; p.setRefresh(120000);
+        int64_t now = 0, slept = 0;
+        for (int i = 0; i < 1000; ++i) {
+            const int64_t t = p.next(now);
+            if (t > now) { slept += t - now; now = t; }
+            now += 1000000000 / 120;
+        }
+        CHECK(slept == 0, "120 Hz vsync blocks: the limiter slept %lld ns", (long long)slept);
+    }
+    {   // A stall is not followed by a burst.
+        FramePacer p; p.setRefresh(60000);
+        int64_t now = 0;
+        for (int i = 0; i < 10; ++i) { const int64_t t = p.next(now); if (t > now) now = t; }
+        now += 500 * kMs;
+        int burst = 0;
+        for (int i = 0; i < 10; ++i) { const int64_t t = p.next(now); if (t <= now) ++burst; else now = t; }
+        CHECK(burst <= 2, "after a 500 ms stall: %d frame(s) without a wait", burst);
+    }
+    {   // An unknown refresh rate is 60 Hz.
+        FramePacer p; p.setRefresh(0);
+        FramePacer q; q.setRefresh(60000);
+        CHECK(p.periodNs() == q.periodNs(), "unknown refresh is 60 Hz");
+    }
+    {   // Caps divide the refresh; with vsync off they do not have to.
+        FramePacer p;
+        auto is = [&](int mhz, double cap, bool vs, double want) {
+            const double got = p.setRate(mhz, cap, vs);
+            CHECK(got > want - 0.01 && got < want + 0.01, "%.2f Hz, cap %.0f%s: %.2f fps",
+                  mhz / 1000.0, cap, vs ? "" : ", vsync off", got);
+        };
+        is(120000, 60, true, 60);  is(120000, 50, true, 40);  is(120000, 30, true, 30);
+        is(120000, 200, true, 120); is(120000, 0, true, 120); is(60000, 59, true, 30);
+        is(59940, 59.94, true, 59.94); is(59940, 60, true, 59.94);
+        is(120000, 50, false, 50); is(120000, 200, false, 200);
+        p.setRate(120000, 30);
+        int64_t now = 0; int frames = 0;
+        while (now < 1000 * kMs) { const int64_t t = p.next(now); if (t > now) now = t; now += 30000; ++frames; }
+        CHECK(frames >= 29 && frames <= 31, "a 30 fps cap: %d frames in 1 s", frames);
+    }
+    {   // The OS sleep wakes late by little, and never early.
+        const int64_t t = steadyNowNs() + 8 * kMs;
+        sleepUntilNs(t);
+        const int64_t late = steadyNowNs() - t;
+        CHECK(late >= -1 * kMs && late < 100 * kMs, "an 8 ms sleep: %lld us late", (long long)(late / 1000));
+        const int64_t a = steadyNowNs();
+        sleepUntilNs(a - 1);
+        CHECK(steadyNowNs() - a < 50 * kMs, "a time in the past does not sleep");
+    }
+    std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
+    return g_bad ? 1 : 0;
+}

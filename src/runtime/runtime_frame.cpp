@@ -21,7 +21,10 @@ bool EngineRuntime::frameBegin(float& dt, bool poll) {
     }
     if (!m_platform || m_platform->shouldClose()) return false;
 
-    if (poll) m_platform->pollEvents();
+    if (poll) {
+        paceFrame();              // before the events, so input is fresh
+        m_platform->pollEvents();
+    }
 
     // While minimized (zero-size framebuffer), block on events instead of
     // spinning. Headless platforms report 0x0 too but never resize — skip
@@ -54,9 +57,45 @@ bool EngineRuntime::frameBegin(float& dt, bool poll) {
     return true;
 }
 
+void EngineRuntime::paceFrame() {
+    if (m_headless || !m_platform) return;
+    WindowState st;
+    const bool known = m_platform->windowState(st);
+    if (known && st.unseen()) {
+        // Nothing is drawn, so nothing paces: sleep until there is work.
+        m_pacer.reset();
+        m_platform->waitEvents(m_simulating ? std::max(0.0f, kSimDt - m_simAccumulator) : -1.0);
+        return;
+    }
+    const int64_t now = steadyNowNs();
+    // Once a second, or when focus changes: the window may move to another
+    // display, and listing the displays every frame is work for nothing.
+    if (m_refreshReadNs == 0 || now - m_refreshReadNs > 1000000000 || (known && st.focused != m_pacedFocused)) {
+        m_refreshReadNs = now;
+        m_pacedFocused = !known || st.focused;
+        int milliHz = 0;
+        if (known)
+            for (const MonitorDesc& m : m_platform->monitors())
+                if (m.id == st.monitor) milliHz = m.currentMode.refreshMilliHz;
+        static bool logged = false;
+        if (milliHz <= 0 && !logged) {
+            logged = true;
+            LOG_WARN("Runtime", "the display's refresh rate is unknown: pacing at 60 Hz");
+        }
+        const double cap = (!m_pacedFocused && m_unfocusedCapFps > 0) ? m_unfocusedCapFps : m_capFps;
+        m_pacer.setRate(milliHz, cap);
+    }
+    const int64_t until = m_pacer.next(now);
+    if (until <= now) return;
+    ENGINE_PROFILE_SCOPE("FramePacer");
+    sleepUntilNs(until);
+}
+
 bool EngineRuntime::canPresent() {
     if (!m_platform) return false;
     if (m_headless) return true;
+    WindowState st;
+    if (m_platform->windowState(st) && st.unseen()) return false;   // WO-061
     int fbw = 0, fbh = 0;
     m_platform->framebufferSize(fbw, fbh);
     if (fbw <= 0 || fbh <= 0) return false;

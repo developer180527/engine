@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -87,6 +88,11 @@ struct ProjectContext {
         // scene, ~4x cheaper than what shipped before. Drop to 1024 for
         // low-spec targets; raise only with a measurement to justify it.
         uint32_t shadowResolution = 2048;
+        // Frame-rate cap; 0 = the display's refresh. With vsync it is rounded
+        // down to the refresh divided by a whole number (frame_pacer.h).
+        double maxFps = 0;
+        // Cap while the window is not focused; 0 = the same as focused.
+        double unfocusedMaxFps = 0;
     };
 
     // Component namespaces the project's scenes use beyond the engine core
@@ -167,6 +173,9 @@ struct ProjectContext {
                                {"audio",     providers.audio}};
         if (!rhi.is_null()) j["rhi"] = rhi;
         j["graphics"]  = {{"shadowResolution", graphics.shadowResolution}};
+        // Written only when set, so a project without a cap keeps its file.
+        if (graphics.maxFps > 0)          j["graphics"]["maxFps"] = graphics.maxFps;
+        if (graphics.unfocusedMaxFps > 0) j["graphics"]["unfocusedMaxFps"] = graphics.unfocusedMaxFps;
 
         std::ofstream f(projectRoot / "project.json");
         f << j.dump(2);
@@ -231,6 +240,8 @@ struct ProjectContext {
                     // map. Clamped to a sane range and rounded DOWN to a power
                     // of two (GPUs want POT depth targets; a typo like 2000
                     // becomes 1024, never something the driver rejects).
+                    ctx.graphics.maxFps = std::max(0.0, g->value("maxFps", 0.0));
+                    ctx.graphics.unfocusedMaxFps = std::max(0.0, g->value("unfocusedMaxFps", 0.0));
                     uint32_t r = g->value("shadowResolution",
                                           ctx.graphics.shadowResolution);
                     if (r < 256)  r = 256;

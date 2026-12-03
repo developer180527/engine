@@ -380,6 +380,7 @@ add_library(engine_runtime STATIC
     runtime/runtime_boot.cpp
     runtime/provider_registry.cpp
     runtime/runtime_frame.cpp
+    runtime/frame_pacer.cpp
     runtime/runtime_sim.cpp
     # The determinism gate's mechanism: a canonical digest of ECS-observable
     # simulation state, plus the classification registry that decides what

@@ -386,6 +386,7 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
     // map is created at the right size the first time (a later openProject
     // re-applies it). This is the engine's largest single GPU allocation.
     m_renderer->setShadowResolution(m_project.graphics.shadowResolution);
+    setFrameCap(m_project.graphics.maxFps, m_project.graphics.unfocusedMaxFps);
     // The transient pools' floor, when the host names one (WO-062).
     if (cfg.transientVbReserve || cfg.transientIbReserve)
         m_renderer->setTransientReserve(

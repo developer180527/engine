@@ -2,7 +2,8 @@
  *
  * eng_engine.h: create the engine and advance it. Your program owns the loop:
  * engStep does one frame and returns. It never pumps OS events and never waits
- * for a window to come back from being minimised. */
+ * for a window to come back from being minimised. Whether it sleeps to pace
+ * frames is EngPacing. */
 #ifndef ENG_ENGINE_H
 #define ENG_ENGINE_H
 #include "eng_base.h"
@@ -21,8 +22,9 @@ typedef struct EngProviderChoice {
 
 typedef uint32_t EngPacing;
 enum {
-    ENG_PACING_ENGINE = 0, /* engRun may block (today: while the window is
-                              minimised); WO-061 adds the frame limiter */
+    ENG_PACING_ENGINE = 0, /* engStep sleeps to hold the display's refresh
+                              rate; while the window cannot be seen it
+                              waits for events or the next simulation step */
     ENG_PACING_HOST = 1    /* engStep never sleeps: a display link, rAF or a
                               host toolkit decides when a frame happens */
 };
@@ -89,7 +91,9 @@ typedef struct EngStepInfo {
 } EngStepInfo;
 
 /* One frame: fixed-step simulation, frame systems, then rendering. It never
- * pumps events and never waits: while the window cannot be shown (minimised)
+ * pumps events. With ENG_PACING_HOST it never waits; with ENG_PACING_ENGINE it
+ * sleeps at the end of the frame, no faster than about the display's refresh
+ * rate (not headless). While the window cannot be shown (minimised)
  * the simulation still steps and only rendering is skipped (DR-0030). Without
  * a window the first step starts the engine headless. out may be NULL. */
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out);
