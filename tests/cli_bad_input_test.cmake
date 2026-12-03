@@ -56,7 +56,13 @@ macro(expect cond why)
 endmacro()
 
 # 1. A path too long for the OS: an exit code and a message, not an abort.
-string(REPEAT "a" 100000 L)
+# Windows refuses to start a process whose command line passes 32767 characters,
+# so there the tool never ran; 20000 is still far past any path it allows.
+set(longLen 100000)
+if(CMAKE_HOST_WIN32)
+    set(longLen 20000)
+endif()
+string(REPEAT "a" ${longLen} L)
 foreach(spec "engine_cook" "engine_build" "engine_project;create" "engine_module_probe"
              "scene_resave" "profiler_frames")
     list(POP_FRONT spec name)
@@ -64,7 +70,7 @@ foreach(spec "engine_cook" "engine_build" "engine_project;create" "engine_module
     if(NOT T_${name})
         continue()
     endif()
-    run("${name} ${pre} <100000 chars>" "${T_${name}}" ${pre} "${L}")
+    run("${name} ${pre} <${longLen} chars>" "${T_${name}}" ${pre} "${L}")
     set(ok FALSE)
     if(rc MATCHES "^[1-5]$" AND NOT err STREQUAL "")
         set(ok TRUE)

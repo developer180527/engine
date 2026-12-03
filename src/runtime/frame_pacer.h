@@ -18,6 +18,7 @@ public:
     static constexpr int    kFallbackMilliHz = 60000;  // the display did not say
     static constexpr double kHeadroom = 1.02;          // faster than the refresh
     static constexpr double kMinCapFps = 1.0;          // slower caps become this
+    static constexpr double kSameRate = 0.002;         // 0.2 %: the same rate
 
     // refreshMilliHz 0 or less: unknown, so 60 Hz. capFps 0 or less: no cap.
     // A cap below the refresh is rounded DOWN to the refresh divided by a whole
@@ -33,12 +34,15 @@ public:
         // int64. project.json's maxFps is anyone's typo.
         if (capFps > 0 && capFps < kMinCapFps) capFps = kMinCapFps;
         if (capFps > 0 && (capFps < refresh || !vsync)) {
-            // 1e-4: a display that reports a hair above its nominal rate
-            // (60.001 Hz, cap 60) keeps the full rate. It was 0.01, which also
-            // ignored real caps within 1 % of the refresh: 143 on 144 Hz ran at
-            // 144 (BUG-0115).
-            rate = vsync ? refresh / std::ceil(refresh / capFps - 1e-4) : capFps;
-            limit = rate;   // no headroom: a cap is never exceeded
+            // Displays do not sit on round numbers: 60 Hz ones report 59.94 to
+            // 60.05, 144 Hz ones 144.05. A cap within kSameRate of a rate the
+            // display can show is that rate, or a 60 cap on a 60.02 Hz display
+            // ran at 30 (BUG-0120). Caps further below still round down: 143 on
+            // 144 Hz is 72 (BUG-0115).
+            const double every = std::ceil(refresh / capFps * (1.0 - kSameRate));
+            if (!vsync)          rate = limit = capFps;
+            else if (every > 1)  rate = limit = refresh / every;   // no headroom
+            // every == 1: the refresh itself, and vsync holds that (DR-0040).
         }
         m_periodNs = (int64_t)(1e9 / limit);
         return m_rate = rate;

@@ -62,9 +62,12 @@ void EngineRuntime::paceFrame() {
     WindowState st;
     const bool known = m_platform->windowState(st);
     if (known && st.unseen()) {
-        // Nothing is drawn, so nothing paces: sleep until there is work.
+        // Nothing is drawn, so nothing paces: sleep until there is work. With no
+        // simulation, ten frames a second and not none: finished loads and jobs'
+        // main-thread callbacks are picked up by frames, one or more each, and
+        // nothing else would wake this (BUG-0121).
         m_pacer.reset();
-        m_platform->waitEvents(m_simulating ? std::max(0.0f, kSimDt - m_simAccumulator) : -1.0);
+        m_platform->waitEvents(m_simulating ? std::max(0.0f, kSimDt - m_simAccumulator) : 0.1);
         return;
     }
     const int64_t now = steadyNowNs();

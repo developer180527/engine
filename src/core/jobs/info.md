@@ -295,15 +295,15 @@ easy to get backwards:
 Everything degrades gracefully without `init()` (headless tools, tests):
 `run`/`parallelFor` execute inline on the caller.
 
-## exit() with the pool up (BUG-0117)
-A program may call `exit()` without shutting the engine down. The workers live
-in a static `std::vector<std::thread>`, and its destructor found them joinable
-and called std::terminate (SIGABRT, and the program's exit code lost). `init`
-now registers an atexit handler once. It is registered after the vector was
-constructed, so it runs before the vector is destroyed. On the main thread it
-runs `shutdown()`; on any other thread it detaches the workers, because a join
-there could deadlock and the process is ending. Pinned by
-`tests/eng_exit_without_destroy_test.c`.
+## exit() with the pool up (BUG-0117, BUG-0119)
+A program may call `exit()` without shutting the engine down, from any thread.
+`init` registers an atexit handler once. On the main thread, outside any job,
+it runs `shutdown()`. Anywhere else it leaves the threads alone: a join could
+wait for the very job that called exit(). The pool's and the I/O lane's
+mutexes, condition variables and thread lists are never destroyed
+(`detail::Immortal`), because a joinable thread's destructor aborts and glibc's
+condition variable destructor waits for sleepers for ever. Pinned by
+`tests/jobs_exit_test.cpp` and `tests/eng_exit_without_destroy_test.c`.
 
 ## Tests, and why `hardened`
 

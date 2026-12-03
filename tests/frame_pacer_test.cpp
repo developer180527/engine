@@ -57,7 +57,18 @@ int main() {
         // 144 Hz is 72, not 144. Only a display reporting a hair above its
         // nominal rate (60.001 Hz, cap 60) keeps the full rate.
         is(144000, 143, true, 72); is(120000, 119, true, 60); is(60000, 59.5, true, 30);
+        // Displays do not sit on round numbers: these are rates real monitors
+        // report. A cap at the nominal rate must not halve them (BUG-0120).
+        is(60020, 60, true, 60.02); is(60050, 60, true, 60.05); is(75025, 75, true, 75.025);
+        is(144050, 144, true, 144.05); is(165020, 165, true, 165.02); is(60000, 59.94, true, 60);
+        is(144050, 72, true, 72.025); is(60020, 30, true, 30.01); is(120060, 30, true, 30.015);
+        is(360000, 359, true, 180);   // one below a fast display is still a real cap
         is(60001, 60, true, 60.001); is(59941, 59.94, true, 59.941);
+        {   // A cap that means the refresh itself leaves the pacing to vsync.
+            FramePacer none; none.setRate(60020, 0);
+            p.setRate(60020, 60);
+            CHECK(p.periodNs() == none.periodNs(), "60.02 Hz, cap 60 is paced as no cap is");
+        }
         is(120000, 50, false, 50); is(120000, 200, false, 200);
         // A cap under 1 fps is 1 fps: 0.0001 slept 10,000 s a frame, and 1e-300
         // made the period infinite (UBSan: inf converted to int64).

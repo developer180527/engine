@@ -1,6 +1,7 @@
 // The frame limiter in a real window (WO-061): the gate that turns red when an
 // empty game spins. Label `gui`; skips (77) where there is no display. Focus is
 // the OS's to give, so the unfocused check uses whichever state the window has.
+#include "core/jobs/jobs.h"
 #include "core/memory/mem.h"
 #include "runtime/platform/platform.h"
 #include "runtime/runtime.h"
@@ -9,8 +10,10 @@
 #include <SDL3/SDL.h>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <thread>
 
@@ -33,6 +36,14 @@ static Run empty(EngineRuntime& rt, double seconds) {
     const double w = wall() - t0;
     return {n / w, 100.0 * (cpu() - c0) / w};
 }
+
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+// OS events wake the wait, as they should, and the OS may send any number of
+// them (a display changing brightness: 87 HDR events in a second). The gates
+// below are on wake-ups nothing asked for, so these are subtracted.
+static std::atomic<int> g_events{0};
+static bool countEvent(void*, SDL_Event*) { ++g_events; return true; }
+#endif
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -96,27 +107,45 @@ int main() {
     if (!st.unseen()) {
         std::printf("  skip  the OS did not minimise the window\n");
     } else {
+        SDL_AddEventWatch(countEvent, nullptr);
         CHECK(!rt.canPresent(), "minimised: the frame is not drawn");
         plat->pollEvents();
-        // No simulation: it waits for an event. One arrives after half a second.
+        // No simulation: about ten wake-ups a second, no more. Not none:
+        // work that other threads finish (an import, a job's main-thread
+        // callback) is picked up by frames, and with no frames it waited until
+        // the user touched the window (BUG-0121).
         SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
-        std::thread waker([] {
+        std::atomic<bool> delivered{false}, finished{false};
+        std::thread dog([&] {
+            for (int i = 0; i < 100 && !finished; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (!finished) { std::printf("  FAIL  minimised: the wait never ended (10 s)\n"); std::_Exit(1); }
+        });
+        std::thread worker([&] {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            SDL_Event e{}; e.type = SDL_EVENT_USER; SDL_PushEvent(&e);
+            jobs::onMain([&] { delivered = true; });
         });
         const double t0 = wall(), c0 = cpu();
+        const int ev0 = g_events;
         int wakes = 0;
-        while (wall() - t0 < 0.45) { rt.paceFrame(); ++wakes; }
+        double deliveredAt = 0;
+        while (wall() - t0 < 2.0) {
+            rt.paceFrame(); ++wakes;
+            jobs::pumpMain();
+            if (delivered && deliveredAt == 0) deliveredAt = wall() - t0;
+        }
         const double w = wall() - t0;
-        waker.join();
-        CHECK(wakes <= 5, "no simulation: %d wake-up(s) in %.2f s", wakes, w);
-        CHECK(100.0 * (cpu() - c0) / w < 10.0, "and %.1f %% of a core", 100.0 * (cpu() - c0) / w);
+        finished = true;
+        worker.join(); dog.join();
+        CHECK(deliveredAt > 0 && deliveredAt < 1.0, "a job's main-thread callback still runs (%.2f s)", deliveredAt);
+        CHECK(wakes - (g_events - ev0) <= 12 * w, "no simulation: %d wake-up(s) in %.2f s, %d OS event(s)", wakes, w, g_events - ev0);
+        CHECK(100.0 * (cpu() - c0) / w < 5.0, "and %.1f %% of a core", 100.0 * (cpu() - c0) / w);
 
         // A simulation keeps its rate: one wake per step, about.
         rt.startSimulation();
         const uint64_t ticks0 = rt.simulationTicks();
         const double s0 = wall();
         double last = s0;
+        const int ev1 = g_events;
         int loops = 0;
         while (wall() - s0 < 1.0) {
             const double now = wall();
@@ -129,7 +158,7 @@ int main() {
         }
         const int ticks = (int)(rt.simulationTicks() - ticks0);
         CHECK(ticks >= 50 && ticks <= 62, "simulating while minimised: %d steps in 1 s", ticks);
-        CHECK(loops <= 90, "in %d wake-ups", loops);
+        CHECK(loops - (g_events - ev1) <= 90, "in %d wake-ups, %d OS event(s)", loops, g_events - ev1);
         rt.stopSimulation();
     }
 #endif

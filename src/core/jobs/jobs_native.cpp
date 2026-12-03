@@ -197,7 +197,8 @@ std::thread::id          g_mainThread;
 Slot*                    g_slots = nullptr;        // [0] main, [1..] workers
 uint32_t                 g_slotCount = 0;
 Ring*                    g_inject = nullptr;       // [kInjectStripes * kPriorities], for threads with no slot
-std::vector<std::thread> g_threads;
+detail::Immortal<std::vector<std::thread>> g_threadsStore;
+std::vector<std::thread>& g_threads = g_threadsStore.v;
 int                      g_spinMicros = kDefaultSpinMicros;
 
 std::atomic<int>         g_sleepers{0};
@@ -214,8 +215,10 @@ constexpr int            g_shortSpinMicros = 10;   // how long every worker look
 // cap does not apply, so workers woken ahead of the frame's first job are still
 // looking when it arrives instead of parking again after the short phase.
 std::atomic<int64_t>     g_primedUntil{0};
-std::mutex               g_sleepMu;
-std::condition_variable  g_sleepCv;
+detail::Immortal<std::mutex>              g_sleepMuStore;
+detail::Immortal<std::condition_variable> g_sleepCvStore;
+std::mutex&              g_sleepMu = g_sleepMuStore.v;
+std::condition_variable& g_sleepCv = g_sleepCvStore.v;
 std::atomic<uint64_t>    g_wakes{0};
 std::atomic<uint64_t>    g_foreignRun{0}, g_foreignSteals{0}, g_foreignInline{0};
 
@@ -224,6 +227,12 @@ std::atomic<uint64_t>    g_foreignRun{0}, g_foreignSteals{0}, g_foreignInline{0}
 std::atomic<uint32_t>    g_generation{0};
 thread_local int         t_slot = -1;
 thread_local uint32_t    t_slotGeneration = 0;
+// How many jobs this thread is inside, for shutdownAtExit.
+thread_local int         t_jobDepth = 0;
+struct InJob {
+    InJob()  { ++t_jobDepth; }
+    ~InJob() { --t_jobDepth; }
+};
 
 inline int mySlot() {
     return t_slotGeneration == g_generation.load(std::memory_order_relaxed) ? t_slot : -1;
@@ -317,6 +326,7 @@ Task* findTask(int slot) {
 inline void runTask(Task* t, int slot) {
     if (slot >= 0) g_slots[slot].jobsRun.fetch_add(1, std::memory_order_relaxed);
     else           g_foreignRun.fetch_add(1, std::memory_order_relaxed);
+    InJob in;
     t->exec(t);
 }
 
@@ -589,20 +599,20 @@ const char* backendName() { return "native"; }
 void shutdown();
 
 namespace {
-// exit() with the pool up (a program that never shut the engine down): the
-// workers are joined here, before g_threads' destructor, which would otherwise
-// find joinable threads and call std::terminate (BUG-0117). Off the main thread
-// joining could deadlock, so the threads are let go; the process is ending.
+// exit() with the pool up (a program that never shut the engine down). On the
+// main thread, outside any job, the queue is drained and the workers joined.
+// Anywhere else a join could wait for the very job that called exit(), so the
+// threads are left as they are: the process is ending, and the pool's globals
+// are never destroyed (Immortal), so nothing aborts or blocks on them.
+// BUG-0117, BUG-0119.
 void shutdownAtExit() {
     if (!g_init.load()) return;
-    if (std::this_thread::get_id() == g_mainThread) { shutdown(); return; }
-    for (std::thread& t : g_threads) if (t.joinable()) t.detach();
+    if (std::this_thread::get_id() == g_mainThread && t_jobDepth == 0) shutdown();
 }
 } // namespace
 
 void init(uint32_t numWorkers, int spinMicros) {
     if (g_init.load()) return;
-    // Registered after g_threads was constructed, so it runs before it is destroyed.
     static const bool atExitRegistered = (std::atexit(shutdownAtExit), true);
     (void)atExitRegistered;
     g_mainThread = std::this_thread::get_id();
@@ -694,6 +704,7 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
         // a producer that outruns the pool is slowed down, which is the point.
         if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
         else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
+        InJob in;
         RunJob::execute(job);
     }
     return h;
@@ -741,7 +752,7 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     if (pushed < (int)want) job.tickets.fetch_sub((int)want - pushed, std::memory_order_relaxed);
     if (pushed > 0) wake(pushed);
 
-    job.claim();
+    { InJob in; job.claim(); }
 
     // Take back the tickets nobody started: they are the newest entries in this
     // thread's own queue. Anything else found there on the way is a job like any

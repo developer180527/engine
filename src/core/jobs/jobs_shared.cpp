@@ -28,8 +28,10 @@ namespace jobs {
 // wait(). When nobody is parked, notify costs a fence and one load.
 namespace {
 std::atomic<int>        g_waiters{0};
-std::mutex              g_waitMu;
-std::condition_variable g_waitCv;
+detail::Immortal<std::mutex>              g_waitMuStore;
+detail::Immortal<std::condition_variable> g_waitCvStore;
+std::mutex&              g_waitMu = g_waitMuStore.v;
+std::condition_variable& g_waitCv = g_waitCvStore.v;
 }
 
 void detail::notifyWaiters() {
@@ -117,7 +119,8 @@ struct IoLane {
     bool                                stop = false;
     bool                                closed = true;   // no pool: runIo runs inline
 };
-IoLane                g_io;
+detail::Immortal<IoLane> g_ioStore;
+IoLane&               g_io = g_ioStore.v;
 std::atomic<uint64_t> g_ioRun{0};
 
 void ioMain() {

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/json_read.h"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -192,7 +193,7 @@ struct ProjectContext {
         if (std::filesystem::exists(pjPath)) {
             try {
                 std::ifstream _pjf(pjPath);
-            nlohmann::json j = nlohmann::json::parse(_pjf);
+            nlohmann::json j = jsonread::parseBounded(_pjf);   // BUG-0122
                 ctx.name       = j.value("name",      "Untitled Project");
                 // Numbers are read as double and range-checked before they
                 // become integers: 1e300 converted straight to int is undefined

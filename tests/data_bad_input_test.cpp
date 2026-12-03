@@ -89,6 +89,17 @@ int main() {
         const auto scene = jsonread::parseBounded(std::string(R"({"entities":[{"id":1}]})"));
         CHECK(scene["entities"][0]["id"] == 1, "an ordinary scene parses as before");
     }
+    {   // 2b. project.json nested that deep, under each key whose value is kept
+        //     (copied, so recursive): refused as any bad project.json, no crash.
+        const std::string deep = std::string(100000, '[') + std::string(100000, ']');
+        for (const char* key : {"extensions", "providers", "rhi", "kits"}) {
+            const fs::path p = work / "deep";
+            write(p / "project.json", std::string(R"({"name":"t",")") + key + "\":" + deep + "}");
+            const ProjectContext c = ProjectContext::load(p);
+            CHECK(c.extensions.raw.is_null() && c.providers.raw.is_null() && c.rhi.is_null(),
+                  "project.json with 100000 levels under \"%s\" is not read", key);
+        }
+    }
     {   // 3. The asset scan.
         const fs::path root = work / "scan";
         write(root / "assets" / "a.png", "not really a png");

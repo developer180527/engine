@@ -1,0 +1,11 @@
+## BUG-0121 — minimised and not simulating, finished background work was never picked up
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/runtime/runtime_frame.cpp
+- symptom:   a host that is not simulating (the editor) and whose window is minimised or covered slept until the next OS event. A job's main-thread callback queued meanwhile did not run until an OS event came (measured). Finished asset loads are drained by frames too, so they would wait the same way (from reading, not run).
+- cause:     EngineRuntime::paceFrame waited with no timeout there, and nothing that finishes work wakes it. The loaders also take one item a frame and count frames to retry, so one wake-up would not be enough.
+- fix:       the wait there is at most 0.1 s: ten frames a second, 0.4 % of a core measured.
+- pinned-by: tests/frame_pacing_window_test.cpp
+- lane:      gui
+- proof:     before: "FAIL minimised: the wait never ended (10 s)". After: the callback runs at 0.50 s, 20 wake-ups in 2 s.

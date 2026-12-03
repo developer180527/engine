@@ -12,7 +12,8 @@ Vsync sets the frame timing whenever it blocks. The engine's limiter
 (`FramePacer`) sleeps only to hold the rate when vsync does not block, and to
 apply a cap below the refresh. With no cap its limit is 2 % above the refresh,
 so it does not compete with a vsync that works. With vsync on, a cap is the
-refresh divided by a whole number. Where the RHI has a display clock
+refresh divided by a whole number; a cap within 0.2 % of such a rate is that
+rate, because displays report 60.02 and 144.05 Hz (BUG-0120). Where the RHI has a display clock
 (`docs/rhi/open-decisions.md` decision 8) it replaces the sleep.
 
 When nothing is drawn, nothing is presented either: the last picture is cleared
@@ -24,7 +25,9 @@ Three window states:
   drops to about 10 fps while nothing is simulating (the editor part is not
   built yet, WO-061);
 - **unseen** (minimised, or fully covered where the OS says so): nothing is
-  drawn. The engine waits for an event or the next simulation step. A hidden
+  drawn. The engine waits for an event or the next simulation step; with no
+  simulation, at most 0.1 s, so work other threads finish is still picked up
+  (BUG-0121). A hidden
   window is not unseen, because it must be able to draw its first frame.
 
 A covered window is known on SDL3 on macOS, X11 and Wayland. Windows, and every

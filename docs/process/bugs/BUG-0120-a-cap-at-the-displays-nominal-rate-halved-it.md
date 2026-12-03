@@ -1,0 +1,11 @@
+## BUG-0120 — a frame cap at the display's nominal rate ran at half of it
+- found:     2026-12-03
+- status:    fixed
+- class:     numeric
+- where:     src/runtime/frame_pacer.h
+- symptom:   `graphics.maxFps` 60 on a 60.02 Hz display ran at 30 fps, 144 on 144.05 Hz at 72, 75 on 75.025 Hz at 37.5. Real displays report such rates.
+- cause:     BUG-0115 narrowed the tolerance from 1 % to 0.01 %, and displays are further from their nominal rates than that (0.02 to 0.1 %).
+- fix:       the tolerance is 0.2 % of the ratio (kSameRate). 143 on 144 Hz is still 72 and 359 on 360 Hz still 180. A cap that comes out as the refresh itself keeps the 2 % headroom, as no cap does, so it does not compete with vsync (DR-0040).
+- pinned-by: tests/frame_pacer_test.cpp
+- lane:      unit
+- proof:     nine of the ten new rate cases fail before ("60.020 Hz, cap 60.00: 30.010 fps"); all pass after, BUG-0115's cases included.

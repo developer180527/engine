@@ -18,6 +18,17 @@
 
 namespace jobs::detail {
 
+// A global that is never destroyed. exit() destroys globals while the pool's
+// threads may still be running or asleep (exit() off the main thread, or from
+// inside a job): a joinable std::thread's destructor aborts, and glibc's
+// pthread_cond_destroy waits forever for the sleepers (BUG-0119).
+template <class T>
+union Immortal {
+    T v;
+    constexpr Immortal() : v() {}
+    ~Immortal() {}
+};
+
 // A run() callable, held inside a job block. Up to kInline bytes (and 16-byte
 // alignment) it lives in the block itself, which covers a lambda capturing a
 // handful of pointers; anything bigger goes to the engine heap, one allocation.

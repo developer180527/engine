@@ -541,6 +541,12 @@ engine_test(event_test)
 engine_test(input_test)
 engine_test(script_host_test)
 engine_test(jobs_test LIB engine_core)
+# BUG-0119: exit() with the pool up, one process per way of calling it.
+engine_test(jobs_exit_test LIB engine_core ARGS main TIMEOUT 60)
+foreach(_mode thread worker io_thread io_job io_main main_in_for main_in_job)
+    add_test(NAME jobs_exit_${_mode} COMMAND jobs_exit_test ${_mode})
+    set_tests_properties(jobs_exit_${_mode} PROPERTIES LABELS unit TIMEOUT 60)
+endforeach()
 # Random use of every jobs:: entry point from engine and foreign threads, checked
 # exactly (every body once, waits honest, scratch intact). 60 seeds in the unit
 # lane; the stress lane runs 1500. Written against jobs.h only, so it gates

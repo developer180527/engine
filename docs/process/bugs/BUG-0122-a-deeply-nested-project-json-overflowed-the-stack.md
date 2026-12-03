@@ -1,0 +1,11 @@
+## BUG-0122 — a deeply nested project.json overflowed the stack
+- found:     2026-12-03
+- status:    fixed
+- class:     parse
+- where:     src/project/project_context.h
+- symptom:   a project.json with 100000 nested arrays under `extensions` or `providers` crashed engine_cook (SIGSEGV, exit 139). The other tools load it the same way.
+- cause:     BUG-0118 bounded the nesting of scenes only; those keys are kept as JSON, and copying a JSON tree is recursive.
+- fix:       ProjectContext::load parses with jsonread::parseBounded, so it is refused as any other bad project.json is.
+- pinned-by: tests/data_bad_input_test.cpp
+- lane:      unit
+- proof:     data_bad_input_test dies with 139 before; passes after.
