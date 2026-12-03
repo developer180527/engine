@@ -42,23 +42,24 @@ int main() {
     const uint64_t afterVideo = platformBytes();
 
     // 1. A round trip through SDL's allocator, twice.
-    // "Gives it all back" is checked against the smallest block the round trip
-    // makes (8000 bytes), not as exact equality. Once video is up SDL may
-    // allocate for itself in the meantime: Windows CI kept 224 bytes across
-    // one round trip (2026-12-02; cause not confirmed). A free that did not
-    // reach the engine would leave at least 264 KB. Each round prints what it
-    // left, so a residue that repeats every round, which would be an
-    // accounting bug rather than SDL's own work, shows in the log.
+    // The tag also counts SDL's own blocks, which SDL may allocate or free during
+    // a round once video is up: Windows CI once kept 224 bytes (2026-12-02), and
+    // once had 32 fewer (Windows arm64, 2026-12-03). So every check allows
+    // kSlack either way. It is half the smallest block the round trip makes
+    // (8000 bytes), so a block that bypassed the engine is still caught. Each
+    // round prints what it left: a residue that repeats would be an accounting
+    // bug, not SDL's own work.
+    constexpr int64_t kSlack = 4000;
     for (int round = 1; round <= 2; ++round) {
         const uint64_t base = platformBytes();
         void* p = SDL_malloc(64 * 1024);
         const uint64_t held = platformBytes();
-        CHECK(p && held >= base + 64 * 1024,
+        CHECK(p && (int64_t)(held - base) >= 64 * 1024 - kSlack,
               "round %d: SDL_malloc(64 KB) is counted in Tag::Platform (+%llu bytes)",
               round, (unsigned long long)(held - base));
         CHECK(((uintptr_t)p % 16) == 0, "round %d: and is 16-byte aligned, as malloc's is", round);
         p = SDL_realloc(p, 256 * 1024);
-        CHECK(p && platformBytes() >= base + 256 * 1024,
+        CHECK(p && (int64_t)(platformBytes() - base) >= 256 * 1024 - kSlack,
               "round %d: SDL_realloc to 256 KB stays in Tag::Platform (+%llu bytes)",
               round, (unsigned long long)(platformBytes() - base));
         void* z = SDL_calloc(1000, 8);
@@ -70,7 +71,8 @@ int main() {
         SDL_free(p);
         const uint64_t after = platformBytes();
         const int64_t residue = (int64_t)after - (int64_t)base;
-        CHECK(peak >= base + 256 * 1024 + 8000 && residue < 8000,
+        CHECK((int64_t)(peak - base) >= 256 * 1024 + 8000 - kSlack &&
+                  residue < kSlack && residue > -kSlack,
               "round %d: SDL_free gives the round trip's blocks back (%lld bytes left of %llu)",
               round, (long long)residue, (unsigned long long)(peak - base));
     }
