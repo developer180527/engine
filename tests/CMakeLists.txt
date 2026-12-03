@@ -127,9 +127,26 @@ set_tests_properties(rhi_standalone PROPERTIES LABELS unit TIMEOUT 300)
 
 # SDL3 gamepad backend gauntlet — exists only when that backend is compiled.
 # Uses SDL's VIRTUAL joystick, so it needs no controller and runs in CI.
+# macOS compiles hid_iohid (BUG-0111), so hid does not make this target there;
+# build it here from the same sources to keep the coverage.
+if(APPLE AND ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND NOT TARGET hid_sdl3_gamepad_test)
+    add_executable(hid_sdl3_gamepad_test
+        ${CMAKE_SOURCE_DIR}/modules/hid/tests/sdl3_gamepad_test.cpp
+        ${CMAKE_SOURCE_DIR}/modules/hid/src/hid_sdl3.cpp)
+    target_include_directories(hid_sdl3_gamepad_test PRIVATE ${CMAKE_SOURCE_DIR}/modules/hid/include)
+    target_link_libraries(hid_sdl3_gamepad_test PRIVATE SDL3::SDL3)
+endif()
 if(TARGET hid_sdl3_gamepad_test)
     add_test(NAME hid_sdl3_gamepad_test COMMAND hid_sdl3_gamepad_test)
     set_tests_properties(hid_sdl3_gamepad_test PROPERTIES LABELS unit TIMEOUT 60)
+endif()
+
+# macOS raw mouse comes from hid_iohid on either window backend (BUG-0111).
+if(APPLE)
+    add_executable(raw_mouse_backend_test raw_mouse_backend_test.cpp)
+    target_link_libraries(raw_mouse_backend_test PRIVATE hid)
+    add_test(NAME raw_mouse_backend_test COMMAND raw_mouse_backend_test)
+    set_tests_properties(raw_mouse_backend_test PROPERTIES LABELS unit TIMEOUT 30)
 endif()
 
 # SDL3 event plumbing — only meaningful (and only compilable) on sdl3 builds.

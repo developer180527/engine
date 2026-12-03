@@ -38,6 +38,7 @@ touches:
   - third_party/SDL
   - cmake/EngineRuntimeConfig.cmake
   - scripts/check_no_glfw.py
+  - tests/raw_mouse_backend_test.cpp
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -129,3 +130,6 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
   - **CI.** The main `build` job now builds SDL3 on every leg; its Linux dependencies gain `libdecor-0-dev`, `libudev-dev` and `libdbus-1-dev`. The `sdl3` job became `glfw` ("GLFW backend"), which keeps GLFW green until WO-103. BUG-0009's proof needs no CI step: the ctest runs in the main job's unit lane.
   - **Local, on the flipped tree:** SDL3 unit 168/168, GLFW unit 164/164, ASan (SDL3) 165/165, TSan (SDL3) 164/164.
   - **Still open:** the raw-mouse measurement on Windows and Linux needs the farm or a real machine. The work order stays active for it.
+- 2026-12-03 — **9e0acbf's run passed, every job.** The `sdl3` lane passed on all three OSes; its logs show `no_glfw_in_sdl3_build` ran and passed on Linux and macOS.
+  - **BUG-0111, found while preparing the raw-mouse measurement:** an SDL3 build on macOS had no raw mouse, because hid's `auto` chose its gamepad-only backend. macOS is now pinned to `hid_iohid`, with a test.
+- 2026-12-03 — **9588401's run, the first with SDL3 as the default: Windows arm64 failed `sdl3_platform_memory_test`** by 32 bytes of 262144 in round 1; round 2 was exact. The likely cause is SDL freeing a block of its own during the round; not confirmed. The test now allows 4000 bytes either way, half its smallest block. Forcing a 32-byte free reproduced the old failure; the new test passes it.

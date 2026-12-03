@@ -215,6 +215,14 @@ set(BGFX_INSTALL OFF CACHE BOOL "")
 # game should not load frameworks it never calls (WO-050).
 set(BGFX_CONFIG_VIDEO OFF CACHE BOOL "" FORCE)
 add_subdirectory(modules/assetlib)
+# macOS mouse input is hid_iohid on either window backend (WO-102). hid's own
+# "auto" picks its sdl3 backend whenever SDL3 is present; that one serves only
+# gamepads, so HidSource's mouse-only init was refused and gameplay fell back to
+# the window's accelerated mouse (BUG-0111). Set in the cache because hid's own
+# set(CACHE) would drop a normal variable. An explicit backend is respected.
+if(APPLE AND (NOT DEFINED HID_BACKEND OR HID_BACKEND STREQUAL "auto"))
+    set(HID_BACKEND "iohid" CACHE STRING "hid backend: auto|iohid|sdl3|null" FORCE)
+endif()
 add_subdirectory(modules/hid)       # raw-input module (devices + timestamped events)
 
 # Rust modules. OFF unless explicitly enabled OR cargo happens to be present —

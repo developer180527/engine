@@ -1,0 +1,11 @@
+## BUG-0111 — an SDL3 build had no raw mouse on macOS
+- found:     2026-12-03
+- status:    fixed
+- class:     build
+- where:     CMakeLists.txt, modules/hid/CMakeLists.txt
+- symptom:   on macOS, an SDL3 build's gameplay mouse was the window's accelerated one, not the raw device. The default from f5a304f. No test failed: the fallback works, and the engine only logs it.
+- cause:     hid compiles one backend. Its `auto` picks `sdl3` when SDL3 is present. That backend serves gamepads only; `HidSource` asks for the mouse only, so `init()` was refused and `InputManager` fell back to `WindowSource`. WO-102 says macOS stays on `hid_iohid`; nothing enforced it.
+- fix:       on macOS the engine sets `HID_BACKEND` to `iohid` when it is unset or `auto`. Nothing in the engine uses hid's gamepads yet; the SDL3 gamepad test is still built and run on macOS from its sources.
+- pinned-by: tests/raw_mouse_backend_test.cpp, CMakeLists.txt
+- lane:      unit
+- proof:     `raw_mouse_backend_test`, linked with the SDL3 build's hid before the fix: "hid(sdl3): gamepad disabled in Config", exit 1. It passes after.
