@@ -53,6 +53,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngSystemDesc)
         + sizeof(EngChange)
         + sizeof(EngActionState)
+        + sizeof(EngIntent)
         + sizeof(EngRay)
         + sizeof(EngRayHit)
         + sizeof(EngModuleDesc)

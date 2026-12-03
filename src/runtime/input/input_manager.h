@@ -118,6 +118,12 @@ public:
     // before the first pump. No staged event is newer. The fixed step derives
     // its tick boundaries from this instead of reading a clock (sim_clock.h).
     uint64_t lastPumpNs() const { return m_lastPumpNs; }
+    // After a frame's last step. From here to the next beginTick the actions
+    // below answer for the whole FRAME: an edge in any of its ticks is an edge,
+    // motion is the sum, and a frame with no tick has neither. Between a
+    // beginTick and this they answer for that tick (BUG-0147). pump() begins
+    // the frame.
+    void endTicks() { m_frameView = true; }
     const InputSnapshot& snapshot() const { return m_cur; }
     const InputSnapshot& prevSnapshot() const { return m_prev; }
 
@@ -243,6 +249,10 @@ private:
 
     std::vector<hid::Event> m_staging;   // pumped, not yet ticked
     InputSnapshot m_cur, m_prev;
+    InputSnapshot m_frame, m_framePrev;   // this frame's ticks, added up; the one before
+    bool          m_frameView = false;    // which of the two pairs actions answer for
+    const InputSnapshot& now()    const { return m_frameView ? m_frame : m_cur; }
+    const InputSnapshot& before() const { return m_frameView ? m_framePrev : m_prev; }
 
     double m_lookTotalX = 0.0, m_lookTotalY = 0.0;   // cumulative, never reset
     double m_lookCursorX = 0.0, m_lookCursorY = 0.0;  // consumeLook's position

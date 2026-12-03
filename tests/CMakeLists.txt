@@ -1742,3 +1742,10 @@ target_link_libraries(lua_components_test PRIVATE engine_capi)
 set_target_properties(lua_components_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME lua_components_test COMMAND lua_components_test)
 set_tests_properties(lua_components_test PROPERTIES LABELS unit TIMEOUT 120)
+
+# What a kit reads of the player's input, and when (WO-111 step 3).
+add_executable(eng_input_test eng_input_test.cpp)
+target_link_libraries(eng_input_test PRIVATE engine_capi)
+set_target_properties(eng_input_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME eng_input_test COMMAND eng_input_test)
+set_tests_properties(eng_input_test PROPERTIES LABELS unit TIMEOUT 120)

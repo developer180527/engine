@@ -93,7 +93,8 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     m_scriptHost->setCommandBuffer(&m_commands);
     // Intents readable from kits (C ABI) and scripts (Lua) for the session —
     // what makes "simulation code reads intents" a rule code can follow.
-    m_scriptHost->setIntentSource(&m_intents, &m_actionSet, &m_localController);
+    m_scriptHost->setIntentSource(&m_intents, &m_actionSet,
+                                  [this](uint64_t id) { setLocalController(id); });
     // Everything declared so far is the host's baseline; what plugins and kits
     // declare from here (broadcastSimStart, below) is this session's, and
     // stopSimulation drops it. See EngineRuntime::m_hostActionCount.
@@ -385,6 +386,7 @@ void EngineRuntime::tickSimulation(float dt) {
         m_intents.clear();
     }
 
+    m_input.endTicks();   // from here, actions answer for the frame
     m_renderer->setSimAlpha(m_simAccumulator / kSimDt);   // leftover fraction
 
     // Render-rate hook: presentation work (late-latched camera) runs once

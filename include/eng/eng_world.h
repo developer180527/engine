@@ -221,8 +221,13 @@ ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or
 /* ── Systems: your code in the engine's frame ──
  * A system runs only while the simulation runs (engStep starts it).
  *   FIXED_UPDATE  each simulation step, at 1/60 s, where kits' onUpdate runs:
- *                 before physics, deterministic, replayed. The phase that
- *                 writes simulation state.
+ *                 before physics. The phase that writes simulation state.
+ *                 A replay repeats it if it reads only the world and intents
+ *                 (eng_input.h): not the device, the clock or a file.
+ *   POST_PHYSICS  each simulation step, after physics: this step's contacts
+ *                 (eng_physics.h) and where everything ended up. Simulation
+ *                 state may be written, but the pose physics owns may not, and
+ *                 a character cannot be steered: the step has moved it.
  *   UPDATE        once per frame, after the frame's steps, before any kit's
  *                 onFrame. delta_seconds is the frame's.
  *   LATE_UPDATE   once per frame after every kit's onFrame, just before
@@ -233,13 +238,14 @@ typedef uint32_t EngPhase;
 enum {
     ENG_PHASE_FIXED_UPDATE = 0,
     ENG_PHASE_UPDATE = 1,
-    ENG_PHASE_LATE_UPDATE = 2
+    ENG_PHASE_LATE_UPDATE = 2,
+    ENG_PHASE_POST_PHYSICS = 3
 };
 typedef struct EngSystemContext {
     uint32_t struct_size;
     uint32_t reserved;     /* zero */
     double delta_seconds;
-    uint64_t tick;         /* simulation steps taken, this one included in FIXED_UPDATE */
+    uint64_t tick;         /* simulation steps taken, this one included in FIXED_UPDATE and POST_PHYSICS */
     EngWorld* world;
     void* user;
     /* With a query: the iteration the batch comes from, for engMarkChanged.

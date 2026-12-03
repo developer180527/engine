@@ -1,0 +1,11 @@
+## BUG-0148 — A player named by a kit or script had no mouse look in its intents
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/runtime/scripting/script_host.h
+- symptom:   engineIntentSetLocalController (and Lua) worked, but lookDx and lookDy stayed 0.
+- cause:     It wrote the runtime's field directly. The runtime's own call also starts collecting the mouse's movement.
+- fix:       It goes through the runtime's call.
+- pinned-by: tests/eng_input_test.cpp
+- lane:      unit
+- proof:     Before: 0 of 40 counts. 40 now.

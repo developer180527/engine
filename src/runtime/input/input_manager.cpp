@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <fstream>
 #include <sstream>
 
@@ -170,6 +171,14 @@ bool InputManager::accept(const hid::Event& e) {
 
 // ── Frame flow ──────────────────────────────────────────────────────────────
 void InputManager::pump() {
+    // A new frame: nothing has changed in it yet.
+    m_framePrev = m_cur;
+    m_frame     = m_cur;
+    std::memset(m_frame.keysPressed,  0, sizeof m_frame.keysPressed);
+    std::memset(m_frame.keysReleased, 0, sizeof m_frame.keysReleased);
+    m_frame.buttonsPressed = m_frame.buttonsReleased = 0;
+    m_frame.mouseDx = m_frame.mouseDy = m_frame.scrollX = m_frame.scrollY = 0;
+    m_frameView = true;
     // Read BEFORE draining: an event stamped while the drain runs is newer than
     // this and waits for a later tick, never lands in one that has closed.
     m_lastPumpNs = hid::nowNs();
@@ -303,6 +312,20 @@ void InputManager::beginTick(uint64_t tickEndNs) {
         }
     }
     m_staging.resize(kept);
+
+    // The frame's: what is down now, and every edge and count of its ticks.
+    m_frameView = false;
+    m_frame.tickEndNs = m_cur.tickEndNs;
+    std::memcpy(m_frame.keys, m_cur.keys, sizeof m_cur.keys);
+    m_frame.mouseButtons = m_cur.mouseButtons;
+    for (size_t k = 0; k < std::size(m_cur.keysPressed); ++k) {
+        m_frame.keysPressed[k]  |= m_cur.keysPressed[k];
+        m_frame.keysReleased[k] |= m_cur.keysReleased[k];
+    }
+    m_frame.buttonsPressed  |= m_cur.buttonsPressed;
+    m_frame.buttonsReleased |= m_cur.buttonsReleased;
+    m_frame.mouseDx += m_cur.mouseDx; m_frame.mouseDy += m_cur.mouseDy;
+    m_frame.scrollX += m_cur.scrollX; m_frame.scrollY += m_cur.scrollY;
 }
 
 void InputManager::consumeLook(float* dx, float* dy) {
@@ -396,38 +419,38 @@ uint32_t InputManager::actionPressedOffsetUs(const char* n) const {
 
 bool InputManager::actionDown(const char* n) const {
     const Action* a = resolve(n);
-    return a && a->type == ActionType::Digital && evalDigital(*a, m_cur);
+    return a && a->type == ActionType::Digital && evalDigital(*a, now());
 }
 bool InputManager::actionPressed(const char* n) const {
     const Action* a = resolve(n);
     if (!a || a->type != ActionType::Digital) return false;
-    if (evalDigital(*a, m_cur) && !evalDigital(*a, m_prev)) return true;
+    if (evalDigital(*a, now()) && !evalDigital(*a, before())) return true;
     for (const Binding& b : a->binds) {   // sub-tick tap: transition mask
-        if (b.kind == Binding::KeyUsage    && m_cur.keyPressed(b.code)) return true;
-        if (b.kind == Binding::MouseButton && (m_cur.buttonsPressed >> b.code) & 1) return true;
+        if (b.kind == Binding::KeyUsage    && now().keyPressed(b.code)) return true;
+        if (b.kind == Binding::MouseButton && (now().buttonsPressed >> b.code) & 1) return true;
     }
     return false;
 }
 bool InputManager::actionReleased(const char* n) const {
     const Action* a = resolve(n);
     if (!a || a->type != ActionType::Digital) return false;
-    if (!evalDigital(*a, m_cur) && evalDigital(*a, m_prev)) return true;
+    if (!evalDigital(*a, now()) && evalDigital(*a, before())) return true;
     for (const Binding& b : a->binds) {
-        if (b.kind == Binding::KeyUsage    && m_cur.keyReleased(b.code)) return true;
-        if (b.kind == Binding::MouseButton && (m_cur.buttonsReleased >> b.code) & 1) return true;
+        if (b.kind == Binding::KeyUsage    && now().keyReleased(b.code)) return true;
+        if (b.kind == Binding::MouseButton && (now().buttonsReleased >> b.code) & 1) return true;
     }
     return false;
 }
 float InputManager::axis1(const char* n) const {
     const Action* a = resolve(n);
     // Axis1 bindings feed the y slot (scroll is vertical-first).
-    return a && a->type == ActionType::Axis1 ? evalAxis(*a, m_cur, 1) : 0.0f;
+    return a && a->type == ActionType::Axis1 ? evalAxis(*a, now(), 1) : 0.0f;
 }
 void InputManager::axis2(const char* n, float* x, float* y) const {
     const Action* a = resolve(n);
     const bool ok = a && a->type == ActionType::Axis2;
-    if (x) *x = ok ? evalAxis(*a, m_cur, 0) : 0.0f;
-    if (y) *y = ok ? evalAxis(*a, m_cur, 1) : 0.0f;
+    if (x) *x = ok ? evalAxis(*a, now(), 0) : 0.0f;
+    if (y) *y = ok ? evalAxis(*a, now(), 1) : 0.0f;
 }
 
 void InputManager::pushContext(const char* name) {

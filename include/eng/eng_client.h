@@ -64,8 +64,12 @@ typedef EngResult (*EngClientFn_engSetFrameCap)(EngEngine* engine, double fps, d
 typedef EngResult (*EngClientFn_engStep)(EngEngine* engine, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engStepWithDelta)(EngEngine* engine, double delta_seconds, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engRun)(EngEngine* engine, EngFrameFn frame_fn, void* user);
+typedef EngResult (*EngClientFn_engDeclareIntentAction)(EngWorld* world, const char* action, uint32_t* out_bit);
+typedef EngResult (*EngClientFn_engSetLocalController)(EngWorld* world, EngEntity entity);
+typedef EngResult (*EngClientFn_engGetIntent)(EngWorld* world, EngEntity entity, EngIntent* out);
 typedef EngResult (*EngClientFn_engGetActionState)(EngWorld* world, const char* action, EngActionState* out);
 typedef EngResult (*EngClientFn_engReadLookDelta)(EngWorld* world, float* out_dx, float* out_dy);
+typedef EngResult (*EngClientFn_engGetLookTotal)(EngWorld* world, double* out_x, double* out_y);
 typedef EngResult (*EngClientFn_engSetCursorCaptured)(EngWorld* world, EngBool captured);
 typedef EngBool (*EngClientFn_engIsCursorCaptured)(EngWorld* world);
 typedef EngProc (*EngClientFn_engGetProc)(const char* function_name);
@@ -156,8 +160,12 @@ static struct {
     EngClientFn_engStep engStep;
     EngClientFn_engStepWithDelta engStepWithDelta;
     EngClientFn_engRun engRun;
+    EngClientFn_engDeclareIntentAction engDeclareIntentAction;
+    EngClientFn_engSetLocalController engSetLocalController;
+    EngClientFn_engGetIntent engGetIntent;
     EngClientFn_engGetActionState engGetActionState;
     EngClientFn_engReadLookDelta engReadLookDelta;
+    EngClientFn_engGetLookTotal engGetLookTotal;
     EngClientFn_engSetCursorCaptured engSetCursorCaptured;
     EngClientFn_engIsCursorCaptured engIsCursorCaptured;
     EngClientFn_engGetProc engGetProc;
@@ -265,8 +273,12 @@ ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStep, absent) return eng_client_procs.engStep(engine, out); }
 ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStepWithDelta, absent) return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { ENG_CLIENT_ABSENT(engRun, absent) return eng_client_procs.engRun(engine, frame_fn, user); }
+ENG_API EngResult engDeclareIntentAction(EngWorld* world, const char* action, uint32_t* out_bit) { ENG_CLIENT_ABSENT(engDeclareIntentAction, absent) return eng_client_procs.engDeclareIntentAction(world, action, out_bit); }
+ENG_API EngResult engSetLocalController(EngWorld* world, EngEntity entity) { ENG_CLIENT_ABSENT(engSetLocalController, absent) return eng_client_procs.engSetLocalController(world, entity); }
+ENG_API EngResult engGetIntent(EngWorld* world, EngEntity entity, EngIntent* out) { ENG_CLIENT_ABSENT(engGetIntent, absent) return eng_client_procs.engGetIntent(world, entity, out); }
 ENG_API EngResult engGetActionState(EngWorld* world, const char* action, EngActionState* out) { ENG_CLIENT_ABSENT(engGetActionState, absent) return eng_client_procs.engGetActionState(world, action, out); }
 ENG_API EngResult engReadLookDelta(EngWorld* world, float* out_dx, float* out_dy) { ENG_CLIENT_ABSENT(engReadLookDelta, absent) return eng_client_procs.engReadLookDelta(world, out_dx, out_dy); }
+ENG_API EngResult engGetLookTotal(EngWorld* world, double* out_x, double* out_y) { ENG_CLIENT_ABSENT(engGetLookTotal, absent) return eng_client_procs.engGetLookTotal(world, out_x, out_y); }
 ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { ENG_CLIENT_ABSENT(engSetCursorCaptured, absent) return eng_client_procs.engSetCursorCaptured(world, captured); }
 ENG_API EngBool engIsCursorCaptured(EngWorld* world) { ENG_CLIENT_ABSENT(engIsCursorCaptured, 0) return eng_client_procs.engIsCursorCaptured(world); }
 ENG_API EngProc engGetProc(const char* function_name) { ENG_CLIENT_ABSENT(engGetProc, 0) return eng_client_procs.engGetProc(function_name); }
@@ -364,8 +376,12 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engStep)
     ENG_CLIENT_LOAD(engStepWithDelta)
     ENG_CLIENT_LOAD(engRun)
+    ENG_CLIENT_LOAD(engDeclareIntentAction)
+    ENG_CLIENT_LOAD(engSetLocalController)
+    ENG_CLIENT_LOAD(engGetIntent)
     ENG_CLIENT_LOAD(engGetActionState)
     ENG_CLIENT_LOAD(engReadLookDelta)
+    ENG_CLIENT_LOAD(engGetLookTotal)
     ENG_CLIENT_LOAD(engSetCursorCaptured)
     ENG_CLIENT_LOAD(engIsCursorCaptured)
     ENG_CLIENT_LOAD(engGetProc)

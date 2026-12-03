@@ -395,7 +395,7 @@ struct SystemEntry {
     bool live = false;
     const void* owner = nullptr;   // the C kit whose callback made it, or null
 };
-constexpr uint32_t kPhases = 3;
+constexpr uint32_t kPhases = 4;
 
 } // namespace
 
@@ -419,7 +419,7 @@ struct EngWorld : englive::Quarantined {
     // Systems. A deque: creating one from inside a system moves nothing.
     std::deque<SystemEntry> systems;
     std::vector<uint32_t> order[kPhases];   // indices, in run order
-    bool orderDirty[kPhases] = {false, false, false};
+    bool orderDirty[kPhases] = {};
     uint64_t nextSeq = 1;
     uint32_t running = 0;                   // phases running right now
     std::unique_ptr<IEnginePlugin> first, last;   // the plugin registry's edges
@@ -942,7 +942,8 @@ void runPhase(EngWorld* w, EngPhase phase, double dt) {
 }
 
 // The plugin registry's edges: the first runs FIXED_UPDATE (each step) and
-// UPDATE (each frame) before every kit; the last runs LATE_UPDATE after all.
+// UPDATE (each frame) before every kit; the last runs POST_PHYSICS (each step,
+// after the physics module wrote its contacts) and LATE_UPDATE after all.
 class PhaseEdge final : public IEnginePlugin {
 public:
     PhaseEdge(EngWorld* w, bool first) : m_w(w), m_first(first) {}
@@ -954,6 +955,9 @@ public:
     void onSimulationStop() override {}
     void onUpdate(flecs::world& gw, float) override {
         if (m_first && gw.c_ptr() == raw(m_w)) runPhase(m_w, ENG_PHASE_FIXED_UPDATE, 1.0 / 60.0);   // kSimDt, exactly
+    }
+    void onPostPhysics(flecs::world& gw) override {
+        if (!m_first && gw.c_ptr() == raw(m_w)) runPhase(m_w, ENG_PHASE_POST_PHYSICS, 1.0 / 60.0);
     }
     void onFrame(flecs::world& gw, float dt) override {
         if (gw.c_ptr() == raw(m_w)) runPhase(m_w, m_first ? ENG_PHASE_UPDATE : ENG_PHASE_LATE_UPDATE, dt);
@@ -1680,7 +1684,7 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
         QueryEntry* qe = nullptr;
         if (d.query && !(qe = queryOf(w, d.query)))
             return fail(ENG_ERROR_STALE_HANDLE, name + ": query " + std::to_string(d.query) + " is not a live query of this world");
-        static const char* kPhaseName[kPhases] = {"FIXED_UPDATE", "UPDATE", "LATE_UPDATE"};
+        static const char* kPhaseName[kPhases] = {"FIXED_UPDATE", "UPDATE", "LATE_UPDATE", "POST_PHYSICS"};
         SystemEntry se;
         se.name = name;
         se.phase = d.phase;

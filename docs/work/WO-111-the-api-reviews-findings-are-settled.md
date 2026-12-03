@@ -11,6 +11,7 @@ touches:
   - include/eng
   - src/capi
   - tests/eng_cpp_lifetime_test.cpp
+  - tests/eng_input_test.cpp
 source: two outside reviews of include/eng, 2026-12-03; order approved by the owner
 ---
 ## Why
@@ -19,7 +20,7 @@ Two reviews listed about 90 points. Each was checked against the code. This is w
 ## Done when
 - [x] **1. Five bugs** (BUG-0139..0144), and the destroy calls return an EngResult
 - [x] **2. Kits:** loading is not all-or-nothing; `ENG_INIT` works as an expression in C
-- [ ] **3. Input and time:** input a kit can replay, what `pressed` means when a frame has several steps, a phase after physics, and the headers say the same thing
+- [x] **3. Input and time:** input a kit can replay, what `pressed` means when a frame has several steps, a phase after physics, and the headers say the same thing
 - [ ] **4. Structs that can grow:** the engine's components, with `grounded` apart from what a designer sets
 - [ ] **5. Errors and rules:** calls that cannot report an error; "still loading" apart from "not found" (animation); objects of two worlds mixed; renderer rules (pointer lifetimes, threads, a failed frame, deleted assets); what a late `run_after` name does; wrong comments (the window count); who owns a descriptor's strings
 - [ ] **6. Kits reach the engine,** and keep data per world
@@ -31,4 +32,5 @@ A 32-bit Windows calling convention. Sound handles wrapping after four billion s
 ## Log
 - 2026-12-03 — **Step 1.** Checked and safe already: a wrapper used after its engine is gone; marking changes after a query loop ended; `run_after` naming a system that does not exist yet.
 - 2026-12-03 — **Step 2** (BUG-0145, BUG-0146). Attacking step 1 again found one way round the size check: BUG-0144.
+- 2026-12-03 — **Step 3** (BUG-0147..0149). Intents, engGetLookTotal and ENG_PHASE_POST_PHYSICS are new.
 - The API version stays 0.1. Before a first SDK goes out it needs a new minor: the destroy calls now return a value, and a kit built today would read nothing sensible from an engine built before them.

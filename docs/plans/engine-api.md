@@ -470,8 +470,9 @@ first C kit (§10d).
    and physics the worked example. Module services are refused in this
    version, so rays and character moves are world calls. When services come,
    these calls can forward to one.
-4. **Input is the live device**, as in the old table. The intent half of
-   the draft's `eng_input.h` (replayable, per fixed step) is still to come.
+4. **Input came in two steps.** First the live device, as in the old table.
+   Then the intents of the draft's `eng_input.h`: recorded with each step, so
+   a replay gives them back (WO-111 step 3).
 
 ## 10h. What the rest of part 2 taught (WO-096, 2026-11-30)
 

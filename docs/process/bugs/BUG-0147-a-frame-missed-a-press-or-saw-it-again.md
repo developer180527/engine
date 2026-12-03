@@ -1,0 +1,11 @@
+## BUG-0147 — Code that runs once a frame missed a button press, or saw it several times
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/runtime/input/input_manager.cpp
+- symptom:   At a frame rate above 60, one press read as pressed in every frame until the next step; below 60, a click in all but the last step of a frame was never seen. Mouse movement as an axis did the same. C, Lua and the old table.
+- cause:     Outside a step, actions answered from the last step of the frame.
+- fix:       Outside a step they answer for the whole frame: the steps' presses and movement added up, none when there was no step.
+- pinned-by: tests/eng_input_test.cpp
+- lane:      unit
+- proof:     Before: one press seen 4 times in 4 frames, and a click in a frame of 4 steps seen 0 times. Both once now.

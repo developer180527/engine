@@ -40,8 +40,9 @@ ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count
  * contiguous, in step order, an end before a begin within a step. The same
  * calls in the same order give the same records, in the same order.
  *
- * Read them in FIXED_UPDATE. It runs before each physics step, so it sees
- * the previous step's records: every step's, exactly once, one step late
+ * Read them in POST_PHYSICS: it sees each step's own records, once.
+ * FIXED_UPDATE runs before each physics step, so it sees the previous
+ * step's records: every step's, exactly once, one step late
  * (core.CollisionEvents.tick is that step's EngSystemContext.tick). UPDATE
  * and LATE_UPDATE run once a frame and see only its last step's, so a frame
  * that caught up several steps loses the others there.
@@ -68,7 +69,8 @@ ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const 
 
 /* A character's walk this step, in world units a second on the ground plane.
  * Contributions add up: two systems steering one character this step both
- * count. The entity must have core.CharacterController (ENG_ERROR_REFUSED). */
+ * count. The entity must have core.CharacterController, and it must be
+ * FIXED_UPDATE: ENG_ERROR_REFUSED otherwise, as for engJumpCharacter. */
 ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz);
 /* An upward speed, applied if the character is grounded. Same refusal. */
 ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed);

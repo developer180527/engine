@@ -340,6 +340,8 @@ public:
     // Bound by the runtime for the length of a session; null in the editor and
     // in any host with no fixed step, where the direct path above is correct.
     void setCommandBuffer(simcmd::Buffer* b) { m_commands = b; }
+    // A session is running and is not taking commands now: outside onUpdate.
+    bool commandsClosed() const { return m_commands && !m_commands->submissionOpen(); }
 
     // ── Intents: what simulation code reads INSTEAD of the device ───────
     // Bound by the runtime for a session, like the command buffer. Code that
@@ -347,9 +349,9 @@ public:
     // the live input even during a replay, and diverges.
     void setIntentSource(const simintent::Buffer* intents,
                          simintent::ActionSet* actions,
-                         uint64_t* localController) {
+                         std::function<void(uint64_t)> setLocalController) {
         m_intentBuf = intents; m_actionSet = actions;
-        m_localControllerSlot = localController;
+        m_setLocalController = std::move(setLocalController);
     }
     const simintent::Intent* intentFor(flecs::entity e) const {
         if (!m_intentBuf || !live(e)) return nullptr;
@@ -363,10 +365,10 @@ public:
         return (m_actionSet && name) ? m_actionSet->indexOf(name) : -1;
     }
     bool intentSetLocalController(flecs::entity e) {
-        if (!m_localControllerSlot || !live(e)) return false;
+        if (!m_setLocalController || !live(e)) return false;
         const EntityId* id = e.try_get<EntityId>();
         if (!id || !id->value) return false;
-        *m_localControllerSlot = id->value;
+        m_setLocalController(id->value);
         return true;
     }
 
@@ -612,7 +614,7 @@ private:
     simcmd::Buffer* m_commands = nullptr;   // null => the direct physics path
     const simintent::Buffer* m_intentBuf = nullptr;   // null outside a session
     simintent::ActionSet*    m_actionSet = nullptr;
-    uint64_t*                m_localControllerSlot = nullptr;
+    std::function<void(uint64_t)> m_setLocalController;   // never a bare pointer: naming one starts its look (BUG-0148)
     WorldQueryCache<const Name> m_nameQuery;
     std::unordered_map<std::string, flecs::entity_t> m_nameIndex; // O(1) find
     flecs::entity m_nameObsSet{};     // observer entities, owned: destructed

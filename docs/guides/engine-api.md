@@ -82,7 +82,7 @@ window input otherwise — game code cannot tell the difference.
 | Function | Purpose |
 |---|---|
 | `bool engineActionDown(const char* a)`     | action currently held |
-| `bool engineActionPressed(const char* a)`  | edge: went down this tick |
+| `bool engineActionPressed(const char* a)`  | edge: went down this tick; outside a tick, this frame |
 | `bool engineActionReleased(const char* a)` | edge: went up this tick |
 | `float engineActionAxis1(const char* a)`   | 1D axis (scroll, key pairs) |
 | `void engineActionAxis2(const char* a, float* x, float* y)` | 2D axis (WASD, mouse motion) |

@@ -13,6 +13,7 @@
 
 #include "capi/eng_internal.h"
 #include "components/character_controller.h"
+#include "components/entity_id_util.h"
 #include "components/collision_events.h"
 #include "core/debug_draw.h"
 #include "core/logger.h"
@@ -83,6 +84,8 @@ EngResult character(EngWorld* w, EngEntity e, ScriptHost** out) {
         return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(e) + " has no core.CharacterController");
     *out = hostOf(w);
     if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+    if ((*out)->commandsClosed())
+        return fail(ENG_ERROR_REFUSED, "a character is steered in FIXED_UPDATE: at any other time the step does not see it");
     return ENG_OK;
 }
 
@@ -118,6 +121,72 @@ EngResult engReadLookDelta(EngWorld* w, float* dx, float* dy) {
         if (!dx || !dy) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_dx or out_dy is NULL");
         *dx = *dy = 0.0f;
         if (input::InputManager* in = inputOf(w)) in->consumeLook(dx, dy);
+        return ENG_OK;
+    });
+}
+
+EngResult engGetLookTotal(EngWorld* w, double* x, double* y) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!x || !y) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_x or out_y is NULL");
+        *x = *y = 0.0;
+        if (input::InputManager* in = inputOf(w)) in->lookTotal(x, y);
+        return ENG_OK;
+    });
+}
+
+// ── Intents ──────────────────────────────────────────────────────────────────
+EngResult engDeclareIntentAction(EngWorld* w, const char* action, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!action || !*action) return fail(ENG_ERROR_INVALID_ARGUMENT, "action is NULL or empty");
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_bit is NULL");
+        ScriptHost* h = hostOf(w);
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!h || !rt || !rt->simulating()) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+        const int32_t bit = h->intentDeclareAction(action);
+        if (bit < 0)
+            return fail(ENG_ERROR_REFUSED, std::string(action) + ": a session has at most " +
+                                               std::to_string(simintent::ActionSet::kMaxActions) + " intent actions");
+        *out = 1u << bit;
+        return ENG_OK;
+    });
+}
+
+EngResult engSetLocalController(EngWorld* w, EngEntity e) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (e)
+            if (EngResult r = engInternalCheckOwnEntity(w, e); r != ENG_OK) return r;
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!hostOf(w) || !rt || !rt->simulating()) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+        // An intent names its entity by stable id; the session's are the same in a replay.
+        rt->setLocalController(e ? ensureEntityId(flecs::entity(*engInternalWorldFlecs(w), e)) : 0);
+        return ENG_OK;
+    });
+}
+
+EngResult engGetIntent(EngWorld* w, EngEntity e, EngIntent* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!out || out->struct_size < sizeof(uint32_t))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL or has no struct_size (start it with ENG_INIT)");
+        EngIntent full{};
+        // Cleared whatever happens: a caller that ignores the result acts on no input.
+        const uint32_t theirs = out->struct_size;
+        auto give = [&] {
+            std::memcpy(out, &full, theirs < sizeof full ? theirs : sizeof full);
+            out->struct_size = theirs;
+        };
+        give();
+        if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+        ScriptHost* h = hostOf(w);
+        const simintent::Intent* in = h ? h->intentFor(flecs::entity(*engInternalWorldFlecs(w), e)) : nullptr;
+        if (!in) return fail(ENG_ERROR_NOT_FOUND, "entity " + std::to_string(e) + " has no intent this step");
+        full.move_x = in->moveX; full.move_y = in->moveY;
+        full.look_dx = in->lookDx; full.look_dy = in->lookDy;
+        full.held = in->held; full.pressed = in->pressed; full.released = in->released;
+        give();
         return ENG_OK;
     });
 }
