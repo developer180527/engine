@@ -20,6 +20,7 @@
 // 4-byte field aborts here in a debug build.
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -170,6 +171,44 @@ int main() {
         std::printf("  note  %zu of %zu truncated clips accepted\n",
                     accepted, clipBlob.size() - 1);
         CHECK(accepted == 0, "every truncated clip archive is refused, none aborts");
+    }
+
+    // A WHOLE archive whose names hold fewer NULs than there are joints. No read
+    // comes up short, the digest matches (a cooker signs what it wrote), and
+    // chars_count is not less than the joint count, so the patch's early
+    // refusal does not fire. Skeleton::Load's bounded name walk must then leave
+    // every joint naming text inside the archive's own names buffer: the chars
+    // are the LAST region of ozz's allocation, so a pointer one past them is
+    // past the block, and decodeCookedSkeleton compares every bone's name with
+    // every joint's (std::string == char*, a strlen) right after loading.
+    {
+        const Skeleton three = makeSkeleton(3);   // names "b0\0b1\0b2\0"
+        std::vector<uint8_t> blob = skeletonBlobOf(three);
+        static const char kNames[] = {'b', '0', 0, 'b', '1', 0, 'b', '2', 0};
+        size_t at = blob.size();
+        for (size_t i = 0; i + sizeof kNames <= blob.size(); ++i)
+            if (std::memcmp(blob.data() + i, kNames, sizeof kNames) == 0) { at = i; break; }
+        CHECK(at < blob.size(), "the fixture's names are found in its archive");
+        if (at < blob.size()) {
+            blob[at + 2] = 'x';   // "b0xb1xb2\0": one name for three joints
+            blob[at + 5] = 'x';
+            assetlib::MeshAsset asset = assetWith(three);
+            asset.skeletonBlob       = blob;
+            asset.skeletonBlobDigest = assetlib::blobDigest(blob);
+            const Skeleton got = anim::decodeCookedSkeleton(asset);
+            bool inside = true;
+            if (got.ozz) {
+                // Every name lies within [first name, its terminating NUL]:
+                // the names buffer ends at that NUL here, as the patch forces
+                // the buffer's last byte to 0.
+                const auto names = got.ozz->joint_names();
+                const char* first = names.size() ? names[0] : nullptr;
+                const char* end   = first ? first + std::strlen(first) : nullptr;
+                for (size_t j = 0; j < names.size(); ++j)
+                    inside &= names[j] >= first && names[j] <= end;
+            }
+            CHECK(inside, "names with fewer NULs than joints leave no joint naming memory past the names buffer");
+        }
     }
 
     if (g_failures) {

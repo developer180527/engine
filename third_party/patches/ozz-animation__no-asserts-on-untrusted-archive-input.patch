@@ -112,7 +112,7 @@ index ddf3a3b4..a1d23b6a 100644
        EndianSwapper<_type>::Swap(array, count);                             \
      }                                                                       \
 diff --git a/src/animation/runtime/skeleton.cc b/src/animation/runtime/skeleton.cc
-index 3094a412..198216ae 100644
+index 3094a412..f46b57ae 100644
 --- a/src/animation/runtime/skeleton.cc
 +++ b/src/animation/runtime/skeleton.cc
 @@ -137,7 +137,8 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
@@ -140,7 +140,7 @@ index 3094a412..198216ae 100644
    // Allocates all skeleton data members.
    char* cursor = Allocate(chars_count, num_joints);
  
-@@ -152,8 +161,16 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
+@@ -152,8 +161,19 @@ void Skeleton::Load(ozz::io::IArchive& _archive, uint32_t _version) {
    _archive >> ozz::io::MakeArray(cursor, chars_count);
  
    // Fixes up array of pointers.
@@ -148,11 +148,14 @@ index 3094a412..198216ae 100644
 -       joint_names_[i] = cursor, cursor += std::strlen(cursor) + 1, ++i) {
 +  // ENGINE PATCH: bounded by the buffer. The last byte is forced to NUL, so no
 +  // strlen leaves it; a name list that runs out early leaves the remaining
-+  // joints pointing at that empty string instead of past the end.
++  // joints pointing at that empty string instead of past the end. The walk
++  // itself can step to one past `last` (after a name ending AT it), and the
++  // chars are the last region of the allocation, so a joint is never given
++  // that pointer: it would be past the block (BUG-0112).
 +  char* const last = cursor + chars_count - 1;
 +  *last = 0;
 +  for (int i = 0; i < num_joints; ++i) {
-+    joint_names_[i] = cursor;
++    joint_names_[i] = cursor <= last ? cursor : last;
 +    if (cursor < last) {
 +      cursor += std::strlen(cursor) + 1;
 +    }

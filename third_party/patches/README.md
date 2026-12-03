@@ -129,7 +129,9 @@ delete the patch once a release contains it.
   in release (BUG-0106). Short array reads (`LoadBinary`) are zero-filled the
   same way. And `Skeleton::Load` refuses fewer name chars than joints and
   bounds its name walk: a cut inside the char count read as 0, and its strlen
-  loop ran off the allocation (found by the same test under ASan). And an
+  loop ran off the allocation (found by the same test under ASan). A joint the
+  walk runs out of names for names the buffer's final NUL, never one past it:
+  the chars end the allocation, so that pointer was past it (BUG-0112). And an
   empty array is not loaded at all: the key types' loaders form `_keys->values`
   from a null pointer when the count is 0, which UBSan reports (found by CI,
   whose UBSan halts on the first report). Pinned by
@@ -137,7 +139,9 @@ delete the patch once a release contains it.
   and requires every one to be refused. Without the primitive hunk it aborts
   among the skeleton cuts; without the value-initialisation, on the clip cut
   at 22 bytes; without the skeleton.cc hunk, ASan reports a heap overflow in
-  `Skeleton::Load`.
+  `Skeleton::Load`. Its last section is a whole archive whose names have fewer
+  NULs than joints; without the last-joint bound it fails, and ASan reports the
+  over-read in `decodeCookedSkeleton`.
 
 Removed at bgfx.cmake v1.172 (WO-101 stage 5), because upstream now has each
 fix: `bgfx.cmake__shaderc-optimization-genex` (the `$<IF:...>` comma),

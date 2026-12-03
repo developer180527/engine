@@ -301,3 +301,11 @@ Nothing to take: cgltf, recastnavigation and tlsf are level with upstream. SQLit
     of a possibly negative value in its sRGB decode), which `bgfx_compile_shaders`
     always passes; the editor now builds its own copy of that shader
     (`src/editor/imgui/shaders/`), with the `pow` argument clamped at 0.
+- 2026-12-03 — **Review: the ozz name-walk bound still leaked one pointer (BUG-0112).**
+  The stage 2 follow-up bounded `Skeleton::Load`'s strlen walk, but after a name
+  ending at the buffer's last byte it gave every remaining joint a pointer one
+  past the chars, which end ozz's allocation. A whole archive with a matching
+  digest reaches it (three joints named "b0xb1xb2"). The patch now names those
+  joints the final NUL. `cooked_skin_truncation_test` has a section for it: red
+  before in Debug, with an ASan heap-buffer-overflow in `decodeCookedSkeleton`;
+  green after in Debug and ASan.
