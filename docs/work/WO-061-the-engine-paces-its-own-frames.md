@@ -20,6 +20,7 @@ touches:
   - src/runtime/frame_pacer.cpp
   - tests/frame_pacer_test.cpp
   - tests/frame_pacing_window_test.cpp
+  - tests/eng_wait_events_window_test.cpp
   - src/runtime/runtime.h
   - src/runtime/runtime_boot.cpp
   - src/capi/eng_capi.cpp
@@ -55,8 +56,8 @@ The editor also draws continuously: 3 164 frames in 26.4 s (120 fps) on the WO-0
 ## Done when
 - [x] **a decision record**: the display (vsync) sets the frame timing whenever it does; the engine's sleep limiter caps the rate below it and holds the rate when waiting for vsync does not block. It names the three window states below, and says the RHI's display clock (decision 8) replaces the sleep where it exists
 - [x] ~~nothing drawn is still a frame~~ **changed by the owner, 2026-12-03:** when no view rendered the last picture is cleared and then nothing is presented; the limiter holds the rate
-- [ ] **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
-- [ ] **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
+- [x] **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
+- [x] **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
 - [ ] **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
 - [ ] **three window states**:
   - *focused*: full rate (or the cap);
@@ -102,3 +103,8 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
   - **Not covered by it:** a covered window, vsync off (the engine has no such setting yet), and the editor.
 - 2026-12-03 — **Review, checked with a real window (BUG-0114, BUG-0115).** `engWaitEvents` with infinity aborted a Debug GLFW build and was an undefined conversion on SDL3 (UBSan); NaN likewise. The rule is now one for both backends and in eng_engine.h: 0 no wait, negative or infinite until an event, NaN refused. A cap within 1 % below the refresh was ignored (143 on 144 Hz ran at 144); it is now rounded down like any other. Also measured: minimised, `engStep`'s wait does take OS events off SDL's queue, but none is lost (the restore reaches the host's next pump); the header's "never pumps events" now says that. `eng_wait_events_window_test` (gui) pins the waits on both backends.
 - 2026-12-03 — **Second review (BUG-0120, BUG-0121).** A 60 fps cap on a 60.02 Hz display ran at 30: the tolerance is now 0.2 %. Minimised and not simulating, the wait had no timeout, so a job's main-thread callback never ran; it is now at most 0.1 s (10 wake-ups a second, 0.4 % of a core). The window test subtracts OS events from its wake-up counts: macOS sent 87 HDR events in one second and failed it.
+- 2026-12-03 — **Owner: the 0.1 s wait while unseen and not simulating stays** (BUG-0121). Waking only for finished work belongs with the editor's redraw-on-change.
+- 2026-12-03 — **Host pacing, run-time caps, the unfocused editor.**
+  - `engSetFrameCap`, any time. `EngStepInfo` gains `frame_rate` (the rate in use) and `next_frame_seconds` (host pacing: when the next frame is due). `eng_wait_events_window_test`, both backends: a host sleeping `next_frame_seconds` with a 30 fps cap gets 30 frames in a second.
+  - The editor is capped at 10 fps while not playing and no window of it, detached panels included, has the focus. Playing, the project's caps apply. Measured on SDL3: 10.0 fps. The focused editor was not measured: macOS did not focus it when launched from a script.
+  - **Left:** redraw on change and its indicator, vsync off, a covered window in a test, `frameBegin` hosts drawing while unseen, the measurements table.

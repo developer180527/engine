@@ -10,6 +10,7 @@
 //   3. NaN is refused, without waiting
 //   4. SDL3: minimised, engStep's wait takes OS events off the queue, and the
 //      host's next pump still gets every one (a restore, here)
+//   5. ENG_PACING_HOST: engSetFrameCap and EngStepInfo.next_frame_seconds
 // A watchdog fails the test, instead of hanging it, if any wait never ends.
 #include <eng/engine.h>
 
@@ -23,8 +24,10 @@
 #include <GLFW/glfw3.h>
 #endif
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -144,6 +147,44 @@ int main() {
         CHECK(restored, "minimised, engStep's wait loses no event: the restore reaches the host's pump");
     }
 #endif
+    // 5. Host pacing is told when the next frame is due, and never sleeps.
+    //    Sleeping exactly that long holds the cap.
+    {
+        engDestroyEngine(e);
+        e = nullptr;
+        d.pacing = ENG_PACING_HOST;
+        CHECK(engCreateEngine(&d, &e) == ENG_OK, "a host-paced engine");
+        CHECK(engSetFrameCap(e, std::numeric_limits<double>::quiet_NaN(), 0) == ENG_ERROR_INVALID_ARGUMENT &&
+              engSetFrameCap(e, -1, 0) == ENG_ERROR_INVALID_ARGUMENT &&
+              engSetFrameCap(e, 0, inf) == ENG_ERROR_INVALID_ARGUMENT &&
+              engSetFrameCap(nullptr, 30, 0) == ENG_ERROR_INVALID_ARGUMENT, "bad caps are refused");
+        CHECK(engSetFrameCap(e, 30, 0) == ENG_OK, "a cap before the first step is kept");
+        if (engCreateWindow(e, &wd, &w) == ENG_OK) {
+            engSetPrimaryWindow(e, w);
+            EngStepInfo si = ENG_INIT(EngStepInfo);
+            for (int i = 0; i < 20; ++i) { engPumpEvents(e); engStep(e, &si); }
+            CHECK(si.frame_rate > 29 && si.frame_rate < 31, "frame_rate reports the cap (%.2f)", si.frame_rate);
+            double start = wall(); int n = 0; double longest = 0;
+            while (wall() - start < 1.0) {
+                engPumpEvents(e);
+                engStep(e, &si);
+                longest = std::max(longest, si.next_frame_seconds);
+                std::this_thread::sleep_for(std::chrono::duration<double>(si.next_frame_seconds));
+                ++n;
+            }
+            CHECK(n >= 26 && n <= 32, "sleeping next_frame_seconds holds 30 fps (%d frames)", n);
+            CHECK(longest > 0.005 && longest < 0.05, "the longest wait asked for is %.1f ms", longest * 1000);
+            engSetFrameCap(e, 20, 0);
+            engStep(e, &si);
+            CHECK(si.frame_rate > 19 && si.frame_rate < 21, "a new cap applies at the next step (%.2f)", si.frame_rate);
+            // A caller built before these fields existed is not written past.
+            EngStepInfo old = ENG_INIT(EngStepInfo);
+            old.struct_size = (uint32_t)offsetof(EngStepInfo, frame_rate);
+            old.frame_rate = -7; old.next_frame_seconds = -7;
+            engStep(e, &old);
+            CHECK(old.frame_rate == -7 && old.next_frame_seconds == -7, "an older EngStepInfo is not written past its size");
+        }
+    }
     finished = true;
     dog.join();
     engDestroyEngine(e);

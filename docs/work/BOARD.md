@@ -12,9 +12,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** — 2/11 done. Still open:
-  - **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
-  - **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
+- [WO-061](WO-061-the-engine-paces-its-own-frames.md) **The engine paces its own frames, and draws none without a reason** — 4/11 done. Still open:
   - **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
   - **three window states**:
   - **unseen does not poll**: the wait blocks on window events until the next simulation step is due, and at most 0.1 s when the simulation is paused or stopped (it was no timeout until BUG-0121). Before, it was `waitEvents(0.1)`, ten wake-ups a second whatever the simulation needs. The simulation keeps its fixed rate unless the game pauses it
@@ -35,7 +33,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **active** 2/11 | — |
+| [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | Providers & modules | M | **active** 4/11 | — |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |

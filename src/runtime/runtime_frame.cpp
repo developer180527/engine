@@ -57,20 +57,24 @@ bool EngineRuntime::frameBegin(float& dt, bool poll) {
     return true;
 }
 
-void EngineRuntime::paceFrame() {
-    if (m_headless || !m_platform) return;
+EngineRuntime::NextFrame EngineRuntime::planNextFrame() {
+    NextFrame f;
+    if (m_headless || !m_platform) return f;
     WindowState st;
     const bool known = m_platform->windowState(st);
+    f.nowNs = steadyNowNs();
+    f.untilNs = f.nowNs;
     if (known && st.unseen()) {
         // Nothing is drawn, so nothing paces: sleep until there is work. With no
         // simulation, ten frames a second and not none: finished loads and jobs'
         // main-thread callbacks are picked up by frames, one or more each, and
         // nothing else would wake this (BUG-0121).
         m_pacer.reset();
-        m_platform->waitEvents(m_simulating ? std::max(0.0f, kSimDt - m_simAccumulator) : 0.1);
-        return;
+        f.unseen = true;
+        f.untilNs += (int64_t)(1e9 * (m_simulating ? std::max(0.0f, kSimDt - m_simAccumulator) : 0.1));
+        return f;
     }
-    const int64_t now = steadyNowNs();
+    const int64_t now = f.nowNs;
     // Once a second, or when focus changes: the window may move to another
     // display, and listing the displays every frame is work for nothing.
     if (m_refreshReadNs == 0 || now - m_refreshReadNs > 1000000000 || (known && st.focused != m_pacedFocused)) {
@@ -88,10 +92,16 @@ void EngineRuntime::paceFrame() {
         const double cap = (!m_pacedFocused && m_unfocusedCapFps > 0) ? m_unfocusedCapFps : m_capFps;
         m_pacer.setRate(milliHz, cap);
     }
-    const int64_t until = m_pacer.next(now);
-    if (until <= now) return;
+    f.untilNs = m_pacer.next(now);
+    return f;
+}
+
+void EngineRuntime::paceFrame() {
+    const NextFrame f = planNextFrame();
+    if (f.unseen) { m_platform->waitEvents(f.seconds()); return; }
+    if (f.untilNs <= f.nowNs) return;
     ENGINE_PROFILE_SCOPE("FramePacer");
-    sleepUntilNs(until);
+    sleepUntilNs(f.untilNs);
 }
 
 bool EngineRuntime::canPresent() {

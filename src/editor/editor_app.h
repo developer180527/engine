@@ -234,7 +234,25 @@ public:
     }
 
 private:
+    // Editing in no focused window: ten frames a second (DR-0040). A detached
+    // panel is a window too. Playing, it is the game, under the game's caps.
+    void updateFrameCap() {
+        const bool playing = m_editor.simState == SimState::Playing;
+        bool focused = wsi::isFocused(m_window);
+        for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports)
+            if (wsi::WindowHandle w = imguiViewportWindow(vp)) focused = focused || wsi::isFocused(w);
+        const auto& g = m_rt.project().graphics;
+        const double cap  = playing ? g.maxFps : 0.0;
+        const double away = playing ? g.unfocusedMaxFps : focused ? 0.0 : kUnfocusedEditorFps;
+        if (cap == m_cap && away == m_unfocusedCap) return;
+        m_cap = cap; m_unfocusedCap = away;
+        m_rt.setFrameCap(cap, away);
+    }
+    static constexpr double kUnfocusedEditorFps = 10.0;
+    double m_cap = -1.0, m_unfocusedCap = -1.0;   // as last set
+
     void frame(float dt) {
+            updateFrameCap();
             // ---- Events (platform polled by runtime in frameBegin) ----
             InputSystem::get().processEvents(); // drain queue → update double-buffer
 

@@ -204,8 +204,17 @@ public:
     // rate (WO-061). frameBegin() calls it; a host with its own loop does not.
     // Does nothing headless.
     // While the window is unseen it waits on events until the next simulation
-    // step, or for an event with no simulation running.
+    // step, or 0.1 s with no simulation running.
     void paceFrame();
+    // When the next frame is due, without waiting: for a host that schedules
+    // its own frames (ENG_PACING_HOST). Call once a frame, at its end; it
+    // advances the pacer. Headless: now.
+    struct NextFrame {
+        int64_t nowNs = 0, untilNs = 0;
+        bool    unseen = false;
+        double  seconds() const { return untilNs > nowNs ? (untilNs - nowNs) / 1e9 : 0.0; }
+    };
+    NextFrame planNextFrame();
     // The cap, changeable at any time (a game dropping to 30 on battery); it
     // starts as the project's graphics.maxFps. 0: none. unfocused 0: same.
     void setFrameCap(double fps, double unfocusedFps = 0) {

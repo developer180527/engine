@@ -22,8 +22,7 @@ When nothing is drawn, nothing is presented either: the last picture is cleared
 Three window states:
 - **focused**: the refresh, or the cap;
 - **unfocused**: a separate cap. Games default to the focused rate; the editor
-  drops to about 10 fps while nothing is simulating (the editor part is not
-  built yet, WO-061);
+  drops to 10 fps while not playing and none of its windows has the focus;
 - **unseen** (minimised, or fully covered where the OS says so): nothing is
   drawn. The engine waits for an event or the next simulation step; with no
   simulation, at most 0.1 s, so work other threads finish is still picked up

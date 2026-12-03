@@ -94,7 +94,19 @@ typedef struct EngStepInfo {
     double delta_seconds;
     float interpolation_alpha;
     uint32_t windows_presented; /* 0 when everything is minimised or hidden */
+    double frame_rate;          /* engStep: the rate paced to, in frames a second,
+                                   caps and rounding included; 0 headless */
+    double next_frame_seconds;  /* engStep with ENG_PACING_HOST: the next frame is
+                                   due this long from now. 0: due now, or the
+                                   engine paces, or headless */
 } EngStepInfo;
+
+/* Caps the frame rate, from now on, instead of the project's graphics.maxFps
+ * and unfocusedMaxFps. 0: no cap (unfocused_fps 0: the same as fps). With
+ * vsync a cap is rounded down to the display's refresh divided by a whole
+ * number: EngStepInfo.frame_rate says which. Callable at any time, before the
+ * first step too. NaN, infinite and negative are ENG_ERROR_INVALID_ARGUMENT. */
+ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps);
 
 /* One frame: fixed-step simulation, frame systems, then rendering. Events are
  * delivered by engPumpEvents and engWaitEvents only. With ENG_PACING_HOST it

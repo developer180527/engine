@@ -49,6 +49,7 @@ typedef EngBool (*EngClientFn_engIsRunning)(const EngEngine* engine);
 typedef void (*EngClientFn_engRequestQuit)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engPumpEvents)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engWaitEvents)(EngEngine* engine, double timeout_seconds);
+typedef EngResult (*EngClientFn_engSetFrameCap)(EngEngine* engine, double fps, double unfocused_fps);
 typedef EngResult (*EngClientFn_engStep)(EngEngine* engine, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engStepWithDelta)(EngEngine* engine, double delta_seconds, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engRun)(EngEngine* engine, EngFrameFn frame_fn, void* user);
@@ -139,6 +140,7 @@ static struct {
     EngClientFn_engRequestQuit engRequestQuit;
     EngClientFn_engPumpEvents engPumpEvents;
     EngClientFn_engWaitEvents engWaitEvents;
+    EngClientFn_engSetFrameCap engSetFrameCap;
     EngClientFn_engStep engStep;
     EngClientFn_engStepWithDelta engStepWithDelta;
     EngClientFn_engRun engRun;
@@ -229,6 +231,7 @@ ENG_API EngBool engIsRunning(const EngEngine* engine) { return eng_client_procs.
 ENG_API void engRequestQuit(EngEngine* engine) { eng_client_procs.engRequestQuit(engine); }
 ENG_API EngResult engPumpEvents(EngEngine* engine) { return eng_client_procs.engPumpEvents(engine); }
 ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds) { return eng_client_procs.engWaitEvents(engine, timeout_seconds); }
+ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps) { return eng_client_procs.engSetFrameCap(engine, fps, unfocused_fps); }
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { return eng_client_procs.engStep(engine, out); }
 ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { return eng_client_procs.engRun(engine, frame_fn, user); }
@@ -326,6 +329,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engRequestQuit)
     ENG_CLIENT_LOAD(engPumpEvents)
     ENG_CLIENT_LOAD(engWaitEvents)
+    ENG_CLIENT_LOAD(engSetFrameCap)
     ENG_CLIENT_LOAD(engStep)
     ENG_CLIENT_LOAD(engStepWithDelta)
     ENG_CLIENT_LOAD(engRun)

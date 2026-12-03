@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-02
+verified: 2026-12-03
 covers:
   - src/editor/
 tests:
@@ -16,6 +16,11 @@ tests:
 # rather than mis-drawing a widget. See "Tested surface" below.
 ---
 # Editor
+
+## Frame rate
+While not playing and with no focused window, detached panels included, the
+editor runs at 10 fps (`EditorApp::updateFrameCap`, DR-0040). Playing, the
+project's own caps apply.
 
 ## Window chrome — no title bar
 The editor draws to the top edge: the main menu bar occupies the row where the

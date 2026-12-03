@@ -132,6 +132,8 @@ struct EngEngine {
     };
     std::vector<Module> modules;
     bool inModuleCall = false;   // a callback is running: no world created or destroyed under it
+    bool   capSet = false;       // engSetFrameCap, kept for a start that has not happened yet
+    double capFps = 0, unfocusedCapFps = 0;
     bool inRun = false;          // engRun is looping: engDestroyEngine would free it under the loop
 
     EngWindow windowHandle() const { return windowAlive ? ((windowGeneration << 8) | 1u) : 0; }
@@ -228,6 +230,7 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         return abandon(ENG_ERROR_REFUSED, rt->simulationError().empty()
                        ? std::string("the simulation did not start") : rt->simulationError());
 
+    if (e->capSet) rt->setFrameCap(e->capFps, e->unfocusedCapFps);
     e->plat = plat;
     e->rt = std::move(rt);
     e->started = true;
@@ -558,8 +561,33 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
         const EngResult r = engStepWithDelta(e, dt, out);
         // ENG_PACING_ENGINE: wait out the rest of the frame, here at its end so
         // the host's next pump sees fresh input (WO-061). Not headless.
-        if (r == ENG_OK && e->pacing == ENG_PACING_ENGINE) e->rt->paceFrame();
+        // With ENG_PACING_HOST the host is told when instead.
+        if (r != ENG_OK || e->headless) return r;
+        double next = 0;
+        if (e->pacing == ENG_PACING_ENGINE) e->rt->paceFrame();
+        else if (out)                       next = e->rt->planNextFrame().seconds();
+        if (out) {
+            EngStepInfo info{};
+            const size_t n = std::min<size_t>(out->struct_size, sizeof info);
+            std::memcpy(&info, out, n);
+            info.frame_rate = e->rt->frameRate();
+            info.next_frame_seconds = next;
+            std::memcpy(out, &info, n);
+        }
         return r;
+    });
+}
+
+EngResult engSetFrameCap(EngEngine* e, double fps, double unfocused) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (!std::isfinite(fps) || fps < 0 || !std::isfinite(unfocused) || unfocused < 0)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "a frame cap must be zero or positive, and finite");
+        e->capSet = true;
+        e->capFps = fps;
+        e->unfocusedCapFps = unfocused;
+        if (e->rt) e->rt->setFrameCap(fps, unfocused);
+        return ENG_OK;
     });
 }
 
