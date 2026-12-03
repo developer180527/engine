@@ -25,9 +25,9 @@ typedef struct EngWorldDesc {
     double fixed_step_seconds;  /* 0: 1/60, the only step this version runs */
 } EngWorldDesc;
 ENG_API EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld** out);
-/* Its systems end with it; refused while a query iteration is open, or from
+/* NULL does nothing. Its systems end with it; refused while a query iteration is open, or from
  * inside a system. */
-ENG_API void engDestroyWorld(EngWorld* world);
+ENG_API EngResult engDestroyWorld(EngWorld* world);
 
 /* ── Entities ──
  * An EngEntity carries a generation: once the entity is destroyed its handle
@@ -35,7 +35,7 @@ ENG_API void engDestroyWorld(EngWorld* world);
  * engine keeps components, systems and the like as entities too: changing or
  * destroying one of those is ENG_ERROR_REFUSED. */
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out);
-ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity);
+ENG_API EngResult engDestroyEntity(EngWorld* world, EngEntity entity);
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity);
 /* A new entity with a copy of every component `source` has, values
  * included: a spawner's template. Not copied: its stable id (the copy gets
@@ -129,8 +129,12 @@ ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* 
  * there is none, with the reason in engGetLastErrorMessage. */
 ENG_API EngComponent engFindComponent(EngWorld* world, const char* name);
 
+/* The component's registered size in bytes. */
+ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size);
+
 /* ── One entity at a time: simple, copying, and seen by the change stream ──
- * size must be the component's registered size. */
+ * size must be the component's registered size; engAddComponent reads that
+ * many bytes from `initial`. */
 ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component,
                                   const void* initial_or_null);
 ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component);
@@ -165,8 +169,9 @@ typedef struct EngQueryDesc {
     const EngQueryTerm* terms;
 } EngQueryDesc;
 ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQuery* out);
-/* Refused (and kept) while one of its iterations is open. */
-ENG_API void engDestroyQuery(EngWorld* world, EngQuery query);
+/* ENG_ERROR_REFUSED (and kept) while you iterate it, or while a system runs
+ * it. */
+ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query);
 
 /* One run of rows stored together. columns[i] is an array of count values for
  * term i, or NULL for WITH and WITHOUT. All of it is valid only until the next
@@ -264,7 +269,7 @@ typedef struct EngSystemDesc {
 } EngSystemDesc;
 ENG_API EngResult engCreateSystem(EngWorld* world, const EngSystemDesc* desc, EngSystem* out);
 /* Also from inside a system: it does not run again. */
-ENG_API void engDestroySystem(EngWorld* world, EngSystem system);
+ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system);
 
 /* ── The change stream: what changed since you last looked ──
  * Costs nothing for a component nobody subscribes to (DR-0011). A new stream
@@ -279,7 +284,7 @@ typedef struct EngChange {
     uint32_t reserved;  /* zero */
 } EngChange;
 ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out);
-ENG_API void engUnsubscribeChanges(EngWorld* world, EngChangeStream stream);
+ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream);
 /* count: in, capacity; out, entries written. Call until it returns fewer than
  * the capacity. Each entity appears at most once per stream between two
  * reads: changed many times is one CHANGED; added then changed is ADDED;

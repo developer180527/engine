@@ -76,10 +76,10 @@ typedef struct EngEngineDesc {
  * thread may be read and written by its jobs until the batch ends. An engine
  * or world that has ended is ENG_ERROR_STALE_HANDLE. */
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out);
-/* Refused (the engine stays, engGetLastErrorMessage says why) from a module's
+/* NULL does nothing. ENG_ERROR_REFUSED (the engine stays, engGetLastErrorMessage says why) from a module's
  * callback, from inside engRun (quit, then destroy after it returns), from
  * inside a system, or with a query iteration open. */
-ENG_API void engDestroyEngine(EngEngine* engine);
+ENG_API EngResult engDestroyEngine(EngEngine* engine);
 
 /* False once engRequestQuit was called or the last automatic window closed. */
 ENG_API EngBool engIsRunning(const EngEngine* engine);
@@ -138,7 +138,7 @@ ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds,
 typedef void (*EngFrameFn)(void* user, EngEngine* engine);
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user);
 
-/* Not implemented yet, so not declared here: engLog, engAlloc, engFree,
+/* Not implemented yet, so not declared here: engAlloc, engFree,
  * engFrameAlloc, engGetWorkerCount, engParallelFor, engRunOnMain,
  * engSetCrashAnnotation (docs/plans/engine-api-draft/eng/eng_engine.h). */
 

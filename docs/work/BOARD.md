@@ -37,6 +37,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | Process & context | M | **active** 2/5 | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
+| [WO-111](WO-111-the-api-reviews-findings-are-settled.md) | The API reviews' findings are settled | Process & context | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 

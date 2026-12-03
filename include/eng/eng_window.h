@@ -113,7 +113,7 @@ typedef struct EngWindowDesc {
 
 ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc,
                                   EngWindow* out);
-ENG_API void engDestroyWindow(EngEngine* engine, EngWindow window);
+ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window);
 
 /* The window whose display sets the frame rhythm. The others present without
  * blocking, each up to its own limit. Default: the first window created.

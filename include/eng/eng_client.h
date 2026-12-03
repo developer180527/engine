@@ -44,7 +44,7 @@ typedef EngResult (*EngClientFn_engDrawSphere)(EngWorld* world, EngVec3 center, 
 typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color);
 typedef void (*EngClientFn_engLog)(EngLogLevel level, const char* category, const char* message);
 typedef EngResult (*EngClientFn_engCreateEngine)(const EngEngineDesc* desc, EngEngine** out);
-typedef void (*EngClientFn_engDestroyEngine)(EngEngine* engine);
+typedef EngResult (*EngClientFn_engDestroyEngine)(EngEngine* engine);
 typedef EngBool (*EngClientFn_engIsRunning)(const EngEngine* engine);
 typedef void (*EngClientFn_engRequestQuit)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engPumpEvents)(EngEngine* engine);
@@ -71,7 +71,7 @@ typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* o
 typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out);
 typedef EngResult (*EngClientFn_engGetMonitorModes)(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engCreateWindow)(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out);
-typedef void (*EngClientFn_engDestroyWindow)(EngEngine* engine, EngWindow window);
+typedef EngResult (*EngClientFn_engDestroyWindow)(EngEngine* engine, EngWindow window);
 typedef EngResult (*EngClientFn_engSetPrimaryWindow)(EngEngine* engine, EngWindow window);
 typedef EngResult (*EngClientFn_engGetWindowInfo)(EngEngine* engine, EngWindow window, EngWindowInfo* out);
 typedef EngResult (*EngClientFn_engSetWindowMode)(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null);
@@ -85,9 +85,9 @@ typedef EngResult (*EngClientFn_engShowWindow)(EngEngine* engine, EngWindow wind
 typedef EngResult (*EngClientFn_engFocusWindow)(EngEngine* engine, EngWindow window);
 typedef EngBool (*EngClientFn_engNextEvent)(EngEngine* engine, EngEvent* out);
 typedef EngResult (*EngClientFn_engCreateWorld)(EngEngine* engine, const EngWorldDesc* desc, EngWorld** out);
-typedef void (*EngClientFn_engDestroyWorld)(EngWorld* world);
+typedef EngResult (*EngClientFn_engDestroyWorld)(EngWorld* world);
 typedef EngResult (*EngClientFn_engCreateEntity)(EngWorld* world, const char* name_or_null, EngEntity* out);
-typedef void (*EngClientFn_engDestroyEntity)(EngWorld* world, EngEntity entity);
+typedef EngResult (*EngClientFn_engDestroyEntity)(EngWorld* world, EngEntity entity);
 typedef EngBool (*EngClientFn_engIsEntityAlive)(EngWorld* world, EngEntity entity);
 typedef EngResult (*EngClientFn_engCloneEntity)(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out);
 typedef EngEntity (*EngClientFn_engFindEntity)(EngWorld* world, const char* name);
@@ -99,13 +99,14 @@ typedef EngResult (*EngClientFn_engGetEntityStableId)(EngWorld* world, EngEntity
 typedef EngEntity (*EngClientFn_engFindEntityByStableId)(EngWorld* world, const uint64_t id[2]);
 typedef EngResult (*EngClientFn_engRegisterComponent)(EngWorld* world, const EngComponentDesc* desc, EngComponent* out);
 typedef EngComponent (*EngClientFn_engFindComponent)(EngWorld* world, const char* name);
+typedef EngResult (*EngClientFn_engGetComponentSize)(EngWorld* world, EngComponent component, uint32_t* out_size);
 typedef EngResult (*EngClientFn_engAddComponent)(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null);
 typedef EngResult (*EngClientFn_engRemoveComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngBool (*EngClientFn_engHasComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngResult (*EngClientFn_engGetComponent)(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size);
 typedef EngResult (*EngClientFn_engSetComponent)(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size);
 typedef EngResult (*EngClientFn_engCreateQuery)(EngWorld* world, const EngQueryDesc* desc, EngQuery* out);
-typedef void (*EngClientFn_engDestroyQuery)(EngWorld* world, EngQuery query);
+typedef EngResult (*EngClientFn_engDestroyQuery)(EngWorld* world, EngQuery query);
 typedef EngResult (*EngClientFn_engQueryBegin)(EngWorld* world, EngQuery query, EngQueryIter** out);
 typedef EngBool (*EngClientFn_engQueryNext)(EngQueryIter* iter, EngQueryBatch* out);
 typedef void (*EngClientFn_engQueryEnd)(EngQueryIter* iter);
@@ -114,9 +115,9 @@ typedef EngResult (*EngClientFn_engCreateBlob)(EngWorld* world, const void* byte
 typedef EngResult (*EngClientFn_engGetBlob)(EngWorld* world, EngBlob blob, const void** out_bytes, uint32_t* out_size);
 typedef EngResult (*EngClientFn_engSetBlob)(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size);
 typedef EngResult (*EngClientFn_engCreateSystem)(EngWorld* world, const EngSystemDesc* desc, EngSystem* out);
-typedef void (*EngClientFn_engDestroySystem)(EngWorld* world, EngSystem system);
+typedef EngResult (*EngClientFn_engDestroySystem)(EngWorld* world, EngSystem system);
 typedef EngResult (*EngClientFn_engSubscribeChanges)(EngWorld* world, EngComponent component, EngChangeStream* out);
-typedef void (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStream stream);
+typedef EngResult (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStream stream);
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
 
 static struct {
@@ -190,6 +191,7 @@ static struct {
     EngClientFn_engFindEntityByStableId engFindEntityByStableId;
     EngClientFn_engRegisterComponent engRegisterComponent;
     EngClientFn_engFindComponent engFindComponent;
+    EngClientFn_engGetComponentSize engGetComponentSize;
     EngClientFn_engAddComponent engAddComponent;
     EngClientFn_engRemoveComponent engRemoveComponent;
     EngClientFn_engHasComponent engHasComponent;
@@ -226,7 +228,7 @@ ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, E
 ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { return eng_client_procs.engDrawBox(world, center, half_extents, color); }
 ENG_API void engLog(EngLogLevel level, const char* category, const char* message) { eng_client_procs.engLog(level, category, message); }
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out) { return eng_client_procs.engCreateEngine(desc, out); }
-ENG_API void engDestroyEngine(EngEngine* engine) { eng_client_procs.engDestroyEngine(engine); }
+ENG_API EngResult engDestroyEngine(EngEngine* engine) { return eng_client_procs.engDestroyEngine(engine); }
 ENG_API EngBool engIsRunning(const EngEngine* engine) { return eng_client_procs.engIsRunning(engine); }
 ENG_API void engRequestQuit(EngEngine* engine) { eng_client_procs.engRequestQuit(engine); }
 ENG_API EngResult engPumpEvents(EngEngine* engine) { return eng_client_procs.engPumpEvents(engine); }
@@ -253,7 +255,7 @@ ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* c
 ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
 ENG_API EngResult engGetMonitorModes(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) { return eng_client_procs.engGetMonitorModes(engine, monitor, out, count); }
 ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out) { return eng_client_procs.engCreateWindow(engine, desc, out); }
-ENG_API void engDestroyWindow(EngEngine* engine, EngWindow window) { eng_client_procs.engDestroyWindow(engine, window); }
+ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engDestroyWindow(engine, window); }
 ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engSetPrimaryWindow(engine, window); }
 ENG_API EngResult engGetWindowInfo(EngEngine* engine, EngWindow window, EngWindowInfo* out) { return eng_client_procs.engGetWindowInfo(engine, window, out); }
 ENG_API EngResult engSetWindowMode(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null) { return eng_client_procs.engSetWindowMode(engine, window, mode, monitor, exclusive_mode_or_null); }
@@ -267,9 +269,9 @@ ENG_API EngResult engShowWindow(EngEngine* engine, EngWindow window, EngBool vis
 ENG_API EngResult engFocusWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engFocusWindow(engine, window); }
 ENG_API EngBool engNextEvent(EngEngine* engine, EngEvent* out) { return eng_client_procs.engNextEvent(engine, out); }
 ENG_API EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld** out) { return eng_client_procs.engCreateWorld(engine, desc, out); }
-ENG_API void engDestroyWorld(EngWorld* world) { eng_client_procs.engDestroyWorld(world); }
+ENG_API EngResult engDestroyWorld(EngWorld* world) { return eng_client_procs.engDestroyWorld(world); }
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCreateEntity(world, name_or_null, out); }
-ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity) { eng_client_procs.engDestroyEntity(world, entity); }
+ENG_API EngResult engDestroyEntity(EngWorld* world, EngEntity entity) { return eng_client_procs.engDestroyEntity(world, entity); }
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity) { return eng_client_procs.engIsEntityAlive(world, entity); }
 ENG_API EngResult engCloneEntity(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCloneEntity(world, source, name_or_null, out); }
 ENG_API EngEntity engFindEntity(EngWorld* world, const char* name) { return eng_client_procs.engFindEntity(world, name); }
@@ -281,13 +283,14 @@ ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64
 ENG_API EngEntity engFindEntityByStableId(EngWorld* world, const uint64_t id[2]) { return eng_client_procs.engFindEntityByStableId(world, id); }
 ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc, EngComponent* out) { return eng_client_procs.engRegisterComponent(world, desc, out); }
 ENG_API EngComponent engFindComponent(EngWorld* world, const char* name) { return eng_client_procs.engFindComponent(world, name); }
+ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size) { return eng_client_procs.engGetComponentSize(world, component, out_size); }
 ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null) { return eng_client_procs.engAddComponent(world, entity, component, initial_or_null); }
 ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component) { return eng_client_procs.engRemoveComponent(world, entity, component); }
 ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component) { return eng_client_procs.engHasComponent(world, entity, component); }
 ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size) { return eng_client_procs.engGetComponent(world, entity, component, out, size); }
 ENG_API EngResult engSetComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size) { return eng_client_procs.engSetComponent(world, entity, component, bytes, size); }
 ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQuery* out) { return eng_client_procs.engCreateQuery(world, desc, out); }
-ENG_API void engDestroyQuery(EngWorld* world, EngQuery query) { eng_client_procs.engDestroyQuery(world, query); }
+ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query) { return eng_client_procs.engDestroyQuery(world, query); }
 ENG_API EngResult engQueryBegin(EngWorld* world, EngQuery query, EngQueryIter** out) { return eng_client_procs.engQueryBegin(world, query, out); }
 ENG_API EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out) { return eng_client_procs.engQueryNext(iter, out); }
 ENG_API void engQueryEnd(EngQueryIter* iter) { eng_client_procs.engQueryEnd(iter); }
@@ -296,9 +299,9 @@ ENG_API EngResult engCreateBlob(EngWorld* world, const void* bytes_or_null, uint
 ENG_API EngResult engGetBlob(EngWorld* world, EngBlob blob, const void** out_bytes, uint32_t* out_size) { return eng_client_procs.engGetBlob(world, blob, out_bytes, out_size); }
 ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size) { return eng_client_procs.engSetBlob(world, blob, bytes_or_null, size); }
 ENG_API EngResult engCreateSystem(EngWorld* world, const EngSystemDesc* desc, EngSystem* out) { return eng_client_procs.engCreateSystem(world, desc, out); }
-ENG_API void engDestroySystem(EngWorld* world, EngSystem system) { eng_client_procs.engDestroySystem(world, system); }
+ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system) { return eng_client_procs.engDestroySystem(world, system); }
 ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out) { return eng_client_procs.engSubscribeChanges(world, component, out); }
-ENG_API void engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { eng_client_procs.engUnsubscribeChanges(world, stream); }
+ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { return eng_client_procs.engUnsubscribeChanges(world, stream); }
 ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { return eng_client_procs.engReadChanges(world, stream, out, count); }
 
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null) {
@@ -379,6 +382,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engFindEntityByStableId)
     ENG_CLIENT_LOAD(engRegisterComponent)
     ENG_CLIENT_LOAD(engFindComponent)
+    ENG_CLIENT_LOAD(engGetComponentSize)
     ENG_CLIENT_LOAD(engAddComponent)
     ENG_CLIENT_LOAD(engRemoveComponent)
     ENG_CLIENT_LOAD(engHasComponent)

@@ -373,6 +373,7 @@ struct QueryEntry {
     ecs_query_t* q = nullptr;
     uint16_t gen = 0;
     uint32_t open = 0;                    // iterations between Begin and End
+    bool ending = false;                  // destroyed: goes when its last iteration ends
     std::vector<EngAccess> access;        // per term
     std::vector<flecs::entity_t> ids;     // per term
     std::vector<uint32_t> sizes;          // per term
@@ -736,7 +737,7 @@ QueryEntry* queryOf(EngWorld* w, EngQuery q) {
     const uint32_t i = q & 0xFFFFu, gen = q >> 16;
     if (!q || i == 0 || i > w->queries.size()) return nullptr;
     QueryEntry& e = w->queries[i - 1];
-    return (e.q && e.gen == gen) ? &e : nullptr;
+    return (e.q && e.gen == gen && !e.ending) ? &e : nullptr;
 }
 
 void markRows(EngWorld* w, flecs::entity_t id, const EngEntity* es, uint32_t n) {
@@ -859,11 +860,19 @@ void endIter(Iter* it) {
     if (!it->done) ecs_iter_fini(&it->it);
     QueryEntry& qe = w->queries[it->query - 1];
     if (qe.open) --qe.open;
+    const bool gone = qe.ending && !qe.open;
+    const uint32_t query = it->query;
     for (size_t i = w->open.size(); i-- > 0;)
         if (w->open[i] == it->token) { w->open.erase(w->open.begin() + (std::ptrdiff_t)i); break; }
     it->token = nullptr;
     it->world = nullptr;
     ecs_defer_end(raw(w));     // the queued structural changes apply here
+    if (gone) {
+        QueryEntry& ended = w->queries[query - 1];   // found again: the changes may have grown the list
+        ecs_query_fini(ended.q);
+        ended.q = nullptr;
+        ended.ending = false;
+    }
 }
 
 // ── Systems: running a phase ──
@@ -1131,31 +1140,28 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
     });
 }
 
-void engDestroyWorld(EngWorld* w) {
-    guard<int>(0, [&] {
-        if (!w || checkWorld(w) != ENG_OK) return 0;
+EngResult engDestroyWorld(EngWorld* w) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!w) return ENG_OK;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!w->open.empty()) {
-            engInternalSetError("engDestroyWorld refused: a query iteration is open (engQueryEnd it first)");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyWorld refused: a query iteration is open (engQueryEnd it first)");
         }
         if (w->running) {
-            engInternalSetError("engDestroyWorld refused: called from inside a system");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyWorld refused: called from inside a system");
         }
         if (!w->engine) {
-            engInternalSetError("engDestroyWorld refused: this world is the project's simulation, "
+            return fail(ENG_ERROR_REFUSED, "engDestroyWorld refused: this world is the project's simulation, "
                                 "and only its program's engCreateWorld handle can be destroyed");
-            return 0;
         }
         if (engInternalInModuleCall(w->engine)) {
-            engInternalSetError("engDestroyWorld refused: called from a module's callback");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyWorld refused: called from a module's callback");
         }
         // The modules stop first, in reverse, while the world still works.
         engInternalStopModules(w->engine, w);
         engInternalWorldSlot(w->engine) = nullptr;
         engInternalDestroyWorld(w);
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -1171,11 +1177,11 @@ EngResult engCreateEntity(EngWorld* w, const char* name, EngEntity* out) {
     });
 }
 
-void engDestroyEntity(EngWorld* w, EngEntity e) {
-    guard<int>(0, [&] {
-        if (checkOwnEntity(w, e) != ENG_OK) return 0;
+EngResult engDestroyEntity(EngWorld* w, EngEntity e) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         ecs_delete(raw(w), e);
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -1382,6 +1388,18 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
 }
 
 // ── One entity at a time ─────────────────────────────────────────────────────
+EngResult engGetComponentSize(EngWorld* w, EngComponent c, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        const CompEntry* ce;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        *out = ce->size;
+        return ENG_OK;
+    });
+}
+
 EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* initial) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
@@ -1516,20 +1534,24 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
     });
 }
 
-void engDestroyQuery(EngWorld* w, EngQuery q) {
-    guard<int>(0, [&] {
-        if (checkWorld(w) != ENG_OK) return 0;
+EngResult engDestroyQuery(EngWorld* w, EngQuery q) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         QueryEntry* qe = queryOf(w, q);
-        if (!qe) { engInternalSetError("engDestroyQuery: not a live query of this world"); return 0; }
-        if (qe->open) { engInternalSetError("engDestroyQuery refused: the query has an open iteration"); return 0; }
+        if (!qe) return fail(ENG_ERROR_STALE_HANDLE, "engDestroyQuery: not a live query of this world");
         for (uint32_t u : qe->users)
-            if (w->systems[u].live) {
-                engInternalSetError("engDestroyQuery refused: system '" + w->systems[u].name + "' runs it (engDestroySystem it first)");
-                return 0;
-            }
+            if (w->systems[u].live)
+                return fail(ENG_ERROR_REFUSED, "engDestroyQuery refused: system '" + w->systems[u].name +
+                                               "' runs it (engDestroySystem it first)");
+        for (const Iter& it : t_iters)
+            if (it.token && it.world == w && it.query == (q & 0xFFFFu) && !it.system)
+                return fail(ENG_ERROR_REFUSED, "engDestroyQuery refused: the query has an open iteration");
+        // What is left open belongs to a system that has just ended itself, and
+        // whose function is still running: the query goes when that returns.
+        if (qe->open) { qe->ending = true; return ENG_OK; }
         ecs_query_fini(qe->q);
         qe->q = nullptr;
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -1716,14 +1738,14 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
     });
 }
 
-void engDestroySystem(EngWorld* w, EngSystem h) {
-    guard<int>(0, [&] {
-        if (checkWorld(w) != ENG_OK) return 0;
+EngResult engDestroySystem(EngWorld* w, EngSystem h) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         uint32_t idx = 0;
         SystemEntry* s = systemOf(w, h, &idx);
-        if (!s) { engInternalSetError("engDestroySystem: not a live system of this world"); return 0; }
+        if (!s) return fail(ENG_ERROR_STALE_HANDLE, "engDestroySystem: not a live system of this world");
         stopSystem(w, idx);
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -1743,17 +1765,16 @@ EngResult engSubscribeChanges(EngWorld* w, EngComponent c, EngChangeStream* out)
     });
 }
 
-void engUnsubscribeChanges(EngWorld* w, EngChangeStream s) {
-    guard<int>(0, [&] {
-        if (checkWorld(w) != ENG_OK) return 0;
+EngResult engUnsubscribeChanges(EngWorld* w, EngChangeStream s) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         for (size_t i = 0; i < w->streams.size(); ++i) {
             if (w->streams[i] != s) continue;
             w->streams.erase(w->streams.begin() + (std::ptrdiff_t)i);
             if (changes::Streams* st = changes::Streams::of(raw(w))) st->unsubscribe(s);
-            return 0;
+            return ENG_OK;
         }
-        engInternalSetError("engUnsubscribeChanges: not a stream of this world");
-        return 0;
+        return fail(ENG_ERROR_STALE_HANDLE, "engUnsubscribeChanges: not a stream of this world");
     });
 }
 

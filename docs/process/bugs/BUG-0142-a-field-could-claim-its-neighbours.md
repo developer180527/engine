@@ -1,0 +1,11 @@
+## BUG-0142 — a field could claim the bytes of the fields beside it
+- found:     2026-12-03
+- status:    fixed
+- class:     memory
+- where:     include/eng/eng.hpp
+- symptom:   a float member stated as ENG_FIELD_VEC3 was accepted, and loading or editing it wrote over the next two members. An array of three floats stated as VEC3 was taken as three VEC3s.
+- cause:     the stated type was never compared with the C++ member.
+- fix:       the member must hold a whole number of that type, floats for floats. If not, registration is refused and names the field.
+- pinned-by: tests/eng_cpp_lifetime_test.cpp
+- lane:      unit
+- proof:     accepted before; refused after.

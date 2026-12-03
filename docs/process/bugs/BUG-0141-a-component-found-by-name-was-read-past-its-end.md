@@ -1,0 +1,11 @@
+## BUG-0141 — adding a component found by name read past the C++ value
+- found:     2026-12-03
+- status:    fixed
+- class:     memory
+- where:     include/eng/eng.hpp
+- symptom:   findComponent<T>() with a T smaller than the component, then add(): the engine read past the T.
+- cause:     the lookup did not compare sizes, and engAddComponent takes none.
+- fix:       engGetComponentSize is new; findComponent refuses a T of another size, naming both.
+- pinned-by: tests/eng_cpp_lifetime_test.cpp
+- lane:      unit
+- proof:     AddressSanitizer: heap-buffer-overflow before; refused by name after.

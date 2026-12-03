@@ -69,10 +69,13 @@ struct Error {
 
 // The C API's last error, as an Error.
 inline Error lastError(EngResult code) {
+    if (code == ENG_NOT_READY) return Error{code, "not ready yet: ask again later"};
     const char* m = engGetLastErrorMessage();
     return Error{code, m ? m : ""};
 }
 
+// ok(): it happened. pending(): not yet, and not a failure (ENG_NOT_READY): ask
+// again later. failed(): an error.
 template <class T>
 class Result {
 public:
@@ -80,6 +83,8 @@ public:
     Result(Error e) : m_ok(false), m_error(std::move(e)) {}
     explicit operator bool() const { return m_ok; }
     bool ok() const { return m_ok; }
+    bool pending() const { return !m_ok && m_error.code == ENG_NOT_READY; }
+    bool failed() const { return !m_ok && !pending(); }
     T& operator*() { return m_value; }
     const T& operator*() const { return m_value; }
     T* operator->() { return &m_value; }
@@ -100,6 +105,8 @@ public:
     Result(Error e) : m_ok(false), m_error(std::move(e)) {}
     explicit operator bool() const { return m_ok; }
     bool ok() const { return m_ok; }
+    bool pending() const { return !m_ok && m_error.code == ENG_NOT_READY; }
+    bool failed() const { return !m_ok && !pending(); }
     const Error& error() const { return m_error; }
     EngResult code() const { return m_ok ? ENG_OK : m_error.code; }
 private:
@@ -112,6 +119,19 @@ inline Result<void> check(EngResult r) {
     if (r == ENG_OK) return {};
     return lastError(r);
 }
+
+namespace detail {
+// The engine said no, and still has the object: a handle to it must be kept.
+// (Any other answer means it is gone.)
+inline bool refused(EngResult r) { return r == ENG_ERROR_REFUSED || r == ENG_ERROR_WRONG_THREAD; }
+// A destructor cannot return an error: it logs one. True if it was refused.
+inline bool refusedAtEnd(EngResult r, const char* what) {
+    if (!refused(r)) return false;
+    const std::string text = std::string(what) + " was not ended: " + engGetLastErrorMessage();
+    engLog(ENG_LOG_ERROR, "eng.hpp", text.c_str());
+    return true;
+}
+}  // namespace detail
 
 // A small span, so the header needs no C++20.
 template <class T>
@@ -164,6 +184,41 @@ template <std::size_t N> struct FieldOf<char[N]> {
 }  // namespace detail
 
 namespace detail {
+// One value of a field type: its bytes, and whether it is made of floats.
+struct FieldShape { uint32_t size; bool floats; };
+constexpr FieldShape fieldShape(EngFieldType t) {
+    switch (t) {
+        case ENG_FIELD_U8: case ENG_FIELD_I8: case ENG_FIELD_FIXED_STRING: return {1, false};
+        case ENG_FIELD_U16: case ENG_FIELD_I16: return {2, false};
+        case ENG_FIELD_BOOL32: case ENG_FIELD_I32: case ENG_FIELD_U32: return {4, false};
+        case ENG_FIELD_ASSET: return {4, false};
+        case ENG_FIELD_I64: case ENG_FIELD_U64: case ENG_FIELD_ENTITY: case ENG_FIELD_BLOB: return {8, false};
+        case ENG_FIELD_F32: return {4, true};
+        case ENG_FIELD_F64: return {8, true};
+        case ENG_FIELD_VEC2: return {8, true};
+        case ENG_FIELD_VEC3: return {12, true};
+        case ENG_FIELD_VEC4: case ENG_FIELD_QUAT: return {16, true};
+        case ENG_FIELD_MAT4: return {64, true};
+        default: return {0, false};
+    }
+}
+// How many values of `t` the member M holds; 0 when M cannot hold them: its
+// size is not a whole number of them, or one is floats and the other is not.
+template <class M> constexpr uint32_t fieldCount(EngFieldType t) {
+    using E = std::remove_all_extents_t<M>;
+    const FieldShape s = fieldShape(t);
+    if (!s.size || sizeof(M) % s.size) return 0;
+    if (std::is_arithmetic_v<E> && std::is_floating_point_v<E> != s.floats) return 0;
+    if (std::is_enum_v<E> && s.floats) return 0;
+    if (std::is_floating_point_v<E> && sizeof(E) != (t == ENG_FIELD_F64 ? 8 : 4)) return 0;
+    return (uint32_t)(sizeof(M) / s.size);
+}
+// What a field whose C++ member does not hold its stated type is described as:
+// no such type, so it is refused by name and never read.
+constexpr EngFieldType kWrongField = 0xFFFFFFFFu;
+}  // namespace detail
+
+namespace detail {
 // The one value of T that field offsets are measured on and that is
 // registered as T's defaults.
 //
@@ -183,7 +238,9 @@ template <class T> const T& prototype() {
 
 // eng::field("name", &T::member): the type from the member's C++ type.
 // eng::field("name", &T::member, ENG_FIELD_ENTITY): the type stated (an
-// EngEntity, an EngBlob, a BOOL32), one value of it.
+// EngEntity, an EngBlob, a BOOL32), as many as the member holds. A member that
+// does not hold that type (a float stated as a VEC3) is refused at
+// registration, by name.
 template <class T, class M>
 struct FieldMaker {
     const char*  name;
@@ -200,12 +257,9 @@ FieldMaker<T, M> field(const char* name, M T::*member) {
 }
 template <class T, class M>
 FieldMaker<T, M> field(const char* name, M T::*member, EngFieldType type) {
-    // A char array as a FIXED_STRING is its byte length; any other array is
-    // count values of `type`; anything else one value.
-    uint32_t count = 1;
-    if constexpr (std::is_array_v<M>)
-        count = type == ENG_FIELD_FIXED_STRING ? (uint32_t)sizeof(M) : (uint32_t)std::extent_v<M>;
-    return {name, member, type, count};
+    // An array is count values of `type`; a FIXED_STRING's count is its bytes.
+    const uint32_t count = detail::fieldCount<M>(type);
+    return {name, member, count ? type : detail::kWrongField, count};
 }
 
 // What ENG_COMPONENT specializes: a component's name, revision, flags and fields.
@@ -294,7 +348,8 @@ public:
     bool operator!=(const Entity& o) const { return !(*this == o); }
 
     bool alive() const { return m_w && m_id && engIsEntityAlive(m_w, m_id); }
-    void destroy() { if (m_w && m_id) engDestroyEntity(m_w, m_id); }
+    // This handle keeps its id, which is then stale: ask alive().
+    Result<void> destroy() { return check(engDestroyEntity(m_w, m_id)); }
 
     Result<void> setParent(Entity parent) { return check(engSetEntityParent(m_w, m_id, parent.m_id)); }
     Entity parent() const { return Entity(m_w, engGetEntityParent(m_w, m_id)); }
@@ -376,6 +431,10 @@ public:
 private:
     template <class T> Result<Component<T>> registerComponent() {
         const auto& fields = ComponentInfo<T>::fields();
+        for (const EngFieldDesc& f : fields)
+            if (f.type == detail::kWrongField)
+                return Error{ENG_ERROR_INVALID_ARGUMENT, std::string(ComponentInfo<T>::name) + ": field '" +
+                             (f.name ? f.name : "") + "': its C++ member does not hold the type stated for it"};
         EngComponentDesc d = ENG_INIT(EngComponentDesc);
         d.revision    = ComponentInfo<T>::revision;
         d.name        = ComponentInfo<T>::name;
@@ -392,8 +451,8 @@ private:
     }
 
 public:
-    // One some other code registered (another kit's), by its name, unchecked:
-    // get and set check T's size, a query's columns are only cast. Prefer
+    // One some other code registered (another kit's), by its name. Only T's size
+    // is checked: the fields are taken on trust. Prefer
     // describing the other kit's component with ENG_COMPONENT and calling
     // component<T>(): the engine then checks the description against the
     // registered one (layout, fields, defaults) and refuses a mismatch.
@@ -401,6 +460,12 @@ public:
         checkComponentType<T>();
         const EngComponent id = engFindComponent(m_w, name);
         if (!id) return lastError(ENG_ERROR_NOT_FOUND);   // the engine's message names what there is
+        uint32_t size = 0;
+        const EngResult r = engGetComponentSize(m_w, id, &size);
+        if (r != ENG_OK) return lastError(r);
+        if (size != sizeof(T))
+            return Error{ENG_ERROR_REFUSED, std::string(name) + " is " + std::to_string(size) +
+                         " bytes; the C++ type given for it is " + std::to_string(sizeof(T))};
         return Component<T>{id};
     }
 
@@ -427,6 +492,9 @@ private:
 };
 
 // ── Owning handles, for a program (a kit gets its world from the engine) ────
+// reset() ends the object. If the engine refuses (say, from inside a system) the
+// handle is kept and the error says why: call it again later. A destructor that
+// is refused can only log it. Already gone is not an error.
 class Engine {
 public:
     Engine() = default;
@@ -443,13 +511,18 @@ public:
     Engine& operator=(const Engine&) = delete;
     Engine(Engine&& o) noexcept : m_e(o.m_e) { o.m_e = nullptr; }
     Engine& operator=(Engine&& o) noexcept {
-        if (this != &o) { reset(); m_e = o.m_e; o.m_e = nullptr; }
+        if (this != &o) { end(); m_e = o.m_e; o.m_e = nullptr; }
         return *this;
     }
-    ~Engine() { reset(); }
+    ~Engine() { end(); }
     EngEngine* get() const { return m_e; }
     explicit operator bool() const { return m_e != nullptr; }
-    void reset() { if (m_e) engDestroyEngine(m_e); m_e = nullptr; }
+    Result<void> reset() {
+        const EngResult r = engDestroyEngine(m_e);
+        if (detail::refused(r)) return lastError(r);
+        m_e = nullptr;
+        return {};
+    }
     // One frame with this delta: the fixed steps it covers, then frame systems.
     Result<EngStepInfo> step(double dt) {
         EngStepInfo info = ENG_INIT(EngStepInfo);
@@ -458,6 +531,7 @@ public:
         return info;
     }
 private:
+    void end() { detail::refusedAtEnd(engDestroyEngine(m_e), "an eng::Engine"); m_e = nullptr; }
     EngEngine* m_e = nullptr;
 };
 
@@ -478,15 +552,21 @@ public:
     OwnedWorld& operator=(const OwnedWorld&) = delete;
     OwnedWorld(OwnedWorld&& o) noexcept : m_w(o.m_w) { o.m_w = World(); }
     OwnedWorld& operator=(OwnedWorld&& o) noexcept {
-        if (this != &o) { reset(); m_w = o.m_w; o.m_w = World(); }
+        if (this != &o) { end(); m_w = o.m_w; o.m_w = World(); }
         return *this;
     }
-    ~OwnedWorld() { reset(); }
-    void reset() { if (m_w) engDestroyWorld(m_w.get()); m_w = World(); }
+    ~OwnedWorld() { end(); }
+    Result<void> reset() {
+        const EngResult r = engDestroyWorld(m_w.get());
+        if (detail::refused(r)) return lastError(r);
+        m_w = World();
+        return {};
+    }
     World& operator*() { return m_w; }
     World* operator->() { return &m_w; }
     operator World() const { return m_w; }
 private:
+    void end() { detail::refusedAtEnd(engDestroyWorld(m_w.get()), "an eng::OwnedWorld"); m_w = World(); }
     World m_w;
 };
 
@@ -583,8 +663,22 @@ private:
     EngQueryIter* m_it;
 };
 
-// A query over the given terms. Ends the C query when it goes. Built from the
-// components' handles, in term order: Query<Read<A>, Write<B>> q(w, a, b).
+namespace detail {
+// One C query. Shared by its Query, the systems made over it and an each()
+// that is running: it ends with the last of them.
+struct SharedQuery {
+    EngWorld* w = nullptr;
+    EngQuery  q = 0;
+    SharedQuery(EngWorld* w_, EngQuery q_) : w(w_), q(q_) {}
+    SharedQuery(const SharedQuery&) = delete;
+    SharedQuery& operator=(const SharedQuery&) = delete;
+    ~SharedQuery() { if (q) refusedAtEnd(engDestroyQuery(w, q), "an eng::Query"); }
+};
+}  // namespace detail
+
+// A query over the given terms. Built from the components' handles, in term
+// order: Query<Read<A>, Write<B>> q(w, a, b). A system over it keeps it alive,
+// so a Query may go before its systems.
 template <class... Terms>
 class Query {
     static_assert(sizeof...(Terms) >= 1 && sizeof...(Terms) <= 16, "a query has 1 to 16 terms");
@@ -602,29 +696,40 @@ public:
         EngQueryDesc d = ENG_INIT(EngQueryDesc);
         d.term_count = (uint32_t)sizeof...(Terms);
         d.terms = terms;
-        const EngResult r = engCreateQuery(m_w, &d, &m_q);
-        if (r != ENG_OK) { m_error = lastError(r); m_q = 0; }
+        EngQuery q = 0;
+        const EngResult r = engCreateQuery(m_w, &d, &q);
+        if (r != ENG_OK) { m_error = lastError(r); return; }
+        m_q = std::make_shared<detail::SharedQuery>(m_w, q);
     }
     Query(const Query&) = delete;
     Query& operator=(const Query&) = delete;
-    Query(Query&& o) noexcept : m_w(o.m_w), m_q(o.m_q), m_error(std::move(o.m_error)) { o.m_q = 0; }
-    Query& operator=(Query&& o) noexcept {
-        if (this != &o) { reset(); m_w = o.m_w; m_q = o.m_q; m_error = std::move(o.m_error); o.m_q = 0; }
-        return *this;
-    }
-    ~Query() { reset(); }
+    Query(Query&&) noexcept = default;
+    Query& operator=(Query&&) noexcept = default;
 
-    explicit operator bool() const { return m_q != 0; }
+    explicit operator bool() const { return m_q != nullptr; }
     const Error& error() const { return m_error; }   // why it was not made
-    EngQuery get() const { return m_q; }
-    void reset() { if (m_q && m_w) engDestroyQuery(m_w, m_q); m_q = 0; }
+    EngQuery get() const { return m_q ? m_q->q : 0; }
+    // Kept, with the error, if the engine refuses (you iterate it through the C
+    // API). While a system runs it, or an each() is running, the engine's query
+    // ends later, with the last of those.
+    Result<void> reset() {
+        if (m_q && m_q.use_count() == 1) {
+            const EngResult r = engDestroyQuery(m_w, m_q->q);
+            if (detail::refused(r)) return lastError(r);
+            m_q->q = 0;
+        }
+        m_q.reset();
+        return {};
+    }
 
     // fn(Batch<Terms...>&) per batch. Structural changes made inside wait for
     // the end of the iteration (the C API's rule).
     template <class Fn>
     Result<void> each(Fn&& fn) const {
         EngQueryIter* it = nullptr;
-        const EngResult r = engQueryBegin(m_w, m_q, &it);
+        const std::shared_ptr<detail::SharedQuery> keep = m_q;   // fn may reset this
+        EngWorld* const w = m_w;
+        const EngResult r = engQueryBegin(w, get(), &it);
         if (r != ENG_OK) return lastError(r);
         // Ended on every way out, an exception from fn included (a kit built
         // with exceptions): an iteration left open keeps the world deferred,
@@ -636,16 +741,17 @@ public:
         } end{it};
         EngQueryBatch b = ENG_INIT(EngQueryBatch);
         while (engQueryNext(it, &b)) {
-            Batch<Terms...> batch(m_w, b, it);
+            Batch<Terms...> batch(w, b, it);
             fn(batch);
         }
         return {};
     }
 
 private:
-    EngWorld* m_w = nullptr;
-    EngQuery  m_q = 0;
-    Error     m_error;
+    friend class System;
+    EngWorld*                            m_w = nullptr;
+    std::shared_ptr<detail::SharedQuery> m_q;
+    Error                                m_error;
 };
 
 // ── Exceptions (BUG-0137) ───────────────────────────────────────────────────
@@ -695,14 +801,24 @@ public:
     System& operator=(const System&) = delete;
     System(System&& o) noexcept : m_w(o.m_w), m_s(o.m_s), m_fn(std::move(o.m_fn)), m_error(std::move(o.m_error)) { o.m_s = 0; }
     System& operator=(System&& o) noexcept {
-        if (this != &o) { reset(); m_w = o.m_w; m_s = o.m_s; m_fn = std::move(o.m_fn); m_error = std::move(o.m_error); o.m_s = 0; }
+        if (this != &o) { end(); m_w = o.m_w; m_s = o.m_s; m_fn = std::move(o.m_fn); m_error = std::move(o.m_error); o.m_s = 0; }
         return *this;
     }
-    ~System() { reset(); }
+    ~System() { end(); }
 
     explicit operator bool() const { return m_s != 0; }
     const Error& error() const { return m_error; }
-    void reset() { if (m_s && m_w) engDestroySystem(m_w, m_s); m_s = 0; m_fn.reset(); }
+    // Also from inside its own function, which still runs to its end. Kept, with
+    // the error, if the engine refuses.
+    Result<void> reset() {
+        if (m_s) {
+            const EngResult r = engDestroySystem(m_w, m_s);
+            if (detail::refused(r)) return lastError(r);
+        }
+        m_s = 0;
+        m_fn.reset();
+        return {};
+    }
 
     template <class... Terms, class Fn>
     static System over(World w, const Query<Terms...>& q, const SystemOptions& o, Fn fn) {
@@ -710,7 +826,9 @@ public:
             Fn fn;
             explicit Holder(Fn f) : fn(std::move(f)) {}
             static void run(const EngSystemContext* ctx, const EngQueryBatch* b) noexcept {
-                Holder& h = static_cast<Holder&>(*static_cast<Named*>(ctx->user));
+                // Held while it runs: fn may end its own System.
+                const std::shared_ptr<Named> keep = static_cast<Named*>(ctx->user)->shared_from_this();
+                Holder& h = static_cast<Holder&>(*keep);
                 contain(ctx, h, [&] {
                     Step s{ctx->delta_seconds, ctx->tick, World(ctx->world)};
                     Batch<Terms...> batch(ctx->world, *b, ctx->iter);
@@ -718,7 +836,7 @@ public:
                 });
             }
         };
-        return make(w, q.get(), o, std::shared_ptr<Named>(new Holder(std::move(fn)),
+        return make(w, q.m_q, o, std::shared_ptr<Named>(new Holder(std::move(fn)),
                                                          [](Named* p) { delete static_cast<Holder*>(p); }),
                     &Holder::run);
     }
@@ -728,37 +846,43 @@ public:
             Fn fn;
             explicit Holder(Fn f) : fn(std::move(f)) {}
             static void run(const EngSystemContext* ctx, const EngQueryBatch*) noexcept {
-                Holder& h = static_cast<Holder&>(*static_cast<Named*>(ctx->user));
+                const std::shared_ptr<Named> keep = static_cast<Named*>(ctx->user)->shared_from_this();
+                Holder& h = static_cast<Holder&>(*keep);
                 contain(ctx, h, [&] { h.fn(Step{ctx->delta_seconds, ctx->tick, World(ctx->world)}); });
             }
         };
-        return make(w, 0, o, std::shared_ptr<Named>(new Holder(std::move(fn)),
+        return make(w, nullptr, o, std::shared_ptr<Named>(new Holder(std::move(fn)),
                                                    [](Named* p) { delete static_cast<Holder*>(p); }),
                     &Holder::run);
     }
 
 private:
-    struct Named {
+    struct Named : std::enable_shared_from_this<Named> {
         EngSystem id = 0;
         char      name[64] = "";
+        std::shared_ptr<detail::SharedQuery> query;
     };
-    // The function's call; a throw stops its system. The holder is kept by its
-    // System, which fn may end, so what the stop needs is copied first.
+    // The function's call; a throw stops its system.
     template <class Call>
     static void contain(const EngSystemContext* ctx, const Named& h, Call&& call) noexcept {
-        const EngSystem id = h.id;
-        char name[sizeof h.name];
-        std::memcpy(name, h.name, sizeof name);
-        if (!detail::contained("system", name, call)) engDestroySystem(ctx->world, id);
+        if (!detail::contained("system", h.name, call)) engDestroySystem(ctx->world, h.id);
     }
-    static System make(World w, EngQuery q, const SystemOptions& o, std::shared_ptr<Named> holder,
+    // Refused (another thread): the engine still runs the function, so it is
+    // left alive for good rather than freed under it.
+    void end() {
+        if (m_s && detail::refusedAtEnd(engDestroySystem(m_w, m_s), "an eng::System"))
+            (void)new std::shared_ptr<Named>(std::move(m_fn));
+        m_s = 0;
+        m_fn.reset();
+    }
+    static System make(World w, std::shared_ptr<detail::SharedQuery> q, const SystemOptions& o, std::shared_ptr<Named> holder,
                        EngSystemFn run) {
         System s;
         s.m_w = w.get();
         EngSystemDesc d = ENG_INIT(EngSystemDesc);
         d.phase = o.phase;
         d.name = o.name;
-        d.query = q;
+        d.query = q ? q->q : 0;
         d.fn = run;
         d.user = holder.get();
         if (o.name) std::snprintf(holder->name, sizeof holder->name, "%s", o.name);
@@ -767,6 +891,7 @@ private:
         const EngResult r = engCreateSystem(s.m_w, &d, &s.m_s);
         if (r != ENG_OK) { s.m_error = lastError(r); s.m_s = 0; return s; }
         holder->id = s.m_s;
+        holder->query = std::move(q);
         s.m_fn = std::move(holder);
         return s;
     }
@@ -790,14 +915,21 @@ public:
     ChangeStream& operator=(const ChangeStream&) = delete;
     ChangeStream(ChangeStream&& o) noexcept : m_w(o.m_w), m_s(o.m_s), m_error(std::move(o.m_error)) { o.m_s = 0; }
     ChangeStream& operator=(ChangeStream&& o) noexcept {
-        if (this != &o) { reset(); m_w = o.m_w; m_s = o.m_s; m_error = std::move(o.m_error); o.m_s = 0; }
+        if (this != &o) { end(); m_w = o.m_w; m_s = o.m_s; m_error = std::move(o.m_error); o.m_s = 0; }
         return *this;
     }
-    ~ChangeStream() { reset(); }
+    ~ChangeStream() { end(); }
 
     explicit operator bool() const { return m_s != 0; }
     const Error& error() const { return m_error; }
-    void reset() { if (m_s && m_w) engUnsubscribeChanges(m_w, m_s); m_s = 0; }
+    Result<void> reset() {
+        if (m_s) {
+            const EngResult r = engUnsubscribeChanges(m_w, m_s);
+            if (detail::refused(r)) return lastError(r);
+        }
+        m_s = 0;
+        return {};
+    }
 
     // Everything pending, merged (one entry per entity), oldest first.
     Result<std::vector<EngChange>> read() {
@@ -813,6 +945,10 @@ public:
     }
 
 private:
+    void end() {
+        if (m_s) detail::refusedAtEnd(engUnsubscribeChanges(m_w, m_s), "an eng::ChangeStream");
+        m_s = 0;
+    }
     EngWorld*       m_w = nullptr;
     EngChangeStream m_s = 0;
     Error           m_error;

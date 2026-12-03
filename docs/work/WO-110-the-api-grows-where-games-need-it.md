@@ -26,7 +26,6 @@ Ten small tasks written in six engines: ours could not do some everyday ones, an
 - [ ] **C loads scenes and pushes bodies** (impulse, velocity, teleport)
 - [ ] **One list** of what each language can do, checked by a test
 - [ ] Text is UTF-8 everywhere in the headers, and bad UTF-8 is refused
-- [ ] Calls that can be refused return an EngResult
 
 ## Not in scope
 A stability promise: that is 1.0.

@@ -1,0 +1,32 @@
+---
+status: plan
+id: WO-111
+title: The API reviews' findings are settled
+program: process
+priority: P1
+size: L
+state: todo
+depends: []
+touches:
+  - include/eng
+  - src/capi
+  - tests/eng_cpp_lifetime_test.cpp
+source: two outside reviews of include/eng, 2026-12-03; order approved by the owner
+---
+## Why
+Two reviews listed about 90 points. Each was checked against the code. This is what is true and worth doing, in the order the owner approved.
+
+## Done when
+- [x] **1. Five bugs** (BUG-0139..0143), and the destroy calls return an EngResult
+- [ ] **2. Kits:** loading is not all-or-nothing; `ENG_INIT` works as an expression in C
+- [ ] **3. Input and time:** input a kit can replay, what `pressed` means when a frame has several steps, a phase after physics, and the headers say the same thing
+- [ ] **4. Structs that can grow:** the engine's components, with `grounded` apart from what a designer sets
+- [ ] **5. Errors and rules:** calls that cannot report an error; "still loading" apart from "not found" (animation); objects of two worlds mixed; renderer rules (pointer lifetimes, threads, a failed frame, deleted assets); what a late `run_after` name does; wrong comments (the window count); who owns a descriptor's strings
+- [ ] **6. Kits reach the engine,** and keep data per world
+
+## Not in scope
+Features: WO-110, and later physics, audio, animation, navigation, assets, migration and parallel systems.
+A 32-bit Windows calling convention. Sound handles wrapping after four billion sounds.
+
+## Log
+- 2026-12-03 — **Step 1.** Checked and safe already: a wrapper used after its engine is gone; marking changes after a query loop ended; `run_after` naming a system that does not exist yet.

@@ -465,20 +465,18 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
     });
 }
 
-void engDestroyEngine(EngEngine* e) {
-    guard<int>(0, [&] {
-        if (!e || checkEngine(e) != ENG_OK) return 0;
+EngResult engDestroyEngine(EngEngine* e) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!e) return ENG_OK;
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (e->inModuleCall) {
-            engInternalSetError("engDestroyEngine refused: called from a module's callback");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyEngine refused: called from a module's callback");
         }
         if (e->inRun) {   // BUG-0116: engRun would read the freed engine
-            engInternalSetError("engDestroyEngine refused: engRun is running (engRequestQuit, then destroy after it returns)");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyEngine refused: engRun is running (engRequestQuit, then destroy after it returns)");
         }
         if (e->world && engInternalWorldBusy(e->world)) {   // BUG-0116: flecs aborts on a deferred world
-            engInternalSetError("engDestroyEngine refused: a system is running or a query iteration is open");
-            return 0;
+            return fail(ENG_ERROR_REFUSED, "engDestroyEngine refused: a system is running or a query iteration is open");
         }
         if (e->world) {
             engInternalStopModules(e, e->world);
@@ -491,7 +489,7 @@ void engDestroyEngine(EngEngine* e) {
         }
         unloadModules(e);
         delete e;
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -767,14 +765,14 @@ EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out)
     });
 }
 
-void engDestroyWindow(EngEngine* e, EngWindow w) {
-    guard<int>(0, [&] {
-        if (checkEngine(e) != ENG_OK || !e->validWindow(w)) return 0;
+EngResult engDestroyWindow(EngEngine* e, EngWindow w) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWindow(e, w); r != ENG_OK) return r;
         // This version has one window: closing it ends the engine's run.
         e->windowAlive = false;
         e->quit = true;
         if (e->plat) e->plat->showWindow(false);
-        return 0;
+        return ENG_OK;
     });
 }
 

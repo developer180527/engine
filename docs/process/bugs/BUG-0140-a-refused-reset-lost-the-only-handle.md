@@ -1,0 +1,11 @@
+## BUG-0140 — a refused reset() lost the only handle
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     include/eng/eng.hpp, include/eng/eng_world.h, include/eng/eng_engine.h, include/eng/eng_window.h, src/capi
+- symptom:   when the engine refused to end an engine, a world, a query, a system or a change stream, the C++ wrapper forgot its handle. The object lived on and nothing could end it. C code could not see the refusal either.
+- cause:     the destroy calls returned nothing, so reset() could not know.
+- fix:       every engDestroy call and engUnsubscribeChanges returns an EngResult. reset() returns the error and keeps the handle. A system shares ownership of its query, so a Query may go first. A System ended on the wrong thread leaves its function alive, since the engine still calls it.
+- pinned-by: tests/eng_cpp_lifetime_test.cpp
+- lane:      unit
+- proof:     before, the query and the engine were still alive with the wrapper empty; after, the handle is kept.
