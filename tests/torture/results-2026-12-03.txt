@@ -1,0 +1,61 @@
+# Torture run, 2026-12-03 (no engine change made)
+
+Order of results: normal / optimised / memory-checked build. (n/m) = ticks the well-behaved script ran in each Play. Scripts not listed did no harm.
+
+| script | result | first note |
+|---|---|---|
+| dead_applyImpulse | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_destroy_everything | survived(at 0/0), survived(at 0/0), survived(at 0/0) | calls: 8 accepted, 0 refused |
+| dead_intent | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_jump | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_move | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_name | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_setVelocity | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_stale_physics_body | X(SIGABRT)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#501' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_teleport | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| dead_use_after_destroy | X(SIGABRT)(at 10/0), X(SIGSEGV)(at 10/0), X(SIGABRT)(at 10/0) | last: fatal: entity.c: 1889: assert(entity && ecs_is_alive(world, entity)): invalid entity '#507' passed to get(): entity is not alive (INVALID_PARAMETER) |
+| errors_module_index_loops | X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0) | last: [Script] Lua panic: '__index' chain too long; possible loop |
+| errors_returns_entity_like | X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0) | last: [Script] Lua panic: .../assets/scripts/autorun/bad.lua:7: index throws |
+| errors_self_metatable_throws | X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0), X(SIGABRT)(at 0/0) | last: [Script] Lua panic: .../assets/scripts/autorun/bad.lua:8: self index onUpdate |
+| escape_paths | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) | calls: 57 accepted, 0 refused |
+| random_14 | X(SIGABRT)(at 0/0), survived, X(SIGABRT)(at 0/0) | last: fatal: non_fragmenting_childof.c: 426: assert(src_depth != dst_depth) (INTERNAL_ERROR) |
+| runaway_coroutine_nesting | survived, survived, X(SIGABRT)(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/bad.lua:14: .../assets/scripts/autorun/bad.lua:14: ... |
+| runaway_coroutines | RAN OUT OF MEMORY(at 10/0), RAN OUT OF MEMORY(at 10/0), RAN OUT OF MEMORY(at 20/0) |  |
+| runaway_entities | FROZE(at 30/0), FROZE(at 110/0), FROZE(at 30/0) |  |
+| runaway_loop_collision | FROZE(at 20/0), FROZE(at 20/0), FROZE(at 20/0) |  |
+| runaway_loop_gc | FROZE(at 120/0), FROZE(at 120/0), FROZE(at 120/0) |  |
+| runaway_loop_load | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| runaway_loop_onDestroy | FROZE(at 120/0), FROZE(at 120/0), FROZE(at 120/0) |  |
+| runaway_loop_pcall | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| runaway_loop_start | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| runaway_loop_update | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| runaway_memory_string | RAN OUT OF MEMORY(at 0/0), RAN OUT OF MEMORY(at 0/0), RAN OUT OF MEMORY(at 0/0) |  |
+| runaway_memory_table | RAN OUT OF MEMORY(at 0/0), RAN OUT OF MEMORY(at 0/0), RAN OUT OF MEMORY(at 0/0) |  |
+| runaway_pattern | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| runaway_recursion_gsub | survived, survived, X(SIGABRT)(at 0/0) | logged: [Script] onUpdate: C stack overflow |
+| runaway_recursion_metatable | survived, survived, X(SIGABRT)(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/bad.lua:14: C stack overflow |
+| runaway_recursion_pcall | survived, survived, X(SIGABRT)(at 0/0) |  |
+| runaway_recursion_tail | FROZE(at 0/0), FROZE(at 0/0), FROZE(at 0/0) |  |
+| tamper_entity_index | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/bad.lua:10: hijacked |
+| tamper_entity_metatable | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/witness.lua:6: attempt to index a Engine.Entity value (local 'b') |
+| tamper_globals | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/witness.lua:5: attempt to index a nil value (global 'World') |
+| tamper_log | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/witness.lua:7: attempt to index a nil value (global 'Log') |
+| tamper_log_functions | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/bad.lua:10: no log |
+| tamper_world | survived(at 0/0), survived(at 0/0), survived(at 0/0) | logged: [Script] onUpdate: .../assets/scripts/autorun/witness.lua:5: attempt to call a nil value (field 'find') |
+| timing_parent_chain_deep | X(SIGABRT)(at 0/0), survived, X(SIGABRT)(at 0/0) | last: fatal: component_index.c: 1222: assert(depth < (FLECS_DAG_DEPTH_MAX + 1)): possible cycle detected in ChildOf/Parent hierarchy (INVALID_OPERATION) |
+| timing_parent_cycle | X(SIGSEGV)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | calls: 2 accepted, 0 refused; last: [Script] BAD b->a -> ok nil |
+| timing_parent_cycle_three | X(SIGSEGV)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | last: [Script] Autorun: [autorun] bad → assets/scripts/autorun/bad.lua |
+| timing_parent_to_engine | X(SIGABRT)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | calls: 3 accepted, 0 refused; last: fatal: entity_name.c: 476: assert(e != EcsFlecs): cannot reparent flecs root module (INVALID_OPERATION) |
+| values_create_engine_names | X(SIGABRT)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | calls: 8 accepted, 0 refused; last: fatal: entity.c: 1666: assert(!ecs_has_pair(world, entity, EcsOnDelete, EcsPanic)): cannot delete entity 'flecs' with (OnDelete, Panic |
+| values_impulse_huge | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_impulse_nan | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_input_indices | X(SIGSEGV)(at 0/0), survived, X(SIGABRT)(at 0/0) | calls: 16 accepted, 0 refused; last: [Script] BAD key -> ok false |
+| values_names | X(SIGABRT)(at 0/0), X(SIGSEGV)(at 0/0), X(SIGABRT)(at 0/0) | calls: 27 accepted, 0 refused; last: 4   script_torture_host                 0x00000001032aa4e0 ecs_assert_log_ + 256 |
+| values_teleport_huge | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_teleport_nan | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_transform_infinite | survived, survived, survived | calls: 2 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_transform_nan | survived, survived, survived | calls: 2 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_velocity_huge | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| values_velocity_nan | survived, survived, X(SIGTRAP)(at 0/0) | calls: 240 accepted, 0 refused; NOT-A-NUMBER left in 1 transform(s) |
+| vm_gc_calls_engine | X(SIGSEGV), X(SIGSEGV), X(SIGABRT) | last:                     152:    0.30,    0.22,    0.00 |
+| vm_gc_holds_entity | X(SIGSEGV), X(SIGSEGV), X(SIGABRT) | last:                     142:    0.26,    0.25,    0.00 |

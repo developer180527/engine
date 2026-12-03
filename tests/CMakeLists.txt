@@ -1690,3 +1690,9 @@ add_test(NAME cli_bad_input_test
                  -DWORK=${CMAKE_BINARY_DIR}/cli_bad_input_work
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_bad_input_test.cmake)
 set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)
+
+# Hostile Lua scripts, one process each (scripts/script_torture.py). Not a ctest
+# yet: it reports what happens, and what SHOULD happen is the owner's to decide.
+add_executable(script_torture_host torture/script_torture_host.cpp)
+target_link_libraries(script_torture_host PRIVATE engine_runtime)
+set_target_properties(script_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

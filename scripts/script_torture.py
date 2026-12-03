@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Hostile Lua scripts against the engine: what does it DO? (behaviour, not speed)
+
+Each script in tests/torture/scripts runs in its own process, beside a
+well-behaved one (the witness), through two Play sessions. The report says what
+happened to the engine and to the witness. A script starting with `--@body` is
+attached to a falling box, so it gets collisions; the others are autorun.
+
+Run: python3 scripts/script_torture.py <script_torture_host> [-k TEXT] [-o report.md]
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "tests" / "torture" / "scripts"
+TICKS = 120
+TIMEOUT = 20.0            # seconds; a run takes about one
+MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
+MAX_LOG = 400 * 1024 * 1024
+
+PRELUDE = """local _pcall, _tostring, _info, _n = pcall, tostring, Log.info, 0
+function try(label, f, ...)
+  local ok, r = _pcall(f, ...)
+  _n = _n + 1
+  if _n <= 400 then _info("BAD " .. label .. " -> " .. (ok and "ok " or "error ") .. _tostring(r)) end
+end
+"""
+WITNESS = """local M = {}
+function M:onStart() self.n = 0 end
+function M:onUpdate(dt)
+  self.n = self.n + 1
+  local b = World.find("Body")
+  if b then b:getTransform() end
+  if self.n % 10 == 0 then Log.info("WITNESS " .. self.n) end
+end
+return M
+"""
+
+
+def rss_mb(pid: int) -> float:
+    out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return int(out.split()[0]) / 1024 if out.split() else 0.0
+
+
+def run(host: str, script: pathlib.Path) -> dict:
+    with tempfile.TemporaryDirectory(prefix="torture_") as tmp:
+        root = pathlib.Path(tmp)
+        auto = root / "assets" / "scripts" / "autorun"
+        auto.mkdir(parents=True)
+        (root / "project.json").write_text('{"name":"torture","version":2}')
+        text = script.read_text()
+        (auto / "witness.lua").write_text(WITNESS)
+        where = root / "assets/scripts/body.lua" if text.startswith("--@body") else auto / "bad.lua"
+        # One line, so a script's own line numbers move by a fixed amount.
+        where.write_text(PRELUDE + text if text.strip() else text)
+        log = root / "log.txt"
+        env = dict(os.environ, HOME=tmp)
+        why, peak, t0 = "", 0.0, time.time()
+        with open(log, "wb") as out:
+            p = subprocess.Popen([host, str(root), str(TICKS)], stdout=out, stderr=subprocess.STDOUT, env=env)
+            while p.poll() is None:
+                time.sleep(0.05)
+                peak = max(peak, rss_mb(p.pid))
+                if time.time() - t0 > TIMEOUT: why = "froze"
+                elif peak > MAX_RSS_MB: why = "memory"
+                elif log.stat().st_size > MAX_LOG: why = "log flood"
+                if why:
+                    p.kill()
+                    p.wait()
+        data = log.read_text(errors="replace")
+    lines = data.splitlines()
+    seen = [0, 0]
+    session = 0
+    for l in lines:
+        m = re.match(r"HOST play (\d)", l)
+        if m: session = int(m.group(1))
+        m = re.search(r"WITNESS (\d+)", l)
+        if m and session: seen[session - 1] = max(seen[session - 1], int(m.group(1)))
+    clean = "HOST clean exit" in data
+    if why == "froze": what = "FROZE"
+    elif why == "memory": what = "RAN OUT OF MEMORY"
+    elif why: what = "FILLED THE DISK"
+    elif p.returncode != 0 or not clean:
+        rc = p.returncode
+        name = signal.Signals(-rc).name if rc < 0 else f"exit {rc}"
+        what = f"CRASHED ({name})"
+    else: what = "survived"
+    notes = []
+    logged = [l for l in lines if "[Script]" in l and "BAD" not in l and "WITNESS" not in l
+              and re.search(r"error|attempt|onStart:|onUpdate:|onDestroy:|onCollision\w+:|load |run |must", l)]
+    if logged: notes.append("logged: " + re.sub(r"\x1b\[[0-9;]*m", "", logged[0])[:150])
+    bad = [l for l in lines if "BAD " in l]
+    oks = sum("-> ok" in l for l in bad)
+    errs = sum("-> error" in l for l in bad)
+    if oks or errs: notes.append(f"calls: {oks} accepted, {errs} refused")
+    nf = [int(x) for x in re.findall(r"not-finite (\d+)", data)]
+    if any(nf): notes.append(f"NOT-A-NUMBER left in {max(nf)} transform(s)")
+    ent = [int(x) for x in re.findall(r"HOST entities (\d+)", data)]
+    if ent and max(ent) > 50: notes.append(f"{max(ent)} entities")
+    if "CRASHED" in what:
+        tail = [l for l in lines if l.strip()][-40:]
+        hint = [l for l in tail if re.search(r"fatal|assert|abort|ERROR:|SUMMARY|runtime error|panic", l, re.I)] or tail[-1:]
+        notes.append("last: " + re.sub(r"\x1b\[[0-9;]*m", "", hint[0])[:200])
+    return dict(name=script.stem, what=what, witness=seen, notes=notes, log=data, secs=time.time() - t0, peak=peak)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("host"); ap.add_argument("-k", default=""); ap.add_argument("-o"); ap.add_argument("--logs")
+    ap.add_argument("-j", type=int, default=4)
+    a = ap.parse_args()
+    scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
+    with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
+        res = list(ex.map(lambda s: run(a.host, s), scripts))
+    rows = []
+    for r in res:
+        full = TICKS
+        w = "kept working" if min(r["witness"]) >= full - 10 else f"STOPPED at {r['witness'][0]}/{r['witness'][1]} of {full}"
+        r["w"] = w
+        rows.append(f"| {r['name']} | {r['what']} | {w} | {'; '.join(r['notes']).replace('|', '/')} |")
+        if a.logs:
+            os.makedirs(a.logs, exist_ok=True)
+            pathlib.Path(a.logs, r["name"] + ".log").write_text(r["log"][-200000:])
+    body = "| script | engine | witness | notes |\n|---|---|---|---|\n" + "\n".join(rows) + "\n"
+    print(body)
+    if a.o: pathlib.Path(a.o).write_text(body)
+    counts: dict[str, int] = {}
+    for r in res:
+        k = r["what"] + (", witness stopped" if r["what"] == "survived" and "STOPPED" in r["w"] else "")
+        counts[k] = counts.get(k, 0) + 1
+    print(counts)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
