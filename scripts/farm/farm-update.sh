@@ -59,8 +59,12 @@ if [ -z "$todo" ]; then log "$SHORT already built for: $FARM_TREES"; exit 0; fi
 log "building $SHORT ($(git log -1 --format=%s "$SHA" | cut -c1-70)) for:$todo"
 git -c advice.detachedHead=false checkout --quiet --force "$SHA"
 git submodule sync --quiet --recursive
-git submodule update --init --recursive --depth 1 --jobs 4 --quiet
-git clean -ffdq -e /build   # leftovers from a previous commit (submodules included)
+# --force: the last run's patches are still in the submodules, and without it a
+# submodule whose commit moved refuses to check out over them. That stopped
+# every build from 2026-12-02 to 12-03, with the soak left on an old commit.
+git submodule update --init --recursive --depth 1 --jobs 4 --quiet --force
+git clean -ffdq -e /build   # leftovers from a previous commit
+git submodule --quiet foreach --recursive 'git clean -ffdq'   # and inside submodules
 ./scripts/apply_third_party_patches.sh >/dev/null
 
 flags_for() {

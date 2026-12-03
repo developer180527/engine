@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-11-27
+verified: 2026-12-03
 covers:
   - scripts/farm/
 ---
