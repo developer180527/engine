@@ -28,6 +28,7 @@
 #include "components/camera.h"
 #include "components/change_stream.h"
 #include "components/character_controller.h"
+#include "components/character_state.h"
 #include "components/collision_events.h"
 #include "components/entity_id_util.h"
 #include "components/light.h"
@@ -92,7 +93,8 @@ ENG_SAME_FIELD(EngCharacterController, step_height, CharacterController, stepHei
 ENG_SAME_FIELD(EngCharacterController, mass, CharacterController, mass);
 ENG_SAME_FIELD(EngCharacterController, gravity_scale, CharacterController, gravityScale);
 ENG_SAME_FIELD(EngCharacterController, foot_offset, CharacterController, footOffset);
-ENG_SAME_FIELD(EngCharacterController, grounded, CharacterController, grounded);
+ENG_SAME_SIZE(EngCharacterState, CharacterState);
+ENG_SAME_FIELD(EngCharacterState, grounded, CharacterState, grounded);
 ENG_SAME_SIZE(EngLight, Light);
 ENG_SAME_FIELD(EngLight, type, Light, type);
 ENG_SAME_FIELD(EngLight, color, Light, color);
@@ -161,6 +163,10 @@ struct CompEntry {
     flecs::entity_t id = 0;
     uint32_t size = 0, align = 0, revision = 0, flags = 0;
     bool engine = false;
+    // The sizes an engine component had in earlier versions. A field is only
+    // ever appended, so an older size is the first bytes of today's: an older
+    // kit reads and writes those, and never the rest.
+    std::vector<uint32_t> olderSizes;
     // An engine component's check on bytes coming in (add, set): refuses an
     // enum outside its values and stores a flag byte as 0 or 1. Empty when
     // there is nothing to check.
@@ -377,6 +383,7 @@ struct QueryEntry {
     std::vector<EngAccess> access;        // per term
     std::vector<flecs::entity_t> ids;     // per term
     std::vector<uint32_t> sizes;          // per term
+    std::vector<uint32_t> asked;          // per term: the caller's size, an older one when not sizes[i]
     std::vector<const CompEntry*> blobTerms;  // per term: the component when a WRITE column holds blobs
     std::vector<uint32_t> users;          // systems that run it (indices)
     const void* owner = nullptr;          // the C kit whose callback made it, or null
@@ -438,6 +445,10 @@ struct Iter {
     bool done = false, batch = false;
     bool system = false;             // a system's own: the engine moves and ends it
     std::vector<void*> cols;
+    // A column in an older size: the batch's rows packed to it, as they were
+    // handed out, and the world's own column they go back to.
+    struct Packed { std::vector<uint8_t> rows, was; uint8_t* real = nullptr; };
+    std::vector<Packed> packed;   // per term; empty when the query has none
 };
 
 // This thread's iterations. A world is used on one thread, so another thread's
@@ -513,10 +524,9 @@ EngResult admit(const CompEntry& c, uint8_t* bytes) {
     return why.empty() ? ENG_OK : fail(ENG_ERROR_INVALID_ARGUMENT, c.name + ": " + why);
 }
 EngResult checkSize(const CompEntry& c, uint32_t size) {
-    if (size != c.size)
-        return fail(ENG_ERROR_INVALID_ARGUMENT, c.name + " is " + std::to_string(c.size) +
-                                                " bytes; size was " + std::to_string(size));
-    return ENG_OK;
+    if (size == c.size || std::find(c.olderSizes.begin(), c.olderSizes.end(), size) != c.olderSizes.end()) return ENG_OK;
+    return fail(ENG_ERROR_INVALID_ARGUMENT, c.name + " is " + std::to_string(c.size) + " bytes; size was " + std::to_string(size) +
+                                            (c.engine && size > c.size ? " (built for a newer engine?)" : ""));
 }
 
 template <class T>
@@ -551,11 +561,7 @@ CapiComponents* tableOf(flecs::world& w) {
             c->is_primary = c->is_primary ? 1 : 0;
             return {};
         }));
-        comps.push_back(engineEntry<CharacterController>(w, "core.CharacterController", [](uint8_t* b) -> std::string {
-            auto* c = reinterpret_cast<EngCharacterController*>(b);
-            c->grounded = c->grounded ? 1 : 0;
-            return {};
-        }));
+        comps.push_back(engineEntry<CharacterController>(w, "core.CharacterController", nullptr));
         comps.push_back(engineEntry<Light>(w, "core.Light", [](uint8_t* b) -> std::string {
             auto* l = reinterpret_cast<EngLight*>(b);
             if (l->type > ENG_LIGHT_SPOT) return "type " + std::to_string(l->type) + " is not an EngLightType";
@@ -575,6 +581,13 @@ CapiComponents* tableOf(flecs::world& w) {
         // physics; engGetEntityContacts checks it against the stream, so a
         // kit that writes it gets fewer records, never a bad pointer.
         comps.push_back(engineEntry<CollisionEvents>(w, "core.CollisionEvents", nullptr));
+        comps.push_back(engineEntry<CharacterState>(w, "core.CharacterState", [](uint8_t* b) -> std::string {
+            auto* c = reinterpret_cast<EngCharacterState*>(b);
+            c->grounded = c->grounded ? 1 : 0;
+            return {};
+        }));
+        // One that grows: append the field to both structs, and here
+        //   comps.back().olderSizes.push_back(<its size before>);
     }
     return &w.get_mut<CapiComponents>();
 }
@@ -752,6 +765,17 @@ void settleBatch(Iter* it) {
     if (!it->batch) return;
     it->batch = false;
     const QueryEntry& qe = it->world->queries[it->query - 1];
+    for (size_t i = 0; i < it->packed.size(); ++i) {
+        Iter::Packed& p = it->packed[i];
+        if (!p.real || qe.access[i] == ENG_ACCESS_READ) { p.real = nullptr; continue; }
+        // Only a row it changed goes back: one left alone may have been set
+        // meanwhile by a call.
+        const size_t n = qe.asked[i];
+        for (int32_t r = 0; r < it->it.count; ++r)
+            if (std::memcmp(&p.rows[r * n], &p.was[r * n], n) != 0)
+                std::memcpy(p.real + (size_t)r * qe.sizes[i], &p.rows[r * n], n);
+        p.real = nullptr;
+    }
     for (size_t i = 0; i < qe.blobTerms.size(); ++i) {
         const CompEntry* c = qe.blobTerms[i];
         if (!c || !it->cols[i]) continue;
@@ -822,6 +846,7 @@ Iter* beginIter(EngWorld* w, QueryEntry& qe, uint32_t query, bool system) {
     it->done = it->batch = false;
     it->system = system;
     it->cols.assign(qe.ids.size(), nullptr);
+    it->packed.clear();
     w->open.push_back(it->token);
     ecs_defer_begin(raw(w));   // structural changes wait for End
     it->it = ecs_query_iter(raw(w), qe.q);
@@ -842,6 +867,15 @@ bool nextBatch(Iter* it, EngQueryBatch* out) {
         const EngAccess a = qe.access[i];
         if (a == ENG_ACCESS_WITH || a == ENG_ACCESS_WITHOUT) { it->cols[i] = nullptr; continue; }
         it->cols[i] = ecs_field_w_size(&it->it, qe.sizes[i], (int8_t)i);
+        if (qe.asked[i] != qe.sizes[i]) {
+            it->packed.resize(qe.ids.size());
+            Iter::Packed& p = it->packed[i];
+            p.real = static_cast<uint8_t*>(it->cols[i]);
+            p.rows.resize((size_t)n * qe.asked[i]);
+            for (uint32_t r = 0; r < n; ++r) std::memcpy(&p.rows[(size_t)r * qe.asked[i]], p.real + (size_t)r * qe.sizes[i], qe.asked[i]);
+            if (a != ENG_ACCESS_READ) p.was = p.rows;
+            it->cols[i] = p.rows.data();
+        }
         // ENG_ACCESS_WRITE: the whole column counts as changed.
         if (a == ENG_ACCESS_WRITE) markRows(w, qe.ids[i], it->it.entities, n);
     }
@@ -986,6 +1020,10 @@ BlobStore* storeOf(EngWorld* w) {
 uint64_t engInternalComponentId(EngWorld* w, EngComponent c) {
     const CompEntry* ce = w ? comp(w, c) : nullptr;
     return ce ? ce->id : 0;
+}
+
+void engInternalAddOlderSize(EngWorld* w, EngComponent c, uint32_t size) {
+    if (w && c && c <= w->table->comps.size()) w->table->comps[c - 1].olderSizes.push_back(size);
 }
 
 namespace {
@@ -1384,8 +1422,8 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
         engInternalSetError(std::string("no component '") + name + "' in this world" +
                             (std::string(name).rfind("core.", 0) == 0
                                  ? " (this version exposes core.Transform, core.Camera, "
-                                   "core.CharacterController, core.Light, core.MeshRenderer, core.RigidBody and "
-                                   "core.CollisionEvents as bytes; "
+                                   "core.CharacterController, core.CharacterState, core.Light, core.MeshRenderer, "
+                                   "core.RigidBody and core.CollisionEvents as bytes; "
                                    "an entity's name is engGetEntityName)" : ""));
         return 0;
     });
@@ -1404,15 +1442,25 @@ EngResult engGetComponentSize(EngWorld* w, EngComponent c, uint32_t* out) {
     });
 }
 
-EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* initial) {
+EngResult engCheckComponentSize(EngWorld* w, EngComponent c, uint32_t size) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        const CompEntry* ce;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        return checkSize(*ce, size);
+    });
+}
+
+EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* initial, uint32_t size) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (initial)
+            if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
         if (ecs_has_id(raw(w), e, ce->id)) return fail(ENG_ERROR_REFUSED, "entity already has " + ce->name);
-        std::vector<uint8_t> in(initial ? static_cast<const uint8_t*>(initial)
-                                        : ce->defaults.data(),
-                                (initial ? static_cast<const uint8_t*>(initial) : ce->defaults.data()) + ce->size);
+        std::vector<uint8_t> in = ce->defaults;
+        if (initial) std::memcpy(in.data(), initial, size);   // an older kit's are the first of them
         if (EngResult r = admit(*ce, in.data()); r != ENG_OK) return r;
         ecs_set_id(raw(w), e, ce->id, ce->size, in.data());
         return ENG_OK;
@@ -1462,10 +1510,13 @@ EngResult engSetComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         if (!ecs_has_id(raw(w), e, ce->id))
             if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         if (!bytes) return fail(ENG_ERROR_INVALID_ARGUMENT, "bytes is NULL");
-        if (ce->admit) {
-            std::vector<uint8_t> in(static_cast<const uint8_t*>(bytes), static_cast<const uint8_t*>(bytes) + size);
+        if (ce->admit || size != ce->size) {
+            std::vector<uint8_t> in = ce->defaults;
+            if (size != ce->size)   // an older kit: what it does not know stays as it is
+                if (const void* now = ecs_get_id(raw(w), e, ce->id)) std::memcpy(in.data(), now, ce->size);
+            std::memcpy(in.data(), bytes, size);
             if (EngResult r = admit(*ce, in.data()); r != ENG_OK) return r;
-            ecs_set_id(raw(w), e, ce->id, size, in.data());   // OnSet: the change stream sees it
+            ecs_set_id(raw(w), e, ce->id, ce->size, in.data());   // OnSet: the change stream sees it
             return ENG_OK;
         }
         ecs_set_id(raw(w), e, ce->id, size, bytes);   // OnSet: the change stream sees it
@@ -1493,8 +1544,13 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
             const EngQueryTerm& t = d.terms[i];
             const CompEntry* ce;
             if (EngResult r = checkComp(w, t.component, &ce); r != ENG_OK) return r;
-            if (t.reserved[0] || t.reserved[1]) return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + ": reserved must be zero");
+            if (t.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + ": reserved must be zero");
             if (t.access > ENG_ACCESS_WRITE_MARKED) return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + ": unknown access " + std::to_string(t.access));
+            const bool column = t.access != ENG_ACCESS_WITH && t.access != ENG_ACCESS_WITHOUT;
+            if (column && !t.size)
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + " (" + ce->name + "): size is 0; set it to sizeof your struct (ENG_TERM)");
+            if (t.size)
+                if (EngResult r = checkSize(*ce, t.size); r != ENG_OK) return r;
             ecs_term_t& term = qd.terms[i];
             term.id = ce->id;
             term.src.id = EcsSelf;   // rows of this entity: never inherited, so every column is an array
@@ -1509,6 +1565,7 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
             qe.access.push_back(t.access);
             qe.ids.push_back(ce->id);
             qe.sizes.push_back(ce->size);
+            qe.asked.push_back(column ? t.size : ce->size);
             const bool writes = t.access == ENG_ACCESS_WRITE || t.access == ENG_ACCESS_WRITE_MARKED;
             qe.blobTerms.push_back(writes && !ce->blobOffsets.empty() ? ce : nullptr);
         }

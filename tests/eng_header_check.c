@@ -29,6 +29,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngTransform)
         + sizeof(EngCamera)
         + sizeof(EngCharacterController)
+        + sizeof(EngCharacterState)
         + sizeof(EngLight)
         + sizeof(EngMeshRenderer)
         + sizeof(EngRigidBody)

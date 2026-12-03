@@ -44,11 +44,11 @@ char* dupText(const char* s) { const size_t n = std::strlen(s) + 1; return stati
 template <class T> T* junkPtr(uintptr_t v) { return reinterpret_cast<T*>(v); }
 
 EngQuery makeQuery(EngAccess a) {
-    EngQueryTerm t[] = {{C, a, {0, 0}}};
+    EngQueryTerm t[] = {{C, a, (uint32_t)(a == ENG_ACCESS_WITH || a == ENG_ACCESS_WITHOUT ? 0 : 4), 0}};
     EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = t;
     EngQuery q = 0; engCreateQuery(W, &d, &q); return q;
 }
-EngEntity makeEntity() { EngEntity e = 0; engCreateEntity(W, nullptr, &e); engAddComponent(W, e, C, nullptr); return e; }
+EngEntity makeEntity() { EngEntity e = 0; engCreateEntity(W, nullptr, &e); engAddComponent(W, e, C, nullptr, 0); return e; }
 EngSystem makeSystem(const char* name, EngSystemFn fn, void* user = nullptr, EngQuery q = 0, EngPhase p = ENG_PHASE_FIXED_UPDATE) {
     EngSystemDesc d = ENG_INIT(EngSystemDesc); d.phase = p; d.name = name; d.fn = fn; d.user = user; d.query = q;
     EngSystem s = 0; said(name, engCreateSystem(W, &d, &s)); return s;
@@ -84,7 +84,7 @@ CASE(args_null_everything) {
     said("parent", engSetEntityParent(nullptr, 0, 0)); engGetEntityParent(nullptr, 0);
     said("stable", engGetEntityStableId(nullptr, 0, nullptr)); engFindEntityByStableId(nullptr, nullptr);
     said("register", engRegisterComponent(nullptr, nullptr, nullptr)); engFindComponent(nullptr, nullptr);
-    said("add", engAddComponent(nullptr, 0, 0, nullptr)); said("remove", engRemoveComponent(nullptr, 0, 0));
+    said("add", engAddComponent(nullptr, 0, 0, nullptr, 0)); said("remove", engRemoveComponent(nullptr, 0, 0));
     engHasComponent(nullptr, 0, 0); said("get", engGetComponent(nullptr, 0, 0, nullptr, 0));
     said("set", engSetComponent(nullptr, 0, 0, nullptr, 0)); said("query", engCreateQuery(nullptr, nullptr, nullptr));
     engDestroyQuery(nullptr, 0); said("begin", engQueryBegin(nullptr, 0, nullptr)); engQueryNext(nullptr, nullptr);
@@ -121,7 +121,7 @@ CASE(args_null_outputs_real_world) {
 }},
 CASE(args_struct_size) {
     for (uint32_t size : {0u, 1u, 4u, 7u, 4096u, 0xffffffffu}) {
-        EngQueryTerm t[] = {{C, ENG_ACCESS_READ, {0, 0}}};
+        EngQueryTerm t[] = {{C, ENG_ACCESS_READ, 4, 0}};
         EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; q.struct_size = size;
         EngQuery qo = 0; said("query", engCreateQuery(W, &q, &qo));
         EngSystemDesc s = ENG_INIT(EngSystemDesc); s.name = "torture.size"; s.struct_size = size;
@@ -138,7 +138,7 @@ CASE(args_struct_size) {
     }
 }},
 CASE(args_reserved_and_flags) {
-    EngQueryTerm t[] = {{C, 77, {1, 2}}};
+    EngQueryTerm t[] = {{C, 77, 4, 2}};
     EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo = 0;
     said("access", engCreateQuery(W, &q, &qo));
     for (uint32_t n : {0u, 17u, 1000000u, 0xffffffffu}) { q.term_count = n; said("terms", engCreateQuery(W, &q, &qo)); }
@@ -185,7 +185,7 @@ CASE(args_numbers) {
     const EngEntity e = makeEntity(); const EngComponent tr = engFindComponent(W, "core.Transform");
     for (float f : {kNan, kInf, -kInf, 3e38f, 1e30f}) {
         EngTransform t = {{f, f, f}, {f, f, f, f}, {f, f, f}};
-        said("transform", engAddComponent(W, e, tr, &t)); said("settransform", engSetComponent(W, e, tr, &t, sizeof t));
+        said("transform", engAddComponent(W, e, tr, &t, sizeof t)); said("settransform", engSetComponent(W, e, tr, &t, sizeof t));
         EngRay r = {{f, f, f}, {f, f, f}, f}; EngRayHit h; said("ray", engRaycast(W, &r, 1, &h));
         said("move", engMoveCharacter(W, e, f, f)); said("jump", engJumpCharacter(W, e, f));
         said("line", engDrawLine(W, {f, f, f}, {f, f, f}, {f, f, f})); said("sphere", engDrawSphere(W, {f, f, f}, f, {f, f, f}));
@@ -200,8 +200,8 @@ CASE(args_body_numbers) {
     const EngComponent tr = engFindComponent(W, "core.Transform"), rb = engFindComponent(W, "core.RigidBody");
     for (float f : {kNan, kInf, 3e38f, -5.0f, 0.0f}) {
         const EngEntity e = makeEntity(); EngTransform t = {{0, 1, 0}, {0, 0, 0, 1}, {f, f, f}};
-        said("add transform", engAddComponent(W, e, tr, &t));
-        std::vector<float> bytes(256, f); if (rb) said("add body", engAddComponent(W, e, rb, bytes.data()));
+        said("add transform", engAddComponent(W, e, tr, &t, sizeof t));
+        std::vector<float> bytes(256, f); if (rb) said("add body", engAddComponent(W, e, rb, bytes.data(), sizeof(EngRigidBody)));
         step(3);
         t.position = {f, f, f}; said("set transform", engSetComponent(W, e, tr, &t, sizeof t)); step(3);
     }
@@ -219,14 +219,14 @@ CASE(args_second_engine_and_world) {
 // ── Handles ──
 CASE(handles_stale_entity) {
     const EngEntity e = makeEntity(); engDestroyEntity(W, e); engDestroyEntity(W, e); float v = 1;
-    said("add", engAddComponent(W, e, C, &v)); said("remove", engRemoveComponent(W, e, C)); said("get", engGetComponent(W, e, C, &v, 4));
+    said("add", engAddComponent(W, e, C, &v, sizeof v)); said("remove", engRemoveComponent(W, e, C)); said("get", engGetComponent(W, e, C, &v, 4));
     said("set", engSetComponent(W, e, C, &v, 4)); said("clone", engCloneEntity(W, e, "x", nullptr)); said("name", engSetEntityName(W, e, "x"));
     said("parent", engSetEntityParent(W, e, makeEntity())); said("parent of", engSetEntityParent(W, makeEntity(), e));
     said("anim", engPlayAnimation(W, e, "x", 0)); said("move", engMoveCharacter(W, e, 1, 1)); uint64_t id[2]; said("stable", engGetEntityStableId(W, e, id));
 }},
 CASE(handles_junk_entity) {
     for (EngEntity e : {EngEntity(1), EngEntity(2), EngEntity(5), EngEntity(300), EngEntity(600), EngEntity(~0ull), EngEntity(1ull << 63), EngEntity(0xdeadbeefcafe)}) {
-        float v = 1; engDestroyEntity(W, e); said("add", engAddComponent(W, e, C, &v)); said("get", engGetComponent(W, e, C, &v, 4));
+        float v = 1; engDestroyEntity(W, e); said("add", engAddComponent(W, e, C, &v, sizeof v)); said("get", engGetComponent(W, e, C, &v, 4));
         said("name", engSetEntityName(W, e, "junk")); said("parent", engSetEntityParent(W, WITNESS, e)); EngEntity o; said("clone", engCloneEntity(W, e, nullptr, &o));
         said("remove", engRemoveComponent(W, e, C));
     }
@@ -235,16 +235,16 @@ CASE(handles_junk_entity) {
 CASE(handles_component_as_entity) {
     float v = 1; EngEntity o;
     for (EngEntity e : {EngEntity(C), EngEntity(B)}) {
-        said("add", engAddComponent(W, e, C, &v)); said("clone", engCloneEntity(W, e, nullptr, &o)); said("name", engSetEntityName(W, e, "mine")); engDestroyEntity(W, e);
+        said("add", engAddComponent(W, e, C, &v, sizeof v)); said("clone", engCloneEntity(W, e, nullptr, &o)); said("name", engSetEntityName(W, e, "mine")); engDestroyEntity(W, e);
     }
     engDestroyEntity(W, engFindComponent(W, "core.Transform")); makeEntity();
 }},
 CASE(handles_entity_as_component) {
     const EngEntity e = makeEntity(); char buf[64];
     for (EngComponent c : {EngComponent(e), EngComponent(1), EngComponent(7), EngComponent(400), EngComponent(0xffffffffu), EngComponent(0)}) {
-        said("add", engAddComponent(W, e, c, nullptr)); said("get", engGetComponent(W, e, c, buf, 64)); said("set", engSetComponent(W, e, c, buf, 64));
+        said("add", engAddComponent(W, e, c, nullptr, 0)); said("get", engGetComponent(W, e, c, buf, 64)); said("set", engSetComponent(W, e, c, buf, 64));
         said("remove", engRemoveComponent(W, e, c)); engHasComponent(W, e, c); EngChangeStream s; said("sub", engSubscribeChanges(W, c, &s));
-        EngQueryTerm t[] = {{c, ENG_ACCESS_WRITE, {0, 0}}}; EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo; said("query", engCreateQuery(W, &q, &qo));
+        EngQueryTerm t[] = {{c, ENG_ACCESS_WRITE, 4, 0}}; EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo; said("query", engCreateQuery(W, &q, &qo));
     }
 }},
 CASE(handles_junk_query_system_stream) {
@@ -268,19 +268,19 @@ CASE(handles_parent_cycle_and_depth) {
 // ── Memory ──
 CASE(memory_blob_lifetime) {
     EngBlob b = 0; char data[16] = "hello"; said("make", engCreateBlob(W, data, 16, &b));
-    const EngEntity e = makeEntity(); said("hold", engAddComponent(W, e, B, &b)); engDestroyEntity(W, e);
+    const EngEntity e = makeEntity(); said("hold", engAddComponent(W, e, B, &b, sizeof b)); engDestroyEntity(W, e);
     const void* p; uint32_t n; said("get freed", engGetBlob(W, b, &p, &n)); said("set freed", engSetBlob(W, b, data, 16));
-    const EngEntity e2 = makeEntity(); said("hold freed", engAddComponent(W, e2, B, &b));
+    const EngEntity e2 = makeEntity(); said("hold freed", engAddComponent(W, e2, B, &b, sizeof b));
 }},
 CASE(memory_blob_junk) {
     for (EngBlob b : {EngBlob(1), EngBlob(99), EngBlob(~0ull), EngBlob(0xdeadbeef00000001ull)}) {
         const void* p; uint32_t n; said("get", engGetBlob(W, b, &p, &n)); said("set", engSetBlob(W, b, "x", 1));
-        const EngEntity e = makeEntity(); said("hold", engAddComponent(W, e, B, &b)); EngBlob o = 7; said("read back", engGetComponent(W, e, B, &o, sizeof o)); engDestroyEntity(W, e);
+        const EngEntity e = makeEntity(); said("hold", engAddComponent(W, e, B, &b, sizeof b)); EngBlob o = 7; said("read back", engGetComponent(W, e, B, &o, sizeof o)); engDestroyEntity(W, e);
     }
 }},
 CASE(memory_blob_junk_in_column) {
-    for (int i = 0; i < 8; ++i) engAddComponent(W, makeEntity(), B, nullptr);
-    EngQueryTerm t[] = {{B, ENG_ACCESS_WRITE, {0, 0}}}; EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = t;
+    for (int i = 0; i < 8; ++i) engAddComponent(W, makeEntity(), B, nullptr, 0);
+    EngQueryTerm t[] = {{B, ENG_ACCESS_WRITE, 8, 0}}; EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = t;
     EngQuery q = 0; engCreateQuery(W, &d, &q); EngQueryIter* it = nullptr; engQueryBegin(W, q, &it);
     EngQueryBatch b = ENG_INIT(EngQueryBatch);
     while (engQueryNext(it, &b)) for (uint32_t i = 0; i < b.count; ++i) static_cast<EngBlob*>(b.columns[0])[i] = 0xdeadbeef00000000ull + i;
@@ -288,7 +288,7 @@ CASE(memory_blob_junk_in_column) {
 }},
 CASE(memory_blob_same_in_many) {
     EngBlob b = 0; engCreateBlob(W, "shared", 6, &b); std::vector<EngEntity> es;
-    for (int i = 0; i < 50; ++i) { es.push_back(makeEntity()); engAddComponent(W, es.back(), B, &b); }
+    for (int i = 0; i < 50; ++i) { es.push_back(makeEntity()); engAddComponent(W, es.back(), B, &b, sizeof b); }
     for (EngEntity e : es) { EngBlob h = 0; engGetComponent(W, e, B, &h, sizeof h); const void* p; uint32_t n = 0; if (engGetBlob(W, h, &p, &n) != ENG_OK || n != 6) said("LOST", -99); engDestroyEntity(W, e); }
 }},
 CASE(memory_blob_set_from_itself) {
@@ -315,7 +315,7 @@ CASE(memory_desc_freed_after_register) {
     auto* f = new EngFieldDesc[1]{{fname, ENG_FIELD_F32, 0, 0, 0}}; float* def = new float(7);
     EngComponentDesc d = ENG_INIT(EngComponentDesc); d.name = name; d.size = 4; d.align = 4; d.fields = f; d.field_count = 1; d.defaults = def;
     EngComponent c = 0; said("register", engRegisterComponent(W, &d, &c)); std::memset(name, 'z', 13); std::free(name); std::free(fname); delete[] f; delete def;
-    const EngEntity e = makeEntity(); said("add", engAddComponent(W, e, c, nullptr)); float v = 0; said("get", engGetComponent(W, e, c, &v, 4));
+    const EngEntity e = makeEntity(); said("add", engAddComponent(W, e, c, nullptr, 0)); float v = 0; said("get", engGetComponent(W, e, c, &v, 4));
     said(v == 7 ? "default kept" : "DEFAULT LOST", v == 7 ? 0 : -99); engFindComponent(W, "torture.Freed");
 }},
 CASE(memory_system_desc_freed) {
@@ -325,7 +325,7 @@ CASE(memory_system_desc_freed) {
     makeSystem("torture.other", [](const EngSystemContext*, const EngQueryBatch*) {}); step(2);
 }},
 CASE(memory_query_terms_freed) {
-    auto* t = new EngQueryTerm[1]{{C, ENG_ACCESS_READ, {0, 0}}}; EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = t; EngQuery q;
+    auto* t = new EngQueryTerm[1]{{C, ENG_ACCESS_READ, 4, 0}}; EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = t; EngQuery q;
     said("create", engCreateQuery(W, &d, &q)); delete[] t; EngQueryIter* it = nullptr; said("begin", engQueryBegin(W, q, &it)); EngQueryBatch b = ENG_INIT(EngQueryBatch); while (engQueryNext(it, &b)) {} engQueryEnd(it);
 }},
 CASE(memory_error_message_kept) {
@@ -340,7 +340,7 @@ CASE(memory_many_systems) { for (int i = 0; i < 2000; ++i) { const auto n = "tor
 CASE(iter_destroy_during) {
     for (int i = 0; i < 100; ++i) makeEntity();
     const EngQuery q = makeQuery(ENG_ACCESS_WRITE); EngQueryIter* it = nullptr; engQueryBegin(W, q, &it); EngQueryBatch b = ENG_INIT(EngQueryBatch);
-    while (engQueryNext(it, &b)) for (uint32_t i = 0; i < b.count; ++i) if (b.entities[i] != WITNESS) { engDestroyEntity(W, b.entities[i]); engRemoveComponent(W, b.entities[i], C); engAddComponent(W, b.entities[i], B, nullptr); makeEntity(); static_cast<float*>(b.columns[0])[i] = 1; }
+    while (engQueryNext(it, &b)) for (uint32_t i = 0; i < b.count; ++i) if (b.entities[i] != WITNESS) { engDestroyEntity(W, b.entities[i]); engRemoveComponent(W, b.entities[i], C); engAddComponent(W, b.entities[i], B, nullptr, 0); makeEntity(); static_cast<float*>(b.columns[0])[i] = 1; }
     engDestroyQuery(W, q); engDestroyWorld(W); engQueryEnd(it);
 }},
 CASE(iter_never_ended) { EngQueryIter* it = nullptr; engQueryBegin(W, makeQuery(ENG_ACCESS_READ), &it); said("step", engStepWithDelta(E, 1.0 / 60, nullptr)); engQueryEnd(it); }},
@@ -410,7 +410,7 @@ CASE(module_callbacks_misbehave) {
 // ── Threads ──
 CASE(threads_error_messages) { onThreads(false, [](int t) { float v; engGetComponent(nullptr, t, C, &v, 4); (void)std::strlen(engGetLastErrorMessage()); engGetApiVersion(); }); }},
 CASE(threads_log) { onThreads(true, [](int) { engLog(ENG_LOG_DEBUG, "Torture", "from a thread"); }); }},
-CASE(threads_create_entities) { onThreads(true, [](int) { EngEntity e = 0; engCreateEntity(W, nullptr, &e); engAddComponent(W, e, C, nullptr); engDestroyEntity(W, e); }); }},
+CASE(threads_create_entities) { onThreads(true, [](int) { EngEntity e = 0; engCreateEntity(W, nullptr, &e); engAddComponent(W, e, C, nullptr, 0); engDestroyEntity(W, e); }); }},
 CASE(threads_set_components) { onThreads(true, [](int t) { float v = (float)t; engSetComponent(W, WITNESS, C, &v, 4); }); }},
 CASE(threads_read_components) { onThreads(true, [](int) { float v; engGetComponent(W, WITNESS, C, &v, 4); engIsEntityAlive(W, WITNESS); engHasComponent(W, WITNESS, C); }); }},
 CASE(threads_register) { onThreads(true, [](int t) { static thread_local int n = 0; if (n < 50) registerNamed(("torture.t" + std::to_string(t) + "_" + std::to_string(n++)).c_str(), 8, 8, nullptr, 0); }); }},
@@ -427,7 +427,7 @@ CASE(threads_still_running_at_exit) { static std::atomic<bool> go{true}; std::th
 CASE(threads_second_engine_on_another) { std::thread t([] { EngEngineDesc d = ENG_INIT(EngEngineDesc); d.api_version = ENG_API_VERSION; EngEngine* e = nullptr; said("engine", engCreateEngine(&d, &e)); if (e) engDestroyEngine(e); }); t.join(); }},
 // ── After the end ──
 CASE(after_world_destroyed) {
-    engDestroyWorld(W); EngEntity e = 0; float v = 0; said("create", engCreateEntity(W, "x", &e)); said("get", engGetComponent(W, WITNESS, C, &v, 4)); EngQueryTerm t[] = {{C, ENG_ACCESS_READ, {0, 0}}}; EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo; said("query", engCreateQuery(W, &q, &qo)); engDestroyWorld(W); step(2);
+    engDestroyWorld(W); EngEntity e = 0; float v = 0; said("create", engCreateEntity(W, "x", &e)); said("get", engGetComponent(W, WITNESS, C, &v, 4)); EngQueryTerm t[] = {{C, ENG_ACCESS_READ, 4, 0}}; EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo; said("query", engCreateQuery(W, &q, &qo)); engDestroyWorld(W); step(2);
 }},
 CASE(after_engine_destroyed) { engDestroyEngine(E); said("step", engStepWithDelta(E, 1, nullptr)); EngEntity e; said("create", engCreateEntity(W, "x", &e)); engDestroyWorld(W); engDestroyEngine(E); }},
 CASE(handles_world_is_junk) { EngEntity e; said("create", engCreateEntity(junkPtr<EngWorld>(0x1234), "x", &e)); }},
@@ -467,7 +467,7 @@ int main(int argc, char** argv) {
     EngComponentDesc cd = ENG_INIT(EngComponentDesc);
     cd.name = "torture.Value"; cd.size = 4; cd.align = 4; cd.fields = fv; cd.field_count = 1; engRegisterComponent(W, &cd, &C);
     cd.name = "torture.Blob"; cd.size = 8; cd.align = 8; cd.fields = fb; engRegisterComponent(W, &cd, &B);
-    engCreateEntity(W, "witness", &WITNESS); engAddComponent(W, WITNESS, C, nullptr);
+    engCreateEntity(W, "witness", &WITNESS); engAddComponent(W, WITNESS, C, nullptr, 0);
     EngSystemDesc sd = ENG_INIT(EngSystemDesc); sd.name = "torture.witness"; sd.phase = ENG_PHASE_FIXED_UPDATE;
     sd.fn = [](const EngSystemContext*, const EngQueryBatch*) { ++g_witness; };
     EngSystem s; engCreateSystem(W, &sd, &s);

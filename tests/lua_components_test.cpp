@@ -175,8 +175,8 @@ int main() {
         EngComponentDesc ad = ENG_INIT(EngComponentDesc);
         ad.name = "game.All"; ad.size = sizeof(All); ad.align = alignof(All); ad.fields = af; ad.field_count = 13;
         CHECK(engRegisterComponent(w, &ad, &all) == ENG_OK, "game.All: %s", engGetLastErrorMessage());
-        engAddComponent(w, player.id(), health, nullptr);
-        engAddComponent(w, player.id(), all, nullptr);
+        engAddComponent(w, player.id(), health, nullptr, 0);
+        engAddComponent(w, player.id(), all, nullptr, 0);
         EngChangeStream changes = 0;
         engSubscribeChanges(w, health, &changes);
         EngChange buf[8]; uint32_t n = 8;

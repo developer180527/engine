@@ -98,8 +98,8 @@ int main() {
     engCreateEntity(w, "whole", &whole);
     const Rate two{2.0f, 0};
     for (EngEntity e : {hurt, whole}) {
-        engAddComponent(w, e, health, nullptr);
-        engAddComponent(w, e, rate, &two);
+        engAddComponent(w, e, health, nullptr, 0);
+        engAddComponent(w, e, rate, &two, sizeof two);
     }
     combatDealDamage(w, hurt, 30.0f);
     steps(rt, 1);

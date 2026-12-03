@@ -197,15 +197,15 @@ int main() {
         const EngComponent tc = engFindComponent(w, "core.Transform"), rc = engFindComponent(w, "core.RigidBody");
         EngRigidBody rb{};
         engCreateEntity(w, "floor", &floor);
-        engAddComponent(w, floor, tc, &t);
-        engAddComponent(w, floor, rc, nullptr);
+        engAddComponent(w, floor, tc, &t, sizeof t);
+        engAddComponent(w, floor, rc, nullptr, 0);
         engGetComponent(w, floor, rc, &rb, sizeof rb);
         rb.body_type = ENG_BODY_STATIC;
         engSetComponent(w, floor, rc, &rb, sizeof rb);
         t.position.y = 3.0f;
         engCreateEntity(w, "ball", &ball);
-        engAddComponent(w, ball, tc, &t);
-        engAddComponent(w, ball, rc, nullptr);
+        engAddComponent(w, ball, tc, &t, sizeof t);
+        engAddComponent(w, ball, rc, nullptr, 0);
         static Hits before, after;   // the systems run until the session ends
         before = after = Hits{ball, engFindComponent(w, "core.CollisionEvents")};
         system(w, "t.hits.before", ENG_PHASE_FIXED_UPDATE, hits, &before);

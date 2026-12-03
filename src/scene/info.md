@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-04
 parses-external-input: true
 covers:
   - src/scene/
@@ -79,8 +79,8 @@ loader's existence check no longer throws on a symlink loop.
 Every saved component is a schema in one registry (`component_schema.h`): a
 namespaced name (`core.Camera`), the key scenes already save it under
 (`"camera"`), a revision (its `kAbiRevision`, unless the kit revision changed
-nothing saved: `core.SkinnedMesh` stays at 0 while its kit revision is 1,
-WO-053), and how it is read and written.
+nothing saved: `core.SkinnedMesh` and `core.CharacterController` stay at 0 while
+their kit revision is 1, WO-053 and WO-111), and how it is read and written.
 Plain-data components are declared field by field and one generic reader and
 writer handles them; four whose saved form is not their memory form (mesh, LOD
 chain, skinned mesh, animator) keep a codec of their own, registered the same

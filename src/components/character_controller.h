@@ -14,7 +14,8 @@
 struct CharacterController {
     // The MEANING of this component in the kit ABI (WO-051). Bump it when the same
     // bytes start to mean something else, and add a note to docs/guides/kit-abi-revisions.md.
-    static constexpr uint32_t kAbiRevision = 0;
+    // Settings only: what physics finds is CharacterState (WO-111).
+    static constexpr uint32_t kAbiRevision = 1;
 
     float radius       = 0.3f;   // capsule radius
     float height       = 1.8f;   // total capsule height (cylinder + 2 hemispheres)
@@ -27,5 +28,4 @@ struct CharacterController {
     // (e.g. Mixamo characters), so the mesh doesn't sink into the ground when
     // the controller drives the transform to the settled foot position.
     float footOffset   = 0.0f;
-    bool  grounded     = false;  // runtime-only mirror (inspector readout)
 };

@@ -115,7 +115,8 @@ typedef EngEntity (*EngClientFn_engFindEntityByStableId)(EngWorld* world, const 
 typedef EngResult (*EngClientFn_engRegisterComponent)(EngWorld* world, const EngComponentDesc* desc, EngComponent* out);
 typedef EngComponent (*EngClientFn_engFindComponent)(EngWorld* world, const char* name);
 typedef EngResult (*EngClientFn_engGetComponentSize)(EngWorld* world, EngComponent component, uint32_t* out_size);
-typedef EngResult (*EngClientFn_engAddComponent)(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null);
+typedef EngResult (*EngClientFn_engCheckComponentSize)(EngWorld* world, EngComponent component, uint32_t size);
+typedef EngResult (*EngClientFn_engAddComponent)(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null, uint32_t size);
 typedef EngResult (*EngClientFn_engRemoveComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngBool (*EngClientFn_engHasComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngResult (*EngClientFn_engGetComponent)(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size);
@@ -211,6 +212,7 @@ static struct {
     EngClientFn_engRegisterComponent engRegisterComponent;
     EngClientFn_engFindComponent engFindComponent;
     EngClientFn_engGetComponentSize engGetComponentSize;
+    EngClientFn_engCheckComponentSize engCheckComponentSize;
     EngClientFn_engAddComponent engAddComponent;
     EngClientFn_engRemoveComponent engRemoveComponent;
     EngClientFn_engHasComponent engHasComponent;
@@ -324,7 +326,8 @@ ENG_API EngEntity engFindEntityByStableId(EngWorld* world, const uint64_t id[2])
 ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc, EngComponent* out) { ENG_CLIENT_ABSENT(engRegisterComponent, absent) return eng_client_procs.engRegisterComponent(world, desc, out); }
 ENG_API EngComponent engFindComponent(EngWorld* world, const char* name) { ENG_CLIENT_ABSENT(engFindComponent, 0) return eng_client_procs.engFindComponent(world, name); }
 ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size) { ENG_CLIENT_ABSENT(engGetComponentSize, absent) return eng_client_procs.engGetComponentSize(world, component, out_size); }
-ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null) { ENG_CLIENT_ABSENT(engAddComponent, absent) return eng_client_procs.engAddComponent(world, entity, component, initial_or_null); }
+ENG_API EngResult engCheckComponentSize(EngWorld* world, EngComponent component, uint32_t size) { ENG_CLIENT_ABSENT(engCheckComponentSize, absent) return eng_client_procs.engCheckComponentSize(world, component, size); }
+ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null, uint32_t size) { ENG_CLIENT_ABSENT(engAddComponent, absent) return eng_client_procs.engAddComponent(world, entity, component, initial_or_null, size); }
 ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engRemoveComponent, absent) return eng_client_procs.engRemoveComponent(world, entity, component); }
 ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engHasComponent, 0) return eng_client_procs.engHasComponent(world, entity, component); }
 ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size) { ENG_CLIENT_ABSENT(engGetComponent, absent) return eng_client_procs.engGetComponent(world, entity, component, out, size); }
@@ -427,6 +430,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engRegisterComponent)
     ENG_CLIENT_LOAD(engFindComponent)
     ENG_CLIENT_LOAD(engGetComponentSize)
+    ENG_CLIENT_LOAD(engCheckComponentSize)
     ENG_CLIENT_LOAD(engAddComponent)
     ENG_CLIENT_LOAD(engRemoveComponent)
     ENG_CLIENT_LOAD(engHasComponent)

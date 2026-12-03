@@ -39,6 +39,7 @@
 #include "components/light.h"
 #include "components/rigid_body.h"
 #include "components/character_controller.h"
+#include "components/character_state.h"
 #include "components/script_component.h"
 #include "components/collision_events.h"
 #include "components/entity_id.h"
@@ -106,7 +107,8 @@ constexpr uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * kFnvPrime; }
 // revision table below both expand it, so they cannot cover different sets.
 #define ENGINE_ABI_COMPONENTS(X) \
     X(Transform) X(Name) X(MeshRenderer) X(SkinnedMesh) X(Animator) X(Camera) \
-    X(Light) X(RigidBody) X(CharacterController) X(ScriptComponent)          \
+    X(Light) X(RigidBody) X(CharacterController) X(CharacterState) \
+    X(ScriptComponent)                                                       \
     X(CollisionEvents) X(EntityId) X(RuntimeContext)
 
 // sizeof and alignof catch a change of LAYOUT. A change of MEANING with the

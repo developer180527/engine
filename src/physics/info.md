@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-02
+verified: 2026-12-04
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
@@ -97,7 +97,7 @@ held to what its caps claim. Deliberate breaks it caught:
 - a kinematic target left out of the driven set (2026-11-30).
 
 A body goes when its entity dies or its RigidBody is removed, and a character
-when its CharacterController is (BUG-0097: an entity that lived on without
+when its CharacterController is, with its `CharacterState` (BUG-0097: an entity that lived on without
 the component kept its collider); `physics_authority_test` §7 holds it.
 `physics_authority_test` §6 holds the write-back's index: a body spawned
 mid-play, and one spawned in the frame another was destroyed, both fall in the

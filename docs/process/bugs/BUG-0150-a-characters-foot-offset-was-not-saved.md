@@ -1,0 +1,11 @@
+## BUG-0150 — A character's foot offset was lost when its scene was saved
+- found:     2026-12-04
+- status:    fixed
+- class:     logic
+- where:     src/scene/entity_serializer.h
+- symptom:   A character with a foot offset loaded with 0, so its model sank into the ground.
+- cause:     The field was listed with `grounded` as run-time state. It is a setting.
+- fix:       It is saved and loaded, and the inspector shows it.
+- pinned-by: tests/eng_world_scene_test.cpp
+- lane:      unit
+- proof:     Saved 0.9 loaded as 0 before; 0.9 now.

@@ -271,6 +271,7 @@ template <class T> struct EngineComponent { static constexpr const char* name = 
 template <> struct EngineComponent<EngTransform> { static constexpr const char* name = "core.Transform"; };
 template <> struct EngineComponent<EngCamera> { static constexpr const char* name = "core.Camera"; };
 template <> struct EngineComponent<EngCharacterController> { static constexpr const char* name = "core.CharacterController"; };
+template <> struct EngineComponent<EngCharacterState> { static constexpr const char* name = "core.CharacterState"; };
 template <> struct EngineComponent<EngLight> { static constexpr const char* name = "core.Light"; };
 template <> struct EngineComponent<EngMeshRenderer> { static constexpr const char* name = "core.MeshRenderer"; };
 template <> struct EngineComponent<EngRigidBody> { static constexpr const char* name = "core.RigidBody"; };
@@ -338,12 +339,11 @@ namespace detail {
 // T is the size of the component a handle names: one built by hand, or for
 // another world, may not be (BUG-0144).
 template <class T> Result<void> checkSize(EngWorld* w, EngComponent c) {
-    uint32_t size = 0;
-    const EngResult r = engGetComponentSize(w, c, &size);
-    if (r != ENG_OK) return lastError(r);
-    if (size == sizeof(T)) return {};
-    return Error{ENG_ERROR_REFUSED, "component " + std::to_string(c) + " is " + std::to_string(size) +
-                 " bytes; the C++ type given for it is " + std::to_string(sizeof(T))};
+    const EngResult r = engCheckComponentSize(w, c, (uint32_t)sizeof(T));
+    if (r == ENG_OK) return {};
+    const Error why = lastError(r);
+    uint32_t size = 0;   // a real component of another size is refused; else the call's own error
+    return Error{engGetComponentSize(w, c, &size) == ENG_OK ? (EngResult)ENG_ERROR_REFUSED : r, why.message};
 }
 }  // namespace detail
 
@@ -388,12 +388,11 @@ public:
     }
     // Added with `value`, or the registered default.
     template <class T> Result<void> add(Component<T> c) {
-        return check(engAddComponent(m_w, m_id, c.id, nullptr));
+        return check(engAddComponent(m_w, m_id, c.id, nullptr, 0));
     }
     template <class T> Result<void> add(Component<T> c, const T& value) {
-        // engAddComponent reads the component's size from `value`.
         if (Result<void> r = detail::checkSize<T>(m_w, c.id); !r) return r;
-        return check(engAddComponent(m_w, m_id, c.id, &value));
+        return check(engAddComponent(m_w, m_id, c.id, &value, (uint32_t)sizeof(T)));
     }
     template <class T> Result<void> remove(Component<T> c) {
         return check(engRemoveComponent(m_w, m_id, c.id));
@@ -698,11 +697,13 @@ public:
     Query(World w, Component<typename Terms::type>... cs) : m_w(w.get()) {
         const EngComponent ids[] = {cs.id...};
         const EngAccess access[] = {Terms::access...};
+        const uint32_t sizes[] = {Terms::column ? (uint32_t)sizeof(typename Terms::type) : (uint32_t)0 ...};
         EngQueryTerm terms[sizeof...(Terms)];
         for (std::size_t i = 0; i < sizeof...(Terms); ++i) {
             terms[i] = EngQueryTerm{};
             terms[i].component = ids[i];
             terms[i].access = access[i];
+            terms[i].size = sizes[i];
         }
         // A column is the component's bytes as T: never of another size.
         (checkColumn<Terms>(cs.id), ...);

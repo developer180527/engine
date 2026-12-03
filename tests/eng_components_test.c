@@ -47,26 +47,26 @@ int main(void) {
     CHECK(engCreateEntity(world, "Player", &e) == ENG_OK, "an entity named Player");
     EngCamera cam;
     memset(&cam, 0xAB, sizeof cam);
-    CHECK(engAddComponent(world, e, camera, NULL) == ENG_OK && engGetComponent(world, e, camera, &cam, sizeof cam) == ENG_OK &&
+    CHECK(engAddComponent(world, e, camera, NULL, 0) == ENG_OK && engGetComponent(world, e, camera, &cam, sizeof cam) == ENG_OK &&
           cam.projection == ENG_PROJECTION_PERSPECTIVE && approx(cam.fov_degrees, 60.0f) && approx(cam.ortho_size, 10.0f) &&
           approx(cam.near_plane, 0.1f) && approx(cam.far_plane, 1000.0f) && approx(cam.clear_color[3], 1.0f) && cam.is_primary == 1,
           "a camera: perspective, 60 degrees, 0.1 to 1000, primary");
     EngCharacterController cc;
-    CHECK(engAddComponent(world, e, character, NULL) == ENG_OK && engGetComponent(world, e, character, &cc, sizeof cc) == ENG_OK &&
+    CHECK(engAddComponent(world, e, character, NULL, 0) == ENG_OK && engGetComponent(world, e, character, &cc, sizeof cc) == ENG_OK &&
           approx(cc.radius, 0.3f) && approx(cc.height, 1.8f) && approx(cc.max_slope_degrees, 45.0f) && approx(cc.step_height, 0.3f) &&
-          approx(cc.mass, 70.0f) && approx(cc.gravity_scale, 1.0f) && cc.foot_offset == 0.0f && cc.grounded == 0,
-          "a character controller: radius 0.3, height 1.8, 45 degrees, not grounded");
+          approx(cc.mass, 70.0f) && approx(cc.gravity_scale, 1.0f) && cc.foot_offset == 0.0f,
+          "a character controller: radius 0.3, height 1.8, 45 degrees");
     EngLight l;
-    CHECK(engAddComponent(world, e, light, NULL) == ENG_OK && engGetComponent(world, e, light, &l, sizeof l) == ENG_OK &&
+    CHECK(engAddComponent(world, e, light, NULL, 0) == ENG_OK && engGetComponent(world, e, light, &l, sizeof l) == ENG_OK &&
           l.type == ENG_LIGHT_DIRECTIONAL && approx(l.color.x, 1.0f) && approx(l.intensity, 3.0f) && approx(l.range, 15.0f) &&
           approx(l.spot_inner_degrees, 25.0f) && approx(l.spot_outer_degrees, 35.0f) && l.cast_shadows == 0 &&
           l.use_temperature == 0 && approx(l.temperature_kelvin, 6500.0f),
           "a light: directional, white, intensity 3, 6500 K");
     EngMeshRenderer mr = {7, 7};
-    CHECK(engAddComponent(world, e, mesh, NULL) == ENG_OK && engGetComponent(world, e, mesh, &mr, sizeof mr) == ENG_OK &&
+    CHECK(engAddComponent(world, e, mesh, NULL, 0) == ENG_OK && engGetComponent(world, e, mesh, &mr, sizeof mr) == ENG_OK &&
           mr.mesh == 0 && mr.material_override == 0, "a mesh renderer: no mesh, no override");
     EngTransform t;
-    CHECK(engAddComponent(world, e, transform, NULL) == ENG_OK && engGetComponent(world, e, transform, &t, sizeof t) == ENG_OK &&
+    CHECK(engAddComponent(world, e, transform, NULL, 0) == ENG_OK && engGetComponent(world, e, transform, &t, sizeof t) == ENG_OK &&
           t.rotation.w == 1.0f && t.scale.x == 1.0f && t.position.x == 0.0f, "a transform: the identity, as before");
 
     printf("-- in and out --\n");
@@ -89,7 +89,7 @@ int main(void) {
         EngEntity crate = 0;
         EngRigidBody rb, rb2;
         engCreateEntity(world, "crate", &crate);
-        CHECK(body && engAddComponent(world, crate, body, NULL) == ENG_OK &&
+        CHECK(body && engAddComponent(world, crate, body, NULL, 0) == ENG_OK &&
                   engGetComponent(world, crate, body, &rb, sizeof rb) == ENG_OK && rb.body_type == ENG_BODY_DYNAMIC &&
                   rb.shape == ENG_SHAPE_BOX && rb.mass == 1.0f && rb.use_gravity == 1 && rb.half_extent.x == 0.5f &&
                   rb.half_height == 0.5f,
@@ -113,12 +113,12 @@ int main(void) {
     EngEntity other = 0;
     engCreateEntity(world, NULL, &other);
     EngCamera bad = cam;
-    CHECK(engAddComponent(world, other, camera, &bad) == ENG_ERROR_INVALID_ARGUMENT && !engHasComponent(world, other, camera),
+    CHECK(engAddComponent(world, other, camera, &bad, sizeof bad) == ENG_ERROR_INVALID_ARGUMENT && !engHasComponent(world, other, camera),
           "and an add with one adds nothing");
     mr.mesh = 12;
     mr.material_override = 3;
     EngMeshRenderer mb;
-    CHECK(engAddComponent(world, other, mesh, &mr) == ENG_OK && engGetComponent(world, other, mesh, &mb, sizeof mb) == ENG_OK &&
+    CHECK(engAddComponent(world, other, mesh, &mr, sizeof mr) == ENG_OK && engGetComponent(world, other, mesh, &mb, sizeof mb) == ENG_OK &&
           mb.mesh == 12 && mb.material_override == 3, "mesh handles copied from one entity to another");
     CHECK(engSetComponent(world, e, camera, &cam, 36) == ENG_ERROR_INVALID_ARGUMENT, "a set of the wrong size is refused");
 
@@ -127,8 +127,10 @@ int main(void) {
     memset(terms, 0, sizeof terms);
     terms[0].component = camera;
     terms[0].access = ENG_ACCESS_READ;
+    terms[0].size = sizeof(EngCamera);
     terms[1].component = character;
     terms[1].access = ENG_ACCESS_WRITE;
+    terms[1].size = sizeof(EngCharacterController);
     EngQueryDesc qd = ENG_INIT(EngQueryDesc);
     qd.terms = terms;
     qd.term_count = 2;

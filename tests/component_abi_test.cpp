@@ -109,7 +109,7 @@ int main() {
 
     // Seven consecutive floats. This is the struct the demonstration above used,
     // and the reason this file exists.
-    static_assert(sizeof(CharacterController) == 32, "CharacterController size");
+    static_assert(sizeof(CharacterController) == 28, "CharacterController size");
     AT(CharacterController, radius,       0);
     AT(CharacterController, height,       4);
     AT(CharacterController, maxSlopeDeg,  8);
@@ -117,7 +117,8 @@ int main() {
     AT(CharacterController, mass,        16);
     AT(CharacterController, gravityScale,20);
     AT(CharacterController, footOffset,  24);
-    AT(CharacterController, grounded,    28);
+    static_assert(sizeof(CharacterState) == 4, "CharacterState size");
+    AT(CharacterState, grounded,          0);
 
     // Four consecutive floats: near/far are the pair a swap would silently
     // invert, and an inverted depth range is a rendering bug nobody traces to

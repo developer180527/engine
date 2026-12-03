@@ -69,6 +69,8 @@ void engInternalStopModules(EngEngine* engine, EngWorld* world);
 // program (engCreateWorld) and every C kit have let go.
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& world);
 void engInternalReleaseKitWorld(EngWorld* world);
+// For tests: as if an engine component had been this size in an earlier version.
+void engInternalAddOlderSize(EngWorld* world, EngComponent component, uint32_t size);
 // A loaded kit that saw the world: the EngWorld outlives its simulation (it
 // ENDS, and every call on it is refused) until every retain is forgotten, so a
 // kit's handle ended at its unload never reads freed memory.

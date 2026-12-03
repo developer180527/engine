@@ -254,8 +254,8 @@ int main(void) {
         EngComponent speed = 0;
         CHECK(engRegisterComponent(g_world, &cd, &speed) == ENG_OK, "t.Speed");
         EngEntity es[5];
-        for (int i = 0; i < 5; ++i) { engCreateEntity(g_world, NULL, &es[i]); engAddComponent(g_world, es[i], speed, NULL); }
-        EngQueryTerm t = { speed, ENG_ACCESS_WRITE, { 0, 0 } };
+        for (int i = 0; i < 5; ++i) { engCreateEntity(g_world, NULL, &es[i]); engAddComponent(g_world, es[i], speed, NULL, 0); }
+        EngQueryTerm t = ENG_TERM(speed, ENG_ACCESS_WRITE, Speed);
         EngQueryDesc qd = ENG_INIT(EngQueryDesc);
         qd.term_count = 1; qd.terms = &t;
         EngQuery q = 0;
@@ -323,8 +323,8 @@ int main(void) {
         engCreateEntity(g_world, NULL, &e1);
         engCreateEntity(g_world, NULL, &e2);
         Path v = { b1, 2.5f, 0 };
-        CHECK(engAddComponent(g_world, e1, path, &v) == ENG_OK && blobOf(path, e1) == b1, "stored in a field: the field holds it");
-        CHECK(engAddComponent(g_world, e2, path, &v) == ENG_OK, "the same handle stored in a second field");
+        CHECK(engAddComponent(g_world, e1, path, &v, sizeof v) == ENG_OK && blobOf(path, e1) == b1, "stored in a field: the field holds it");
+        CHECK(engAddComponent(g_world, e2, path, &v, sizeof v) == ENG_OK, "the same handle stored in a second field");
         const EngBlob copy = blobOf(path, e2);
         CHECK(copy && copy != b1 && blobIs(copy, "one-two") && blobIs(b1, "one-two"),
               "the second field holds a copy, never the same bytes");
@@ -355,7 +355,7 @@ int main(void) {
         /* A query's WRITE column: handles written in place are settled at the batch's end. */
         EngBlob b4 = 0;
         engCreateBlob(g_world, "five", 4, &b4);
-        EngQueryTerm t = { path, ENG_ACCESS_WRITE, { 0, 0 } };
+        EngQueryTerm t = ENG_TERM(path, ENG_ACCESS_WRITE, Path);
         EngQueryDesc qd = ENG_INIT(EngQueryDesc);
         qd.term_count = 1; qd.terms = &t;
         EngQuery q = 0;

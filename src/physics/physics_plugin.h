@@ -27,6 +27,7 @@
 
 #include "components/change_stream.h"          // marked writes (WO-072)
 #include "components/character_controller.h"
+#include "components/character_state.h"
 #include "components/collision_events.h"
 #include "components/rigid_body.h"
 #include "components/transform_hierarchy.h"
@@ -89,6 +90,7 @@ public:
         // first flush would not zero: it zeroes only what IT wrote. Once a
         // Play, not each step.
         ecs.query_builder<CollisionEvents>().build().each([](CollisionEvents& ce) { ce = CollisionEvents{}; });
+        ecs.query_builder<CharacterState>().build().each([](CharacterState& cs) { cs = CharacterState{}; });
 
         // The provider is told what the scene holds, so it can size its world
         // once; it allocates nothing until the first body.
@@ -511,6 +513,7 @@ private:
             if (!e.is_alive() || !e.has<CharacterController>()) {
                 m_t->destroyCharacter(m_w, it->second);
                 m_charState.erase(it->first);
+                if (e.is_alive()) e.remove<CharacterState>();
                 it = m_chars.erase(it);
             } else {
                 ++it;
@@ -634,8 +637,8 @@ private:
     }
 
     // Characters, also MARKED: one is reported only when its position moved.
-    // CharacterController's `grounded` is not reported: nothing that keeps a
-    // copy of the world reads it.
+    // CharacterState is not reported: nothing that keeps a copy of the world
+    // reads it. It is added at a character's first step, then only written.
     void writeBackCharacters(flecs::world& ecs) {
         if (m_chars.empty()) return;
         EnginePhysicsCharacterState rows[64];
@@ -643,9 +646,10 @@ private:
             for (uint32_t i = 0; i < n; ++i) m_charState[rows[i].userId] = rows[i];
             if (n < 64) break;
         }
+        std::vector<flecs::entity_t> fresh;
         const changes::Marks<Transform> marks(ecs);
-        ecs.query_builder<Transform, CharacterController>().build()
-            .each([&](flecs::entity e, Transform& t, CharacterController& cc) {
+        ecs.query_builder<Transform, const CharacterController, CharacterState*>().build()
+            .each([&](flecs::entity e, Transform& t, const CharacterController& cc, CharacterState* cs) {
                 auto it = m_charState.find(e.id());
                 if (it == m_charState.end() || !m_chars.count(e.id())) return;
                 const bx::Vec3 was = t.position;
@@ -668,9 +672,12 @@ private:
                 } else {
                     t.position = {rx, ry, rz};
                 }
-                cc.grounded = (it->second.flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) != 0;
+                if (cs) cs->grounded = (it->second.flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) != 0;
+                else fresh.push_back(e.id());
                 if (marks.on() && std::memcmp(&was, &t.position, sizeof was) != 0) marks.entity(e.id());
             });
+        for (flecs::entity_t id : fresh)   // not while the query holds their table
+            ecs.entity(id).set<CharacterState>({(m_charState[id].flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) != 0});
     }
 
     // ── The contact stream and CollisionEvents (WO-052) ───────────────────

@@ -4,8 +4,8 @@
  *
  * What a kit needs beyond the world's components: a ray's first hit, the
  * contacts that began and ended, and a character's walk and jump. A
- * character's capsule is core.CharacterController (its `grounded` is written
- * each step); a body's pose is core.Transform.
+ * character's capsule is core.CharacterController, and whether it stands on
+ * something core.CharacterState; a body's pose is core.Transform.
  * The physics provider behind them is the project's (DR-0038); with
  * "physics": "none", every ray misses, nothing touches and a character does
  * not move. */

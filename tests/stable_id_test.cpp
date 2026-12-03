@@ -64,7 +64,7 @@ Run oneRun() {
     EngEntity tmpl = 0;
     engCreateEntity(w, "template", &tmpl);
     const EngTransform t = {{1, 2, 3}, {0, 0, 0, 1}, {1, 1, 1}};
-    engAddComponent(w, tmpl, engFindComponent(w, "core.Transform"), &t);
+    engAddComponent(w, tmpl, engFindComponent(w, "core.Transform"), &t, sizeof t);
     uint64_t sid[2] = {0, 0};
     engGetEntityStableId(w, tmpl, sid);   // minted inside the simulation, too
     Spawner s;

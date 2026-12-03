@@ -1749,3 +1749,10 @@ target_link_libraries(eng_input_test PRIVATE engine_capi)
 set_target_properties(eng_input_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME eng_input_test COMMAND eng_input_test)
 set_tests_properties(eng_input_test PROPERTIES LABELS unit TIMEOUT 120)
+
+# An engine component grows and an older kit keeps working (WO-111 step 4).
+add_executable(eng_growth_test eng_growth_test.cpp)
+target_link_libraries(eng_growth_test PRIVATE engine_capi)
+set_target_properties(eng_growth_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME eng_growth_test COMMAND eng_growth_test)
+set_tests_properties(eng_growth_test PROPERTIES LABELS unit TIMEOUT 120)

@@ -80,7 +80,7 @@ int main() {
     t.target = b;
     t.dir[0] = 0; t.dir[1] = 1; t.dir[2] = 0; t.dir[3] = 0.5f;
     std::strcpy(t.label, "descent");
-    CHECK(engAddComponent(world, a, thruster, &t) == ENG_OK, "set on an entity, naming another entity");
+    CHECK(engAddComponent(world, a, thruster, &t, sizeof t) == ENG_OK, "set on an entity, naming another entity");
 
     const EngFieldDesc routeFields[] = {
         {"points", ENG_FIELD_BLOB, offsetof(Route, points), 1, 0},
@@ -95,7 +95,7 @@ int main() {
     EngBlob blob = 0;
     engCreateBlob(world, pts, sizeof pts, &blob);
     Route r{blob, 1.5f, 0};
-    CHECK(engAddComponent(world, a, route, &r) == ENG_OK, "holding a blob of five bytes, a NUL and 0xFF among them");
+    CHECK(engAddComponent(world, a, route, &r, sizeof r) == ENG_OK, "holding a blob of five bytes, a NUL and 0xFF among them");
 
     // A transient component: runtime state, never saved, still simulated.
     struct Plan { float until; uint32_t step; };
@@ -113,11 +113,11 @@ int main() {
     EngComponent plan = 0;
     CHECK(engRegisterComponent(world, &pd, &plan) == ENG_OK, "a transient component (ENG_COMPONENT_TRANSIENT)");
     Plan pl{3.0f, 2};
-    CHECK(engAddComponent(world, a, plan, &pl) == ENG_OK, "on the same entity");
+    CHECK(engAddComponent(world, a, plan, &pl, sizeof pl) == ENG_OK, "on the same entity");
     // An engine component set through the C API is the engine's, saved as such.
     const EngComponent camera = engFindComponent(world, "core.Camera");
     EngCamera cam{};
-    CHECK(engAddComponent(world, a, camera, nullptr) == ENG_OK && engGetComponent(world, a, camera, &cam, sizeof cam) == ENG_OK,
+    CHECK(engAddComponent(world, a, camera, nullptr, 0) == ENG_OK && engGetComponent(world, a, camera, &cam, sizeof cam) == ENG_OK,
           "a core.Camera, with the engine's defaults");
     cam.fov_degrees = 75.0f;
     CHECK(engSetComponent(world, a, camera, &cam, sizeof cam) == ENG_OK, "its field of view set to 75");
@@ -241,7 +241,7 @@ int main() {
     // the slots the first one freed.
     {
         static const int kitA = 0;
-        const EngQueryTerm term{thruster, ENG_ACCESS_READ, {0, 0}};
+        const EngQueryTerm term = ENG_TERM(thruster, ENG_ACCESS_READ, Thruster);
         EngQueryDesc qd = ENG_INIT(EngQueryDesc);
         qd.terms = &term; qd.term_count = 1;
         for (int play = 1; play <= 2; ++play) {
@@ -258,13 +258,35 @@ int main() {
         }
     }
 
+    // ── A character's settings are saved, what physics found is not (BUG-0150) ──
+    {
+        EngEntity pc = 0;
+        engCreateEntity(world, "pc", &pc);
+        const EngComponent cc = engFindComponent(world, "core.CharacterController"), cs = engFindComponent(world, "core.CharacterState");
+        EngCharacterController set{};
+        set.radius = 0.4f; set.height = 2.0f; set.foot_offset = 0.9f;
+        engAddComponent(world, pc, cc, &set, sizeof set);
+        EngCharacterState found{};
+        found.grounded = 1;
+        CHECK(engAddComponent(world, pc, cs, &found, sizeof found) == ENG_OK, "a character with a foot offset, standing");
+        SerdeContext cx;
+        cx.mode = SerdeMode::Disk;
+        json sv = saveEntity(flecs::entity(w, pc), cx);
+        sv["id"] = 900077;
+        flecs::entity back = createEntity(w, sv, cx, IdPolicy::Preserve);
+        EngCharacterController got{};
+        engGetComponent(world, back.id(), cc, &got, sizeof got);
+        CHECK(got.foot_offset == 0.9f && got.height == 2.0f, "the foot offset is saved (%g)", got.foot_offset);
+        CHECK(!engHasComponent(world, back.id(), cs), "whether it stood is not: %s", sv.dump().c_str());
+    }
+
     // ── A clone: a spawner's template (WO-096 part 3) ───────────────────────
     {
         flecs::entity src(w, a);
         src.set<PrevTransform>({});   // as the runtime gives a moving entity
         const EngComponent tf = engFindComponent(world, "core.Transform");
         EngTransform pose = {{3, 0, 4}, {0, 0, 0, 1}, {1, 1, 1}};
-        engAddComponent(world, a, tf, &pose);
+        engAddComponent(world, a, tf, &pose, sizeof pose);
         uint64_t sidA[2] = {0, 0};
         engGetEntityStableId(world, a, sidA);
         EngEntity c = 0;

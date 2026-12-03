@@ -17,6 +17,18 @@ doing the wrong thing.
 
 Each component starts at revision 0. Only bumps are listed.
 
+## CharacterController
+
+### Revision 1 (WO-111, 2026-12-04)
+
+`grounded` moved to its own component, `CharacterState`. The layout changed as
+well, so an older kit is refused by layout too. Scenes are still saved with
+revision 0: `grounded` was never in them.
+
+**What to do.** Read `CharacterState::grounded` (in the C API,
+`core.CharacterState`). Physics adds it at a character's first step, so an
+entity may not have it yet.
+
 ## CollisionEvents
 
 ### Revision 1 (WO-048, 2026-09-30)

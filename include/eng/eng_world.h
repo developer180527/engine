@@ -129,14 +129,23 @@ ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* 
  * there is none, with the reason in engGetLastErrorMessage. */
 ENG_API EngComponent engFindComponent(EngWorld* world, const char* name);
 
-/* The component's registered size in bytes. */
+/* ── Sizes ──
+ * Every call that passes a component's bytes says how many, the sizeof of your
+ * struct. An engine component ("core.*") grows in later versions, only at its
+ * end. The size you were built with keeps working: you read and write the
+ * fields you know, and the rest keep their values (a new component's, their
+ * defaults). Any other size is refused (ENG_ERROR_INVALID_ARGUMENT), a newer
+ * kit's too. A kit's own component has one size. */
+
+/* The component's size in bytes, in this engine. */
 ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size);
+/* Whether calls with this size are accepted. */
+ENG_API EngResult engCheckComponentSize(EngWorld* world, EngComponent component, uint32_t size);
 
 /* ── One entity at a time: simple, copying, and seen by the change stream ──
- * size must be the component's registered size; engAddComponent reads that
- * many bytes from `initial`. */
+ * engAddComponent with NULL gives the defaults (size is ignored). */
 ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component,
-                                  const void* initial_or_null);
+                                  const void* initial_or_null, uint32_t size);
 ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component);
 ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component);
 ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component,
@@ -160,8 +169,11 @@ enum {
 typedef struct EngQueryTerm {
     EngComponent component;
     EngAccess access;
-    uint32_t reserved[2]; /* must be zero */
+    uint32_t size;        /* sizeof the struct you read the column as; 0 for WITH and WITHOUT */
+    uint32_t reserved;    /* must be zero */
 } EngQueryTerm;
+/* EngQueryTerm t = ENG_TERM(transform, ENG_ACCESS_READ, EngTransform); */
+#define ENG_TERM(component_, access_, Type) { (component_), (access_), (uint32_t)sizeof(Type), 0 }
 
 typedef struct EngQueryDesc {
     uint32_t struct_size;
@@ -174,7 +186,9 @@ ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQ
 ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query);
 
 /* One run of rows stored together. columns[i] is an array of count values for
- * term i, or NULL for WITH and WITHOUT. All of it is valid only until the next
+ * term i, each the term's size apart, or NULL for WITH and WITHOUT. (With an
+ * older size it is a copy, and what you change is written back when the batch
+ * ends.) All of it is valid only until the next
  * engQueryNext or engQueryEnd. In Python and JS these wrap straight into NumPy
  * arrays and typed arrays with no copy. */
 typedef struct EngQueryBatch {

@@ -199,20 +199,20 @@ Content addContent(EngWorld* w) {
         EngEntity e = 0;
         engCreateEntity(w, name, &e);
         EngTransform t{{x, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}};
-        if (ids[0]) engAddComponent(w, e, ids[0], &t);
+        if (ids[0]) engAddComponent(w, e, ids[0], &t, sizeof t);
         k.entities.push_back(e);
         return e;
     };
     k.camera = make("conformance.camera", 0);
-    if (ids[1]) engAddComponent(w, k.camera, ids[1], nullptr);
+    if (ids[1]) engAddComponent(w, k.camera, ids[1], nullptr, 0);
     for (int i = 0; i < 3; ++i) {
         EngEntity e = make("conformance.mesh", (float)i * 2);
-        if (ids[2]) engAddComponent(w, e, ids[2], nullptr);
+        if (ids[2]) engAddComponent(w, e, ids[2], nullptr, 0);
         Marker m{{(float)i, 2, 3, 4}, (uint32_t)i, 0};
-        if (marker) engAddComponent(w, e, marker, &m);
+        if (marker) engAddComponent(w, e, marker, &m, sizeof m);
     }
     EngEntity light = make("conformance.light", -3);
-    if (ids[3]) engAddComponent(w, light, ids[3], nullptr);
+    if (ids[3]) engAddComponent(w, light, ids[3], nullptr, 0);
     return k;
 }
 

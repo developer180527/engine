@@ -5,6 +5,7 @@
 
 #include "editor/engine_context.h"
 #include "components/character_controller.h"
+#include "components/character_state.h"
 #include "components/rigid_body.h"
 #include "editor/panels/inspector_panel/utils.h"
 
@@ -32,7 +33,10 @@ inline void drawCharacterControllerSection(EngineContext& ctx, flecs::entity e) 
         ImGui::Text("Gravity x"); ImGui::SameLine(110.f); ImGui::SetNextItemWidth(-1);
         ImGui::DragFloat("##ccgrav", &cc.gravityScale, 0.05f, 0.f, 5.f);
         propEdit(ctx, e, "characterController", "Edit Character");
-        ImGui::TextDisabled("Grounded: %s", cc.grounded ? "yes" : "no");
+        ImGui::Text("Foot Offset"); ImGui::SameLine(110.f); ImGui::SetNextItemWidth(-1);
+        ImGui::DragFloat("##ccfoot", &cc.footOffset, 0.01f, -5.f, 5.f);
+        propEdit(ctx, e, "characterController", "Edit Character");
+        if (const CharacterState* cs = e.try_get<CharacterState>()) ImGui::TextDisabled("Grounded: %s", cs->grounded ? "yes" : "no");
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f,0.1f,0.1f,1.f));
         if (ImGui::Button("Remove Character Controller", {-1, 0})) {

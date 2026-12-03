@@ -10,6 +10,7 @@
 #include "components/colour_grading.h"
 #include "components/spinner.h"
 #include "components/rigid_body.h"
+#include "components/character_state.h"
 #include "components/collision_events.h"
 #include "components/script_component.h"
 #include "components/entity_id.h"
@@ -109,6 +110,7 @@ inline void registerAll(flecs::world& ecs) {
         .member<float>("friction")
         .member<bool>("useGravity");
 
+    ecs.component<CharacterState>();   // by name: written by physics, never saved
     ecs.component<CollisionEvents>();  // by name: written by physics, never saved (WO-052)
     // ScriptComponent: std::string scriptPath not trivially meta-serializable.
     // Registered by name only; serialized explicitly by the scene serializer.

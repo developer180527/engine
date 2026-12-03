@@ -763,7 +763,7 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .string("path",                  &ScriptComponent::scriptPath)
         .savedWhen([](const ScriptComponent& s) { return !s.scriptPath.empty(); })
         .build());
-    // `grounded` and `footOffset` are run-time state, never saved.
+    // What physics finds about it is CharacterState, never saved.
     r.add(SchemaBuilder<CharacterController>("core.CharacterController", "characterController")
         .f32("radius",                   &CharacterController::radius)
         .f32("height",                   &CharacterController::height)
@@ -771,6 +771,8 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .f32("stepHeight",               &CharacterController::stepHeight)
         .f32("mass",                     &CharacterController::mass)
         .f32("gravityScale",             &CharacterController::gravityScale)
+        .f32Added("footOffset",          &CharacterController::footOffset)
+        .savedRevision(0)   // revision 1 moved `grounded` out, which was never saved
         .build());
     // Parameters only: a light's world position and direction come from its
     // Transform at extraction.

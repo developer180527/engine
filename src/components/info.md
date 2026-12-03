@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-04
 covers:
   - src/components/
 tests:
@@ -50,7 +50,7 @@ for a reason that is not a defect — cross-toolchain mixing is already refused 
 > numbers in the same commit, and expect `componentLayoutHash()` to refuse every
 > older module — which is the gate working, not the gate breaking.
 
-**The meaning is part of the ABI too (WO-051).** Each of the thirteen declares
+**The meaning is part of the ABI too (WO-051).** Each of the fourteen declares
 `static constexpr uint32_t kAbiRevision`, folded into the hash when it is not 0.
 Raise it when the same bytes come to mean something else, as WO-048 did to
 `CollisionEvents` (revision 1: kept with empty lists rather than removed) and
@@ -89,7 +89,7 @@ the ABI is the plain-data structs listed below, not the helpers beside them.
   `core/lod_limit.h`, so this header includes nothing from render (WO-046).
 - `animator.h` — clip handle, time, speed, playing/looping flags.
 - `camera.h`, `light.h` — render inputs (game view picks the primary camera).
-- `rigid_body.h`, `character_controller.h`, `collision_events.h` — physics. `CollisionEvents` is 24 plain bytes (`core.CollisionEvents` in the C API): this step's counts into the world's `ContactStream` (`components/contact_stream.h`), which holds the records. A body keeps the component once it has had a contact, and a quiet step is zero counts, never a missing component (WO-048, WO-052)
+- `rigid_body.h`, `character_controller.h`, `character_state.h`, `collision_events.h` — physics. `CharacterState` is what physics finds about a character (grounded); the controller is settings only, all saved. `CollisionEvents` is 24 plain bytes (`core.CollisionEvents` in the C API): this step's counts into the world's `ContactStream` (`components/contact_stream.h`), which holds the records. A body keeps the component once it has had a contact, and a quiet step is zero counts, never a missing component (WO-048, WO-052)
   (consumed by JoltPlugin).
 - `script_component.h` — Lua script path (consumed by LuaScriptPlugin).
 - `spinner.h` — a constant turn (radians per second about local Y, then X).

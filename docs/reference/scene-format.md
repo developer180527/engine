@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-03
+verified: 2026-12-04
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -443,6 +443,7 @@ kept and saved back unchanged.
 | `radius` | float | `0.3` |
 | `height` | float | `1.8` |
 | `maxSlopeDeg` | float | `45.0` |
+| `footOffset` | float | `0.0`, and then not written |
 | `stepHeight` | float | `0.3` |
 | `mass` | float | `70.0` |
 | `gravityScale` | float | `1.0` |

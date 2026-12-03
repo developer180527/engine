@@ -14,7 +14,8 @@
 // instead; it still has a name, a key and a revision like every other.
 //
 // REVISIONS AND MIGRATIONS (DR-0034). A schema's revision is its component's
-// `kAbiRevision` (WO-051). Data saved under revision 0 carries no marker, which
+// `kAbiRevision` (WO-051), unless the schema says otherwise (savedRevision).
+// Data saved under revision 0 carries no marker, which
 // is every scene saved before this existed; a later revision writes `"$rev"`
 // inside the component's object. Loading older data runs the schema's
 // migrations in order, one revision at a time. Data that cannot be read here
@@ -407,6 +408,23 @@ public:
                 const int32_t v = (int32_t)(int)(t.*m); w.raw(&v, 4); },
             [m](T& t, packed::Reader& r, flecs::entity, SerdeContext&) {
                 int32_t v = 0; r.raw(&v, 4); t.*m = (E)(int)v; });
+    }
+    // The revision scenes are saved with, when it is not kAbiRevision: a change
+    // only compiled kits can see (a member moved out) leaves saved data as it was.
+    SchemaBuilder& savedRevision(uint32_t r) { m_s.revision = r; return *this; }
+    // A field added after scenes were saved without it: not written at its
+    // default, so they save back to the same bytes.
+    SchemaBuilder& f32Added(const char* key, float T::*m) {
+        return add(key, FieldType::F32, 1,
+            [key, m](const T& t, nlohmann::json& j, flecs::entity) { if (t.*m != T{}.*m) j[key] = t.*m; },
+            ENGINE_FIELD_READ {
+                (void)owner; (void)ctx;
+                if (!v.isNumber()) return;
+                const float f = v.template number<float>();
+                if (std::isfinite(f)) t.*m = f; },
+            [m](const T& t, const nlohmann::json*, packed::Writer& w) { w.raw(&(t.*m), 4); },
+            [m](T& t, packed::Reader& r, flecs::entity, SerdeContext&) {
+                float f = 0.0f; r.raw(&f, 4); if (std::isfinite(f)) t.*m = f; });
     }
     SchemaBuilder& f32(const char* key, float T::*m) {
         return add(key, FieldType::F32, 1,

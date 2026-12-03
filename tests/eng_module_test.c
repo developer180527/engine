@@ -233,7 +233,7 @@ int main(void) {
         EngEntity target = 0, wall = 0;
         engCreateEntity(world, "target", &target);
         engCreateEntity(world, "wall", &wall);
-        CHECK(engAddComponent(world, target, health, NULL) == ENG_OK && healthOf(world, health, target) == 100.0f,
+        CHECK(engAddComponent(world, target, health, NULL, 0) == ENG_OK && healthOf(world, health, target) == 100.0f,
               "Health starts at its default, 100");
 
         CHECK(combatDealDamage(world, target, 30.0f) == ENG_OK && engHasComponent(world, target, inbox), "30 damage, in the inbox");
@@ -269,7 +269,7 @@ int main(void) {
         /* The turret's own system deals 10 a step, three times. */
         EngEntity dummy = 0;
         engCreateEntity(world, "dummy", &dummy);
-        engAddComponent(world, dummy, health, NULL);
+        engAddComponent(world, dummy, health, NULL, 0);
         g_turretTarget = dummy;
         g_turretShots = 3;
         steps(engine, 6);

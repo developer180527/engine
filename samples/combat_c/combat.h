@@ -49,7 +49,7 @@ static inline EngResult combatDealDamage(EngWorld* world, EngEntity target, floa
         return engSetComponent(world, target, inbox, &in, (uint32_t)sizeof in);
     }
     in.pending = amount;
-    return engAddComponent(world, target, inbox, &in);
+    return engAddComponent(world, target, inbox, &in, sizeof in);
 }
 
 ENG_EXTERN_C_END

@@ -35,13 +35,13 @@ everything built on it stable.
 
 ## 2. What we promise, from 1.0
 
-Within one major version, across every minor version:
+Across every later version, major ones too (DR-0041):
 
 | Promise | Meaning |
 |---|---|
-| **Source** | A program or kit that compiles today compiles against any later minor version. |
-| **Binary** | A kit or program built today runs on any later minor version, without rebuilding. |
-| **Behaviour** | A documented behaviour does not change. A bug fix that some code might rely on goes in the release notes. |
+| **Source** | A program or kit that compiles today compiles against any later version. |
+| **Binary** | A kit or program built today runs on any later version, without rebuilding. |
+| **Behaviour** | A documented behaviour does not change for a kit built before the change. A bug fix that some code might rely on goes in the release notes. |
 | **Data** | A scene or project saved today loads in every later version, including later major versions, through migrations. |
 
 **Covered:** the `eng*` functions, their structs and enums, the common components
@@ -55,7 +55,7 @@ Within one major version, across every minor version:
 - the binary layout of the C++ wrapper's classes: it is headers over the C API,
   so it is compiled into your program.
 
-**A binary is tied to its platform and major version.** A kit built for macOS
+**A binary is tied to its platform.** A kit built for macOS
 arm64 does not run on Windows; that is what rebuilding for each platform is for.
 Struct sizes differ on 32-bit web, where pointers are 4 bytes. Generated bindings
 use the right layout for each target.
@@ -72,7 +72,9 @@ librhi, so one set of rules covers both libraries.
    The engine reads only `struct_size` bytes and treats the rest as zero.
 3. **For a struct the engine fills, the caller sets `struct_size`** and the engine
    writes only that much. This covers the direction rule 2 cannot.
-4. **Value types and structs passed in arrays can never grow** (`EngVec3`,
+4. **The engine's components grow at the end only.** Every call says its size,
+   and an older one keeps working (`eng_world.h`, "Sizes").
+   **Other value types and structs passed in arrays can never grow** (`EngVec3`,
    `EngFieldDesc`). They carry `reserved` words that must be zero.
 5. **Enums are only appended.** Fields and arguments are fixed-width integers,
    because a C `enum`'s size varies. Treat an unknown value as "not for me".
@@ -173,8 +175,8 @@ misses one that did.
 ## 6. How it changes over time
 
 - **Versions.** `0.x`: nothing promised, any minor may break. `1.0`: the promise
-  starts. A minor version only adds. A major version is rare, and the previous
-  major's functions stay available for at least one major version.
+  starts. Every later version only adds, major ones too: nothing is
+  removed (DR-0041).
 - **Experimental work** goes in a service with an `experimental.` prefix, so using
   it is visible in your own code, and it can change freely. Moving out is how
   something gets promised.

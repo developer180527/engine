@@ -14,7 +14,7 @@ static EngComponent g_count = 0;
 
 static EngEntity counterEntity(EngWorld* w) {
     EngEntity e = engFindEntity(w, "counter");
-    if (!e && engCreateEntity(w, "counter", &e) == ENG_OK) engAddComponent(w, e, g_count, NULL);
+    if (!e && engCreateEntity(w, "counter", &e) == ENG_OK) engAddComponent(w, e, g_count, NULL, 0);
     return e;
 }
 

@@ -42,7 +42,7 @@ static void applyDamage(const EngSystemContext* ctx, const EngQueryBatch* batch)
         if (engHasComponent(w, e, s->died)) continue;   /* died already */
         if (s->leave_corpse) {
             const CombatDied d = { now };
-            engAddComponent(w, e, s->died, &d);
+            engAddComponent(w, e, s->died, &d, sizeof d);
         } else {
             engDestroyEntity(w, e);
         }
@@ -107,8 +107,8 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
 
     term.component = s->inbox;
     term.access = ENG_ACCESS_READ;
-    term.reserved[0] = 0;
-    term.reserved[1] = 0;
+    term.size = sizeof(CombatDamageInbox);
+    term.reserved = 0;
     qd.terms = &term;
     qd.term_count = 1;
     if ((r = engCreateQuery(w, &qd, &s->inboxes)) != ENG_OK) return r;

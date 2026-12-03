@@ -27,6 +27,7 @@
 #include "components/camera_look.h"
 #include "components/colour_grading.h"
 #include "components/character_controller.h"
+#include "components/character_state.h"
 #include "components/collision_events.h"
 #include "components/entity_id.h"
 #include "components/entity_id_util.h"   // StableIdSequence, StableIdIndex
@@ -72,7 +73,10 @@ void hCharacterController(flecs::entity, const void* p, Digest& d) {
     const auto& c = *static_cast<const CharacterController*>(p);
     d.f32(c.radius); d.f32(c.height); d.f32(c.maxSlopeDeg); d.f32(c.stepHeight);
     d.f32(c.mass); d.f32(c.gravityScale); d.f32(c.footOffset);
-    d.boolean(c.grounded);           // per-tick state a script can read
+}
+
+void hCharacterState(flecs::entity, const void* p, Digest& d) {
+    d.boolean(static_cast<const CharacterState*>(p)->grounded);   // per-step state a script can read
 }
 
 // A body's counts into this step's contact stream (WO-052).
@@ -150,6 +154,7 @@ void registerClassification(flecs::world& w) {
     declare<Transform>(w,           hTransform);
     declare<RigidBody>(w,           hRigidBody);
     declare<CharacterController>(w, hCharacterController);
+    declare<CharacterState>(w,      hCharacterState);
     declare<CollisionEvents>(w,     hCollisionEvents);
     declare<ContactStream>(w,       hContactStream);
     declare<Animator>(w,            hAnimator);

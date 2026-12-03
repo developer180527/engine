@@ -7,13 +7,15 @@
  *   "core.Transform"            EngTransform (eng_base.h)
  *   "core.Camera"               EngCamera
  *   "core.CharacterController"  EngCharacterController
+ *   "core.CharacterState"       EngCharacterState (written by physics)
  *   "core.CollisionEvents"      EngCollisionEvents (written by physics)
  *   "core.Light"                EngLight
  *   "core.MeshRenderer"         EngMeshRenderer
  *   "core.RigidBody"            EngRigidBody
  *
  * Each struct is the engine component's exact bytes, checked field by field
- * where the engine is built. They are part of this API and versioned with it.
+ * where the engine is built. A later version may append fields, and a kit
+ * built before keeps working (eng_world.h, "Sizes").
  *
  * The rules for every one of them:
  *   - a flag byte (uint8_t) is 0 or 1. engAddComponent and engSetComponent
@@ -47,7 +49,8 @@ typedef struct EngCamera {
 
 /* ── core.CharacterController ── a capsule moved by the physics provider's
  * character group. The pose lives in core.Transform: the render origin, which
- * is foot_offset above the capsule's feet. 32 bytes. */
+ * is foot_offset above the capsule's feet. What you set; what physics finds is
+ * core.CharacterState. 28 bytes. */
 typedef struct EngCharacterController {
     float radius;             /* default 0.3 */
     float height;             /* the whole capsule, both caps included. Default 1.8 */
@@ -56,9 +59,15 @@ typedef struct EngCharacterController {
     float mass;               /* used when it pushes dynamic bodies. Default 70 */
     float gravity_scale;      /* times the world's gravity. Default 1 */
     float foot_offset;        /* render origin above the feet. Default 0 */
-    uint8_t grounded;         /* written by physics each step; read it, do not write it */
-    uint8_t reserved[3];
 } EngCharacterController;
+
+/* ── core.CharacterState ── what the last physics step found about a
+ * character. Physics adds it at a character's first step. Never saved. Read
+ * it, do not write it. 4 bytes. */
+typedef struct EngCharacterState {
+    uint8_t grounded;         /* it stands on something */
+    uint8_t reserved[3];
+} EngCharacterState;
 
 /* ── core.CollisionEvents ── which of the last physics step's contacts are
  * this entity's (eng_physics.h): records first .. first + entered + exited of

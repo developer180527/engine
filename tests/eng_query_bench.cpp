@@ -67,12 +67,12 @@ int main() {
     for (int i = 0; i < N; ++i) {
         EngEntity e; engCreateEntity(world, nullptr, &e);
         EngTransform t = {{(float)i, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
-        engAddComponent(world, e, transform, &t);
-        engAddComponent(world, e, health, nullptr);
-        engAddComponent(world, e, tags[i % 8], nullptr);
+        engAddComponent(world, e, transform, &t, sizeof t);
+        engAddComponent(world, e, health, nullptr, 0);
+        engAddComponent(world, e, tags[i % 8], nullptr, 0);
     }
 
-    EngQueryTerm terms[2] = {{transform, ENG_ACCESS_READ, {0, 0}}, {health, ENG_ACCESS_WRITE, {0, 0}}};
+    EngQueryTerm terms[2] = {ENG_TERM(transform, ENG_ACCESS_READ, EngTransform), ENG_TERM(health, ENG_ACCESS_WRITE, Health)};
     EngQueryDesc qd = ENG_INIT(EngQueryDesc);
     qd.term_count = 2; qd.terms = terms;
     EngQuery q = 0;
@@ -142,7 +142,7 @@ int main() {
 
     // WRITE_MARKED, every row written, with a stream watching: by hand in C
     // (one mark per batch), and through MarkedColumn::write (coalesced to one).
-    EngQueryTerm mterms[2] = {{transform, ENG_ACCESS_READ, {0, 0}}, {health, ENG_ACCESS_WRITE_MARKED, {0, 0}}};
+    EngQueryTerm mterms[2] = {ENG_TERM(transform, ENG_ACCESS_READ, EngTransform), ENG_TERM(health, ENG_ACCESS_WRITE_MARKED, Health)};
     EngQueryDesc mqd = ENG_INIT(EngQueryDesc);
     mqd.term_count = 2; mqd.terms = mterms;
     EngQuery mq = 0;
@@ -182,7 +182,7 @@ int main() {
     // One entity at a time, and a begin and end with nothing between them.
     EngEntity one = 0;
     engCreateEntity(world, nullptr, &one);
-    engAddComponent(world, one, health, nullptr);
+    engAddComponent(world, one, health, nullptr, 0);
     Health oneH{1, 2};
     const double getMs = medianMs([&] { for (int i = 0; i < N; ++i) engGetComponent(world, one, health, &oneH, sizeof oneH); });
     const double setMs = medianMs([&] { for (int i = 0; i < N; ++i) engSetComponent(world, one, health, &oneH, sizeof oneH); });

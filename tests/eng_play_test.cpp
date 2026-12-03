@@ -12,7 +12,7 @@
 //     bad arguments are refused, and a core.CollisionEvents a kit scribbles
 //     on gives fewer records, never a pointer outside the stream (fuzzed);
 //   - a character walks, two contributions in one step add up, and it jumps
-//     when grounded (core.CharacterController's `grounded`);
+//     when grounded (core.CharacterState);
 //   - an entity with no CharacterController is refused, a stale one too;
 //   - debug draw reaches the frame's collector;
 //   - an action reads pressed and held from the live device, an axis its
@@ -199,9 +199,9 @@ int main() {
     EngEntity hero = 0;
     engCreateEntity(world, "Hero", &hero);
     EngTransform t = {{0, 1.0f, 0}, {0, 0, 0, 1}, {1, 1, 1}};
-    engAddComponent(world, hero, transform, &t);
+    engAddComponent(world, hero, transform, &t, sizeof t);
     EngCharacterController cc{};
-    engAddComponent(world, hero, controller, nullptr);
+    engAddComponent(world, hero, controller, nullptr, 0);
     engGetComponent(world, hero, controller, &cc, sizeof cc);
     cc.foot_offset = 0.9f;
     engSetComponent(world, hero, controller, &cc, sizeof cc);
@@ -217,8 +217,9 @@ int main() {
     CHECK(engCreateSystem(world, &sd, &sys) == ENG_OK, "a fixed-step system that steers");
 
     steps(engine, 60);   // a second: the character settles on the floor
-    engGetComponent(world, hero, controller, &cc, sizeof cc);
-    CHECK(cc.grounded == 1, "the character stands on the floor (grounded, through core.CharacterController)");
+    EngCharacterState st{};
+    const EngComponent state = engFindComponent(world, "core.CharacterState");
+    CHECK(engGetComponent(world, hero, state, &st, sizeof st) == ENG_OK && st.grounded == 1, "the character stands on the floor (core.CharacterState)");
 
     std::printf("-- rays --\n");
     EngRay rays[4];
@@ -254,10 +255,10 @@ int main() {
         EngEntity ball = 0;
         engCreateEntity(world, "Ball", &ball);
         EngTransform bt = {{-10, 2.0f, -10}, {0, 0, 0, 1}, {1, 1, 1}};
-        engAddComponent(world, ball, transform, &bt);
+        engAddComponent(world, ball, transform, &bt, sizeof bt);
         const EngComponent rigid = engFindComponent(world, "core.RigidBody");
         EngRigidBody rbd{};
-        engAddComponent(world, ball, rigid, nullptr);
+        engAddComponent(world, ball, rigid, nullptr, 0);
         engGetComponent(world, ball, rigid, &rbd, sizeof rbd);
         rbd.shape = ENG_SHAPE_SPHERE;
         rbd.radius = 0.5f;
@@ -297,8 +298,8 @@ int main() {
         cw.ball = 0;   // the system stops reading
         engCreateEntity(world, "Ball2", &ball);
         EngTransform bt2 = {{-14, 1.0f, -14}, {0, 0, 0, 1}, {1, 1, 1}};
-        engAddComponent(world, ball, transform, &bt2);
-        engAddComponent(world, ball, rigid, &rbd);
+        engAddComponent(world, ball, transform, &bt2, sizeof bt2);
+        engAddComponent(world, ball, rigid, &rbd, sizeof rbd);
         ensureEntityId(flecs::entity(w, ball));
         int landed = 0;
         for (int i = 0; i < 60 && !landed; ++i) {
@@ -524,7 +525,7 @@ int main() {
         engCreateEntity(world, "spark", &spark);
         const EngComponent mr = engFindComponent(world, "core.MeshRenderer");
         EngMeshRenderer r{sphere, 0};
-        CHECK(engAddComponent(world, spark, mr, &r) == ENG_OK &&
+        CHECK(engAddComponent(world, spark, mr, &r, sizeof r) == ENG_OK &&
                   flecs::entity(w, spark).get<MeshRenderer>().mesh == rt->primitives().sphere(),
               "on a MeshRenderer, it is the engine's sphere");
         CHECK(engGetPrimitiveMesh(world, 3, &mesh) == ENG_ERROR_INVALID_ARGUMENT, "a primitive that is not one: refused");

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-04
 parses-external-input: true
 covers:
   - src/runtime/
@@ -831,7 +831,7 @@ that arithmetic.
   replay; a kit reading `engineActionDown` from `onUpdate` reads the live device
   and diverges. Not yet enforced. A kit *can* follow the rule: the appended C
   ABI group `EngineApiIntentV1` (`engineIntentDeclareAction`, `engineIntentGet`,
-  `engineIntentSetLocalController`) and Lua's `e:intent()`, `e:intentDown(name)`,
+  `engineIntentSetLocalController`), the C API's `engGetIntent` (WO-111) and Lua's `e:intent()`, `e:intentDown(name)`,
   `e:intentPressed(name)`. Before it, the only input a kit could reach was the
   device, so the real game could not record a replayable take at all.
   `EngineIntent` is an out-parameter with a caller-set `structSize`; the host

@@ -123,7 +123,7 @@ int main() {
     const EngComponent health = engFindComponent(w, COMBAT_HEALTH);
     EngEntity target = 0;
     engCreateEntity(w, "target", &target);
-    CHECK(health && engAddComponent(w, target, health, nullptr) == ENG_OK, "the combat kit's Health, on an entity");
+    CHECK(health && engAddComponent(w, target, health, nullptr, 0) == ENG_OK, "the combat kit's Health, on an entity");
     combatDealDamage(w, target, 30.0f);
     steps(rt, 1);
     CombatHealth h{};
@@ -182,7 +182,7 @@ int main() {
     const EngComponent snapHealth = engFindComponent(snap, COMBAT_HEALTH);
     EngEntity dummy = 0;
     engCreateEntity(snap, "dummy", &dummy);
-    CHECK(snapHealth && engAddComponent(snap, dummy, snapHealth, nullptr) == ENG_OK,
+    CHECK(snapHealth && engAddComponent(snap, dummy, snapHealth, nullptr, 0) == ENG_OK,
           "the kits registered their components in it");
     const uint32_t snapBefore = countOf(snap).steps;
     combatDealDamage(snap, dummy, 25.0f);
@@ -204,8 +204,8 @@ int main() {
         EngEntity crate = 0;
         engCreateEntity(edit, "crate", &crate);
         const CombatHealth worn{40.0f, 100.0f};
-        CHECK(editHealth && engAddComponent(edit, crate, engFindComponent(edit, "core.Transform"), nullptr) == ENG_OK &&
-                  engAddComponent(edit, crate, editHealth, &worn) == ENG_OK,
+        CHECK(editHealth && engAddComponent(edit, crate, engFindComponent(edit, "core.Transform"), nullptr, 0) == ENG_OK &&
+                  engAddComponent(edit, crate, editHealth, &worn, sizeof worn) == ENG_OK,
               "a crate in the edited world, worn to 40");
         engInternalReleaseKitWorld(edit);
         for (int play = 1; play <= 2; ++play) {

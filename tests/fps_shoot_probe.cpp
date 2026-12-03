@@ -126,13 +126,13 @@ int main(int argc, char** argv) {
     EngEntity target = 0;
     engCreateEntity(w, "ProbeTarget", &target);
     EngTransform t = {{p.x + fw3.x * 5, p.y + fw3.y * 5, p.z + fw3.z * 5}, {0, 0, 0, 1}, {1, 1, 1}};
-    engAddComponent(w, target, tf, &t);
+    engAddComponent(w, target, tf, &t, sizeof t);
     EngRigidBody body{};
     body.body_type = ENG_BODY_STATIC; body.shape = ENG_SHAPE_BOX; body.mass = 0; body.restitution = 0.3f;
     body.friction = 0.6f; body.use_gravity = 0; body.half_extent = {0.5f, 0.5f, 0.5f}; body.radius = 0.5f; body.half_height = 0.5f;
-    CHECK(engAddComponent(w, target, rb, &body) == ENG_OK, "the crate gets a static box body");
+    CHECK(engAddComponent(w, target, rb, &body, sizeof body) == ENG_OK, "the crate gets a static box body");
     const Health full{100, 100};
-    CHECK(engAddComponent(w, target, hp, &full) == ENG_OK, "and combat.Health 100/100");
+    CHECK(engAddComponent(w, target, hp, &full, sizeof full) == ENG_OK, "and combat.Health 100/100");
     steps(10);   // the body enters the physics world
 
     auto health = [&]() { Health h{}; engGetComponent(w, target, hp, &h, sizeof h); return h.current; };
@@ -196,7 +196,7 @@ int main(int argc, char** argv) {
         EngEntity item = 0;
         engCreateEntity(w, "PickupProbe", &item);
         EngTransform it = {{p.x + fw3.x * 2, p.y + fw3.y * 2, p.z + fw3.z * 2}, {0, 0, 0, 1}, {0.3f, 0.3f, 0.3f}};
-        engAddComponent(w, item, tf, &it);
+        engAddComponent(w, item, tf, &it, sizeof it);
         steps(2);
         auto key = [&](uint16_t usage) {
             g_src->addEvent({g_t, 8, hid::EventType::Key, 0, usage, 1, 0}); steps(2);
@@ -304,12 +304,12 @@ int main(int argc, char** argv) {
         EngEntity aimed = 0;
         engCreateEntity(w, "ProbeAimed", &aimed);
         EngTransform ta = {{pe.x + fe.x * 6, pe.y + fe.y * 6, pe.z + fe.z * 6}, {0, 0, 0, 1}, {1, 1, 1}};
-        engAddComponent(w, aimed, tf, &ta);
+        engAddComponent(w, aimed, tf, &ta, sizeof ta);
         EngRigidBody b2{};
         b2.body_type = ENG_BODY_STATIC; b2.shape = ENG_SHAPE_BOX; b2.restitution = 0.3f; b2.friction = 0.6f;
         b2.half_extent = {0.3f, 0.3f, 0.3f}; b2.radius = 0.5f; b2.half_height = 0.5f;
-        engAddComponent(w, aimed, rb, &b2);
-        engAddComponent(w, aimed, hp, &full);
+        engAddComponent(w, aimed, rb, &b2, sizeof b2);
+        engAddComponent(w, aimed, hp, &full, sizeof full);
         steps(10);
         const uint64_t atA = elog::written();
         click();
@@ -325,9 +325,9 @@ int main(int argc, char** argv) {
     EngEntity other = 0;
     engCreateEntity(w, "ProbeAside", &other);
     EngTransform t2 = {{p.x + fw3.z * 5, p.y, p.z - fw3.x * 5}, {0, 0, 0, 1}, {1, 1, 1}};   // 5 m to the side
-    engAddComponent(w, other, tf, &t2);
-    engAddComponent(w, other, rb, &body);
-    engAddComponent(w, other, hp, &full);
+    engAddComponent(w, other, tf, &t2, sizeof t2);
+    engAddComponent(w, other, rb, &body, sizeof body);
+    engAddComponent(w, other, hp, &full, sizeof full);
     engDestroyEntity(w, target);
     steps(10);
     const uint64_t at3 = elog::written();

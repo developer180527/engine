@@ -112,8 +112,8 @@ int main(void) {
         snprintf(name, sizeof name, "e%d", i);
         EngTransform t = { { (float)i, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
         made = made && engCreateEntity(world, name, &es[i]) == ENG_OK
-                    && engAddComponent(world, es[i], transform, &t) == ENG_OK
-                    && engAddComponent(world, es[i], health, NULL) == ENG_OK;
+                    && engAddComponent(world, es[i], transform, &t, sizeof t) == ENG_OK
+                    && engAddComponent(world, es[i], health, NULL, 0) == ENG_OK;
     }
     CHECK(made, "%d entities with a Transform and a Health", N);
     Health h;
@@ -133,7 +133,7 @@ int main(void) {
     CHECK(drain(world, stream, ENG_CHANGE_CHANGED, &kinds) == 1 && kinds == 1, "is one CHANGED");
 
     /* ── A query: columns read and written in place ── */
-    EngQueryTerm terms[2] = { { transform, ENG_ACCESS_READ, { 0, 0 } }, { health, ENG_ACCESS_WRITE, { 0, 0 } } };
+    EngQueryTerm terms[2] = { ENG_TERM(transform, ENG_ACCESS_READ, EngTransform), ENG_TERM(health, ENG_ACCESS_WRITE, Health) };
     EngQueryDesc qd = ENG_INIT(EngQueryDesc);
     qd.term_count = 2;
     qd.terms = terms;
@@ -162,7 +162,7 @@ int main(void) {
     CHECK(drain(world, stream, ENG_CHANGE_CHANGED, &kinds) == N && kinds == N, "WRITE: every row reported CHANGED");
 
     /* WRITE_MARKED: only what is marked. */
-    EngQueryTerm marked = { health, ENG_ACCESS_WRITE_MARKED, { 0, 0 } };
+    EngQueryTerm marked = ENG_TERM(health, ENG_ACCESS_WRITE_MARKED, Health);
     qd.term_count = 1;
     qd.terms = &marked;
     EngQuery qm = 0;
@@ -189,9 +189,9 @@ int main(void) {
     for (int i = 0; i < 10; ++i) {
         EngTransform t = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
         engCreateEntity(world, NULL, &bare[i]);
-        engAddComponent(world, bare[i], transform, &t);
+        engAddComponent(world, bare[i], transform, &t, sizeof t);
     }
-    EngQueryTerm without[2] = { { transform, ENG_ACCESS_READ, { 0, 0 } }, { health, ENG_ACCESS_WITHOUT, { 0, 0 } } };
+    EngQueryTerm without[2] = { ENG_TERM(transform, ENG_ACCESS_READ, EngTransform), { health, ENG_ACCESS_WITHOUT, 0, 0 } };
     qd.term_count = 2;
     qd.terms = without;
     EngQuery qw = 0;
@@ -202,7 +202,7 @@ int main(void) {
     while (engQueryNext(it, &b)) {
         rows += b.count;
         nullColumn = nullColumn && b.columns[1] == NULL;
-        for (uint32_t i = 0; i < b.count; ++i) engAddComponent(world, b.entities[i], health, NULL);
+        for (uint32_t i = 0; i < b.count; ++i) engAddComponent(world, b.entities[i], health, NULL, 0);
     }
     CHECK(rows == 10 && nullColumn, "WITHOUT: only the 10 with no Health, and no column for it");
     CHECK(!engHasComponent(world, bare[0], health), "a component added during the query waits for its end");

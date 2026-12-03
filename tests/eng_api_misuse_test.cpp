@@ -49,7 +49,7 @@ static EngComponent mkComp(EngWorld* w) {
     return id;
 }
 static EngQueryIter* openIteration(EngWorld* w, EngComponent c) {
-    EngQueryTerm t[] = {{c, ENG_ACCESS_READ, {0, 0}}};
+    EngQueryTerm t[] = {{c, ENG_ACCESS_READ, 4, 0}};
     EngQueryDesc qd = ENG_INIT(EngQueryDesc); qd.term_count = 1; qd.terms = t;
     EngQuery q = 0; engCreateQuery(w, &qd, &q);
     EngQueryIter* it = nullptr; engQueryBegin(w, q, &it);
@@ -130,7 +130,7 @@ int main() {
     {   // 7. another thread: refused, reads too, and nothing happens
         EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
         const EngComponent c = mkComp(w);
-        EngEntity en = 0; engCreateEntity(w, "mine", &en); engAddComponent(w, en, c, nullptr);
+        EngEntity en = 0; engCreateEntity(w, "mine", &en); engAddComponent(w, en, c, nullptr, 0);
         EngResult made = 0, got = 0, stepped = 0; EngBool alive = ENG_TRUE, running = ENG_TRUE;
         EngQueryIter* it = openIteration(w, c);
         std::thread([&] {
@@ -181,7 +181,7 @@ int main() {
         float v = 1;
         for (EngEntity x = 1; x < 300; ++x) {
             if (!engIsEntityAlive(w, x)) continue;
-            const EngResult r = engAddComponent(w, x, c, nullptr);
+            const EngResult r = engAddComponent(w, x, c, nullptr, 0);
             if (r == ENG_ERROR_REFUSED) ++refused; else ++changed;
             if (engSetComponent(w, x, c, &v, 4) == ENG_OK) ++changed;
             if (engSetEntityName(w, x, "mine now") == ENG_OK) ++changed;
@@ -195,7 +195,7 @@ int main() {
     {   // 10. systems that leave an iteration open, or let an exception out
         EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
         static EngComponent c; c = mkComp(w);
-        EngEntity en = 0; engCreateEntity(w, "one", &en); engAddComponent(w, en, c, nullptr);
+        EngEntity en = 0; engCreateEntity(w, "one", &en); engAddComponent(w, en, c, nullptr, 0);
         static int leaks, throws, good;
         leaks = throws = good = 0;
         EngSystemDesc d = ENG_INIT(EngSystemDesc);
@@ -204,7 +204,7 @@ int main() {
         CHECK(engCreateSystem(w, &d, &s) == ENG_OK, "a system that leaves its iteration open");
         d.name = "misuse.throws"; d.fn = [](const EngSystemContext*, const EngQueryBatch*) { ++throws; throw std::runtime_error("mine"); };
         CHECK(engCreateSystem(w, &d, &s) == ENG_OK, "a system that throws");
-        EngQueryTerm t[] = {{c, ENG_ACCESS_READ, {0, 0}}};
+        EngQueryTerm t[] = {{c, ENG_ACCESS_READ, 4, 0}};
         EngQueryDesc qd = ENG_INIT(EngQueryDesc); qd.term_count = 1; qd.terms = t;
         engCreateQuery(w, &qd, &d.query);
         d.name = "misuse.good"; d.fn = [](const EngSystemContext* x, const EngQueryBatch* b) {
