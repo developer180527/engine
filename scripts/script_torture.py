@@ -7,7 +7,7 @@ happened to the engine and to the witness. A script starting with `--@body` is
 attached to a falling box, so it gets collisions; the others are autorun.
 
 --check fails on a crash, a number that is not finite left behind, or a witness
-that stopped, except for PENDING: what is known and not fixed yet.
+that stopped, except for PENDING (known, not fixed yet) and NO_LIMIT (by decision).
 
 Run: python3 scripts/script_torture.py <script_torture_host> [-k TEXT] [-o report.md] [--check]
 """
@@ -26,10 +26,13 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "tests" / "torture" / "scripts"
 TICKS = 120
-TIMEOUT = 20.0            # seconds; a run takes about one
+TIMEOUT = 30.0            # seconds with nothing logged: frozen. A busy CI machine is only slow.
+LONGEST = 240.0           # seconds, whatever it logs
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
 # Known, agreed, and not fixed yet (WO-108). Take a line out with its fix.
-PENDING = ("runaway_memory_", "runaway_coroutines", "runaway_entities", "tamper_")
+PENDING = ("tamper_",)
+# Memory and entities have no limit: how much a game uses is the developer's choice (the owner, 2026-12-03).
+NO_LIMIT = ("runaway_memory_", "runaway_coroutines", "runaway_entities")
 # Deliberate: they destroy the witness itself.
 KILLS_WITNESS = ("dead_destroy_everything",)
 # Deep C recursion needs more stack in an ASan build than the main thread has.
@@ -75,12 +78,15 @@ def run(host: str, script: pathlib.Path) -> dict:
         log = root / "log.txt"
         env = dict(os.environ, HOME=tmp)
         why, peak, t0 = "", 0.0, time.time()
+        size, moved = 0, t0
         with open(log, "wb") as out:
             p = subprocess.Popen([host, str(root), str(TICKS)], stdout=out, stderr=subprocess.STDOUT, env=env)
             while p.poll() is None:
                 time.sleep(0.05)
                 peak = max(peak, rss_mb(p.pid))
-                if time.time() - t0 > TIMEOUT: why = "froze"
+                now = time.time()
+                if (grown := log.stat().st_size) != size: size, moved = grown, now
+                if now - moved > TIMEOUT or now - t0 > LONGEST: why = "froze"
                 elif peak > MAX_RSS_MB: why = "memory"
                 elif log.stat().st_size > MAX_LOG: why = "log flood"
                 if why:
@@ -132,7 +138,7 @@ def main() -> int:
     global TIMEOUT
     if a.asan: TIMEOUT = 90.0
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
-    if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING)]
+    if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING + NO_LIMIT)]
     if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         res = list(ex.map(lambda s: run(a.host, s), scripts))

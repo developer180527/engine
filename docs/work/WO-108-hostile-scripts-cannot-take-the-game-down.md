@@ -25,14 +25,16 @@ source: the owner, 2026-12-03; tests/torture/results-2026-12-03.txt
 ## Done when
 - [x] **No crash.** BUG-0123 to BUG-0128; `script_torture` runs the scripts as a test
 - [x] **Endless loops stop.** A call that runs longer than 2 seconds (the owner's number) is stopped and its script with it, wherever it runs: load, start, update, collision, destroy, finalizers, inside pcall. A project setting changes it or turns it off
-- [ ] **Limits for each script.** Memory, and entities created
 - [ ] **Files.** Loads open files inside the project only, and never a device
 - [ ] **Shared tables are read-only.** A script cannot break `Log`, `World` or the entity methods for another
 - [ ] Each fixed group leaves `PENDING` in `scripts/script_torture.py`; `PENDING` is empty at the end
 
 ## Not in scope
-Native kits: they share the process and can do anything.
+Native kits: WO-109.
+
+Memory and entity limits: the owner decided against them (2026-12-03). How much a game uses is the developer's choice. `runaway_memory_*`, `runaway_coroutines` and `runaway_entities` stay as reports (`NO_LIMIT`).
 
 ## Log
 - 2026-12-03 — **Crashes fixed, 22 to 0** on the plain, Release and ASan builds. Four deep-recursion scripts overflow the stack in ASan builds only and are left out there.
-- 2026-12-03 — **Freezes fixed, 10 of 11.** The limit is a flag our copy of Lua checks: 0–3 % on benchmarks, and 65 ns for each call; Lua's count hook made function calls 2.3× slower. Finalizers (`__gc`) are refused: Lua runs them inside another script's call. 11 new endless scripts and one of path forms. `runaway_entities` still freezes; it needs the entity limit.
+- 2026-12-03 — **Freezes fixed, 10 of 11.** The limit is a flag our copy of Lua checks: 0–3 % on benchmarks, and 65 ns for each call; Lua's count hook made function calls 2.3× slower. Finalizers (`__gc`) are refused: Lua runs them inside another script's call. 11 new endless scripts and one of path forms. `runaway_entities` still freezes.
+- 2026-12-03 — **CI failed on slow machines**: the runner called a run over 20 s frozen. Now frozen is 30 s with nothing logged, or 240 s in all.

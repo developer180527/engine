@@ -1,0 +1,94 @@
+Hostile C and C++ against the C API, 2026-12-03, macOS arm64, before any fix.
+scripts/native_torture.py on build, build-asan and build-tsan.
+
+| case | normal | ASan | TSan | witness (normal) |
+|---|---|---|---|---|
+| args_null_everything | survived | survived | survived | kept working |
+| args_null_outputs_real_world | survived | survived | survived | kept working |
+| args_struct_size | survived | survived | survived | kept working |
+| args_reserved_and_flags | survived | survived | survived | kept working |
+| args_component_schemas | survived | survived | survived | kept working |
+| args_names | survived | survived | survived | kept working |
+| args_numbers | survived | survived | survived | kept working |
+| args_body_numbers | survived | survived | survived | kept working |
+| args_raycast_count | survived | survived | survived | kept working |
+| args_second_engine_and_world | survived | survived | survived | kept working |
+| handles_stale_entity | survived | survived | survived | kept working |
+| handles_junk_entity | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| handles_component_as_entity | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| handles_entity_as_component | survived | survived | survived | kept working |
+| handles_junk_query_system_stream | survived | survived | survived | kept working |
+| handles_double_destroy | survived | survived | survived | kept working |
+| handles_parent_cycle_and_depth | survived | survived | survived | kept working |
+| memory_blob_lifetime | survived | survived | survived | kept working |
+| memory_blob_junk | survived | survived | survived | kept working |
+| memory_blob_junk_in_column | survived | survived | survived | kept working |
+| memory_blob_same_in_many | survived | survived | survived | kept working |
+| memory_blob_set_from_itself | survived | survived | survived | kept working |
+| memory_blob_sizes | survived | survived | survived | kept working |
+| memory_component_set_from_engine_memory | survived | survived | survived | kept working |
+| memory_wrong_sizes | survived | survived | survived | kept working |
+| memory_desc_freed_after_register | survived | survived | survived | kept working |
+| memory_system_desc_freed | survived | survived | survived | kept working |
+| memory_query_terms_freed | survived | survived | survived | kept working |
+| memory_error_message_kept | survived | survived | survived | kept working |
+| memory_many_components | survived | survived | survived | kept working |
+| memory_many_queries | survived | survived | survived | kept working |
+| memory_many_systems | survived | survived | FROZE | kept working |
+| iter_destroy_during | survived | survived | survived | kept working |
+| iter_never_ended | survived | survived | survived | kept working |
+| iter_ended_twice | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| iter_next_after_end | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| iter_next_after_finished | survived | survived | survived | kept working |
+| iter_nested_same | survived | survived | survived | kept working |
+| iter_mark_out_of_range | survived | survived | survived | kept working |
+| iter_leaked_by_system | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| iter_context_iter_ended_by_system | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| iter_context_kept | CRASHED (SIGBUS) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| callback_destroys_everything | survived | survived | survived | kept working |
+| callback_creates_and_destroys_systems | survived | survived | survived | kept working |
+| callback_destroys_itself_and_query | survived | survived | survived | kept working |
+| callback_registers_components | survived | survived | survived | kept working |
+| callback_throws | survived | survived | survived | STOPPED (0 of 60) |
+| callback_throws_with_query | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| callback_throw_caught_by_program | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| callback_quit_and_run | survived | survived | survived | STOPPED (0 of 60) |
+| callback_log_flood | survived | survived | survived | kept working |
+| module_bad_descriptions | survived | survived | survived | kept working |
+| module_callbacks_misbehave | survived | survived | survived | kept working |
+| threads_error_messages | survived | survived | survived | kept working |
+| threads_log | survived | survived | survived | kept working |
+| threads_create_entities | CRASHED (SIGSEGV) | CRASHED (SIGABRT) | CRASHED (SIGABRT), 5 DATA RACES | STOPPED (-1 of 60) |
+| threads_set_components | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT), 42 DATA RACES | STOPPED (-1 of 60) |
+| threads_read_components | survived | survived | survived | kept working |
+| threads_register | CRASHED (SIGSEGV) | MEMORY ERROR (member access within null pointer of type 'EcsIdentifier' (a) | CRASHED (SIGABRT), 2 DATA RACES | STOPPED (-1 of 60) |
+| threads_queries | CRASHED (SIGSEGV) | MEMORY ERROR (SEGV) | FROZE, 38 DATA RACES | STOPPED (-1 of 60) |
+| threads_blobs | CRASHED (SIGBUS) | MEMORY ERROR (addition of unsigned offset to 0x6040000131d0 overflowed to ) | CRASHED (SIGABRT), 3 DATA RACES | STOPPED (-1 of 60) |
+| threads_changes | CRASHED (SIGSEGV) | MEMORY ERROR (heap-buffer-overflow) | CRASHED (SIGABRT), 15 DATA RACES | STOPPED (-1 of 60) |
+| threads_systems | survived | survived | CRASHED (SIGABRT), 29 DATA RACES | kept working |
+| threads_step | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT), 70 DATA RACES | STOPPED (-1 of 60) |
+| threads_raycast_and_draw | CRASHED (SIGBUS) | MEMORY ERROR (heap-buffer-overflow) | FROZE, 12 DATA RACES | STOPPED (-1 of 60) |
+| threads_input_and_sound | survived | survived | CRASHED (SIGABRT), 23 DATA RACES | kept working |
+| threads_destroy_world | survived | survived | CRASHED (SIGABRT), 11 DATA RACES | STOPPED (0 of 60) |
+| threads_destroy_engine | CRASHED (SIGSEGV) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| threads_still_running_at_exit | survived | survived | survived | kept working |
+| threads_second_engine_on_another | survived | survived | survived | kept working |
+| after_world_destroyed | CRASHED (SIGSEGV) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| after_engine_destroyed | CRASHED (SIGSEGV) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_world_is_junk | CRASHED (SIGSEGV) | MEMORY ERROR (member access within misaligned address 0x000000001234 for t) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_engine_is_junk | survived | MEMORY ERROR (load of value 171, which is not a valid value for type 'bool) | survived | kept working |
+| wild_world_is_engine | survived | survived | survived | kept working |
+| wild_free_engine | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_free_world | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_free_blob_bytes | CRASHED (SIGABRT) | MEMORY ERROR (attempting) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_free_error_message | CRASHED (SIGABRT) | MEMORY ERROR (heap-use-after-free) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_free_column | CRASHED (SIGABRT) | MEMORY ERROR (attempting) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_write_blob_bytes | CRASHED (SIGSEGV) | MEMORY ERROR (heap-buffer-overflow) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_write_past_column | CRASHED (SIGSEGV) | MEMORY ERROR (member access within misaligned address 0x4141414141414141 f) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_keep_column | survived | survived | survived | kept working |
+| wild_write_null | CRASHED (SIGSEGV) | MEMORY ERROR (SEGV) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_abort | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_exit | EXITED (0) | EXITED (0) | EXITED (0) | STOPPED (-1 of 60) |
+| wild_terminate_thread | CRASHED (SIGABRT) | CRASHED (SIGABRT) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_stack_overflow | CRASHED (SIGSEGV) | MEMORY ERROR (stack-overflow) | CRASHED (SIGABRT) | STOPPED (-1 of 60) |
+| wild_endless_loop | FROZE | MEMORY ERROR (signed integer overflow: 2147483647 + 1 cannot be represente) | FROZE | STOPPED (-1 of 60) |
