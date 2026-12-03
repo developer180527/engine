@@ -271,7 +271,11 @@ Returns `false` if the handle was invalid or already freed.
 | `materialCount` | `Assets.materialCount()` | `int` | Number of live materials |
 
 **Path resolution**: All paths are relative to `.cache/`. `Assets.loadMesh("meshs/abc123.cooked")`
-resolves to `<projectRoot>/.cache/meshs/abc123.cooked`.
+resolves to `<projectRoot>/.cache/meshs/abc123.cooked`. An absolute path, `..` or `:` is
+an error, here and in `Scene` and `Audio`.
+
+**Time limit**: one call into a script may run for 2 seconds, then the script is stopped.
+`"scripting": {"timeLimitSeconds": 5}` in `project.json` changes it; 0 turns it off.
 
 ---
 

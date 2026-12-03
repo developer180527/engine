@@ -4,6 +4,7 @@
 #include "runtime/provider_registry.h"  // ProviderContext: what this provider is given (WO-087)
 #include "runtime/runtime_context.h"   // only for the SDK's direct form, below
 #include "runtime/scripting/script_host.h"
+#include "runtime/scripting/script_watchdog.h"
 #include "runtime/scripting/lua_bindings.h"
 #include "components/script_component.h"
 #include "components/contact_stream.h"
@@ -11,6 +12,7 @@
 #include <lua.hpp>
 #include <filesystem>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <string>
 
@@ -59,6 +61,9 @@ public:
             },
             nullptr);
         if (!m_L) { LOG_ERROR("Script", "Failed to create Lua state"); return; }
+        // Found again from any coroutine: Lua copies this pointer to each.
+        *static_cast<ScriptWatchdog**>(lua_getextraspace(m_L)) = &m_watchdog;
+        lua_setinterrupthandler(onInterrupt);
         lua_atpanic(m_L, [](lua_State* L) -> int {
             LOG_ERROR("Script", "Lua panic: %s", lua_tostring(L, -1));
             return 0;   // Lua abort()s after this returns
@@ -69,6 +74,7 @@ public:
     }
 
     void onDetach() override {
+        ScriptWatchdog::Guard guard(m_watchdog, timeLimit());   // finalizers are script code
         clearInstances(); clearModules();
         if (m_L) { lua_close(m_L); m_L = nullptr; }
     }
@@ -164,7 +170,44 @@ public:
 
 private:
     struct Init { flecs::entity e; std::string path; };
-    struct Instance { flecs::entity_t id; int ref; bool errored = false; };
+    struct Instance { flecs::entity_t id; int ref; int moduleRef; bool errored = false; };
+
+    double timeLimit() const { return m_host ? m_host->timeLimit() : 0.0; }
+
+    // Lua calls this from a script that is running while an interrupt is
+    // wanted. Every later check raises again until the call is over, so a
+    // script cannot catch it and go on.
+    static void onInterrupt(lua_State* L) {
+        ScriptWatchdog* w = *static_cast<ScriptWatchdog**>(lua_getextraspace(L));
+        if (!w || !w->expired()) return;   // another runtime's script
+        w->noteStopped();
+        if (!lua_checkstack(L, LUA_MINSTACK)) { lua_pushnil(L); lua_error(L); }
+        luaL_where(L, 0);                  // "" in a C function: its caller then
+        if (!*lua_tostring(L, -1)) { lua_pop(L, 1); luaL_where(L, 1); }
+        lua_pushfstring(L, "stopped: it ran longer than %f s (scripting.timeLimitSeconds in project.json)", (lua_Number)w->limit());
+        lua_concat(L, 2);
+        lua_error(L);
+    }
+    // One script on many entities is stopped once, not once for each.
+    void stopModule(int moduleRef) {
+        for (auto& inst : m_instances) if (inst.moduleRef == moduleRef) inst.errored = true;
+        for (auto& kv : m_moduleRefs)  if (kv.second == moduleRef) m_stoppedPaths.insert(kv.first);
+    }
+
+    // setmetatable without finalizers. Lua runs them whenever it collects, in
+    // the middle of whichever script is running, so one that loops for ever
+    // stopped an innocent script (WO-108).
+    static int setMetatable(lua_State* L) {
+        if (lua_istable(L, 2)) {
+            lua_pushliteral(L, "__gc");
+            if (lua_rawget(L, 2) != LUA_TNIL) return luaL_error(L, "__gc (a finalizer) is not available to scripts");
+            lua_pop(L, 1);
+        }
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_insert(L, 1);
+        lua_call(L, lua_gettop(L) - 1, 1);
+        return 1;
+    }
 
     // Sandbox: open only base/table/string/math/coroutine. io/os/package/
     // debug are never opened; strip code-loading base globals.
@@ -174,6 +217,9 @@ private:
         luaL_requiref(L, LUA_STRLIBNAME,  luaopen_string,    1); lua_pop(L, 1);
         luaL_requiref(L, LUA_MATHLIBNAME, luaopen_math,      1); lua_pop(L, 1);
         luaL_requiref(L, LUA_COLIBNAME,   luaopen_coroutine, 1); lua_pop(L, 1);
+        lua_getglobal(L, "setmetatable");
+        lua_pushcclosure(L, setMetatable, 1);
+        lua_setglobal(L, "setmetatable");
         static const char* kStrip[] = {"dofile","loadfile","load","require","collectgarbage",nullptr};
         for (int i = 0; kStrip[i]; ++i) { lua_pushnil(L); lua_setglobal(L, kStrip[i]); }
     }
@@ -198,6 +244,8 @@ private:
     }
 
     int loadModule(const std::string& path) {
+        if (m_stoppedPaths.count(path)) return LUA_NOREF;   // ran too long already
+        ScriptWatchdog::Guard guard(m_watchdog, timeLimit());
         auto it = m_moduleRefs.find(path);
         if (it != m_moduleRefs.end()) return it->second;
         std::filesystem::path full;
@@ -208,6 +256,7 @@ private:
         }
         if (protectedCall(0, 1) != LUA_OK) {
             LOG_ERROR("Script", "run %s: %s", path.c_str(), errorText(m_L));
+            if (m_watchdog.stopped()) m_stoppedPaths.insert(path);
             lua_pop(m_L, 1); return LUA_NOREF;
         }
         if (!lua_istable(m_L, -1)) {
@@ -222,6 +271,7 @@ private:
     }
 
     void instantiate(flecs::entity e, const std::string& path) {
+        ScriptWatchdog::Guard guard(m_watchdog, timeLimit());
         int moduleRef = loadModule(path);
         if (moduleRef == LUA_NOREF) return;
         // instance = setmetatable({ entity = <ud> }, { __index = module })
@@ -235,7 +285,7 @@ private:
         LuaBindings::pushEntity(m_L, e, m_host);       // entity userdata (epoch-stamped)
         lua_setfield(m_L, -2, "entity");                // instance.entity = ud
         int instRef = luaL_ref(m_L, LUA_REGISTRYINDEX); // pop instance
-        m_instances.push_back({ (flecs::entity_t)e.id(), instRef, false });
+        m_instances.push_back({ (flecs::entity_t)e.id(), instRef, moduleRef, false });
         dispatch(m_instances.back(), "onStart", false, 0.0f);
     }
 
@@ -283,11 +333,13 @@ private:
             LOG_ERROR("Script", "%s: %s", method, errorText(m_L));
             lua_pop(m_L, 1);
             inst.errored = true;   // stop re-running a broken script
+            if (m_watchdog.stopped()) stopModule(inst.moduleRef);
         }
     }
 
     // instance:method([dt])
     void dispatch(Instance& inst, const char* method, bool hasDt, float dt) {
+        ScriptWatchdog::Guard guard(m_watchdog, timeLimit());
         lua_pushcfunction(m_L, callMethod);
         lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);
         lua_pushlightuserdata(m_L, const_cast<char*>(method));
@@ -298,6 +350,7 @@ private:
     // Like dispatch(), but passes another entity as the sole argument:
     // instance:method(other). Used for collision callbacks.
     void dispatchEntity(Instance& inst, const char* method, flecs::entity_t otherId) {
+        ScriptWatchdog::Guard guard(m_watchdog, timeLimit());
         lua_pushcfunction(m_L, callMethod);
         lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);
         lua_pushlightuserdata(m_L, const_cast<char*>(method));
@@ -365,6 +418,7 @@ private:
     void clearModules() {
         if (m_L) for (auto& kv : m_moduleRefs) luaL_unref(m_L, LUA_REGISTRYINDEX, kv.second);
         m_moduleRefs.clear();
+        m_stoppedPaths.clear();
         m_moduleMtimes.clear();
     }
 
@@ -407,5 +461,7 @@ private:
     std::unordered_map<std::string,std::filesystem::file_time_type> m_moduleMtimes;
     std::vector<Instance>        m_instances;
     std::vector<flecs::entity_t> m_autorunEntities;  // headless entities for autorun scripts
+    std::unordered_set<std::string> m_stoppedPaths;  // scripts that ran too long, until the next reload
+    ScriptWatchdog m_watchdog{&lua_requestinterrupt};
     float m_reloadTimer = 0.0f;
 };

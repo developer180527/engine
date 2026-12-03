@@ -128,6 +128,7 @@ bool EngineRuntime::openProject(const std::filesystem::path& root) {
         return false;
     }
     m_project = ProjectContext::load(root);
+    if (m_scriptHost) m_scriptHost->setTimeLimit(m_project.scripting.timeLimitSeconds);
     // The provider choice again, for this project; the host's overrides
     // outlive a reload (WO-076). A refusal is kept for addProviders() to report.
     { std::string why;

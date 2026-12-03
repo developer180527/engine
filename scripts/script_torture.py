@@ -29,8 +29,7 @@ TICKS = 120
 TIMEOUT = 20.0            # seconds; a run takes about one
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
 # Known, agreed, and not fixed yet (WO-108). Take a line out with its fix.
-PENDING = ("runaway_loop_", "runaway_recursion_tail", "runaway_pattern", "runaway_memory_",
-           "runaway_coroutines", "runaway_entities", "escape_paths", "tamper_")
+PENDING = ("runaway_memory_", "runaway_coroutines", "runaway_entities", "tamper_")
 # Deliberate: they destroy the witness itself.
 KILLS_WITNESS = ("dead_destroy_everything",)
 # Deep C recursion needs more stack in an ASan build than the main thread has.

@@ -465,6 +465,7 @@ bool EngineRuntime::initSystems(const EngineConfig& cfg) {
     // (engine_api.h, used by hot-reloaded game modules) and future language
     // hosts all drive this one object; the world binds at startSimulation.
     m_scriptHost = std::make_unique<ScriptHost>(nullptr);
+    m_scriptHost->setTimeLimit(m_project.scripting.timeLimitSeconds);
     m_scriptHost->setAssetService(m_assetService.get());
     m_scriptHost->setSceneService(m_sceneService.get());
     m_scriptHost->setPlatform(m_platform.get());   // cursor capture via C API

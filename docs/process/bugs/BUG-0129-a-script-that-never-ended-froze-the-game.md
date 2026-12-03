@@ -1,0 +1,11 @@
+## BUG-0129 — a script that never ended froze the game
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/plugins/lua_script_plugin.h, src/runtime/scripting/script_watchdog.h, third_party/lua/src
+- symptom:   while true do end, or an endless library call such as ("").rep(1e18), never gave control back, in any callback, coroutine, pcall or finalizer.
+- cause:     nothing limited how long a call may run.
+- fix:       a call over the limit (2 s; scripting.timeLimitSeconds, 0 = off) is stopped, and its script with it. Our copy of Lua checks a flag a watchdog raises. Scripts cannot make finalizers.
+- pinned-by: scripts/script_torture.py, tests/script_time_limit_test.cpp
+- lane:      unit
+- proof:     runaway_loop_*, runaway_recursion_tail and runaway_pattern froze before (tests/torture/results-2026-12-03.txt), none after.

@@ -1,0 +1,11 @@
+## BUG-0130 — a script could load a device file and block for ever
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/runtime/scripting/lua_bindings.h
+- symptom:   Assets.loadTexture("/dev/stdin") waited for input that never came.
+- cause:     paths from scripts were not checked.
+- fix:       Assets, Scene and Audio refuse absolute paths, "..", and ":" as a Lua error. Links that lead out of the project are not checked yet (WO-108).
+- pinned-by: scripts/script_torture.py
+- lane:      unit
+- proof:     escape_paths froze before, not after.

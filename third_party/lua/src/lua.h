@@ -465,6 +465,15 @@ LUA_API void *(lua_upvalueid) (lua_State *L, int fidx, int n);
 LUA_API void  (lua_upvaluejoin) (lua_State *L, int fidx1, int n1,
                                                int fidx2, int n2);
 
+/* ENGINE CHANGE (WO-108; third_party/lua/ENGINE_CHANGES.md): stopping a script
+** that runs too long, without the cost of a count hook (2.3x on calls).
+** lua_requestinterrupt may be called from any thread. While it is on, every
+** state calls the handler at its next jump, call or pattern step; the handler
+** raises an error, or returns to let that state go on. */
+typedef void (*lua_InterruptHandler) (lua_State *L);
+LUA_API void (lua_requestinterrupt) (int on);
+LUA_API void (lua_setinterrupthandler) (lua_InterruptHandler f);
+
 LUA_API void (lua_sethook) (lua_State *L, lua_Hook func, int mask, int count);
 LUA_API lua_Hook (lua_gethook) (lua_State *L);
 LUA_API int (lua_gethookmask) (lua_State *L);

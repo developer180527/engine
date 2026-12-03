@@ -456,6 +456,11 @@ public:
     // policy lives in runtime/services/anim_service.h.
     void setAnimService(IAnimService* s) { m_anim = s; }
 
+    // How long one call into a script may run, in seconds; 0 is no limit.
+    // The project's scripting.timeLimitSeconds (WO-108).
+    void   setTimeLimit(double seconds) { m_timeLimit = seconds; }
+    double timeLimit() const { return m_timeLimit; }
+
     bool animPlay(flecs::entity e, const char* clipPath, float fade) {
         return live(e) && m_anim && m_anim->play(*m_world, e.id(), clipPath, fade);
     }
@@ -548,6 +553,7 @@ private:
     IPlatform*       m_platform     = nullptr; // for cursor capture
     bool             m_cursorCaptured = false;
     dbg::DebugDraw*  m_debugDraw    = nullptr; // per-frame line collector (engineDraw*)
+    double m_timeLimit = 2.0;
     IAnimService*         m_anim       = nullptr; // runtime-owned AnimService
     IPhysicsService* m_physics      = nullptr; // null until Jolt service lands
     IAudioService*   m_audio        = nullptr; // null until miniaudio lands

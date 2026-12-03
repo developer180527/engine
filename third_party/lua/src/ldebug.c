@@ -28,6 +28,7 @@
 #include "ltable.h"
 #include "ltm.h"
 #include "lvm.h"
+#include "linterrupt.h"
 
 
 
@@ -930,6 +931,12 @@ int luaG_traceexec (lua_State *L, const Instruction *pc) {
   lu_byte mask = L->hookmask;
   const Proto *p = ci_func(ci)->p;
   int counthook;
+  if (l_unlikely(luai_interrupted())) {  /* ENGINE CHANGE (WO-108) */
+    ci->u.l.savedpc = pc + 1;
+    if (!isIT(*pc))  /* top not being used? */
+      L->top.p = ci->top.p;  /* correct top */
+    luai_runinterrupt(L);  /* raises an error, or lets this state go on */
+  }
   if (!(mask & (LUA_MASKLINE | LUA_MASKCOUNT))) {  /* no hooks? */
     ci->u.l.trap = 0;  /* don't need to stop again */
     return 0;  /* turn off 'trap' */

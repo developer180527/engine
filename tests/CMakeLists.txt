@@ -796,6 +796,7 @@ engine_test(sim_clock_test)
 # WO-048: contacts reach scripts (onCollisionEnter/Exit), and publishing them
 # makes no archetype change per tick.
 engine_test(collision_events_test)
+engine_test(script_time_limit_test)
 # The physics verbs executed from the command record, in a fixed phase order,
 # and the script surface submitting them rather than calling the backend.
 engine_test(sim_command_exec_test)

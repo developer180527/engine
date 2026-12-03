@@ -29,6 +29,7 @@
 #include "ltable.h"
 #include "ltm.h"
 #include "lvm.h"
+#include "linterrupt.h"
 
 
 /*
@@ -1080,7 +1081,8 @@ void luaV_finishOp (lua_State *L) {
 
 
 
-#define updatetrap(ci)  (trap = ci->u.l.trap)
+/* ENGINE CHANGE (WO-108): or an interrupt */
+#define updatetrap(ci)  (trap = ci->u.l.trap | luai_interrupted())
 
 #define updatebase(ci)	(base = ci->func.p + 1)
 
@@ -1166,7 +1168,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
 #include "ljumptab.h"
 #endif
  startfunc:
-  trap = L->hookmask;
+  trap = L->hookmask | luai_interrupted();  /* ENGINE CHANGE (WO-108) */
  returning:  /* trap already set */
   cl = ci_func(ci);
   k = cl->p->k;

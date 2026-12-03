@@ -2,6 +2,7 @@
 #include <lua.hpp>
 #include <flecs.h>
 #include <cmath>
+#include <cstring>
 #include "runtime/scripting/script_host.h"
 #include "core/transform.h"
 #include "components/name.h"
@@ -229,9 +230,23 @@ inline int world_create(lua_State* L) {
     pushEntity(L, h->create(name), h); return 1;
 }
 
-inline int audio_play(lua_State* L)   { lua_pushinteger(L, (lua_Integer)host(L)->playSound(luaL_checkstring(L,1))); return 1; }
+// A file a script names: below the project, so no absolute path, no drive or
+// scheme, and no "..". /dev/stdin blocked the game for ever (BUG-0130).
+inline const char* checkPath(lua_State* L, int arg) {
+    const char* p = luaL_checkstring(L, arg);
+    bool ok = *p != '/' && *p != '\\' && !std::strchr(p, ':');
+    for (const char* s = p; ok && s; ) {   // each part
+        const size_t n = std::strcspn(s, "/\\");
+        ok = !(n == 2 && s[0] == '.' && s[1] == '.');
+        s = s[n] ? s + n + 1 : nullptr;
+    }
+    if (!ok) luaL_argerror(L, arg, "a path inside the project is needed");
+    return p;
+}
+
+inline int audio_play(lua_State* L)   { lua_pushinteger(L, (lua_Integer)host(L)->playSound(checkPath(L, 1))); return 1; }
 inline int audio_playAt(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->playSoundAt(luaL_checkstring(L,1),
+    lua_pushinteger(L, (lua_Integer)host(L)->playSoundAt(checkPath(L, 1),
         (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3), (float)luaL_checknumber(L,4))); return 1;
 }
 
@@ -263,7 +278,7 @@ inline int phys_raycast(lua_State* L) {
 // Flat integer handles (0 = invalid). Scripts manage asset lifetimes
 // explicitly: load in onStart / preload, unload when done.
 inline int assets_loadMesh(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadMesh(luaL_checkstring(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadMesh(checkPath(L, 1)));
     return 1;
 }
 inline int assets_unloadMesh(lua_State* L) {
@@ -271,7 +286,7 @@ inline int assets_unloadMesh(lua_State* L) {
     return 1;
 }
 inline int assets_loadTexture(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadTexture(luaL_checkstring(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadTexture(checkPath(L, 1)));
     return 1;
 }
 inline int assets_unloadTexture(lua_State* L) {
@@ -284,22 +299,22 @@ inline int assets_unloadMaterial(lua_State* L) {
 }
 // Async: queue load, returns immediately
 inline int assets_loadMeshAsync(lua_State* L) {
-    host(L)->assetLoadMeshAsync(luaL_checkstring(L, 1)); return 0;
+    host(L)->assetLoadMeshAsync(checkPath(L, 1)); return 0;
 }
 inline int assets_loadTextureAsync(lua_State* L) {
-    host(L)->assetLoadTextureAsync(luaL_checkstring(L, 1)); return 0;
+    host(L)->assetLoadTextureAsync(checkPath(L, 1)); return 0;
 }
 // Async: poll for completion — returns handle (>0) or 0 if still pending
 inline int assets_queryMesh(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryMesh(luaL_checkstring(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryMesh(checkPath(L, 1)));
     return 1;
 }
 inline int assets_queryTexture(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryTexture(luaL_checkstring(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryTexture(checkPath(L, 1)));
     return 1;
 }
 inline int assets_isLoading(lua_State* L) {
-    lua_pushboolean(L, host(L)->assetIsLoading(luaL_checkstring(L, 1))); return 1;
+    lua_pushboolean(L, host(L)->assetIsLoading(checkPath(L, 1))); return 1;
 }
 inline int assets_meshCount(lua_State* L) {
     lua_pushinteger(L, (lua_Integer)host(L)->assetMeshCount()); return 1;
@@ -315,7 +330,7 @@ inline int assets_materialCount(lua_State* L) {
 // Binary scene loading via SceneService. Scenes are loaded from cooked
 // .scene files and return a handle for tracking/unloading.
 inline int scene_load(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->sceneLoad(luaL_checkstring(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->sceneLoad(checkPath(L, 1)));
     return 1;
 }
 inline int scene_unload(lua_State* L) {
@@ -323,10 +338,10 @@ inline int scene_unload(lua_State* L) {
     return 1;
 }
 inline int scene_preload(lua_State* L) {
-    host(L)->scenePreload(luaL_checkstring(L, 1)); return 0;
+    host(L)->scenePreload(checkPath(L, 1)); return 0;
 }
 inline int scene_isReady(lua_State* L) {
-    lua_pushboolean(L, host(L)->sceneIsReady(luaL_checkstring(L, 1))); return 1;
+    lua_pushboolean(L, host(L)->sceneIsReady(checkPath(L, 1))); return 1;
 }
 inline int scene_entityCount(lua_State* L) {
     lua_pushinteger(L, (lua_Integer)host(L)->sceneEntityCount(

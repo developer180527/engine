@@ -7,6 +7,7 @@ covers:
 tests:
   - tests/providers_test.cpp
   - tests/stress_physics.cpp
+  - tests/script_time_limit_test.cpp  # a call that runs too long is stopped
   - tests/determinism_gate_test.cpp   # the physics tier pins the contact sort
   - tests/collision_events_test.cpp   # contacts reach scripts; no archetype churn
   - tests/physics_authority_test.cpp  # kinematic movability, character rotation, teleport
@@ -181,7 +182,11 @@ Both run through the same `PluginRegistry` broadcasts.
   `lua_pcall`; hostile scripts are tested by `scripts/script_torture.py` (WO-108) — sandboxed Lua 5.4
   (no io/os/package/debug). Each `ScriptComponent` entity gets an instance
   table; lifecycle `onStart/onUpdate/onDestroy`; modules cached per path and
-  cleared on Stop so Play reloads edited scripts. FFI driven by MetaRegistry
+  cleared on Stop so Play reloads edited scripts. A call longer than the project's
+  `scripting.timeLimitSeconds` (2; 0 is off) is stopped, with every instance of its
+  script, until the next reload (`script_watchdog.h`; time paused in a debugger
+  counts). Scripts cannot make finalizers (`__gc`).
+  FFI driven by MetaRegistry
   component schemas.
 - **`AudioPlugin`** (`audio_plugin.h` + `audio_impl.cpp`) — miniaudio
   engine; implements `IAudioService` for scripts.

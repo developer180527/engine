@@ -100,6 +100,12 @@ struct ProjectContext {
         bool vsync = true;
     };
 
+    struct Scripting {
+        // How long one call into a script may run before it is stopped, in
+        // seconds (WO-108). 0: no limit, for stepping through it in a debugger.
+        double timeLimitSeconds = 2.0;
+    };
+
     // Component namespaces the project's scenes use beyond the engine core
     // ("extensions" in project.json; scene/extensions.h). `required` ones missing
     // at simulation start refuse it by name; `used` ones missing are warned
@@ -127,6 +133,7 @@ struct ProjectContext {
     // As written; null: no block, each platform takes its own order. Checked
     // at engine_build, and again at startup before the renderer is made.
     nlohmann::json        rhi;
+    Scripting             scripting;
     Graphics              graphics;      // quality knobs (see above)
     Extensions            extensions;    // required and used (see above)
 
@@ -182,6 +189,8 @@ struct ProjectContext {
         if (graphics.maxFps > 0)          j["graphics"]["maxFps"] = graphics.maxFps;
         if (!graphics.vsync)              j["graphics"]["vsync"] = false;
         if (graphics.unfocusedMaxFps > 0) j["graphics"]["unfocusedMaxFps"] = graphics.unfocusedMaxFps;
+        if (scripting.timeLimitSeconds != Scripting{}.timeLimitSeconds)
+            j["scripting"] = {{"timeLimitSeconds", scripting.timeLimitSeconds}};
 
         std::ofstream f(projectRoot / "project.json");
         f << j.dump(2);
@@ -266,6 +275,9 @@ struct ProjectContext {
                     while (pot * 2 <= r) pot *= 2;
                     ctx.graphics.shadowResolution = pot;
                 }
+                if (auto s = j.find("scripting"); s != j.end() && s->is_object())
+                    ctx.scripting.timeLimitSeconds = bounded(*s, "timeLimitSeconds",
+                        ctx.scripting.timeLimitSeconds, 0.0, 86400.0);
                 if (auto it = j.find("kits"); it != j.end() && it->is_array()) {
                     for (const auto& jk : *it) {
                         Kit k;
