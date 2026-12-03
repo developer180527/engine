@@ -17,6 +17,7 @@
 #include "runtime/services/asset_service.h"
 #include "runtime/services/scene_service.h"
 
+#include <exception>
 #include <bx/math.h>
 
 #include "assets/asset_storage.h"
@@ -150,6 +151,15 @@ bool EngineRuntime::startSimulation(SimMode mode) {
                 return false;
             }
         }
+    }
+    // Scripts last: their onStart may use any kit's components, and the scene's
+    // data for them. A refused session, above, never starts one.
+    try {
+        m_scriptHost->startScripts(simWorld());
+    } catch (const std::exception& e) {
+        LOG_ERROR("Script", "starting the scripts threw: %s", e.what());
+    } catch (...) {
+        LOG_ERROR("Script", "starting the scripts threw an unknown exception");
     }
     LOG_SUCCESS("Sim", "Simulation started (%s)",
                 mode == SimMode::Snapshot ? "snapshot" : "in-place");

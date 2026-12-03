@@ -359,7 +359,7 @@ the runtime never needs to touch the DB.
 
 Any `.lua` file in `scripts/autorun/` runs automatically when Play is pressed.
 
-- The `LuaScriptPlugin` scans the directory on `onSimulationStart()`
+- The `LuaScriptPlugin` scans the directory once every plugin and kit has started
 - For each `.lua` file, creates a headless entity with `Name`, `Transform`, and `ScriptComponent`
 - Full lifecycle: `onStart()` → `onUpdate(dt)` → `onDestroy()`
 - On Stop: autorun entities are destroyed, modules cleared, next Play reloads from disk

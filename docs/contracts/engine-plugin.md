@@ -50,6 +50,10 @@ The game world is only valid between `onSimulationStart` and
 `onPostPhysics`; then `onFrame` once per rendered frame for presentation-only
 work — gameplay state never changes there.
 
+Scripts start last: a script's `onStart` runs after every plugin and kit's
+`onSimulationStart`, and after the scene's data for their components is in
+place.
+
 ## Errors
 A provider name this build does not have, a kind the engine does not know, a
 target key that is not one, or a value that is not a name is refused by name,

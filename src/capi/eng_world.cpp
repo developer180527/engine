@@ -707,6 +707,13 @@ bool installComponent(flecs::world& w, CompEntry c, std::string& why) {
     CapiComponents* t = tableOf(w);
     t->comps.push_back(std::move(c));
     const CompEntry& kept = t->comps.back();
+    if (!w.has<EntitySerde::DynamicLayouts>()) {
+        simhash::exemptId(w, w.component<EntitySerde::DynamicLayouts>(),
+                          "C API bookkeeping — what each component's bytes mean; never simulated");
+        w.set<EntitySerde::DynamicLayouts>({});
+    }
+    w.get_mut<EntitySerde::DynamicLayouts>().byName[kept.name] = std::make_shared<const EntitySerde::DynamicLayout>(
+        EntitySerde::DynamicLayout{kept.name, kept.id, kept.size, kept.fields, kept.defaults});
     // Blob fields own their blobs: taken on every set, freed on remove.
     if (!kept.blobOffsets.empty()) watchBlobs(w, kept);
     // Simulation state: a kit's component is gameplay unless it says

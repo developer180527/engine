@@ -3,9 +3,11 @@
 #include <flecs.h>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include "runtime/scripting/script_host.h"
 #include "core/transform.h"
 #include "components/name.h"
+#include "scene/dynamic_schema.h"   // what a kit component's bytes mean (WO-110)
 
 // ── LuaBindings ────────────────────────────────────────────────────────────
 // Binds the ScriptHost contract into a lua_State. Every C function receives
@@ -15,6 +17,9 @@
 // Script-facing surface:
 //   entity:getTransform() -> {position={x,y,z}, rotation={x,y,z,w}, scale={x,y,z}}
 //   entity:setTransform(t) / :isAlive() / :name() / :destroy()
+//   entity:get("game.Health") -> {hp=100}, or nil when it has none
+//   entity:set("game.Health", {hp=50})   the fields named; the others stay
+//   entity:add("game.Health", {hp=50}?)  / :has(name) / :remove(name)
 //   entity:setParent(other) / :clearParent()
 //   entity:applyImpulse(x,y,z) / :setVelocity(x,y,z)   (no-op until physics service)
 //   Input.keyDown(k) / keyPressed(k) / axis(name) / mouseDown(btn)
@@ -352,6 +357,216 @@ inline int scene_activeCount(lua_State* L) {
     lua_pushinteger(L, (lua_Integer)host(L)->sceneActiveCount()); return 1;
 }
 
+// ── Components a kit or a program registered (WO-110) ─────────────────────
+// By name, through the component's own field list. A misspelt component or
+// field, or a value its field cannot hold, is a Lua error and changes nothing.
+// No C++ object lives across a Lua error here: Lua's errors are longjmps.
+inline const EntitySerde::DynamicLayout* checkLayout(lua_State* L, int arg, ScriptHost* h) {
+    const char* name = luaL_checkstring(L, arg);
+    const EntitySerde::DynamicLayout* d = EntitySerde::dynamicLayoutIn(*h->world(), name);
+    if (!d) luaL_error(L, "no component is called '%s' (is its kit loaded?)", name);
+    return d;
+}
+inline flecs::entity checkOwn(lua_State* L, ScriptHost* h) {
+    flecs::entity e = checkLive(L, 1, h);
+    if (ScriptHost::isEngineEntity(e)) luaL_error(L, "the entity is the engine's own");
+    return e;
+}
+inline const char* const* axisNames() { static const char* const k[] = {"x", "y", "z", "w"}; return k; }
+
+template <class T> T loadAs(const uint8_t* p) { T v; std::memcpy(&v, p, sizeof v); return v; }
+
+// One value of a field (not an array, not a string).
+inline void pushValue(lua_State* L, uint32_t type, const uint8_t* p, ScriptHost* h) {
+    namespace dyn = EntitySerde::dyn;
+    switch (type) {
+        case dyn::Bool32: lua_pushboolean(L, loadAs<uint32_t>(p) != 0); return;
+        case dyn::I8:  lua_pushinteger(L, loadAs<int8_t>(p)); return;
+        case dyn::U8:  lua_pushinteger(L, loadAs<uint8_t>(p)); return;
+        case dyn::I16: lua_pushinteger(L, loadAs<int16_t>(p)); return;
+        case dyn::U16: lua_pushinteger(L, loadAs<uint16_t>(p)); return;
+        case dyn::I32: lua_pushinteger(L, loadAs<int32_t>(p)); return;
+        case dyn::U32: lua_pushinteger(L, loadAs<uint32_t>(p)); return;
+        case dyn::I64: case dyn::U64: lua_pushinteger(L, (lua_Integer)loadAs<int64_t>(p)); return;
+        case dyn::F32: lua_pushnumber(L, loadAs<float>(p)); return;
+        case dyn::F64: lua_pushnumber(L, loadAs<double>(p)); return;
+        case dyn::Entity: {
+            const uint64_t id = loadAs<uint64_t>(p);
+            if (id && ecs_is_valid(h->world()->c_ptr(), id)) pushEntity(L, h->world()->entity(id), h);
+            else lua_pushnil(L);
+            return;
+        }
+        case dyn::Vec2: case dyn::Vec3: case dyn::Vec4: case dyn::Quat: {
+            const uint32_t n = EntitySerde::dyn::floatsOf(type);
+            lua_createtable(L, 0, (int)n);
+            for (uint32_t i = 0; i < n; ++i) { lua_pushnumber(L, loadAs<float>(p + 4 * i)); lua_setfield(L, -2, axisNames()[i]); }
+            return;
+        }
+        case dyn::Mat4:
+            lua_createtable(L, 16, 0);
+            for (int i = 0; i < 16; ++i) { lua_pushnumber(L, loadAs<float>(p + 4 * i)); lua_rawseti(L, -2, i + 1); }
+            return;
+        default: lua_pushnil(L); return;   // a blob: not readable from Lua
+    }
+}
+inline void pushField(lua_State* L, const EntitySerde::DynamicField& f, const uint8_t* p, ScriptHost* h) {
+    if (f.type == EntitySerde::dyn::FixedString) {
+        const void* end = std::memchr(p, 0, f.count);
+        lua_pushlstring(L, reinterpret_cast<const char*>(p), end ? (size_t)((const uint8_t*)end - p) : f.count);
+        return;
+    }
+    if (f.count <= 1) { pushValue(L, f.type, p, h); return; }
+    luaL_checkstack(L, 8, nullptr);
+    const uint32_t one = EntitySerde::dyn::valueSize(f.type);
+    lua_createtable(L, (int)f.count, 0);
+    for (uint32_t i = 0; i < f.count; ++i) { pushValue(L, f.type, p + (size_t)one * i, h); lua_rawseti(L, -2, (lua_Integer)i + 1); }
+}
+
+// The float on top, popped.
+inline float takeFloat(lua_State* L, const char* field) {
+    if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "'%s' needs a number", field);
+    const float v = (float)lua_tonumber(L, -1);
+    if (!std::isfinite(v) || std::fabs(v) > ScriptHost::kMaxMagnitude)
+        luaL_error(L, "'%s' is not a number the engine can use (NaN, infinite, or beyond 1e9)", field);
+    lua_pop(L, 1);
+    return v;
+}
+template <class T> void storeInt(lua_State* L, const char* field, uint8_t* p) {
+    int ok = 0;
+    const lua_Integer v = lua_type(L, -1) == LUA_TNUMBER ? lua_tointegerx(L, -1, &ok) : 0;
+    if (!ok) luaL_error(L, "'%s' needs a whole number", field);
+    if constexpr (sizeof(T) < 8)
+        if (v < (lua_Integer)std::numeric_limits<T>::min() || v > (lua_Integer)std::numeric_limits<T>::max())
+            luaL_error(L, "'%s' cannot hold %I", field, (LUAI_UACINT)v);
+    const T t = (T)v;
+    std::memcpy(p, &t, sizeof t);
+}
+// The value on top, into p. Tables are read raw: no script code runs here.
+inline void storeValue(lua_State* L, uint32_t type, const char* field, uint8_t* p, ScriptHost* h) {
+    namespace dyn = EntitySerde::dyn;
+    switch (type) {
+        case dyn::Bool32: {
+            if (!lua_isboolean(L, -1)) luaL_error(L, "'%s' needs true or false", field);
+            const uint32_t v = lua_toboolean(L, -1) ? 1 : 0; std::memcpy(p, &v, 4); return;
+        }
+        case dyn::I8:  storeInt<int8_t>(L, field, p); return;
+        case dyn::U8:  storeInt<uint8_t>(L, field, p); return;
+        case dyn::I16: storeInt<int16_t>(L, field, p); return;
+        case dyn::U16: storeInt<uint16_t>(L, field, p); return;
+        case dyn::I32: storeInt<int32_t>(L, field, p); return;
+        case dyn::U32: storeInt<uint32_t>(L, field, p); return;
+        case dyn::I64: storeInt<int64_t>(L, field, p); return;
+        case dyn::U64: storeInt<uint64_t>(L, field, p); return;
+        case dyn::F32: { lua_pushvalue(L, -1); const float v = takeFloat(L, field); std::memcpy(p, &v, 4); return; }
+        case dyn::F64: {
+            if (lua_type(L, -1) != LUA_TNUMBER) luaL_error(L, "'%s' needs a number", field);
+            const double v = lua_tonumber(L, -1);
+            if (!std::isfinite(v)) luaL_error(L, "'%s' is not a number the engine can use (NaN or infinite)", field);
+            std::memcpy(p, &v, 8); return;
+        }
+        case dyn::Entity: {
+            uint64_t id = 0;
+            if (lua_type(L, -1) == LUA_TUSERDATA) id = checkLive(L, lua_absindex(L, -1), h).id();
+            else if (!(lua_isboolean(L, -1) && !lua_toboolean(L, -1)))
+                luaL_error(L, "'%s' needs an entity, or false for none", field);
+            std::memcpy(p, &id, 8); return;
+        }
+        case dyn::Vec2: case dyn::Vec3: case dyn::Vec4: case dyn::Quat: {
+            if (!lua_istable(L, -1)) luaL_error(L, "'%s' needs a table with x, y...", field);
+            for (uint32_t i = 0; i < dyn::floatsOf(type); ++i) {
+                lua_pushstring(L, axisNames()[i]);
+                if (lua_rawget(L, -2) == LUA_TNIL) { lua_pop(L, 1); continue; }   // left as it was
+                const float v = takeFloat(L, field); std::memcpy(p + 4 * i, &v, 4);
+            }
+            return;
+        }
+        case dyn::Mat4:
+            if (!lua_istable(L, -1) || lua_rawlen(L, -1) != 16) luaL_error(L, "'%s' needs a list of 16 numbers", field);
+            for (int i = 0; i < 16; ++i) { lua_rawgeti(L, -1, i + 1); const float v = takeFloat(L, field); std::memcpy(p + 4 * i, &v, 4); }
+            return;
+        default: luaL_error(L, "'%s' cannot be written from Lua", field);
+    }
+}
+// Every field the table at `arg` names, into bytes.
+inline void storeTable(lua_State* L, int arg, const EntitySerde::DynamicLayout& d, uint8_t* bytes, ScriptHost* h) {
+    luaL_checktype(L, arg, LUA_TTABLE);
+    luaL_checkstack(L, 12, nullptr);
+    lua_pushnil(L);
+    while (lua_next(L, arg)) {
+        const char* key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : nullptr;
+        const EntitySerde::DynamicField* f = nullptr;
+        if (key) for (const auto& c : d.fields) if (c.name == key) { f = &c; break; }
+        if (!f) luaL_error(L, "%s has no field '%s'", d.name.c_str(), key ? key : luaL_typename(L, -2));
+        uint8_t* p = bytes + f->offset;
+        if (f->type == EntitySerde::dyn::FixedString) {
+            size_t n = 0;
+            const char* s = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : nullptr;
+            if (!s) luaL_error(L, "'%s' needs text", key);
+            if (n >= f->count || std::memchr(s, 0, n)) luaL_error(L, "'%s' holds at most %d bytes of text", key, (int)f->count - 1);
+            std::memset(p, 0, f->count);
+            std::memcpy(p, s, n);
+        } else if (f->count <= 1) {
+            storeValue(L, f->type, key, p, h);
+        } else {
+            if (!lua_istable(L, -1) || lua_rawlen(L, -1) > f->count)
+                luaL_error(L, "'%s' needs a list of at most %d values", key, (int)f->count);
+            const uint32_t one = EntitySerde::dyn::valueSize(f->type);
+            for (uint32_t i = 0; i < f->count; ++i) {
+                if (lua_rawgeti(L, -1, (lua_Integer)i + 1) != LUA_TNIL) storeValue(L, f->type, key, p + (size_t)one * i, h);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+}
+inline int e_has(lua_State* L) {
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L, 1, h);
+    lua_pushboolean(L, ecs_has_id(h->world()->c_ptr(), e.id(), checkLayout(L, 2, h)->id)); return 1;
+}
+inline int e_get(lua_State* L) {
+    ScriptHost* h = host(L); flecs::entity e = checkLive(L, 1, h);
+    const EntitySerde::DynamicLayout* d = checkLayout(L, 2, h);
+    const void* p = ecs_get_id(h->world()->c_ptr(), e.id(), d->id);
+    if (!p) { lua_pushnil(L); return 1; }
+    uint8_t* copy = static_cast<uint8_t*>(lua_newuserdatauv(L, d->size, 0));
+    std::memcpy(copy, p, d->size);
+    lua_createtable(L, 0, (int)d->fields.size());
+    for (const auto& f : d->fields) { pushField(L, f, copy + f.offset, h); lua_setfield(L, -2, f.name.c_str()); }
+    return 1;
+}
+inline int e_set(lua_State* L) {
+    ScriptHost* h = host(L); flecs::entity e = checkOwn(L, h);
+    const EntitySerde::DynamicLayout* d = checkLayout(L, 2, h);
+    ecs_world_t* w = h->world()->c_ptr();
+    const void* p = ecs_get_id(w, e.id(), d->id);
+    if (!p) return luaL_error(L, "the entity has no %s (add it first)", d->name.c_str());
+    uint8_t* bytes = static_cast<uint8_t*>(lua_newuserdatauv(L, d->size, 0));
+    std::memcpy(bytes, p, d->size);
+    storeTable(L, 3, *d, bytes, h);
+    // In place, so a get later in the same call sees it; modified tells the rest.
+    void* m = ecs_get_mut_id(w, e.id(), d->id);
+    if (!m) return luaL_error(L, "the entity has no %s (add it first)", d->name.c_str());
+    std::memcpy(m, bytes, d->size);
+    ecs_modified_id(w, e.id(), d->id);
+    return 0;
+}
+// Takes effect when the scripts' turn ends, like create and destroy.
+inline int e_add(lua_State* L) {
+    ScriptHost* h = host(L); flecs::entity e = checkOwn(L, h);
+    const EntitySerde::DynamicLayout* d = checkLayout(L, 2, h);
+    if (ecs_has_id(h->world()->c_ptr(), e.id(), d->id)) return luaL_error(L, "the entity already has %s", d->name.c_str());
+    uint8_t* bytes = static_cast<uint8_t*>(lua_newuserdatauv(L, d->size, 0));
+    std::memcpy(bytes, d->defaults.data(), d->size);
+    if (!lua_isnoneornil(L, 3)) storeTable(L, 3, *d, bytes, h);
+    ecs_set_id(h->world()->c_ptr(), e.id(), d->id, d->size, bytes);
+    return 0;
+}
+inline int e_remove(lua_State* L) {
+    ScriptHost* h = host(L); flecs::entity e = checkOwn(L, h);
+    ecs_remove_id(h->world()->c_ptr(), e.id(), checkLayout(L, 2, h)->id);
+    return 0;
+}
+
 // ── install ──────────────────────────────────────────────────────────────
 inline void install(lua_State* L, ScriptHost* h) {
     // Entity metatable (methods resolve via __index = metatable)
@@ -359,6 +574,7 @@ inline void install(lua_State* L, ScriptHost* h) {
     lua_pushvalue(L, -1); lua_setfield(L, -2, "__index");
     static const luaL_Reg kEntity[] = {
         {"getTransform", e_getTransform}, {"setTransform", e_setTransform},
+        {"get", e_get}, {"set", e_set}, {"add", e_add}, {"has", e_has}, {"remove", e_remove},
         {"isAlive", e_isAlive}, {"name", e_name}, {"destroy", e_destroy},
         {"setParent", e_setParent}, {"clearParent", e_clearParent},
         {"applyImpulse", e_applyImpulse}, {"setVelocity", e_setVelocity},

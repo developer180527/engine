@@ -31,6 +31,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <flecs.h>
@@ -75,6 +76,26 @@ struct DynamicField {
     uint32_t    offset = 0;
     uint32_t    count  = 1;   // values; for FixedString, bytes
 };
+
+// What each run-time component's bytes mean, in this world: a singleton the C
+// API keeps beside the ids above, transient components included. A scripting
+// provider reads and writes components through it (WO-110).
+struct DynamicLayout {
+    std::string               name;
+    flecs::entity_t           id = 0;
+    uint32_t                  size = 0;
+    std::vector<DynamicField> fields;
+    std::vector<uint8_t>      defaults;
+};
+struct DynamicLayouts {
+    std::unordered_map<std::string, std::shared_ptr<const DynamicLayout>> byName;
+};
+inline const DynamicLayout* dynamicLayoutIn(const flecs::world& w, const char* name) {
+    const DynamicLayouts* d = w.try_get<DynamicLayouts>();
+    if (!d) return nullptr;
+    const auto it = d->byName.find(name);
+    return it == d->byName.end() ? nullptr : it->second.get();
+}
 
 namespace dyn {
 // EngFieldType values (eng_world.h), repeated so this header needs no C API.

@@ -1722,3 +1722,10 @@ if(NOT WIN32 AND Python3_EXECUTABLE)
                      $<TARGET_FILE:native_torture_host> ${_native_args})
     set_tests_properties(native_torture PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4)
 endif()
+
+# Lua and the components a kit registered through the C API (WO-110).
+add_executable(lua_components_test lua_components_test.cpp)
+target_link_libraries(lua_components_test PRIVATE engine_capi)
+set_target_properties(lua_components_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME lua_components_test COMMAND lua_components_test)
+set_tests_properties(lua_components_test PROPERTIES LABELS unit TIMEOUT 120)

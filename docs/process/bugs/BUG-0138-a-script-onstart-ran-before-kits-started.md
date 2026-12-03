@@ -1,0 +1,11 @@
+## BUG-0138 — a script's onStart ran before the project's kits started
+- found:     2026-12-03
+- status:    fixed
+- class:     logic
+- where:     src/plugins/lua_script_plugin.h, src/runtime/runtime_sim.cpp
+- symptom:   in `onStart`, a script could not use a component a kit registers: `entity:has("late.Thing")` failed.
+- cause:     plugins start in the order they were added. Scripting is added before the kits load, and the scene's data for kit components is put in place later still.
+- fix:       the runtime starts scripts after every plugin and kit has started and the scene's data is in place. A session refused for a missing extension no longer runs any script.
+- pinned-by: tests/lua_components_test.cpp
+- lane:      unit
+- proof:     the new case failed before (1 of 42 checks); all pass after.

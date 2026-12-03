@@ -70,10 +70,12 @@ public:
         });
         openSafeLibs(m_L);
         LuaBindings::install(m_L, m_host);
+        m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
         LOG_SUCCESS("Script", "%s online — bindings installed", LUA_RELEASE);
     }
 
     void onDetach() override {
+        if (m_L && m_host) m_host->setStartScripts(nullptr);
         ScriptWatchdog::Guard guard(m_watchdog, timeLimit());   // finalizers are script code
         clearInstances(); clearModules();
         if (m_L) { lua_close(m_L); m_L = nullptr; }
@@ -86,7 +88,12 @@ public:
         // already bound to gw when this broadcast arrives.
         bindPhysics(gw);         // grab the physics service if it is already up
         bindAudio(gw);           // and the audio service
+    }
 
+    // Called by the runtime once every plugin and kit has started
+    // (ScriptHost::startScripts), so onStart can use a kit's components.
+    void startScripts(flecs::world& gw) {
+        if (!m_L) return;
         // Collect first (don't instantiate inside the query — onStart may
         // make structural changes). Then instantiate inside a defer scope.
         std::vector<Init> toInit;

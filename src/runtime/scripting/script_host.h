@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <unordered_map>
 #include <memory>
 #include <flecs.h>
@@ -114,6 +115,12 @@ public:
     }
     void     beginSession() { ++m_epoch; } // invalidates entity refs from prior plays
     uint32_t epoch() const  { return m_epoch; }
+
+    // Where the scripting backend starts its scripts: the runtime calls this once
+    // per session, after every plugin and kit has started and the scene's data for
+    // the kits' components is in place. A script's onStart can then use both.
+    void setStartScripts(std::function<void(flecs::world&)> fn) { m_startScripts = std::move(fn); }
+    void startScripts(flecs::world& w) { if (m_startScripts) m_startScripts(w); }
 
     // Backend sets per-frame state before dispatching onUpdate.
     void setFrame(float dt, double elapsed, uint64_t frame) {
@@ -615,4 +622,5 @@ private:
     double   m_elapsed = 0.0;
     uint64_t m_frame   = 0;
     uint32_t m_epoch   = 0;
+    std::function<void(flecs::world&)> m_startScripts;
 };
