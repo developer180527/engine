@@ -615,6 +615,9 @@ jobs:
   # easy to break by adding an include, so it gets its own lane.
   shipping-runtime:
     name: Shipping runtime (no source importers)
+    # Nightly and on demand only (owner, 2026-12-03): macOS machines are scarce,
+    # and three more of these jobs per push left the thread sanitizer without one.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -715,6 +718,9 @@ jobs:
   # worse than one honest about its edges.
   sdk-only-game:
     name: SDK-only game (no editor)
+    # Nightly and on demand only (owner, 2026-12-03): macOS machines are scarce,
+    # and three more of these jobs per push left the thread sanitizer without one.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -923,11 +929,12 @@ jobs:
   # ── The GLFW window backend, until WO-103 (WO-102) ─────────────────────────
   # SDL3 became the default on 2026-12-02 and the main matrix builds it. GLFW
   # stays selectable until WO-103 deletes it, and this lane keeps it from
-  # rotting meanwhile: the full suite on a GLFW build, macOS on every push,
-  # Linux and Windows when the plan runs every leg.
+  # rotting meanwhile: the full suite on a GLFW build, macOS nightly and on
+  # demand, Linux and Windows when the plan runs every leg.
   glfw:
     name: GLFW backend (${{ matrix.name }})
     needs: plan
+    if: needs.plan.outputs.full == '1'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -935,7 +942,7 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.full == '1' && '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"},{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"}]}') }}
+      matrix: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"},{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}') }}
     steps:
       - name: Disable git line-ending conversion (Windows)
         if: runner.os == 'Windows'

@@ -14,7 +14,14 @@
  *
  * Every eng* function is then the module's own stub, forwarding to the
  * function the engine named. Nothing of the engine's is linked or resolved
- * from the host, so the module loads into any host of this API version. */
+ * from the host, so the module loads into any host of this API version.
+ *
+ * An engine may lack a function these headers have. The module still loads, and
+ * calling that function does nothing: it gives ENG_ERROR_UNSUPPORTED, or zero
+ * when it returns a value, and its name goes to the log once. A module that
+ * cannot work without one asks for it first:
+ *
+ *       if (!engClientHas("engPlaySound")) return NULL; */
 #ifndef ENG_CLIENT_H
 #define ENG_CLIENT_H
 #ifndef ENG_CLIENT
@@ -24,9 +31,13 @@
 
 ENG_EXTERN_C_BEGIN
 
-/* Fills every stub from get_proc. ENG_ERROR_NOT_FOUND if the engine lacks one,
- * with its name in *missing_or_null; a stub left unfilled must not be called. */
+/* Fills every stub from get_proc. *missing_or_null gets the first function the
+ * engine lacks, or NULL. ENG_ERROR_ABI_MISMATCH, with no stub filled, if
+ * get_proc is not an engine's (it has no engGetApiVersion). */
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null);
+/* Whether this engine has the function, for one these headers name or not.
+ * ENG_FALSE before a load. */
+ENG_API EngBool engClientHas(const char* function_name);
 
 #ifdef ENG_CLIENT_IMPLEMENTATION
 typedef EngResult (*EngClientFn_engPlayAnimation)(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds);
@@ -213,105 +224,122 @@ static struct {
     EngClientFn_engReadChanges engReadChanges;
 } eng_client_procs;
 
-ENG_API EngResult engPlayAnimation(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds) { return eng_client_procs.engPlayAnimation(world, entity, clip, fade_seconds); }
-ENG_API EngResult engSetAnimationLooping(EngWorld* world, EngEntity entity, EngBool looping) { return eng_client_procs.engSetAnimationLooping(world, entity, looping); }
-ENG_API float engGetAnimationDuration(EngWorld* world, EngEntity entity) { return eng_client_procs.engGetAnimationDuration(world, entity); }
-ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { return eng_client_procs.engPlaySound(world, path, out_or_null); }
-ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
-ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { return eng_client_procs.engStopSound(world, sound); }
-ENG_API const char* engGetLastErrorMessage(void) { return eng_client_procs.engGetLastErrorMessage(); }
-ENG_API uint32_t engGetApiVersion(void) { return eng_client_procs.engGetApiVersion(); }
-ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
-ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material) { return eng_client_procs.engLoadMaterial(world, name, out_material); }
-ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { return eng_client_procs.engDrawLine(world, from, to, color); }
-ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { return eng_client_procs.engDrawSphere(world, center, radius, color); }
-ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { return eng_client_procs.engDrawBox(world, center, half_extents, color); }
-ENG_API void engLog(EngLogLevel level, const char* category, const char* message) { eng_client_procs.engLog(level, category, message); }
-ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out) { return eng_client_procs.engCreateEngine(desc, out); }
-ENG_API EngResult engDestroyEngine(EngEngine* engine) { return eng_client_procs.engDestroyEngine(engine); }
-ENG_API EngBool engIsRunning(const EngEngine* engine) { return eng_client_procs.engIsRunning(engine); }
-ENG_API void engRequestQuit(EngEngine* engine) { eng_client_procs.engRequestQuit(engine); }
-ENG_API EngResult engPumpEvents(EngEngine* engine) { return eng_client_procs.engPumpEvents(engine); }
-ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds) { return eng_client_procs.engWaitEvents(engine, timeout_seconds); }
-ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps) { return eng_client_procs.engSetFrameCap(engine, fps, unfocused_fps); }
-ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { return eng_client_procs.engStep(engine, out); }
-ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
-ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { return eng_client_procs.engRun(engine, frame_fn, user); }
-ENG_API EngResult engGetActionState(EngWorld* world, const char* action, EngActionState* out) { return eng_client_procs.engGetActionState(world, action, out); }
-ENG_API EngResult engReadLookDelta(EngWorld* world, float* out_dx, float* out_dy) { return eng_client_procs.engReadLookDelta(world, out_dx, out_dy); }
-ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { return eng_client_procs.engSetCursorCaptured(world, captured); }
-ENG_API EngBool engIsCursorCaptured(EngWorld* world) { return eng_client_procs.engIsCursorCaptured(world); }
-ENG_API EngProc engGetProc(const char* function_name) { return eng_client_procs.engGetProc(function_name); }
-ENG_API EngBool engNavReady(EngWorld* world) { return eng_client_procs.engNavReady(world); }
-ENG_API EngResult engNavFindPath(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count) { return eng_client_procs.engNavFindPath(world, from, to, points, capacity, out_count); }
-ENG_API EngResult engNavProject(EngWorld* world, EngVec3 point, EngVec3* out) { return eng_client_procs.engNavProject(world, point, out); }
-ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits) { return eng_client_procs.engRaycast(world, rays, count, hits); }
-ENG_API EngResult engGetContacts(EngWorld* world, const EngContact** out, uint32_t* count) { return eng_client_procs.engGetContacts(world, out, count); }
-ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count) { return eng_client_procs.engGetEntityContacts(world, entity, out, count); }
-ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
-ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { return eng_client_procs.engJumpCharacter(world, character, speed); }
-ENG_API void engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { eng_client_procs.engGetWindowCapabilities(engine, out); }
-ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { return eng_client_procs.engGetMonitors(engine, out, count); }
-ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
-ENG_API EngResult engGetMonitorModes(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) { return eng_client_procs.engGetMonitorModes(engine, monitor, out, count); }
-ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out) { return eng_client_procs.engCreateWindow(engine, desc, out); }
-ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engDestroyWindow(engine, window); }
-ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engSetPrimaryWindow(engine, window); }
-ENG_API EngResult engGetWindowInfo(EngEngine* engine, EngWindow window, EngWindowInfo* out) { return eng_client_procs.engGetWindowInfo(engine, window, out); }
-ENG_API EngResult engSetWindowMode(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null) { return eng_client_procs.engSetWindowMode(engine, window, mode, monitor, exclusive_mode_or_null); }
-ENG_API EngResult engSetWindowTitle(EngEngine* engine, EngWindow window, const char* title) { return eng_client_procs.engSetWindowTitle(engine, window, title); }
-ENG_API EngResult engSetWindowSize(EngEngine* engine, EngWindow window, uint32_t width, uint32_t height) { return eng_client_procs.engSetWindowSize(engine, window, width, height); }
-ENG_API EngResult engSetWindowPosition(EngEngine* engine, EngWindow window, int32_t x, int32_t y) { return eng_client_procs.engSetWindowPosition(engine, window, x, y); }
-ENG_API EngResult engSetWindowSizeLimits(EngEngine* engine, EngWindow window, uint32_t min_width, uint32_t min_height, uint32_t max_width, uint32_t max_height) { return eng_client_procs.engSetWindowSizeLimits(engine, window, min_width, min_height, max_width, max_height); }
-ENG_API EngResult engSetWindowAspect(EngEngine* engine, EngWindow window, uint32_t numerator, uint32_t denominator) { return eng_client_procs.engSetWindowAspect(engine, window, numerator, denominator); }
-ENG_API EngResult engSetWindowFlags(EngEngine* engine, EngWindow window, EngWindowFlags flags) { return eng_client_procs.engSetWindowFlags(engine, window, flags); }
-ENG_API EngResult engShowWindow(EngEngine* engine, EngWindow window, EngBool visible) { return eng_client_procs.engShowWindow(engine, window, visible); }
-ENG_API EngResult engFocusWindow(EngEngine* engine, EngWindow window) { return eng_client_procs.engFocusWindow(engine, window); }
-ENG_API EngBool engNextEvent(EngEngine* engine, EngEvent* out) { return eng_client_procs.engNextEvent(engine, out); }
-ENG_API EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld** out) { return eng_client_procs.engCreateWorld(engine, desc, out); }
-ENG_API EngResult engDestroyWorld(EngWorld* world) { return eng_client_procs.engDestroyWorld(world); }
-ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCreateEntity(world, name_or_null, out); }
-ENG_API EngResult engDestroyEntity(EngWorld* world, EngEntity entity) { return eng_client_procs.engDestroyEntity(world, entity); }
-ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity) { return eng_client_procs.engIsEntityAlive(world, entity); }
-ENG_API EngResult engCloneEntity(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out) { return eng_client_procs.engCloneEntity(world, source, name_or_null, out); }
-ENG_API EngEntity engFindEntity(EngWorld* world, const char* name) { return eng_client_procs.engFindEntity(world, name); }
-ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length) { return eng_client_procs.engGetEntityName(world, entity, buffer_or_null, capacity, out_length); }
-ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null) { return eng_client_procs.engSetEntityName(world, entity, name_or_null); }
-ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0) { return eng_client_procs.engSetEntityParent(world, child, parent_or_0); }
-ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child) { return eng_client_procs.engGetEntityParent(world, child); }
-ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64_t out[2]) { return eng_client_procs.engGetEntityStableId(world, entity, out); }
-ENG_API EngEntity engFindEntityByStableId(EngWorld* world, const uint64_t id[2]) { return eng_client_procs.engFindEntityByStableId(world, id); }
-ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc, EngComponent* out) { return eng_client_procs.engRegisterComponent(world, desc, out); }
-ENG_API EngComponent engFindComponent(EngWorld* world, const char* name) { return eng_client_procs.engFindComponent(world, name); }
-ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size) { return eng_client_procs.engGetComponentSize(world, component, out_size); }
-ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null) { return eng_client_procs.engAddComponent(world, entity, component, initial_or_null); }
-ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component) { return eng_client_procs.engRemoveComponent(world, entity, component); }
-ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component) { return eng_client_procs.engHasComponent(world, entity, component); }
-ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size) { return eng_client_procs.engGetComponent(world, entity, component, out, size); }
-ENG_API EngResult engSetComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size) { return eng_client_procs.engSetComponent(world, entity, component, bytes, size); }
-ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQuery* out) { return eng_client_procs.engCreateQuery(world, desc, out); }
-ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query) { return eng_client_procs.engDestroyQuery(world, query); }
-ENG_API EngResult engQueryBegin(EngWorld* world, EngQuery query, EngQueryIter** out) { return eng_client_procs.engQueryBegin(world, query, out); }
-ENG_API EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out) { return eng_client_procs.engQueryNext(iter, out); }
-ENG_API void engQueryEnd(EngQueryIter* iter) { eng_client_procs.engQueryEnd(iter); }
-ENG_API void engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count) { eng_client_procs.engMarkChanged(iter, term, first, count); }
-ENG_API EngResult engCreateBlob(EngWorld* world, const void* bytes_or_null, uint32_t size, EngBlob* out) { return eng_client_procs.engCreateBlob(world, bytes_or_null, size, out); }
-ENG_API EngResult engGetBlob(EngWorld* world, EngBlob blob, const void** out_bytes, uint32_t* out_size) { return eng_client_procs.engGetBlob(world, blob, out_bytes, out_size); }
-ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size) { return eng_client_procs.engSetBlob(world, blob, bytes_or_null, size); }
-ENG_API EngResult engCreateSystem(EngWorld* world, const EngSystemDesc* desc, EngSystem* out) { return eng_client_procs.engCreateSystem(world, desc, out); }
-ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system) { return eng_client_procs.engDestroySystem(world, system); }
-ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out) { return eng_client_procs.engSubscribeChanges(world, component, out); }
-ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { return eng_client_procs.engUnsubscribeChanges(world, stream); }
-ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { return eng_client_procs.engReadChanges(world, stream, out, count); }
+static EngGetProcFn eng_client_get_proc;
+/* The engine lacks it: said once for each function. */
+static EngResult eng_client_absent(const char* message, int* said) {
+    if (!*said && eng_client_procs.engLog) {
+        *said = 1;
+        eng_client_procs.engLog(ENG_LOG_ERROR, "Kit", message);
+    }
+    return ENG_ERROR_UNSUPPORTED;
+}
+#define ENG_CLIENT_ABSENT(n, value) \
+    if (!eng_client_procs.n) { \
+        static int said = 0; \
+        const EngResult absent = eng_client_absent(#n " was called, and this engine does not have it", &said); \
+        (void)absent; \
+        return value; \
+    }
+
+ENG_API EngResult engPlayAnimation(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds) { ENG_CLIENT_ABSENT(engPlayAnimation, absent) return eng_client_procs.engPlayAnimation(world, entity, clip, fade_seconds); }
+ENG_API EngResult engSetAnimationLooping(EngWorld* world, EngEntity entity, EngBool looping) { ENG_CLIENT_ABSENT(engSetAnimationLooping, absent) return eng_client_procs.engSetAnimationLooping(world, entity, looping); }
+ENG_API float engGetAnimationDuration(EngWorld* world, EngEntity entity) { ENG_CLIENT_ABSENT(engGetAnimationDuration, 0) return eng_client_procs.engGetAnimationDuration(world, entity); }
+ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySound, absent) return eng_client_procs.engPlaySound(world, path, out_or_null); }
+ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySoundAt, absent) return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
+ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { ENG_CLIENT_ABSENT(engStopSound, absent) return eng_client_procs.engStopSound(world, sound); }
+ENG_API const char* engGetLastErrorMessage(void) { ENG_CLIENT_ABSENT(engGetLastErrorMessage, "") return eng_client_procs.engGetLastErrorMessage(); }
+ENG_API uint32_t engGetApiVersion(void) { ENG_CLIENT_ABSENT(engGetApiVersion, 0) return eng_client_procs.engGetApiVersion(); }
+ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { ENG_CLIENT_ABSENT(engGetPrimitiveMesh, absent) return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
+ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material) { ENG_CLIENT_ABSENT(engLoadMaterial, absent) return eng_client_procs.engLoadMaterial(world, name, out_material); }
+ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawLine, absent) return eng_client_procs.engDrawLine(world, from, to, color); }
+ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawSphere, absent) return eng_client_procs.engDrawSphere(world, center, radius, color); }
+ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawBox, absent) return eng_client_procs.engDrawBox(world, center, half_extents, color); }
+ENG_API void engLog(EngLogLevel level, const char* category, const char* message) { ENG_CLIENT_ABSENT(engLog, ) eng_client_procs.engLog(level, category, message); }
+ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out) { ENG_CLIENT_ABSENT(engCreateEngine, absent) return eng_client_procs.engCreateEngine(desc, out); }
+ENG_API EngResult engDestroyEngine(EngEngine* engine) { ENG_CLIENT_ABSENT(engDestroyEngine, absent) return eng_client_procs.engDestroyEngine(engine); }
+ENG_API EngBool engIsRunning(const EngEngine* engine) { ENG_CLIENT_ABSENT(engIsRunning, 0) return eng_client_procs.engIsRunning(engine); }
+ENG_API void engRequestQuit(EngEngine* engine) { ENG_CLIENT_ABSENT(engRequestQuit, ) eng_client_procs.engRequestQuit(engine); }
+ENG_API EngResult engPumpEvents(EngEngine* engine) { ENG_CLIENT_ABSENT(engPumpEvents, absent) return eng_client_procs.engPumpEvents(engine); }
+ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds) { ENG_CLIENT_ABSENT(engWaitEvents, absent) return eng_client_procs.engWaitEvents(engine, timeout_seconds); }
+ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps) { ENG_CLIENT_ABSENT(engSetFrameCap, absent) return eng_client_procs.engSetFrameCap(engine, fps, unfocused_fps); }
+ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStep, absent) return eng_client_procs.engStep(engine, out); }
+ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStepWithDelta, absent) return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
+ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { ENG_CLIENT_ABSENT(engRun, absent) return eng_client_procs.engRun(engine, frame_fn, user); }
+ENG_API EngResult engGetActionState(EngWorld* world, const char* action, EngActionState* out) { ENG_CLIENT_ABSENT(engGetActionState, absent) return eng_client_procs.engGetActionState(world, action, out); }
+ENG_API EngResult engReadLookDelta(EngWorld* world, float* out_dx, float* out_dy) { ENG_CLIENT_ABSENT(engReadLookDelta, absent) return eng_client_procs.engReadLookDelta(world, out_dx, out_dy); }
+ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { ENG_CLIENT_ABSENT(engSetCursorCaptured, absent) return eng_client_procs.engSetCursorCaptured(world, captured); }
+ENG_API EngBool engIsCursorCaptured(EngWorld* world) { ENG_CLIENT_ABSENT(engIsCursorCaptured, 0) return eng_client_procs.engIsCursorCaptured(world); }
+ENG_API EngProc engGetProc(const char* function_name) { ENG_CLIENT_ABSENT(engGetProc, 0) return eng_client_procs.engGetProc(function_name); }
+ENG_API EngBool engNavReady(EngWorld* world) { ENG_CLIENT_ABSENT(engNavReady, 0) return eng_client_procs.engNavReady(world); }
+ENG_API EngResult engNavFindPath(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count) { ENG_CLIENT_ABSENT(engNavFindPath, absent) return eng_client_procs.engNavFindPath(world, from, to, points, capacity, out_count); }
+ENG_API EngResult engNavProject(EngWorld* world, EngVec3 point, EngVec3* out) { ENG_CLIENT_ABSENT(engNavProject, absent) return eng_client_procs.engNavProject(world, point, out); }
+ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits) { ENG_CLIENT_ABSENT(engRaycast, absent) return eng_client_procs.engRaycast(world, rays, count, hits); }
+ENG_API EngResult engGetContacts(EngWorld* world, const EngContact** out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetContacts, absent) return eng_client_procs.engGetContacts(world, out, count); }
+ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetEntityContacts, absent) return eng_client_procs.engGetEntityContacts(world, entity, out, count); }
+ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { ENG_CLIENT_ABSENT(engMoveCharacter, absent) return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
+ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { ENG_CLIENT_ABSENT(engJumpCharacter, absent) return eng_client_procs.engJumpCharacter(world, character, speed); }
+ENG_API void engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { ENG_CLIENT_ABSENT(engGetWindowCapabilities, ) eng_client_procs.engGetWindowCapabilities(engine, out); }
+ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitors, absent) return eng_client_procs.engGetMonitors(engine, out, count); }
+ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { ENG_CLIENT_ABSENT(engGetMonitorInfo, absent) return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
+ENG_API EngResult engGetMonitorModes(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitorModes, absent) return eng_client_procs.engGetMonitorModes(engine, monitor, out, count); }
+ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out) { ENG_CLIENT_ABSENT(engCreateWindow, absent) return eng_client_procs.engCreateWindow(engine, desc, out); }
+ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engDestroyWindow, absent) return eng_client_procs.engDestroyWindow(engine, window); }
+ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engSetPrimaryWindow, absent) return eng_client_procs.engSetPrimaryWindow(engine, window); }
+ENG_API EngResult engGetWindowInfo(EngEngine* engine, EngWindow window, EngWindowInfo* out) { ENG_CLIENT_ABSENT(engGetWindowInfo, absent) return eng_client_procs.engGetWindowInfo(engine, window, out); }
+ENG_API EngResult engSetWindowMode(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null) { ENG_CLIENT_ABSENT(engSetWindowMode, absent) return eng_client_procs.engSetWindowMode(engine, window, mode, monitor, exclusive_mode_or_null); }
+ENG_API EngResult engSetWindowTitle(EngEngine* engine, EngWindow window, const char* title) { ENG_CLIENT_ABSENT(engSetWindowTitle, absent) return eng_client_procs.engSetWindowTitle(engine, window, title); }
+ENG_API EngResult engSetWindowSize(EngEngine* engine, EngWindow window, uint32_t width, uint32_t height) { ENG_CLIENT_ABSENT(engSetWindowSize, absent) return eng_client_procs.engSetWindowSize(engine, window, width, height); }
+ENG_API EngResult engSetWindowPosition(EngEngine* engine, EngWindow window, int32_t x, int32_t y) { ENG_CLIENT_ABSENT(engSetWindowPosition, absent) return eng_client_procs.engSetWindowPosition(engine, window, x, y); }
+ENG_API EngResult engSetWindowSizeLimits(EngEngine* engine, EngWindow window, uint32_t min_width, uint32_t min_height, uint32_t max_width, uint32_t max_height) { ENG_CLIENT_ABSENT(engSetWindowSizeLimits, absent) return eng_client_procs.engSetWindowSizeLimits(engine, window, min_width, min_height, max_width, max_height); }
+ENG_API EngResult engSetWindowAspect(EngEngine* engine, EngWindow window, uint32_t numerator, uint32_t denominator) { ENG_CLIENT_ABSENT(engSetWindowAspect, absent) return eng_client_procs.engSetWindowAspect(engine, window, numerator, denominator); }
+ENG_API EngResult engSetWindowFlags(EngEngine* engine, EngWindow window, EngWindowFlags flags) { ENG_CLIENT_ABSENT(engSetWindowFlags, absent) return eng_client_procs.engSetWindowFlags(engine, window, flags); }
+ENG_API EngResult engShowWindow(EngEngine* engine, EngWindow window, EngBool visible) { ENG_CLIENT_ABSENT(engShowWindow, absent) return eng_client_procs.engShowWindow(engine, window, visible); }
+ENG_API EngResult engFocusWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engFocusWindow, absent) return eng_client_procs.engFocusWindow(engine, window); }
+ENG_API EngBool engNextEvent(EngEngine* engine, EngEvent* out) { ENG_CLIENT_ABSENT(engNextEvent, 0) return eng_client_procs.engNextEvent(engine, out); }
+ENG_API EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld** out) { ENG_CLIENT_ABSENT(engCreateWorld, absent) return eng_client_procs.engCreateWorld(engine, desc, out); }
+ENG_API EngResult engDestroyWorld(EngWorld* world) { ENG_CLIENT_ABSENT(engDestroyWorld, absent) return eng_client_procs.engDestroyWorld(world); }
+ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out) { ENG_CLIENT_ABSENT(engCreateEntity, absent) return eng_client_procs.engCreateEntity(world, name_or_null, out); }
+ENG_API EngResult engDestroyEntity(EngWorld* world, EngEntity entity) { ENG_CLIENT_ABSENT(engDestroyEntity, absent) return eng_client_procs.engDestroyEntity(world, entity); }
+ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity) { ENG_CLIENT_ABSENT(engIsEntityAlive, 0) return eng_client_procs.engIsEntityAlive(world, entity); }
+ENG_API EngResult engCloneEntity(EngWorld* world, EngEntity source, const char* name_or_null, EngEntity* out) { ENG_CLIENT_ABSENT(engCloneEntity, absent) return eng_client_procs.engCloneEntity(world, source, name_or_null, out); }
+ENG_API EngEntity engFindEntity(EngWorld* world, const char* name) { ENG_CLIENT_ABSENT(engFindEntity, 0) return eng_client_procs.engFindEntity(world, name); }
+ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buffer_or_null, uint32_t capacity, uint32_t* out_length) { ENG_CLIENT_ABSENT(engGetEntityName, absent) return eng_client_procs.engGetEntityName(world, entity, buffer_or_null, capacity, out_length); }
+ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null) { ENG_CLIENT_ABSENT(engSetEntityName, absent) return eng_client_procs.engSetEntityName(world, entity, name_or_null); }
+ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0) { ENG_CLIENT_ABSENT(engSetEntityParent, absent) return eng_client_procs.engSetEntityParent(world, child, parent_or_0); }
+ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child) { ENG_CLIENT_ABSENT(engGetEntityParent, 0) return eng_client_procs.engGetEntityParent(world, child); }
+ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64_t out[2]) { ENG_CLIENT_ABSENT(engGetEntityStableId, absent) return eng_client_procs.engGetEntityStableId(world, entity, out); }
+ENG_API EngEntity engFindEntityByStableId(EngWorld* world, const uint64_t id[2]) { ENG_CLIENT_ABSENT(engFindEntityByStableId, 0) return eng_client_procs.engFindEntityByStableId(world, id); }
+ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc, EngComponent* out) { ENG_CLIENT_ABSENT(engRegisterComponent, absent) return eng_client_procs.engRegisterComponent(world, desc, out); }
+ENG_API EngComponent engFindComponent(EngWorld* world, const char* name) { ENG_CLIENT_ABSENT(engFindComponent, 0) return eng_client_procs.engFindComponent(world, name); }
+ENG_API EngResult engGetComponentSize(EngWorld* world, EngComponent component, uint32_t* out_size) { ENG_CLIENT_ABSENT(engGetComponentSize, absent) return eng_client_procs.engGetComponentSize(world, component, out_size); }
+ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* initial_or_null) { ENG_CLIENT_ABSENT(engAddComponent, absent) return eng_client_procs.engAddComponent(world, entity, component, initial_or_null); }
+ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engRemoveComponent, absent) return eng_client_procs.engRemoveComponent(world, entity, component); }
+ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engHasComponent, 0) return eng_client_procs.engHasComponent(world, entity, component); }
+ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size) { ENG_CLIENT_ABSENT(engGetComponent, absent) return eng_client_procs.engGetComponent(world, entity, component, out, size); }
+ENG_API EngResult engSetComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size) { ENG_CLIENT_ABSENT(engSetComponent, absent) return eng_client_procs.engSetComponent(world, entity, component, bytes, size); }
+ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQuery* out) { ENG_CLIENT_ABSENT(engCreateQuery, absent) return eng_client_procs.engCreateQuery(world, desc, out); }
+ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query) { ENG_CLIENT_ABSENT(engDestroyQuery, absent) return eng_client_procs.engDestroyQuery(world, query); }
+ENG_API EngResult engQueryBegin(EngWorld* world, EngQuery query, EngQueryIter** out) { ENG_CLIENT_ABSENT(engQueryBegin, absent) return eng_client_procs.engQueryBegin(world, query, out); }
+ENG_API EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out) { ENG_CLIENT_ABSENT(engQueryNext, 0) return eng_client_procs.engQueryNext(iter, out); }
+ENG_API void engQueryEnd(EngQueryIter* iter) { ENG_CLIENT_ABSENT(engQueryEnd, ) eng_client_procs.engQueryEnd(iter); }
+ENG_API void engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count) { ENG_CLIENT_ABSENT(engMarkChanged, ) eng_client_procs.engMarkChanged(iter, term, first, count); }
+ENG_API EngResult engCreateBlob(EngWorld* world, const void* bytes_or_null, uint32_t size, EngBlob* out) { ENG_CLIENT_ABSENT(engCreateBlob, absent) return eng_client_procs.engCreateBlob(world, bytes_or_null, size, out); }
+ENG_API EngResult engGetBlob(EngWorld* world, EngBlob blob, const void** out_bytes, uint32_t* out_size) { ENG_CLIENT_ABSENT(engGetBlob, absent) return eng_client_procs.engGetBlob(world, blob, out_bytes, out_size); }
+ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size) { ENG_CLIENT_ABSENT(engSetBlob, absent) return eng_client_procs.engSetBlob(world, blob, bytes_or_null, size); }
+ENG_API EngResult engCreateSystem(EngWorld* world, const EngSystemDesc* desc, EngSystem* out) { ENG_CLIENT_ABSENT(engCreateSystem, absent) return eng_client_procs.engCreateSystem(world, desc, out); }
+ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system) { ENG_CLIENT_ABSENT(engDestroySystem, absent) return eng_client_procs.engDestroySystem(world, system); }
+ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out) { ENG_CLIENT_ABSENT(engSubscribeChanges, absent) return eng_client_procs.engSubscribeChanges(world, component, out); }
+ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { ENG_CLIENT_ABSENT(engUnsubscribeChanges, absent) return eng_client_procs.engUnsubscribeChanges(world, stream); }
+ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { ENG_CLIENT_ABSENT(engReadChanges, absent) return eng_client_procs.engReadChanges(world, stream, out, count); }
+#undef ENG_CLIENT_ABSENT
 
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null) {
     if (missing_or_null) *missing_or_null = NULL;
     if (!get_proc) return ENG_ERROR_INVALID_ARGUMENT;
+    eng_client_get_proc = get_proc("engGetApiVersion") ? get_proc : NULL;
 #define ENG_CLIENT_LOAD(n) \
-    if (!(eng_client_procs.n = (EngClientFn_##n)get_proc(#n))) { \
-        if (missing_or_null) *missing_or_null = #n; \
-        return ENG_ERROR_NOT_FOUND; \
-    }
+    eng_client_procs.n = eng_client_get_proc ? (EngClientFn_##n)get_proc(#n) : NULL; \
+    if (!eng_client_procs.n && missing_or_null && !*missing_or_null) *missing_or_null = #n;
     ENG_CLIENT_LOAD(engPlayAnimation)
     ENG_CLIENT_LOAD(engSetAnimationLooping)
     ENG_CLIENT_LOAD(engGetAnimationDuration)
@@ -403,7 +431,11 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engUnsubscribeChanges)
     ENG_CLIENT_LOAD(engReadChanges)
 #undef ENG_CLIENT_LOAD
-    return ENG_OK;
+    return eng_client_get_proc ? ENG_OK : ENG_ERROR_ABI_MISMATCH;
+}
+
+ENG_API EngBool engClientHas(const char* function_name) {
+    return function_name && eng_client_get_proc && eng_client_get_proc(function_name) ? ENG_TRUE : ENG_FALSE;
 }
 #endif /* ENG_CLIENT_IMPLEMENTATION */
 

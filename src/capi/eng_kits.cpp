@@ -122,7 +122,7 @@ void engInternalHostCModules(EngineRuntime* rt) {
             return nullptr;
         }
         if (!desc) {
-            why = "engModuleEntry returned NULL (a function it needs is missing from this engine?)";
+            why = "engModuleEntry returned NULL: the module refused to load";
             return nullptr;
         }
         EngModuleDesc d{};

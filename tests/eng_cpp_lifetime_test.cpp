@@ -182,6 +182,22 @@ int main() {
         CHECK(engGetComponentSize(s.w.get(), big->id, &size) == ENG_OK && size == sizeof(Big), "its size is asked for");
         CHECK(engGetComponentSize(s.w.get(), 9999, &size) != ENG_OK && size == 0, "of no component: an error, and 0");
         CHECK(engGetComponentSize(s.w.get(), big->id, nullptr) == ENG_ERROR_INVALID_ARGUMENT, "into nothing: an error");
+        // A handle built by hand, with a type of another size (BUG-0144).
+        eng::Component<Small> byHand{big->id};
+        auto* heap = new Small;
+        auto made = s.w.createEntity("by hand");
+        CHECK(made->add(byHand, *heap).code() == ENG_ERROR_REFUSED && !made->has(byHand), "a handle built by hand: add is refused");
+        delete heap;
+        eng::Component<Big> wide{s.score.id};
+        eng::Query<eng::Write<Big>> wrong(s.w, wide);
+        CHECK(!wrong && wrong.error().code == ENG_ERROR_REFUSED, "and so is a query: %s", wrong.error().message.c_str());
+        eng::Query<eng::WriteMarked<Big>> wrong2(s.w, wide);
+        eng::Query<eng::Read<Score>, eng::Write<Big>> wrong3(s.w, s.score, wide);
+        CHECK(!wrong2 && !wrong3, "for every kind of column");
+        eng::Query<eng::Read<Score>, eng::Without<Small>> filter(s.w, s.score, byHand);
+        CHECK(filter, "a filter has no column, and no size");
+        eng::Query<eng::Read<Score>> none(s.w, eng::Component<Score>{});
+        CHECK(!none && made->add(eng::Component<Score>{}, Score{}).failed(), "no component is refused too");
         CHECK(s.w.component<EngTransform>() && s.w.component<EngCamera>() && s.w.component<EngLight>() && s.w.component<EngRigidBody>() &&
               s.w.component<EngMeshRenderer>() && s.w.component<EngCharacterController>(), "the engine's own are their size");
     }

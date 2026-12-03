@@ -84,11 +84,15 @@ ENG_API const char* engGetLastErrorMessage(void);
 ENG_API uint32_t engGetApiVersion(void);
 
 /* Starts a growable struct: every field but struct_size is zero, and zero is
- * always the default.   EngWindowDesc d = ENG_INIT(EngWindowDesc); */
+ * always the default.   EngWindowDesc d = ENG_INIT(EngWindowDesc);
+ * It is a value: assign it, pass it, return it. For a static in C, whose
+ * initializer must be a constant, ENG_INIT_STATIC. */
 #ifdef __cplusplus
 #  define ENG_INIT(T) ([] { T v{}; v.struct_size = (uint32_t)sizeof(T); return v; }())
+#  define ENG_INIT_STATIC(T) ENG_INIT(T)
 #else
-#  define ENG_INIT(T) { .struct_size = (uint32_t)sizeof(T) }
+#  define ENG_INIT(T) ((T){ .struct_size = (uint32_t)sizeof(T) })
+#  define ENG_INIT_STATIC(T) { .struct_size = (uint32_t)sizeof(T) }
 #endif
 
 /* Frozen value types: no struct_size, and they can never grow. */

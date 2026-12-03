@@ -1,0 +1,11 @@
+## BUG-0144 — a component handle built by hand had no size check
+- found:     2026-12-03
+- status:    fixed
+- class:     memory
+- where:     include/eng/eng.hpp
+- symptom:   eng::Component<Small>{id} of a bigger component: add() read past the value, and a query column ran past its rows.
+- cause:     BUG-0141 checked the size in findComponent only.
+- fix:       add() with a value and a Query with a column compare the size too, and refuse a mismatch.
+- pinned-by: tests/eng_cpp_lifetime_test.cpp
+- lane:      unit
+- proof:     AddressSanitizer: heap-buffer-overflow and a crash before; refused after.

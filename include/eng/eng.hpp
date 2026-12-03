@@ -334,6 +334,19 @@ constexpr void checkComponentType() {
                   "engAddComponent gives an entity, and where field offsets are read");
 }
 
+namespace detail {
+// T is the size of the component a handle names: one built by hand, or for
+// another world, may not be (BUG-0144).
+template <class T> Result<void> checkSize(EngWorld* w, EngComponent c) {
+    uint32_t size = 0;
+    const EngResult r = engGetComponentSize(w, c, &size);
+    if (r != ENG_OK) return lastError(r);
+    if (size == sizeof(T)) return {};
+    return Error{ENG_ERROR_REFUSED, "component " + std::to_string(c) + " is " + std::to_string(size) +
+                 " bytes; the C++ type given for it is " + std::to_string(sizeof(T))};
+}
+}  // namespace detail
+
 // ── The world, and its entities ─────────────────────────────────────────────
 class World;
 
@@ -378,6 +391,8 @@ public:
         return check(engAddComponent(m_w, m_id, c.id, nullptr));
     }
     template <class T> Result<void> add(Component<T> c, const T& value) {
+        // engAddComponent reads the component's size from `value`.
+        if (Result<void> r = detail::checkSize<T>(m_w, c.id); !r) return r;
         return check(engAddComponent(m_w, m_id, c.id, &value));
     }
     template <class T> Result<void> remove(Component<T> c) {
@@ -460,12 +475,8 @@ public:
         checkComponentType<T>();
         const EngComponent id = engFindComponent(m_w, name);
         if (!id) return lastError(ENG_ERROR_NOT_FOUND);   // the engine's message names what there is
-        uint32_t size = 0;
-        const EngResult r = engGetComponentSize(m_w, id, &size);
-        if (r != ENG_OK) return lastError(r);
-        if (size != sizeof(T))
-            return Error{ENG_ERROR_REFUSED, std::string(name) + " is " + std::to_string(size) +
-                         " bytes; the C++ type given for it is " + std::to_string(sizeof(T))};
+        if (Result<void> r = detail::checkSize<T>(m_w, id); !r)
+            return Error{r.code(), std::string(name) + ": " + r.error().message};
         return Component<T>{id};
     }
 
@@ -693,6 +704,9 @@ public:
             terms[i].component = ids[i];
             terms[i].access = access[i];
         }
+        // A column is the component's bytes as T: never of another size.
+        (checkColumn<Terms>(cs.id), ...);
+        if (m_error.code != ENG_OK) return;
         EngQueryDesc d = ENG_INIT(EngQueryDesc);
         d.term_count = (uint32_t)sizeof...(Terms);
         d.terms = terms;
@@ -748,6 +762,10 @@ public:
     }
 
 private:
+    template <class Term> void checkColumn(EngComponent c) {
+        if (!Term::column || m_error.code != ENG_OK) return;
+        if (Result<void> r = detail::checkSize<typename Term::type>(m_w, c); !r) m_error = r.error();
+    }
     friend class System;
     EngWorld*                            m_w = nullptr;
     std::shared_ptr<detail::SharedQuery> m_q;

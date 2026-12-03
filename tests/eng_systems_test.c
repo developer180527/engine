@@ -224,7 +224,7 @@ int main(void) {
     uint32_t steps = 0;
     EngStepInfo info = ENG_INIT(EngStepInfo);
     for (int f = 0; f < 10; ++f) {
-        info = (EngStepInfo)ENG_INIT(EngStepInfo);
+        info = ENG_INIT(EngStepInfo);
         engStepWithDelta(engine, 1.0 / 30.0, &info);
         steps += info.simulation_steps;
     }
@@ -234,7 +234,7 @@ int main(void) {
     CHECK(g_seen[1].delta > 0.0333 && g_seen[1].delta < 0.0334, "UPDATE's delta is the frame's (%f)", g_seen[1].delta);
     CHECK(g_seen[0].tick == g_seen[1].tick && g_seen[0].tick > 0, "the tick counts steps (%llu)", (unsigned long long)g_seen[0].tick);
     logClear();
-    info = (EngStepInfo)ENG_INIT(EngStepInfo);
+    info = ENG_INIT(EngStepInfo);
     engStepWithDelta(engine, 1.0 / 30.0, &info);
     {
         char want[16] = { 0 };
