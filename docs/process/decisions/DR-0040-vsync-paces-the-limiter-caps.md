@@ -29,8 +29,10 @@ Three window states:
   (BUG-0121). A hidden
   window is not unseen, because it must be able to draw its first frame.
 
-The editor draws only for a reason, and once a second without one. With vsync
-off (`graphics.vsync`) the limiter alone holds the rate, and a cap is used as it is.
+The editor draws only for a reason, and once a second without one. The
+engine picks no rate of its own (owner, 2026-12-03). With vsync off
+(`graphics.vsync`) there is no limit unless the game sets a cap, which is used
+as it is. With vsync on the display is the limit.
 
 A covered window is known on SDL3 on macOS, X11 and Wayland. Windows, and every
 GLFW build, cannot say; it counts as unfocused there.

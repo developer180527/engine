@@ -377,11 +377,14 @@ private:
         const auto& g = m_rt.project().graphics;
         const double cap  = playing ? g.maxFps : 0.0;
         const double away = playing ? g.unfocusedMaxFps : focused ? 0.0 : kUnfocusedEditorFps;
+        // The game's vsync choice is for the game, not for editing it.
+        if (const bool vs = !playing || g.vsync; vs != m_vsync) { m_vsync = vs; m_rt.setVsync(vs); }
         if (cap == m_cap && away == m_unfocusedCap) return;
         m_cap = cap; m_unfocusedCap = away;
         m_rt.setFrameCap(cap, away);
     }
     static constexpr double kUnfocusedEditorFps = 10.0;
+    bool   m_vsync = false;   // as last set; the first frame sets it
     double m_cap = -1.0, m_unfocusedCap = -1.0;   // as last set
 
     void frame(float dt) {

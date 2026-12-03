@@ -102,11 +102,11 @@ int main() {
 #endif
     rt.setFrameCap(0);
 
-    // 3b. Vsync off: the limiter alone holds the rate, and a cap that does not
+    // 3b. Vsync off: no limit of the engine's own; a cap that does not
     // divide the refresh is used as it is.
     rt.setVsync(false);
     const Run v = empty(rt, 2.0);
-    CHECK(v.fps <= refresh * 1.05 && v.fps >= refresh * 0.5, "vsync off: %.1f fps on a %.0f Hz display", v.fps, refresh);
+    CHECK(v.fps > refresh * 1.5 && rt.frameRate() == 0, "vsync off, no cap: no limit, %.0f fps on a %.0f Hz display", v.fps, refresh);
     rt.setFrameCap(50);
     const Run v50 = empty(rt, 2.0);
     CHECK(v50.fps > 46 && v50.fps < 52 && rt.frameRate() > 49.9 && rt.frameRate() < 50.1,

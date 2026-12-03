@@ -367,8 +367,8 @@ focus (project.json; `setFrameCap` at run time). `frameBegin` calls it before th
 events; `engStep` calls it at its end under `ENG_PACING_ENGINE`. Unseen, `engStep`
 draws nothing and waits for events or the next simulation step. So do the editor
 and `engine_host`: they ask `canPresent()` and skip drawing. `graphics.vsync: false`
-(`setVsync` at run time) stops presenting from waiting for the display; the
-limiter then holds the rate alone.
+(`setVsync` at run time) stops presenting from waiting for the display; with
+no cap there is then no limit, and a cap is held by the limiter alone.
 
 **The step primitives (WO-070).** `frameBegin` is now pump + pacing wait +
 resize + dt + `frameHousekeeping()` (profiler frame, frame arena, debug-draw

@@ -24,10 +24,14 @@ public:
     // A cap below the refresh is rounded DOWN to the refresh divided by a whole
     // number, because any other rate shows frames for uneven times (a 50 fps
     // cap on 120 Hz is 40). With vsync off any cap is allowed, and the cap
-    // alone decides. Returns the rate in use, in fps.
+    // alone decides, and with no cap there is no limit. Returns the rate in use,
+    // in fps; 0: no limit.
     double setRate(int refreshMilliHz, double capFps, bool vsync = true) {
         const double refresh =
             (refreshMilliHz > 0 ? refreshMilliHz : kFallbackMilliHz) / 1000.0;
+        // No vsync and no cap: as fast as the machine goes. The engine picks no
+        // rate of its own; a developer who wants one sets a cap.
+        if (!vsync && capFps <= 0) { m_periodNs = 0; return m_rate = 0; }
         double rate = refresh, limit = refresh * kHeadroom;
         // At least 1 fps: a cap of 0.0001 slept 10,000 s a frame (a hung game),
         // and 1e-300 made the period infinite, an undefined conversion to
@@ -54,6 +58,7 @@ public:
     // The time, in the caller's clock, to sleep until before the next frame;
     // `now` or earlier means do not sleep.
     int64_t next(int64_t nowNs) {
+        if (m_periodNs <= 0) return nowNs;   // no limit
         if (!m_started) { m_started = true; m_target = nowNs; return nowNs; }
         m_target += m_periodNs;
         m_target = std::clamp(m_target, nowNs - m_periodNs, nowNs + m_periodNs);

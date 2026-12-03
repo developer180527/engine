@@ -96,7 +96,7 @@ struct ProjectContext {
         // Cap while the window is not focused; 0 = the same as focused.
         double unfocusedMaxFps = 0;
         // false: frames are not held for the display (tearing is possible), and
-        // a cap is used as it is. With no cap the refresh still limits the rate.
+        // a cap is used as it is. With no cap there is no limit.
         bool vsync = true;
     };
 

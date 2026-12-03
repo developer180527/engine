@@ -95,7 +95,8 @@ typedef struct EngStepInfo {
     float interpolation_alpha;
     uint32_t windows_presented; /* 0 when everything is minimised or hidden */
     double frame_rate;          /* engStep: the rate paced to, in frames a second,
-                                   caps and rounding included; 0 headless */
+                                   caps and rounding included; 0: no
+                                   limit (vsync off, no cap), or headless */
     double next_frame_seconds;  /* engStep with ENG_PACING_HOST: the next frame is
                                    due this long from now. 0: due now, or the
                                    engine paces, or headless */

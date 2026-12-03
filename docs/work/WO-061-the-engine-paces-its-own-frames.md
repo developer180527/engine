@@ -137,3 +137,4 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
   - **The small scene's CPU is higher than October's, and pacing is not why:** with `paceFrame` taken out of the same build it is 15.4 to 16.7 %, against 14.1 to 16.6 % with it. October's run cannot be repeated exactly: its scene and build directory are gone, and the window library has changed. What did raise it is not known.
   - The gate's CPU budget for an empty project stays 25 % of a core; it measures 3.6 %.
   - **Editor, unfocused:** 10.0 fps when it has a reason to draw (measured earlier). Idle and unfocused was not measured on its own.
+- 2026-12-03 — **Owner: the engine picks no rate of its own.** Vsync off with no cap used to be held near the refresh; it is now unlimited (39 471 fps on an empty window, measured). With vsync on the display is the limit, as before. The editor turns vsync off only while playing such a project.

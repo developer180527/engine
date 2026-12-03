@@ -43,6 +43,15 @@ int main() {
         FramePacer q; q.setRefresh(60000);
         CHECK(p.periodNs() == q.periodNs(), "unknown refresh is 60 Hz");
     }
+    {   // Vsync off and no cap: no limit, and a cap afterwards works again.
+        FramePacer p;
+        CHECK(p.setRate(120000, 0, false) == 0 && p.next(5 * kMs) == 5 * kMs && p.next(5 * kMs) == 5 * kMs,
+              "vsync off, no cap: never sleeps");
+        p.setRate(120000, 30, false);
+        int64_t now = 5 * kMs, n = 0;
+        while (now < 1005 * kMs) { const int64_t t = p.next(now); if (t > now) now = t; now += 1000; ++n; }
+        CHECK(n >= 29 && n <= 32, "then a 30 cap: %lld frames in 1 s", (long long)n);
+    }
     {   // Caps divide the refresh; with vsync off they do not have to.
         FramePacer p;
         auto is = [&](int mhz, double cap, bool vs, double want) {
