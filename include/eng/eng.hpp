@@ -38,8 +38,10 @@
 //     Destroy them before the world goes (a kit, in its on_world_stop). A C kit's
 //     queries and systems are also dropped by the engine at its stop, and
 //     ending one of those again only sets the last error.
-//   * Callbacks are noexcept: an exception leaving a system or a module
-//     callback would cross the C boundary, so it ends the program instead.
+//   * An exception never crosses the C boundary: one leaving a system's function
+//     stops that system, and one leaving a kit's constructor or start fails the
+//     load or the start, each with an error in the log. A destructor must not
+//     throw: that ends the program, as in any C++.
 #ifndef ENG_HPP
 #define ENG_HPP
 
@@ -47,7 +49,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <new>
 #include <string>
@@ -644,6 +648,30 @@ private:
     Error     m_error;
 };
 
+// ── Exceptions (BUG-0137) ───────────────────────────────────────────────────
+namespace detail {
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+// Runs fn. False, with an error in the log naming who, if it threw.
+template <class Fn>
+bool contained(const char* kind, const char* who, Fn&& fn) noexcept {
+    char text[256];
+    try {
+        fn();
+        return true;
+    } catch (const std::exception& e) {
+        std::snprintf(text, sizeof text, "%s '%s' threw: %s", kind, who, e.what());
+    } catch (...) {
+        std::snprintf(text, sizeof text, "%s '%s' threw an exception", kind, who);
+    }
+    engLog(ENG_LOG_ERROR, "Kit", text);
+    return false;
+}
+#else
+template <class Fn>
+bool contained(const char*, const char*, Fn&& fn) noexcept { fn(); return true; }
+#endif
+}  // namespace detail
+
 // ── Systems ─────────────────────────────────────────────────────────────────
 struct SystemOptions {
     const char*              name = nullptr;     // namespaced and unique
@@ -678,35 +706,52 @@ public:
 
     template <class... Terms, class Fn>
     static System over(World w, const Query<Terms...>& q, const SystemOptions& o, Fn fn) {
-        struct Holder {
+        struct Holder : Named {
             Fn fn;
+            explicit Holder(Fn f) : fn(std::move(f)) {}
             static void run(const EngSystemContext* ctx, const EngQueryBatch* b) noexcept {
-                Holder& h = *static_cast<Holder*>(ctx->user);
-                Step s{ctx->delta_seconds, ctx->tick, World(ctx->world)};
-                Batch<Terms...> batch(ctx->world, *b, ctx->iter);
-                h.fn(s, batch);
+                Holder& h = static_cast<Holder&>(*static_cast<Named*>(ctx->user));
+                contain(ctx, h, [&] {
+                    Step s{ctx->delta_seconds, ctx->tick, World(ctx->world)};
+                    Batch<Terms...> batch(ctx->world, *b, ctx->iter);
+                    h.fn(s, batch);
+                });
             }
         };
-        return make(w, q.get(), o, std::shared_ptr<void>(new Holder{std::move(fn)},
-                                                         [](void* p) { delete static_cast<Holder*>(p); }),
+        return make(w, q.get(), o, std::shared_ptr<Named>(new Holder(std::move(fn)),
+                                                         [](Named* p) { delete static_cast<Holder*>(p); }),
                     &Holder::run);
     }
     template <class Fn>
     static System every(World w, const SystemOptions& o, Fn fn) {
-        struct Holder {
+        struct Holder : Named {
             Fn fn;
+            explicit Holder(Fn f) : fn(std::move(f)) {}
             static void run(const EngSystemContext* ctx, const EngQueryBatch*) noexcept {
-                Holder& h = *static_cast<Holder*>(ctx->user);
-                h.fn(Step{ctx->delta_seconds, ctx->tick, World(ctx->world)});
+                Holder& h = static_cast<Holder&>(*static_cast<Named*>(ctx->user));
+                contain(ctx, h, [&] { h.fn(Step{ctx->delta_seconds, ctx->tick, World(ctx->world)}); });
             }
         };
-        return make(w, 0, o, std::shared_ptr<void>(new Holder{std::move(fn)},
-                                                   [](void* p) { delete static_cast<Holder*>(p); }),
+        return make(w, 0, o, std::shared_ptr<Named>(new Holder(std::move(fn)),
+                                                   [](Named* p) { delete static_cast<Holder*>(p); }),
                     &Holder::run);
     }
 
 private:
-    static System make(World w, EngQuery q, const SystemOptions& o, std::shared_ptr<void> holder,
+    struct Named {
+        EngSystem id = 0;
+        char      name[64] = "";
+    };
+    // The function's call; a throw stops its system. The holder is kept by its
+    // System, which fn may end, so what the stop needs is copied first.
+    template <class Call>
+    static void contain(const EngSystemContext* ctx, const Named& h, Call&& call) noexcept {
+        const EngSystem id = h.id;
+        char name[sizeof h.name];
+        std::memcpy(name, h.name, sizeof name);
+        if (!detail::contained("system", name, call)) engDestroySystem(ctx->world, id);
+    }
+    static System make(World w, EngQuery q, const SystemOptions& o, std::shared_ptr<Named> holder,
                        EngSystemFn run) {
         System s;
         s.m_w = w.get();
@@ -716,17 +761,19 @@ private:
         d.query = q;
         d.fn = run;
         d.user = holder.get();
+        if (o.name) std::snprintf(holder->name, sizeof holder->name, "%s", o.name);
         d.run_after = o.runAfter.empty() ? nullptr : o.runAfter.data();
         d.run_after_count = (uint32_t)o.runAfter.size();
         const EngResult r = engCreateSystem(s.m_w, &d, &s.m_s);
         if (r != ENG_OK) { s.m_error = lastError(r); s.m_s = 0; return s; }
+        holder->id = s.m_s;
         s.m_fn = std::move(holder);
         return s;
     }
 
     EngWorld*             m_w = nullptr;
     EngSystem             m_s = 0;
-    std::shared_ptr<void> m_fn;   // the function; lives as long as the system
+    std::shared_ptr<Named> m_fn;   // the function; lives as long as the system
     Error                 m_error;
 };
 
@@ -781,18 +828,26 @@ private:
 template <class Kit>
 const EngModuleDesc* module(const char* name, const char* version = nullptr) {
     struct Glue {
+        static const char*& label() { static const char* s = ""; return s; }
         static EngResult load(EngEngine*, void** state) noexcept {
-            Kit* k = new (std::nothrow) Kit();
+            Kit* k = nullptr;
+            if (!detail::contained("kit", label(), [&] { k = new (std::nothrow) Kit(); })) return ENG_ERROR_INTERNAL;
             if (!k) return ENG_ERROR_OUT_OF_MEMORY;
             *state = k;
             return ENG_OK;
         }
         static void unload(EngEngine*, void* state) noexcept { delete static_cast<Kit*>(state); }
         static EngResult start(EngWorld* w, void* state) noexcept {
-            Result<void> r = static_cast<Kit*>(state)->start(World(w));
-            return r ? ENG_OK : r.code();
+            EngResult out = ENG_ERROR_INTERNAL;
+            detail::contained("kit", label(), [&] {
+                Result<void> r = static_cast<Kit*>(state)->start(World(w));
+                out = r ? ENG_OK : r.code();
+            });
+            return out;
         }
-        static void stop(EngWorld* w, void* state) noexcept { static_cast<Kit*>(state)->stop(World(w)); }
+        static void stop(EngWorld* w, void* state) noexcept {
+            detail::contained("kit", label(), [&] { static_cast<Kit*>(state)->stop(World(w)); });
+        }
     };
     static EngModuleDesc d = [] {
         EngModuleDesc m{};
@@ -804,6 +859,7 @@ const EngModuleDesc* module(const char* name, const char* version = nullptr) {
         m.on_world_stop = &Glue::stop;
         return m;
     }();
+    Glue::label() = name ? name : "";
     d.name = name;
     d.version = version;
     return &d;

@@ -1,0 +1,11 @@
+## BUG-0131 — a world or engine that had ended crashed the next call
+- found:     2026-12-03
+- status:    fixed
+- class:     memory
+- where:     src/capi/eng_live.h
+- symptom:   A call on a destroyed EngWorld or EngEngine, or on a pointer that never was one, crashed.
+- cause:     the pointer was read before it was checked.
+- fix:       live engines and worlds are kept in a small list; a pointer is looked up there before it is read. Freed ones keep their address for a while, so an old pointer is not taken for a new object. engIsEntityAlive did not check its world at all.
+- pinned-by: scripts/native_torture.py
+- lane:      unit
+- proof:     after_world_destroyed, after_engine_destroyed and the junk pointer cases crashed before, refused after.

@@ -179,6 +179,16 @@ int main() {
     engUnsubscribeChanges(world, s);
     engDestroyQuery(world, mq);
 
+    // One entity at a time, and a begin and end with nothing between them.
+    EngEntity one = 0;
+    engCreateEntity(world, nullptr, &one);
+    engAddComponent(world, one, health, nullptr);
+    Health oneH{1, 2};
+    const double getMs = medianMs([&] { for (int i = 0; i < N; ++i) engGetComponent(world, one, health, &oneH, sizeof oneH); });
+    const double setMs = medianMs([&] { for (int i = 0; i < N; ++i) engSetComponent(world, one, health, &oneH, sizeof oneH); });
+    const double aliveMs = medianMs([&] { for (int i = 0; i < N; ++i) sink = sink + (float)engIsEntityAlive(world, one); });
+    const double beginMs = medianMs([&] { for (int i = 0; i < N; ++i) { EngQueryIter* it = nullptr; engQueryBegin(world, q, &it); engQueryEnd(it); } });
+
     std::printf("eng_query_bench: %d entities, %u batches (tables), median of 51\n", N, batches);
     std::printf("  flecs, direct        %7.3f ms  %5.2f ns/entity\n", flecsMs, flecsMs * 1e6 / N);
     std::printf("  C API                %7.3f ms  %5.2f ns/entity  (%+.3f ms)\n", cMs, cMs * 1e6 / N, cMs - flecsMs);
@@ -190,6 +200,9 @@ int main() {
                 markedCMs, markedCMs * 1e6 / N);
     std::printf("  marked, eng.hpp      %7.3f ms  %5.2f ns/entity  (%+.3f ms: MarkedColumn::write per row)\n",
                 markedHppMs, markedHppMs * 1e6 / N, markedHppMs - markedCMs);
+    std::printf("  engGetComponent      %5.1f ns a call\n  engSetComponent      %5.1f ns a call\n"
+                "  engIsEntityAlive     %5.1f ns a call\n  begin and end        %5.1f ns a pair\n",
+                getMs * 1e6 / N, setMs * 1e6 / N, aliveMs * 1e6 / N, beginMs * 1e6 / N);
     ecs_query_fini(fq);
     engDestroyWorld(world);
     engDestroyEngine(engine);

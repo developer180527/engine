@@ -36,7 +36,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 8/8 | — |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | Process & context | M | **active** 2/5 | — |
-| [WO-109](WO-109-hostile-native-code-is-refused-where-it-can-be.md) | Wrong C and C++ calls are refused, not crashes | Process & context | M | blocked by WO-108 | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -91,6 +90,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-109](WO-109-hostile-native-code-is-refused-where-it-can-be.md) | Wrong C and C++ calls are refused, not crashes | 2026-12-03 | native_torture and eng_api_misuse_test, green on the plain, SDL3, ASan, TSan and Release builds |
 | [WO-061](WO-061-the-engine-paces-its-own-frames.md) | The engine paces its own frames, and draws none without a reason | 2026-12-03 | commits d6bd2f8, 2866e39, 0ad2617, 5223968; tests frame_pacer_test, editor_redraw_test, frame_pacing_window_test, editor_smoke; measurements in the Log (2026-12-03) |
 | [WO-096](WO-096-fps-and-ai-kits-on-eng-hpp.md) | The FPS and AI kits on eng.hpp — the C API grows what they use, then they deal damage through the C combat kit | 2026-12-02 | tests/fps_shoot_probe.cpp (local label; the owner's fps_shooter with its four kit modules played headless: shooting, damage, death, pickup, look, strafe, aim after a turn, the viewmodel's mesh; red with the combat kit applying no damage and with the kit's pre-fix strafe and yaw); played by the owner in the editor 2026-12-02 (gun drawn, A/D and mouse right, muzzle flash, tracer, pickup, sound) |
 | [WO-063](WO-063-shutdown-leak-cook-help-boot-twice.md) | Small idle-cost bugs: a program reference leaked at shutdown, `engine_cook --help` cooks, boot does work twice | 2026-12-02 | tests/render_pipeline_test.cpp (testCookedProgramRefsReturned — red at 21 references after 20 draws and 1 left after detach, the editor's exact shutdown message); tests/boot_once_test.cpp (red at 2 input loads); tests/cli_contract_test.cmake (every built CLI tool, --help and --bogus, in an empty directory that must stay empty; every one of the 9 built tools broke it before the fix); engine_host on fps_shooter before/after, three runs each (log below) |

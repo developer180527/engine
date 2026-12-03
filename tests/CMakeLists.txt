@@ -1712,3 +1712,13 @@ endif()
 add_executable(native_torture_host torture/native_torture_host.cpp)
 target_link_libraries(native_torture_host PRIVATE engine_capi)
 set_target_properties(native_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+if(NOT WIN32 AND Python3_EXECUTABLE)
+    set(_native_args --check)
+    if(ENGINE_SANITIZE)
+        list(APPEND _native_args --sanitized)
+    endif()
+    add_test(NAME native_torture
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
+                     $<TARGET_FILE:native_torture_host> ${_native_args})
+    set_tests_properties(native_torture PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4)
+endif()

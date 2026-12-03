@@ -5,7 +5,10 @@ Each case of native_torture_host runs in its own process. The report says what
 happened to the engine, and to a well-behaved system (the witness) beside it.
 The wild_ cases break the process directly; nothing can stop native code there.
 
-Run: python3 scripts/native_torture.py <native_torture_host> [-k TEXT] [-o report.md]
+--check fails on a fair case that crashes, freezes, has a data race, or stops
+the witness (except ENDS_WITNESS). The wild_ cases are not run.
+
+Run: python3 scripts/native_torture.py <native_torture_host> [-k TEXT] [-o report.md] [--check] [--sanitized]
 """
 from __future__ import annotations
 
@@ -19,6 +22,8 @@ import subprocess
 import tempfile
 
 TIMEOUT = 60.0   # seconds
+# These end the program's world or its run themselves, so the witness stops.
+ENDS_WITNESS = ("callback_quit_and_run", "after_world_destroyed")
 
 
 def run(host: str, case: str) -> dict:
@@ -58,9 +63,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("host"); ap.add_argument("-k", default=""); ap.add_argument("-o"); ap.add_argument("--logs")
     ap.add_argument("-j", type=int, default=4)
+    ap.add_argument("--check", action="store_true"); ap.add_argument("--sanitized", action="store_true")
     a = ap.parse_args()
+    global TIMEOUT
+    if a.check: TIMEOUT = 300.0 if a.sanitized else 120.0   # a busy CI machine is only slow
     host = str(pathlib.Path(a.host).resolve())
-    cases = [c for c in subprocess.run([host, "--list"], capture_output=True, text=True, check=True).stdout.split() if a.k in c]
+    cases = [c for c in subprocess.run([host, "--list"], capture_output=True, text=True, check=True).stdout.split()
+             if a.k in c and not (a.check and c.startswith("wild_"))]
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         res = list(ex.map(lambda c: run(host, c), cases))
     rows, counts = [], {}
@@ -74,9 +83,17 @@ def main() -> int:
             os.makedirs(a.logs, exist_ok=True)
             pathlib.Path(a.logs, r["name"] + ".log").write_text(r["log"][-400000:])
     body = "| case | engine | witness | notes |\n|---|---|---|---|\n" + "\n".join(rows) + "\n"
-    print(body)
+    if not a.check: print(body)
     if a.o: pathlib.Path(a.o).write_text(body)
     print(counts)
+    if a.check:
+        bad = [r for r in res if r["what"] != "survived" or "LOST DATA" in r["notes"]
+               or (r["witness"] < 55 and r["name"] not in ENDS_WITNESS)]
+        for r in bad:
+            print("FAIL", r["name"], r["what"], "witness", r["witness"], r["notes"])
+            print(r["log"][-4000:])
+        print("FAILED" if bad else "PASSED", f"({len(res)} cases)")
+        return 1 if bad or not res else 0
     return 0
 
 

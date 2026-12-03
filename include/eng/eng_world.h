@@ -31,7 +31,9 @@ ENG_API void engDestroyWorld(EngWorld* world);
 
 /* ── Entities ──
  * An EngEntity carries a generation: once the entity is destroyed its handle
- * is refused (ENG_ERROR_STALE_HANDLE), and a new entity never has it. */
+ * is refused (ENG_ERROR_STALE_HANDLE), and a new entity never has it. The
+ * engine keeps components, systems and the like as entities too: changing or
+ * destroying one of those is ENG_ERROR_REFUSED. */
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out);
 ENG_API void engDestroyEntity(EngWorld* world, EngEntity entity);
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity);
@@ -179,7 +181,9 @@ typedef struct EngQueryBatch {
 
 typedef struct EngQueryIter EngQueryIter;
 /* Between Begin and End, adding or removing entities and components is queued
- * and applied at End. Every Begin needs its End, also after an early break. */
+ * and applied at End. Every Begin needs its End, also after an early break:
+ * one a system or a module's callback leaves open is ended for it, with an
+ * error in the log. An iteration that has ended is refused. */
 ENG_API EngResult engQueryBegin(EngWorld* world, EngQuery query, EngQueryIter** out);
 ENG_API EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out);
 ENG_API void engQueryEnd(EngQueryIter* iter);
@@ -234,11 +238,13 @@ typedef struct EngSystemContext {
     EngWorld* world;
     void* user;
     /* With a query: the iteration the batch comes from, for engMarkChanged.
+     * The engine moves and ends it: engQueryNext and engQueryEnd refuse it.
      * Without one: NULL. */
     EngQueryIter* iter;
 } EngSystemContext;
 /* With a query: called once per batch (never for an empty one). Without one:
- * called once, batch NULL. */
+ * called once, batch NULL. A system that lets a C++ exception out is stopped,
+ * with an error in the log, and the rest run on. */
 typedef void (*EngSystemFn)(const EngSystemContext* context, const EngQueryBatch* batch);
 
 typedef struct EngSystemDesc {

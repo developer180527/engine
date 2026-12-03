@@ -3,6 +3,7 @@
 // NOT part of the C API and never installed. Tests use it to set the world up
 // through engine internals, because the C world API (WO-073) does not exist
 // yet. Delete each use once eng_world.h can do the same.
+#include <exception>
 #include <eng/engine.h>
 
 class EngineRuntime;
@@ -28,6 +29,29 @@ uint64_t engInternalComponentId(EngWorld* world, EngComponent component);
 EngineRuntime* engInternalWorldRuntime(EngWorld* world);
 flecs::world* engInternalWorldFlecs(EngWorld* world);
 EngResult engInternalCheckEntity(EngWorld* world, EngEntity entity);
+// And not one the engine keeps: for a call that changes it (BUG-0134).
+EngResult engInternalCheckOwnEntity(EngWorld* world, EngEntity entity);
+// Live, and on its own thread (eng_live.h), setting the error. Before anything
+// of it is read.
+EngResult engInternalCheckWorld(EngWorld* world);
+EngResult engInternalCheckEngine(const EngEngine* engine);
+// The query iterations open now, and: end every one opened since there were
+// `keep`. True if there was one. Around each call into a kit.
+size_t engInternalOpenIterations(EngWorld* world);
+bool engInternalCloseIterations(EngWorld* world, size_t keep);
+// Runs a kit's code; what it threw, or "" for nothing. An exception of the
+// kit's must not unwind through the engine's frame (BUG-0135).
+template <class F>
+std::string engInternalThrown(F&& f) {
+    try {
+        f();
+        return {};
+    } catch (const std::exception& e) {
+        return std::string("an exception (") + e.what() + ")";
+    } catch (...) {
+        return "an exception";
+    }
+}
 
 // ── Modules (eng_module.h, WO-073 part 3) ────────────────────────────────────
 // Reads and checks a module's description; at names it in the message.

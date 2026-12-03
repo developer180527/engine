@@ -68,7 +68,7 @@ enum {
     ENG_ERROR_UNSUPPORTED = -3,     /* this platform or build cannot do it */
     ENG_ERROR_NOT_FOUND = -4,
     ENG_ERROR_STALE_HANDLE = -5,    /* it existed, and has since been destroyed */
-    ENG_ERROR_WRONG_THREAD = -6,
+    ENG_ERROR_WRONG_THREAD = -6,    /* not the thread that made the engine or world */
     ENG_ERROR_BUFFER_TOO_SMALL = -7,/* *size now holds what is needed */
     ENG_ERROR_OUT_OF_MEMORY = -8,
     ENG_ERROR_REFUSED = -9,         /* e.g. a component layout disagrees */

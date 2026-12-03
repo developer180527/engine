@@ -11,7 +11,9 @@
 // frame limit (WO-061); no module list; no log callback.
 #include <eng/engine.h>
 #include "capi/eng_internal.h"
+#include "capi/eng_live.h"
 
+#include "core/logger.h"
 #include "plugins/stock_plugins.h"
 #include "project/project_context.h"
 #include "runtime/input/input_system.h"
@@ -98,7 +100,12 @@ constexpr size_t kEventQueueLimit = 256;
 
 } // namespace
 
-struct EngEngine {
+struct EngEngine : englive::Quarantined {
+    EngEngine() : registered(englive::g_engines.add(this)) {}
+    ~EngEngine() { englive::g_engines.remove(this); }
+    EngEngine(const EngEngine&) = delete;
+    EngEngine& operator=(const EngEngine&) = delete;
+    const bool registered;
     std::string appName = "engine";
     std::string projectPath;
     std::vector<std::pair<std::string, std::string>> providerChoices;   // overrides of project.json
@@ -149,13 +156,24 @@ void unloadModules(EngEngine* e) {
         it->loaded = false;
         if (!it->d.on_unload) continue;
         e->inModuleCall = true;
-        it->d.on_unload(e, it->state);
+        const std::string threw = engInternalThrown([&] { it->d.on_unload(e, it->state); });
         e->inModuleCall = false;
+        if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_unload threw %s", it->name.c_str(), threw.c_str());
     }
 }
 
-EngResult checkWindow(EngEngine* e, EngWindow w) {
+EngResult checkEngine(const EngEngine* e) {
     if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+    switch (englive::g_engines.check(e)) {
+    case englive::State::Live: return ENG_OK;
+    case englive::State::WrongThread:
+        return fail(ENG_ERROR_WRONG_THREAD, "an engine is used only on the thread that made it");
+    case englive::State::Unknown: break;
+    }
+    return fail(ENG_ERROR_STALE_HANDLE, "not a live engine (it has been destroyed)");
+}
+EngResult checkWindow(EngEngine* e, EngWindow w) {
+    if (EngResult r = checkEngine(e); r != ENG_OK) return r;
     if (w == 0) return fail(ENG_ERROR_INVALID_ARGUMENT, "window is 0 (none)");
     if (!e->validWindow(w)) return fail(ENG_ERROR_STALE_HANDLE, "that window no longer exists");
     return ENG_OK;
@@ -386,6 +404,7 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
         if (d.log_fn) return fail(ENG_ERROR_UNSUPPORTED, "EngEngineDesc.log_fn is not implemented in this version");
 
         auto e = std::make_unique<EngEngine>();
+        if (!e->registered) return fail(ENG_ERROR_OUT_OF_MEMORY, std::to_string(englive::Registry::kMax) + " engines are in use");
         if (d.app_name) e->appName = d.app_name;
         e->pacing = d.pacing;
         if (d.provider_count && !d.providers)
@@ -430,8 +449,10 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
             if (!m.d.on_load) { m.loaded = true; continue; }
             t_lastError.clear();
             e->inModuleCall = true;
-            const EngResult r = m.d.on_load(e.get(), &m.state);
+            EngResult r = ENG_ERROR_INTERNAL;
+            const std::string threw = engInternalThrown([&] { r = m.d.on_load(e.get(), &m.state); });
             e->inModuleCall = false;
+            if (!threw.empty()) { r = ENG_ERROR_INTERNAL; t_lastError = "it threw " + threw; }
             if (r != ENG_OK) {
                 const std::string why = t_lastError;
                 unloadModules(e.get());
@@ -446,7 +467,7 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
 
 void engDestroyEngine(EngEngine* e) {
     guard<int>(0, [&] {
-        if (!e) return 0;
+        if (!e || checkEngine(e) != ENG_OK) return 0;
         if (e->inModuleCall) {
             engInternalSetError("engDestroyEngine refused: called from a module's callback");
             return 0;
@@ -476,19 +497,19 @@ void engDestroyEngine(EngEngine* e) {
 
 EngBool engIsRunning(const EngEngine* e) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
-        if (!e || e->quit) return ENG_FALSE;
+        if (checkEngine(e) != ENG_OK || e->quit) return ENG_FALSE;
         if (e->started && !e->headless && e->plat && e->plat->shouldClose()) return ENG_FALSE;
         return ENG_TRUE;
     });
 }
 
 void engRequestQuit(EngEngine* e) {
-    guard<int>(0, [&] { if (e) e->quit = true; return 0; });
+    guard<int>(0, [&] { if (checkEngine(e) == ENG_OK) e->quit = true; return 0; });
 }
 
 EngResult engPumpEvents(EngEngine* e) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (e->started && e->plat) e->plat->pollEvents();
         gather(e);
         return ENG_OK;
@@ -497,7 +518,7 @@ EngResult engPumpEvents(EngEngine* e) {
 
 EngResult engWaitEvents(EngEngine* e, double timeout) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (std::isnan(timeout)) return fail(ENG_ERROR_INVALID_ARGUMENT, "timeout is NaN");
         if (e->started && !e->headless && e->plat) {
             e->plat->waitEvents(timeout);
@@ -510,7 +531,7 @@ EngResult engWaitEvents(EngEngine* e, double timeout) {
 
 EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (!(dt >= 0.0) || !std::isfinite(dt))
             return fail(ENG_ERROR_INVALID_ARGUMENT, "delta_seconds must be zero or positive, and finite");
         if (out && badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
@@ -550,7 +571,7 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
 
 EngResult engStep(EngEngine* e, EngStepInfo* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         // The clock, as frameBegin's: the first frame is 0 so a long start does
         // not become one giant step, and a stall is clamped to 50 ms.
         const auto now = std::chrono::steady_clock::now();
@@ -580,7 +601,7 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
 
 EngResult engSetFrameCap(EngEngine* e, double fps, double unfocused) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (!std::isfinite(fps) || fps < 0 || !std::isfinite(unfocused) || unfocused < 0)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "a frame cap must be zero or positive, and finite");
         e->capSet = true;
@@ -593,7 +614,7 @@ EngResult engSetFrameCap(EngEngine* e, double fps, double unfocused) {
 
 EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (e->inRun) return fail(ENG_ERROR_REFUSED, "engRun is already running");
         e->inRun = true;
         struct Clear { EngEngine* e; ~Clear() { e->inRun = false; } } clear{e};
@@ -613,7 +634,7 @@ EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
 
 void engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
     guard<int>(0, [&] {
-        if (!e || !out || badOut(out)) return 0;
+        if (!out || checkEngine(e) != ENG_OK || badOut(out)) return 0;
         EngWindowCapabilities c{};
         const bool display = e->plat && e->plat->windowControl() && !e->plat->monitors().empty() &&
                              !(e->started && e->headless);
@@ -631,7 +652,8 @@ void engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
 
 EngResult engGetMonitors(EngEngine* e, EngMonitor* out, uint32_t* count) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e || !count) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine or count is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!count) return fail(ENG_ERROR_INVALID_ARGUMENT, "count is NULL");
         const std::vector<MonitorDesc> ms = e->plat ? e->plat->monitors() : std::vector<MonitorDesc>{};
         if (!out) { *count = (uint32_t)ms.size(); return ENG_OK; }
         if (*count < ms.size()) { *count = (uint32_t)ms.size(); return fail(ENG_ERROR_BUFFER_TOO_SMALL, "monitor array too small"); }
@@ -643,7 +665,8 @@ EngResult engGetMonitors(EngEngine* e, EngMonitor* out, uint32_t* count) {
 
 EngResult engGetMonitorInfo(EngEngine* e, EngMonitor monitor, EngMonitorInfo* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e || !out) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine or out is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         if (badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
         for (const MonitorDesc& m : e->plat->monitors()) {
             if (m.id != monitor) continue;
@@ -666,7 +689,8 @@ EngResult engGetMonitorInfo(EngEngine* e, EngMonitor monitor, EngMonitorInfo* ou
 
 EngResult engGetMonitorModes(EngEngine* e, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e || !count) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine or count is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!count) return fail(ENG_ERROR_INVALID_ARGUMENT, "count is NULL");
         const std::vector<DisplayModeDesc> ms = e->plat->monitorModes(monitor);
         if (ms.empty()) return fail(ENG_ERROR_NOT_FOUND, "no monitor " + std::to_string(monitor) + ", or it lists no modes");
         if (!out) { *count = (uint32_t)ms.size(); return ENG_OK; }
@@ -687,7 +711,8 @@ EngResult engGetMonitorModes(EngEngine* e, EngMonitor monitor, EngDisplayMode* o
 
 EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!e || !out) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine or out is NULL");
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         *out = 0;
         EngWindowDesc d;
         if (!readIn(in, d)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size");
@@ -744,7 +769,7 @@ EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out)
 
 void engDestroyWindow(EngEngine* e, EngWindow w) {
     guard<int>(0, [&] {
-        if (!e || !e->validWindow(w)) return 0;
+        if (checkEngine(e) != ENG_OK || !e->validWindow(w)) return 0;
         // This version has one window: closing it ends the engine's run.
         e->windowAlive = false;
         e->quit = true;
@@ -869,7 +894,7 @@ EngResult engFocusWindow(EngEngine* e, EngWindow w) {
 
 EngBool engNextEvent(EngEngine* e, EngEvent* out) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
-        if (!e || !out || badOut(out)) return ENG_FALSE;   // the event stays queued
+        if (!out || checkEngine(e) != ENG_OK || badOut(out)) return ENG_FALSE;   // the event stays queued
         if (e->dropped) {   // the oldest news first: something was lost
             EngEvent ev = blankEvent(e, ENG_EVENT_OVERFLOWED, 0);
             ev.a = (int32_t)e->dropped;
@@ -889,6 +914,7 @@ EngBool engNextEvent(EngEngine* e, EngEvent* out) {
 #include "capi/eng_internal.h"
 
 void engInternalSetError(std::string message) { t_lastError = std::move(message); }
+EngResult engInternalCheckEngine(const EngEngine* e) { return checkEngine(e); }
 EngWorld*& engInternalWorldSlot(EngEngine* e) { return e->world; }
 
 EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, EngModuleDesc& d, std::string& why) {
@@ -908,8 +934,12 @@ EngResult engInternalStartModules(EngEngine* e, EngWorld* w) {
         if (m.d.on_world_start) {
             t_lastError.clear();
             e->inModuleCall = true;
-            const EngResult r = m.d.on_world_start(w, m.state);
+            EngResult r = ENG_ERROR_INTERNAL;
+            const size_t open = engInternalOpenIterations(w);
+            const std::string threw = engInternalThrown([&] { r = m.d.on_world_start(w, m.state); });
             e->inModuleCall = false;
+            engInternalCloseIterations(w, open);
+            if (!threw.empty()) { r = ENG_ERROR_INTERNAL; t_lastError = "it threw " + threw; }
             if (r != ENG_OK) {
                 const std::string why = t_lastError;
                 engInternalStopModules(e, w);
@@ -927,8 +957,11 @@ void engInternalStopModules(EngEngine* e, EngWorld* w) {
         it->worldStarted = false;
         if (!it->d.on_world_stop) continue;
         e->inModuleCall = true;
-        it->d.on_world_stop(w, it->state);
+        const size_t open = engInternalOpenIterations(w);
+        const std::string threw = engInternalThrown([&] { it->d.on_world_stop(w, it->state); });
         e->inModuleCall = false;
+        engInternalCloseIterations(w, open);
+        if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", it->name.c_str(), threw.c_str());
     }
 }
 

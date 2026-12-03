@@ -1,0 +1,11 @@
+## BUG-0136 — creating many systems got slower with each one
+- found:     2026-12-03
+- status:    fixed
+- class:     perf
+- where:     src/capi/eng_world.cpp
+- symptom:   Creating thousands of systems took over 60 s under TSan.
+- cause:     each new system sorted the whole phase to look for a cycle.
+- fix:       the sort runs only when a run_after touches the new system, and a phase with none keeps its order.
+- pinned-by: scripts/native_torture.py
+- lane:      unit
+- proof:     memory_many_systems: over 60 s under TSan before.

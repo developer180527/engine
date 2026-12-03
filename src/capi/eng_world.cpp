@@ -9,6 +9,9 @@
 //   EngComponent  an index into the world's component table, which lives in a
 //                 world singleton (CapiComponents) so it, and the sim hash
 //                 context it hands out, last exactly as long as the world
+//   EngQueryIter* a token, never an address: a slot in this thread's table of
+//                 iterations and a serial number, so one that has ended is
+//                 refused (BUG-0133)
 //   EngQuery      an index and a generation into this handle's query table
 //   EngChangeStream  a components/change_stream.h stream id
 //   EngBlob       an index and a generation into the world's BlobStore, which
@@ -21,6 +24,7 @@
 #include <eng/eng_world.h>
 
 #include "capi/eng_internal.h"
+#include "capi/eng_live.h"
 #include "components/camera.h"
 #include "components/change_stream.h"
 #include "components/character_controller.h"
@@ -37,6 +41,7 @@
 #include "runtime/plugin.h"
 #include "runtime/plugin_registry.h"
 #include "runtime/runtime.h"
+#include "runtime/scripting/script_host.h"
 #include "runtime/sim_hash.h"
 #include "scene/dynamic_schema.h"
 #include "scene/entity_serializer.h"
@@ -44,6 +49,7 @@
 #include <flecs.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -392,7 +398,7 @@ constexpr uint32_t kPhases = 3;
 
 } // namespace
 
-struct EngWorld {
+struct EngWorld : englive::Quarantined {
     // Who holds it: the program (engCreateWorld; engine set), and the C kits
     // a project loaded (kitHolders). One world per simulation world, gone
     // when the last lets go.
@@ -408,7 +414,7 @@ struct EngWorld {
     CapiComponents* table = nullptr;
     std::vector<QueryEntry> queries;
     std::vector<changes::StreamId> streams;
-    uint32_t openIters = 0;
+    std::vector<EngQueryIter*> open;        // iterations between Begin and End, in that order
     // Systems. A deque: creating one from inside a system moves nothing.
     std::deque<SystemEntry> systems;
     std::vector<uint32_t> order[kPhases];   // indices, in run order
@@ -421,30 +427,73 @@ struct EngWorld {
     const void* owner = nullptr;
 };
 
-struct EngQueryIter {
+namespace {
+
+struct Iter {
+    EngQueryIter* token = nullptr;   // null: this slot is free
     EngWorld* world = nullptr;
     uint32_t query = 0;              // index
     ecs_iter_t it{};
-    bool started = false, done = false, batch = false;
+    bool done = false, batch = false;
+    bool system = false;             // a system's own: the engine moves and ends it
     std::vector<void*> cols;
 };
 
-namespace {
+// This thread's iterations. A world is used on one thread, so another thread's
+// table never has them. A slot is reused, and its token is not: the serial
+// moves on.
+constexpr uint32_t kIterSlotBits = sizeof(uintptr_t) == 8 ? 16 : 8;
+std::atomic<uintptr_t> g_iterSerial{0};
+thread_local std::deque<Iter> t_iters;
+
+Iter* newIter() {
+    size_t i = 0;
+    while (i < t_iters.size() && t_iters[i].token) ++i;
+    if (i + 1 >= (uintptr_t(1) << kIterSlotBits)) return nullptr;
+    if (i == t_iters.size()) t_iters.emplace_back();
+    t_iters[i].token = reinterpret_cast<EngQueryIter*>(((g_iterSerial.fetch_add(1) + 1) << kIterSlotBits) | (i + 1));
+    return &t_iters[i];
+}
+Iter* iterOf(EngQueryIter* token) {
+    const uintptr_t slot = reinterpret_cast<uintptr_t>(token) & ((uintptr_t(1) << kIterSlotBits) - 1);
+    if (!slot || slot > t_iters.size() || t_iters[slot - 1].token != token) return nullptr;
+    return &t_iters[slot - 1];
+}
+// The iteration a program names; null, with the reason, when it has none.
+Iter* checkIter(EngQueryIter* token, const char* call) {
+    if (!token) { engInternalSetError("iter is NULL"); return nullptr; }
+    Iter* it = iterOf(token);
+    if (!it) engInternalSetError(std::string(call) + ": not an open iteration of this thread (it has ended)");
+    return it;
+}
 
 flecs::world_t* raw(EngWorld* w) { return w->w->c_ptr(); }
 
 EngResult checkWorld(EngWorld* w) {
     if (!w) return fail(ENG_ERROR_INVALID_ARGUMENT, "world is NULL");
-    if (!w->w)
-        return fail(ENG_ERROR_STALE_HANDLE, "this world has ended: its simulation stopped, and what was made in it "
-                                            "is gone (end a kit's handles in its on_world_stop)");
-    return ENG_OK;
+    switch (englive::g_worlds.check(w)) {
+    case englive::State::Live: return ENG_OK;
+    case englive::State::WrongThread:
+        return fail(ENG_ERROR_WRONG_THREAD, "a world is used only on the thread that made it");
+    case englive::State::Unknown: break;
+    }
+    return fail(ENG_ERROR_STALE_HANDLE, "this world has ended: its simulation stopped, and what was made in it "
+                                        "is gone (end a kit's handles in its on_world_stop)");
 }
+// Alive, and the program's to change: not a component, a system or anything
+// else the engine keeps as an entity (BUG-0134).
+EngResult checkOwnEntity(EngWorld* w, EngEntity e);
 EngResult checkEntity(EngWorld* w, EngEntity e) {
     if (EngResult r = checkWorld(w); r != ENG_OK) return r;
     if (!e) return fail(ENG_ERROR_INVALID_ARGUMENT, "entity is 0");
     if (!ecs_is_valid(raw(w), e) || !ecs_is_alive(raw(w), e))
         return fail(ENG_ERROR_STALE_HANDLE, "entity " + std::to_string(e) + " has been destroyed");
+    return ENG_OK;
+}
+EngResult checkOwnEntity(EngWorld* w, EngEntity e) {
+    if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+    if (ScriptHost::isEngineEntity(flecs::entity(raw(w), e)))
+        return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(e) + " is the engine's own");
     return ENG_OK;
 }
 const CompEntry* comp(EngWorld* w, EngComponent c) {
@@ -691,7 +740,7 @@ void markRows(EngWorld* w, flecs::entity_t id, const EngEntity* es, uint32_t n) 
 // The batch a query handed out is done with: every row of a WRITE column
 // holding blob fields is reconciled, as a set would be (no OnSet fires for a
 // write in place). Costs nothing for a query that writes no blob component.
-void settleBatch(EngQueryIter* it) {
+void settleBatch(Iter* it) {
     if (!it->batch) return;
     it->batch = false;
     const QueryEntry& qe = it->world->queries[it->query - 1];
@@ -716,6 +765,7 @@ std::vector<uint32_t> sortPhase(EngWorld* w, EngPhase phase, int64_t extra, std:
         if ((w->systems[i].live || (int64_t)i == extra) && w->systems[i].phase == phase) nodes.push_back(i);
     std::sort(nodes.begin(), nodes.end(), [&](uint32_t a, uint32_t b) { return w->systems[a].seq < w->systems[b].seq; });
     const size_t n = nodes.size();
+    if (std::all_of(nodes.begin(), nodes.end(), [&](uint32_t i) { return w->systems[i].after.empty(); })) return nodes;
     std::vector<std::vector<size_t>> preds(n);   // positions in nodes
     for (size_t a = 0; a < n; ++a)
         for (const std::string& name : w->systems[nodes[a]].after)
@@ -755,7 +805,81 @@ std::vector<uint32_t> sortPhase(EngWorld* w, EngPhase phase, int64_t extra, std:
     return {};
 }
 
+// ── Iterations ──
+Iter* beginIter(EngWorld* w, QueryEntry& qe, uint32_t query, bool system) {
+    Iter* it = newIter();
+    if (!it) return nullptr;
+    it->world = w;
+    it->query = query;
+    it->done = it->batch = false;
+    it->system = system;
+    it->cols.assign(qe.ids.size(), nullptr);
+    w->open.push_back(it->token);
+    ecs_defer_begin(raw(w));   // structural changes wait for End
+    it->it = ecs_query_iter(raw(w), qe.q);
+    ++qe.open;
+    return it;
+}
+bool nextBatch(Iter* it, EngQueryBatch* out) {
+    if (it->done) return false;
+    EngWorld* w = it->world;
+    QueryEntry& qe = w->queries[it->query - 1];
+    settleBatch(it);
+    for (;;) {
+        if (!ecs_query_next(&it->it)) { it->done = true; return false; }
+        if (it->it.count) break;
+    }
+    const uint32_t n = (uint32_t)it->it.count;
+    for (size_t i = 0; i < qe.ids.size(); ++i) {
+        const EngAccess a = qe.access[i];
+        if (a == ENG_ACCESS_WITH || a == ENG_ACCESS_WITHOUT) { it->cols[i] = nullptr; continue; }
+        it->cols[i] = ecs_field_w_size(&it->it, qe.sizes[i], (int8_t)i);
+        // ENG_ACCESS_WRITE: the whole column counts as changed.
+        if (a == ENG_ACCESS_WRITE) markRows(w, qe.ids[i], it->it.entities, n);
+    }
+    EngQueryBatch b{};
+    b.struct_size = out->struct_size;
+    b.count = n;
+    b.entities = it->it.entities;
+    b.columns = it->cols.data();
+    std::memcpy(out, &b, std::min<size_t>(out->struct_size, sizeof b));
+    it->batch = true;
+    return true;
+}
+void endIter(Iter* it) {
+    EngWorld* w = it->world;
+    settleBatch(it);
+    if (!it->done) ecs_iter_fini(&it->it);
+    QueryEntry& qe = w->queries[it->query - 1];
+    if (qe.open) --qe.open;
+    for (size_t i = w->open.size(); i-- > 0;)
+        if (w->open[i] == it->token) { w->open.erase(w->open.begin() + (std::ptrdiff_t)i); break; }
+    it->token = nullptr;
+    it->world = nullptr;
+    ecs_defer_end(raw(w));     // the queued structural changes apply here
+}
+
 // ── Systems: running a phase ──
+void stopSystem(EngWorld* w, uint32_t idx) {
+    SystemEntry& s = w->systems[idx];
+    s.live = false;
+    w->orderDirty[s.phase] = true;
+    if (QueryEntry* qe = queryOf(w, s.query))
+        qe->users.erase(std::remove(qe->users.begin(), qe->users.end(), idx), qe->users.end());
+}
+// One call of a system. What it leaves behind cannot break the next: an
+// exception stops that system (it would leave the engine's frame half done),
+// and an iteration it did not end is ended (BUG-0133, BUG-0135).
+void runSystem(EngWorld* w, uint32_t idx, EngSystemFn fn, const EngSystemContext* ctx, const EngQueryBatch* b) {
+    const size_t open = w->open.size();
+    const std::string threw = engInternalThrown([&] { fn(ctx, b); });
+    if (!threw.empty()) {
+        LOG_ERROR("EngWorld", "system '%s' threw %s: it is stopped", w->systems[idx].name.c_str(), threw.c_str());
+        stopSystem(w, idx);
+    }
+    if (engInternalCloseIterations(w, open) && threw.empty())
+        LOG_ERROR("EngWorld", "system '%s' left a query iteration open (engQueryEnd it)", w->systems[idx].name.c_str());
+}
 void runPhase(EngWorld* w, EngPhase phase, double dt) {
     if (w->orderDirty[phase]) {
         w->order[phase] = sortPhase(w, phase, -1, nullptr);
@@ -764,7 +888,11 @@ void runPhase(EngWorld* w, EngPhase phase, double dt) {
     if (w->order[phase].empty()) return;
     const std::vector<uint32_t> order = w->order[phase];   // a system may create or destroy systems
     EngineRuntime* rt = w->rt;
-    ++w->running;
+    struct Running {
+        EngWorld* w;
+        explicit Running(EngWorld* w_) : w(w_) { ++w->running; }
+        ~Running() { --w->running; }
+    } running(w);
     for (uint32_t idx : order) {
         const SystemEntry& s = w->systems[idx];
         if (!s.live) continue;
@@ -782,19 +910,19 @@ void runPhase(EngWorld* w, EngPhase phase, double dt) {
             OwnerScope(EngWorld* w_, const void* o) : w(w_), was(w_->owner) { w->owner = o; }
             ~OwnerScope() { w->owner = was; }
         } scope(w, s.owner);
-        if (!s.query) { fn(&ctx, nullptr); continue; }
-        EngQueryIter* it = nullptr;
-        if (engQueryBegin(w, s.query, &it) != ENG_OK) {
-            LOG_ERROR("EngWorld", "system '%s' could not run its query: %s", s.name.c_str(), engGetLastErrorMessage());
+        if (!s.query) { runSystem(w, idx, fn, &ctx, nullptr); continue; }
+        QueryEntry* qe = queryOf(w, s.query);
+        Iter* it = qe ? beginIter(w, *qe, s.query & 0xFFFFu, true) : nullptr;
+        if (!it) {
+            LOG_ERROR("EngWorld", "system '%s' could not run its query", s.name.c_str());
             continue;
         }
-        ctx.iter = it;
+        ctx.iter = it->token;
         EngQueryBatch b{};
         b.struct_size = sizeof b;
-        while (stillLive() && engQueryNext(it, &b)) fn(&ctx, &b);
-        engQueryEnd(it);
+        while (stillLive() && nextBatch(it, &b)) runSystem(w, idx, fn, &ctx, &b);
+        endIter(it);
     }
-    --w->running;
 }
 
 // The plugin registry's edges: the first runs FIXED_UPDATE (each step) and
@@ -856,6 +984,8 @@ EngWorld* makeWorld(EngineRuntime* rt, flecs::world& fw) {
     w->last = std::make_unique<PhaseEdge>(w.get(), false);
     rt->plugins().setEdges(w->first.get(), w->last.get());
     worlds()[fw.c_ptr()] = w.get();
+    if (!englive::g_worlds.add(w.get()))
+        LOG_ERROR("EngWorld", "%u worlds are in use: every call on this one will be refused", englive::Registry::kMax);
     return w.release();
 }
 
@@ -864,6 +994,8 @@ EngWorld* makeWorld(EngineRuntime* rt, flecs::world& fw) {
 // or when the last kit that saw it has unloaded.
 void destroyIfUnheld(EngWorld* w) {
     if (w->engine || w->kitHolders || !w->w) return;
+    engInternalCloseIterations(w, 0);
+    englive::g_worlds.remove(w);
     w->rt->plugins().setEdges(nullptr, nullptr);
     for (QueryEntry& q : w->queries)
         if (q.q) ecs_query_fini(q.q);
@@ -892,6 +1024,19 @@ void engInternalDestroyWorld(EngWorld* w) {
 EngineRuntime* engInternalWorldRuntime(EngWorld* w) { return w ? w->rt : nullptr; }
 flecs::world* engInternalWorldFlecs(EngWorld* w) { return w ? w->w : nullptr; }
 EngResult engInternalCheckEntity(EngWorld* w, EngEntity e) { return checkEntity(w, e); }
+EngResult engInternalCheckOwnEntity(EngWorld* w, EngEntity e) { return checkOwnEntity(w, e); }
+EngResult engInternalCheckWorld(EngWorld* w) { return checkWorld(w); }
+
+size_t engInternalOpenIterations(EngWorld* w) { return w ? w->open.size() : 0; }
+bool engInternalCloseIterations(EngWorld* w, size_t keep) {
+    if (!w || w->open.size() <= keep) return false;
+    while (w->open.size() > keep) {   // the newest first, as they nest
+        Iter* it = iterOf(w->open.back());
+        if (it) endIter(it);
+        else w->open.pop_back();
+    }
+    return true;
+}
 
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& fw) {
     auto it = worlds().find(fw.c_ptr());
@@ -915,7 +1060,7 @@ void engInternalForgetKitWorld(EngWorld* w) {
     if (--w->kitRefs == 0 && !w->w) delete w;
 }
 
-bool engInternalWorldBusy(EngWorld* w) { return w && (w->running || w->openIters); }
+bool engInternalWorldBusy(EngWorld* w) { return w && (w->running || !w->open.empty()); }
 
 const void* engInternalSetOwner(EngWorld* w, const void* owner) {
     const void* was = w->owner;
@@ -926,12 +1071,8 @@ const void* engInternalSetOwner(EngWorld* w, const void* owner) {
 uint32_t engInternalDropOwned(EngWorld* w, const void* owner) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < w->systems.size(); ++i) {
-        SystemEntry& s = w->systems[i];
-        if (!s.live || s.owner != owner) continue;
-        s.live = false;
-        w->orderDirty[s.phase] = true;
-        if (QueryEntry* qe = queryOf(w, s.query))
-            qe->users.erase(std::remove(qe->users.begin(), qe->users.end(), i), qe->users.end());
+        if (!w->systems[i].live || w->systems[i].owner != owner) continue;
+        stopSystem(w, i);
         ++n;
     }
     for (QueryEntry& q : w->queries)
@@ -946,7 +1087,7 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         *out = nullptr;
-        if (!engine) return fail(ENG_ERROR_INVALID_ARGUMENT, "engine is NULL");
+        if (EngResult r = engInternalCheckEngine(engine); r != ENG_OK) return r;
         if (desc) {
             if (desc->struct_size < sizeof(uint32_t)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc has no struct_size (start it with ENG_INIT)");
             EngWorldDesc d{};
@@ -985,8 +1126,8 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
 
 void engDestroyWorld(EngWorld* w) {
     guard<int>(0, [&] {
-        if (!w) return 0;
-        if (w->openIters) {
+        if (!w || checkWorld(w) != ENG_OK) return 0;
+        if (!w->open.empty()) {
             engInternalSetError("engDestroyWorld refused: a query iteration is open (engQueryEnd it first)");
             return 0;
         }
@@ -1025,7 +1166,7 @@ EngResult engCreateEntity(EngWorld* w, const char* name, EngEntity* out) {
 
 void engDestroyEntity(EngWorld* w, EngEntity e) {
     guard<int>(0, [&] {
-        if (checkEntity(w, e) != ENG_OK) return 0;
+        if (checkOwnEntity(w, e) != ENG_OK) return 0;
         ecs_delete(raw(w), e);
         return 0;
     });
@@ -1033,18 +1174,18 @@ void engDestroyEntity(EngWorld* w, EngEntity e) {
 
 EngBool engIsEntityAlive(EngWorld* w, EngEntity e) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
-        return w && e && ecs_is_valid(raw(w), e) && ecs_is_alive(raw(w), e) ? ENG_TRUE : ENG_FALSE;
+        return checkWorld(w) == ENG_OK && e && ecs_is_valid(raw(w), e) && ecs_is_alive(raw(w), e) ? ENG_TRUE : ENG_FALSE;
     });
 }
 
 EngResult engCloneEntity(EngWorld* w, EngEntity src, const char* name, EngEntity* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
-        if (EngResult r = checkEntity(w, src); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, src); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         // Inside a query's iteration changes are deferred, and the copy could
         // not be read back; a system with no query runs undeferred.
-        if (w->openIters)
+        if (!w->open.empty())
             return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd (a system with no query may clone)");
         flecs::world& fw = *w->w;
         // The ids first: setting the copy's components never moves the source.
@@ -1101,7 +1242,7 @@ EngResult engGetEntityName(EngWorld* w, EngEntity e, char* buffer, uint32_t capa
 
 EngResult engSetEntityName(EngWorld* w, EngEntity e, const char* name) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         flecs::entity en(*w->w, e);
         if (!name || !*name) en.remove<Name>();
         else en.set<Name>({name});
@@ -1111,10 +1252,10 @@ EngResult engSetEntityName(EngWorld* w, EngEntity e, const char* name) {
 
 EngResult engSetEntityParent(EngWorld* w, EngEntity child, EngEntity parent) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (EngResult r = checkEntity(w, child); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, child); r != ENG_OK) return r;
         flecs::entity c(*w->w, child);
         if (!parent) { c.remove(flecs::ChildOf, flecs::Wildcard); return ENG_OK; }
-        if (EngResult r = checkEntity(w, parent); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, parent); r != ENG_OK) return r;
         if (!safeReparent(c, flecs::entity(*w->w, parent)))
             return fail(ENG_ERROR_REFUSED, "parenting " + std::to_string(child) + " to " + std::to_string(parent) +
                                            " was refused: it would make a cycle, or a chain too deep");
@@ -1131,7 +1272,7 @@ EngEntity engGetEntityParent(EngWorld* w, EngEntity child) {
 
 EngResult engGetEntityStableId(EngWorld* w, EngEntity e, uint64_t out[2]) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         out[0] = ensureEntityId(flecs::entity(*w->w, e));
         out[1] = 0;
@@ -1236,7 +1377,7 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
 // ── One entity at a time ─────────────────────────────────────────────────────
 EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* initial) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         if (ecs_has_id(raw(w), e, ce->id)) return fail(ENG_ERROR_REFUSED, "entity already has " + ce->name);
@@ -1251,7 +1392,7 @@ EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
 
 EngResult engRemoveComponent(EngWorld* w, EngEntity e, EngComponent c) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
+        if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         ecs_remove_id(raw(w), e, ce->id);
@@ -1287,6 +1428,10 @@ EngResult engSetComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
+        // One of the engine's own never has a component of the table's, so an
+        // entity that has this one needs no second look (it costs 40 ns).
+        if (!ecs_has_id(raw(w), e, ce->id))
+            if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         if (!bytes) return fail(ENG_ERROR_INVALID_ARGUMENT, "bytes is NULL");
         if (ce->admit) {
             std::vector<uint8_t> in(static_cast<const uint8_t*>(bytes), static_cast<const uint8_t*>(bytes) + size);
@@ -1388,69 +1533,39 @@ EngResult engQueryBegin(EngWorld* w, EngQuery q, EngQueryIter** out) {
         *out = nullptr;
         QueryEntry* qe = queryOf(w, q);
         if (!qe) return fail(ENG_ERROR_STALE_HANDLE, "not a live query of this world");
-        auto it = std::make_unique<EngQueryIter>();
-        it->world = w;
-        it->query = q & 0xFFFFu;
-        it->cols.assign(qe->ids.size(), nullptr);
-        ecs_defer_begin(raw(w));   // structural changes wait for End
-        it->it = ecs_query_iter(raw(w), qe->q);
-        it->started = true;
-        ++qe->open;
-        ++w->openIters;
-        *out = it.release();
+        Iter* it = beginIter(w, *qe, q & 0xFFFFu, false);
+        if (!it) return fail(ENG_ERROR_OUT_OF_MEMORY, "too many iterations are open");
+        *out = it->token;
         return ENG_OK;
     });
 }
 
-EngBool engQueryNext(EngQueryIter* it, EngQueryBatch* out) {
+EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
-        if (!it || !out) { engInternalSetError("iter or out is NULL"); return ENG_FALSE; }
+        if (!out) { engInternalSetError("out is NULL"); return ENG_FALSE; }
         if (out->struct_size < sizeof(uint32_t)) { engInternalSetError("the batch's struct_size is not set (start it with ENG_INIT)"); return ENG_FALSE; }
-        if (it->done) return ENG_FALSE;
-        EngWorld* w = it->world;
-        QueryEntry& qe = w->queries[it->query - 1];
-        settleBatch(it);
-        for (;;) {
-            if (!ecs_query_next(&it->it)) { it->done = true; return ENG_FALSE; }
-            if (it->it.count) break;
-        }
-        const uint32_t n = (uint32_t)it->it.count;
-        for (size_t i = 0; i < qe.ids.size(); ++i) {
-            const EngAccess a = qe.access[i];
-            if (a == ENG_ACCESS_WITH || a == ENG_ACCESS_WITHOUT) { it->cols[i] = nullptr; continue; }
-            it->cols[i] = ecs_field_w_size(&it->it, qe.sizes[i], (int8_t)i);
-            // ENG_ACCESS_WRITE: the whole column counts as changed.
-            if (a == ENG_ACCESS_WRITE) markRows(w, qe.ids[i], it->it.entities, n);
-        }
-        EngQueryBatch b{};
-        b.struct_size = out->struct_size;
-        b.count = n;
-        b.entities = it->it.entities;
-        b.columns = it->cols.data();
-        std::memcpy(out, &b, std::min<size_t>(out->struct_size, sizeof b));
-        it->batch = true;
-        return ENG_TRUE;
+        Iter* it = checkIter(iter, "engQueryNext");
+        if (!it) return ENG_FALSE;
+        if (it->system) { engInternalSetError("engQueryNext refused: the engine moves a system's own iteration"); return ENG_FALSE; }
+        return nextBatch(it, out) ? ENG_TRUE : ENG_FALSE;
     });
 }
 
-void engQueryEnd(EngQueryIter* it) {
+void engQueryEnd(EngQueryIter* iter) {
     guard<int>(0, [&] {
+        Iter* it = checkIter(iter, "engQueryEnd");
         if (!it) return 0;
-        EngWorld* w = it->world;
-        settleBatch(it);
-        if (!it->done) ecs_iter_fini(&it->it);
-        QueryEntry& qe = w->queries[it->query - 1];
-        if (qe.open) --qe.open;
-        if (w->openIters) --w->openIters;
-        delete it;
-        ecs_defer_end(raw(w));     // the queued structural changes apply here
+        if (it->system) { engInternalSetError("engQueryEnd refused: the engine ends a system's own iteration"); return 0; }
+        endIter(it);
         return 0;
     });
 }
 
-void engMarkChanged(EngQueryIter* it, uint32_t term, uint32_t first, uint32_t count) {
+void engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count) {
     guard<int>(0, [&] {
-        if (!it || it->done) { engInternalSetError("engMarkChanged: no current batch"); return 0; }
+        Iter* it = checkIter(iter, "engMarkChanged");
+        if (!it) return 0;
+        if (!it->batch) { engInternalSetError("engMarkChanged: no current batch"); return 0; }
         EngWorld* w = it->world;
         QueryEntry& qe = w->queries[it->query - 1];
         if (term >= qe.ids.size() || qe.access[term] != ENG_ACCESS_WRITE_MARKED) {
@@ -1549,10 +1664,14 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
             if (name == d.run_after[i]) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": runs after itself");
             se.after.emplace_back(d.run_after[i]);
         }
+        bool edges = !se.after.empty();   // only run_after can make a cycle
         for (const SystemEntry& o : w->systems) {
             if (!o.live) continue;
             if (o.name == name) return fail(ENG_ERROR_REFUSED, "a system named '" + name + "' exists");
-            if (o.phase == d.phase) continue;
+            if (o.phase == d.phase) {
+                edges = edges || std::find(o.after.begin(), o.after.end(), name) != o.after.end();
+                continue;
+            }
             for (const std::string& a : se.after)
                 if (a == o.name)
                     return fail(ENG_ERROR_REFUSED, name + " (" + kPhaseName[d.phase] + ") runs after " + a +
@@ -1576,7 +1695,7 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
         SystemEntry before = std::move(w->systems[idx]);
         w->systems[idx] = std::move(se);
         std::string cycle;
-        if (sortPhase(w, d.phase, idx, &cycle).empty() && !cycle.empty()) {
+        if (edges && sortPhase(w, d.phase, idx, &cycle).empty() && !cycle.empty()) {
             const uint16_t gen = before.gen;
             w->systems[idx] = std::move(before);
             w->systems[idx].gen = gen;
@@ -1596,10 +1715,7 @@ void engDestroySystem(EngWorld* w, EngSystem h) {
         uint32_t idx = 0;
         SystemEntry* s = systemOf(w, h, &idx);
         if (!s) { engInternalSetError("engDestroySystem: not a live system of this world"); return 0; }
-        s->live = false;
-        w->orderDirty[s->phase] = true;
-        if (QueryEntry* qe = queryOf(w, s->query))
-            qe->users.erase(std::remove(qe->users.begin(), qe->users.end(), idx), qe->users.end());
+        stopSystem(w, idx);
         return 0;
     });
 }
@@ -1612,7 +1728,7 @@ EngResult engSubscribeChanges(EngWorld* w, EngComponent c, EngChangeStream* out)
         *out = 0;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
-        if (w->openIters) return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd");
+        if (!w->open.empty()) return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd");
         const changes::StreamId id = changes::Streams::ensure(raw(w)).subscribe(ce->id);
         w->streams.push_back(id);
         *out = id;

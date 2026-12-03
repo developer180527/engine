@@ -52,8 +52,7 @@ R guard(R onError, F&& f) noexcept {
 }
 
 EngResult checkWorld(EngWorld* w) {
-    if (!w || !engInternalWorldFlecs(w)) return fail(ENG_ERROR_INVALID_ARGUMENT, "world is NULL");
-    return ENG_OK;
+    return engInternalCheckWorld(w);
 }
 
 // The runtime's script surface, when it is bound to THIS world: the
@@ -333,7 +332,7 @@ EngResult engNavProject(EngWorld* w, EngVec3 p, EngVec3* out) {
 namespace {
 // An entity to animate, in a running simulation.
 EngResult animated(EngWorld* w, EngEntity e, ScriptHost** out) {
-    if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+    if (EngResult r = engInternalCheckOwnEntity(w, e); r != ENG_OK) return r;
     *out = hostOf(w);
     if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
     return ENG_OK;

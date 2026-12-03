@@ -12,6 +12,9 @@
 //      freed engine (heap-use-after-free)
 //   6. a component of 2 GiB registered, then aborted flecs, whose sizes are
 //      int32 ("illegal conversion ... to int32_t")
+// And from the hostile cases of native_torture (BUG-0131..0135), what each wrong
+// call answers: another thread, an ended world or engine, an ended iteration,
+// the engine's own entities, a system that leaves an iteration open or throws.
 // Headless; no display needed.
 #include <eng/engine.h>
 #include <eng/eng_world.h>
@@ -19,10 +22,12 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <stdexcept>
+#include <thread>
 
 static int g_bad = 0;
-#define CHECK(c, ...) do { std::printf((c) ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
-                           std::printf("\n"); if (!(c)) ++g_bad; } while (0)
+#define CHECK(c, ...) do { const bool good_ = (c); std::printf(good_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
+                           std::printf("\n"); if (!good_) ++g_bad; } while (0)
 
 static EngEngine* mkEngine() {
     EngEngineDesc d = ENG_INIT(EngEngineDesc);
@@ -120,6 +125,101 @@ int main() {
         c.name = "misuse.Big"; c.size = 16u << 20; c.align = 16;
         EngComponent id = 0;
         CHECK(engRegisterComponent(w, &c, &id) == ENG_OK, "16 MiB, the limit, is accepted");
+        engDestroyEngine(e);
+    }
+    {   // 7. another thread: refused, reads too, and nothing happens
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        const EngComponent c = mkComp(w);
+        EngEntity en = 0; engCreateEntity(w, "mine", &en); engAddComponent(w, en, c, nullptr);
+        EngResult made = 0, got = 0, stepped = 0; EngBool alive = ENG_TRUE, running = ENG_TRUE;
+        EngQueryIter* it = openIteration(w, c);
+        std::thread([&] {
+            EngEntity x = 0; float v = 0;
+            made = engCreateEntity(w, "theirs", &x);
+            got = engGetComponent(w, en, c, &v, 4);
+            stepped = engStepWithDelta(e, 1.0 / 60, nullptr);
+            alive = engIsEntityAlive(w, en);
+            running = engIsRunning(e);
+            engQueryEnd(it); engRequestQuit(e); engDestroyWorld(w); engDestroyEngine(e);
+        }).join();
+        CHECK(made == ENG_ERROR_WRONG_THREAD && got == ENG_ERROR_WRONG_THREAD && stepped == ENG_ERROR_WRONG_THREAD,
+              "create, get and step from another thread are WRONG_THREAD (%d %d %d)", made, got, stepped);
+        CHECK(!alive && !running, "questions from another thread answer no");
+        CHECK(engIsEntityAlive(w, en) && engIsRunning(e) && !engFindEntity(w, "theirs"), "nothing of it happened");
+        EngQueryBatch b = ENG_INIT(EngQueryBatch);
+        CHECK(engQueryNext(it, &b) && b.count == 1, "another thread could not end the iteration");
+        engQueryEnd(it);
+        engDestroyEngine(e);
+    }
+    {   // 8. what has ended
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        const EngComponent c = mkComp(w);
+        EngQueryIter* it = openIteration(w, c);
+        engQueryEnd(it);
+        EngQueryBatch b = ENG_INIT(EngQueryBatch);
+        CHECK(!engQueryNext(it, &b), "an ended iteration has no next");
+        EngQueryIter* again = openIteration(w, c);
+        engQueryEnd(it);   // the old one: refused, and not mistaken for the new
+        CHECK(again != it && engStepWithDelta(e, 1.0 / 60, nullptr) == ENG_ERROR_REFUSED, "ending it twice does not end another");
+        engQueryEnd(again);
+        engDestroyWorld(w);
+        EngEntity x = 0;
+        CHECK(engCreateEntity(w, "x", &x) == ENG_ERROR_STALE_HANDLE, "an ended world is STALE_HANDLE");
+        CHECK(!engIsEntityAlive(w, 1000), "and has nothing alive");
+        EngWorld* w2 = mkWorld(e);
+        CHECK(w2 && w2 != w && engCreateEntity(w, "x", &x) == ENG_ERROR_STALE_HANDLE, "a new world is not mistaken for it");
+        engDestroyEngine(e);
+        CHECK(engStepWithDelta(e, 1.0 / 60, nullptr) == ENG_ERROR_STALE_HANDLE && !engIsRunning(e), "an ended engine is STALE_HANDLE");
+        CHECK(engCreateEntity(w2, "x", &x) == ENG_ERROR_STALE_HANDLE, "and so is its world");
+        EngWorld* none = nullptr;
+        CHECK(engCreateWorld(e, nullptr, &none) == ENG_ERROR_STALE_HANDLE, "and it makes no world");
+    }
+    {   // 9. the engine's own entities
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        const EngComponent c = mkComp(w);
+        int refused = 0, changed = 0;
+        float v = 1;
+        for (EngEntity x = 1; x < 300; ++x) {
+            if (!engIsEntityAlive(w, x)) continue;
+            const EngResult r = engAddComponent(w, x, c, nullptr);
+            if (r == ENG_ERROR_REFUSED) ++refused; else ++changed;
+            if (engSetComponent(w, x, c, &v, 4) == ENG_OK) ++changed;
+            if (engSetEntityName(w, x, "mine now") == ENG_OK) ++changed;
+            engDestroyEntity(w, x);
+            if (!engIsEntityAlive(w, x)) ++changed;
+        }
+        CHECK(refused > 50 && !changed, "the engine's own entities are refused (%d refused, %d changed)", refused, changed);
+        CHECK(engStepWithDelta(e, 1.0 / 60, nullptr) == ENG_OK, "and the engine still steps");
+        engDestroyEngine(e);
+    }
+    {   // 10. systems that leave an iteration open, or let an exception out
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        static EngComponent c; c = mkComp(w);
+        EngEntity en = 0; engCreateEntity(w, "one", &en); engAddComponent(w, en, c, nullptr);
+        static int leaks, throws, good;
+        leaks = throws = good = 0;
+        EngSystemDesc d = ENG_INIT(EngSystemDesc);
+        EngSystem s = 0;
+        d.name = "misuse.leaks"; d.fn = [](const EngSystemContext* x, const EngQueryBatch*) { ++leaks; openIteration(x->world, c); };
+        CHECK(engCreateSystem(w, &d, &s) == ENG_OK, "a system that leaves its iteration open");
+        d.name = "misuse.throws"; d.fn = [](const EngSystemContext*, const EngQueryBatch*) { ++throws; throw std::runtime_error("mine"); };
+        CHECK(engCreateSystem(w, &d, &s) == ENG_OK, "a system that throws");
+        EngQueryTerm t[] = {{c, ENG_ACCESS_READ, {0, 0}}};
+        EngQueryDesc qd = ENG_INIT(EngQueryDesc); qd.term_count = 1; qd.terms = t;
+        engCreateQuery(w, &qd, &d.query);
+        d.name = "misuse.good"; d.fn = [](const EngSystemContext* x, const EngQueryBatch* b) {
+            ++good;
+            EngQueryBatch n = *b;
+            engQueryEnd(x->iter);              // the engine's to end: refused
+            if (engQueryNext(x->iter, &n)) good += 1000;
+        };
+        CHECK(engCreateSystem(w, &d, &s) == ENG_OK, "a system that ends its own iteration");
+        int ok = 0;
+        for (int i = 0; i < 20; ++i) ok += engStepWithDelta(e, 0.02, nullptr) == ENG_OK;
+        CHECK(ok == 20 && leaks >= 20 && leaks == good, "every step works, and the others run in each (%d %d %d)", ok, leaks, good);
+        CHECK(throws == 1, "the one that threw is stopped (%d)", throws);
+        EngEntity late = 0;
+        CHECK(engCreateEntity(w, "late", &late) == ENG_OK && engCloneEntity(w, late, nullptr, &late) == ENG_OK, "the world is not left iterating");
         engDestroyEngine(e);
     }
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);

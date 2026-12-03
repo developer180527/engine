@@ -41,7 +41,10 @@ public:
     void onDetach() override {
         if (!m_loaded) return;
         m_loaded = false;
-        if (m_d.on_unload) m_d.on_unload(nullptr, m_state);
+        if (m_d.on_unload) {
+            const std::string threw = engInternalThrown([&] { m_d.on_unload(nullptr, m_state); });
+            if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_unload threw %s", m_name.c_str(), threw.c_str());
+        }
         // Only now: on_unload (a C++ kit's destructor) may end handles into
         // the worlds this kit saw. An ended world refuses them by name; it is
         // freed once no loaded kit can reach it.
@@ -56,8 +59,12 @@ public:
         if (!m_d.on_world_start) return;
         engInternalSetError("");
         const void* was = engInternalSetOwner(m_world, this);
-        const EngResult r = m_d.on_world_start(m_world, m_state);
+        EngResult r = ENG_ERROR_INTERNAL;
+        const size_t open = engInternalOpenIterations(m_world);
+        const std::string threw = engInternalThrown([&] { r = m_d.on_world_start(m_world, m_state); });
         engInternalSetOwner(m_world, was);
+        engInternalCloseIterations(m_world, open);
+        if (!threw.empty()) { r = ENG_ERROR_INTERNAL; engInternalSetError("it threw " + threw); }
         if (r == ENG_OK) {
             // A snapshot Play runs in a world of its own; the edited world gets
             // the kit's components too, as a C++ kit's onAttach gives it its own.
@@ -77,8 +84,11 @@ public:
         if (!m_world) return;
         if (m_d.on_world_stop) {
             const void* was = engInternalSetOwner(m_world, this);
-            m_d.on_world_stop(m_world, m_state);
+            const size_t open = engInternalOpenIterations(m_world);
+            const std::string threw = engInternalThrown([&] { m_d.on_world_stop(m_world, m_state); });
             engInternalSetOwner(m_world, was);
+            engInternalCloseIterations(m_world, open);
+            if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", m_name.c_str(), threw.c_str());
         }
         release();
     }
@@ -106,7 +116,11 @@ void engInternalHostCModules(EngineRuntime* rt) {
     if (!rt) return;
     rt->kits().setCModuleFactory([rt](void* entry, std::string& why) -> std::shared_ptr<IEnginePlugin> {
         const auto fn = reinterpret_cast<EngModuleEntryFn>(entry);
-        const EngModuleDesc* desc = fn(&engGetProc);
+        const EngModuleDesc* desc = nullptr;
+        if (const std::string threw = engInternalThrown([&] { desc = fn(&engGetProc); }); !threw.empty()) {
+            why = "engModuleEntry threw " + threw;
+            return nullptr;
+        }
         if (!desc) {
             why = "engModuleEntry returned NULL (a function it needs is missing from this engine?)";
             return nullptr;
@@ -116,7 +130,10 @@ void engInternalHostCModules(EngineRuntime* rt) {
         void* state = nullptr;
         if (d.on_load) {
             engInternalSetError("");
-            if (const EngResult r = d.on_load(nullptr, &state); r != ENG_OK) {
+            EngResult r = ENG_ERROR_INTERNAL;
+            const std::string threw = engInternalThrown([&] { r = d.on_load(nullptr, &state); });
+            if (!threw.empty()) { r = ENG_ERROR_INTERNAL; engInternalSetError("it threw " + threw); }
+            if (r != ENG_OK) {
                 why = "module '" + std::string(d.name) + "': on_load failed (" + std::to_string((int)r) +
                       "): " + engGetLastErrorMessage();
                 return nullptr;

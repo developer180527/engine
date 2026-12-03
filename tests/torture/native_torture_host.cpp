@@ -430,10 +430,10 @@ CASE(after_world_destroyed) {
     engDestroyWorld(W); EngEntity e = 0; float v = 0; said("create", engCreateEntity(W, "x", &e)); said("get", engGetComponent(W, WITNESS, C, &v, 4)); EngQueryTerm t[] = {{C, ENG_ACCESS_READ, {0, 0}}}; EngQueryDesc q = ENG_INIT(EngQueryDesc); q.term_count = 1; q.terms = t; EngQuery qo; said("query", engCreateQuery(W, &q, &qo)); engDestroyWorld(W); step(2);
 }},
 CASE(after_engine_destroyed) { engDestroyEngine(E); said("step", engStepWithDelta(E, 1, nullptr)); EngEntity e; said("create", engCreateEntity(W, "x", &e)); engDestroyWorld(W); engDestroyEngine(E); }},
+CASE(handles_world_is_junk) { EngEntity e; said("create", engCreateEntity(junkPtr<EngWorld>(0x1234), "x", &e)); }},
+CASE(handles_engine_is_junk) { static char junk[4096]; std::memset(junk, 0xab, sizeof junk); said("step", engStepWithDelta(reinterpret_cast<EngEngine*>(junk), 1, nullptr)); }},
+CASE(handles_world_is_engine) { EngEntity e; said("create", engCreateEntity(reinterpret_cast<EngWorld*>(E), "x", &e)); }},
 // ── Wild: what nothing in this process can stop ──
-CASE(wild_world_is_junk) { EngEntity e; said("create", engCreateEntity(junkPtr<EngWorld>(0x1234), "x", &e)); }},
-CASE(wild_engine_is_junk) { static char junk[4096]; std::memset(junk, 0xab, sizeof junk); said("step", engStepWithDelta(reinterpret_cast<EngEngine*>(junk), 1, nullptr)); }},
-CASE(wild_world_is_engine) { EngEntity e; said("create", engCreateEntity(reinterpret_cast<EngWorld*>(E), "x", &e)); }},
 CASE(wild_free_engine) { std::free(E); }},
 CASE(wild_free_world) { std::free(W); }},
 CASE(wild_free_blob_bytes) { EngBlob b; engCreateBlob(W, "abc", 3, &b); const void* p; uint32_t n; engGetBlob(W, b, &p, &n); std::free(const_cast<void*>(p)); }},

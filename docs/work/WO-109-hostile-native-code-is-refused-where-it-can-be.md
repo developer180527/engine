@@ -5,12 +5,16 @@ title: Wrong C and C++ calls are refused, not crashes
 program: process
 priority: P1
 size: M
-state: todo
-depends: [WO-108]
+state: done
+done: 2026-12-03
+evidence: native_torture and eng_api_misuse_test, green on the plain, SDL3, ASan, TSan and Release builds
+depends: []
 touches:
   - src/capi/eng_capi.cpp
   - src/capi/eng_world.cpp
+  - src/capi/eng_live.h
   - scripts/native_torture.py
+  - tests/eng_api_misuse_test.cpp
   - tests/torture/native_torture_host.cpp
 source: the owner, 2026-12-03; tests/torture/results-native-2026-12-03.txt
 ---
@@ -19,15 +23,16 @@ source: the owner, 2026-12-03; tests/torture/results-native-2026-12-03.txt
 
 ## Done when
 - [x] **Behaviour report.** Normal, ASan and TSan builds
-- [ ] **Threads.** A call from the wrong thread is `ENG_ERROR_WRONG_THREAD`, for every call that is not thread-safe
-- [ ] **Ended things.** An iteration, world or engine that has ended is refused
-- [ ] **Iterations left open** by a system, and a system that ends its own, do not break the next step
-- [ ] **Exceptions.** One leaving a system does not wedge the engine
-- [ ] **The engine's own entities** (component ids, built-ins) cannot be destroyed or changed
-- [ ] `native_torture` runs as a test on the unit lane, ASan and TSan included
+- [x] **Threads.** A call from the wrong thread is `ENG_ERROR_WRONG_THREAD`, for every call that is not thread-safe
+- [x] **Ended things.** An iteration, world or engine that has ended is refused
+- [x] **Iterations left open** by a system, and a system that ends its own, do not break the next step
+- [x] **Exceptions.** One leaving a system does not wedge the engine
+- [x] **The engine's own entities** (component ids, built-ins) cannot be destroyed or changed
+- [x] `native_torture` runs as a test on the unit lane, ASan and TSan included
 
 ## Not in scope
 `wild_*`: native code shares the process, so writing random memory, freeing what the engine owns, `abort()` and endless loops cannot be stopped.
 
 ## Log
 - 2026-12-03 — **Report.** No fixes yet.
+- 2026-12-03 — **Crashes fixed, 20 to 0** (BUG-0131 to BUG-0136), and the data races. Three junk-pointer cases left `wild_`: 75 fair cases, 14 wild. Every call is refused off the engine's thread, reads too. The old C API (`include/engine/engine_api.h`) is not covered, nor is Windows (`native_torture` runs on macOS and Linux).

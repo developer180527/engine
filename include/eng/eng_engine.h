@@ -67,8 +67,14 @@ typedef struct EngEngineDesc {
     void* log_user;
 } EngEngineDesc;
 
-/* Refuses, by name, an unknown provider or a missing required module. Call
- * engine functions from this thread unless a comment says otherwise. */
+/* Refuses, by name, an unknown provider or a missing required module.
+ *
+ * The engine and its worlds are used on this thread only: from any other,
+ * every call that takes one is ENG_ERROR_WRONG_THREAD and does nothing, reads
+ * included. Callable from any thread: engCreateEngine, engLog, engGetProc,
+ * engGetApiVersion and engGetLastErrorMessage. Memory a query gave this
+ * thread may be read and written by its jobs until the batch ends. An engine
+ * or world that has ended is ENG_ERROR_STALE_HANDLE. */
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out);
 /* Refused (the engine stays, engGetLastErrorMessage says why) from a module's
  * callback, from inside engRun (quit, then destroy after it returns), from
