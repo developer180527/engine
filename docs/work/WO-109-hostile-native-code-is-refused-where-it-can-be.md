@@ -36,3 +36,4 @@ source: the owner, 2026-12-03; tests/torture/results-native-2026-12-03.txt
 ## Log
 - 2026-12-03 — **Report.** No fixes yet.
 - 2026-12-03 — **Crashes fixed, 20 to 0** (BUG-0131 to BUG-0136), and the data races. Three junk-pointer cases left `wild_`: 75 fair cases, 14 wild. Every call is refused off the engine's thread, reads too. The old C API (`include/engine/engine_api.h`) is not covered, nor is Windows (`native_torture` runs on macOS and Linux).
+- 2026-12-03 — **The C++ wrapper too** (BUG-0137): an exception through `eng.hpp` still ended the program.

@@ -15,6 +15,10 @@ timestamp) on each ref. That leaves one copy per leg, about 7 GB in all, so
 every leg's cache survives until its next run.
 
   ci_cache_prune.py            list with gh, delete the older copies
+  ci_cache_prune.py --leg KEY  delete every copy of one leg's cache on this ref:
+                               a leg does this just before it saves its new
+                               one, so a run never holds two copies of all
+                               (14 GB against 10 evicted the Mac legs' caches)
   ci_cache_prune.py --dry-run  say what would be deleted
   ci_cache_prune.py --self-test  the grouping, with no network
 """
@@ -22,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,6 +51,12 @@ def stale(caches: list[dict]) -> list[dict]:
     return out
 
 
+def of_leg(caches: list[dict], leg: str, ref: str) -> list[dict]:
+    """Every copy of one leg's cache on one ref."""
+    names = (f"ccache-{leg}", f"sccache-{leg}")
+    return [c for c in caches if STAMP.search(c["key"]) and STAMP.sub("", c["key"]) in names and c.get("ref") == ref]
+
+
 def self_test() -> int:
     t = lambda h: f"2026-11-27T0{h}:00:00.000Z"
     caches = [
@@ -60,12 +71,16 @@ def self_test() -> int:
     ok = got == [1]
     print("ok    only the older copy of a leg's cache on the same ref is deleted" if ok
           else f"FAIL  expected [1] to be deleted, got {got}")
-    return 0 if ok else 1
+    leg = sorted(c["id"] for c in of_leg(caches, "windows-x64-msvc", "refs/heads/main"))
+    good = leg == [1, 2] and not of_leg(caches, "windows", "refs/heads/main")
+    print("ok    --leg takes that leg's copies and no other's" if good else f"FAIL  --leg took {leg}")
+    return 0 if ok and good else 1
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--leg", help="the leg's cache key; needs GITHUB_REF")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -76,7 +91,8 @@ def main() -> int:
     if r.returncode != 0:
         print(f"ci_cache_prune: gh cache list failed: {r.stderr.strip()}", file=sys.stderr)
         return 1
-    old = stale(json.loads(r.stdout))
+    caches = json.loads(r.stdout)
+    old = of_leg(caches, a.leg, os.environ.get("GITHUB_REF", "")) if a.leg else stale(caches)
     freed = sum(c.get("sizeInBytes", 0) for c in old) / 2**30
     for c in old:
         print(f"{'would delete' if a.dry_run else 'delete'} {c['key']} ({c.get('ref', '')})")

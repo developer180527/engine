@@ -973,7 +973,7 @@ def rule_kits_see_no_flecs() -> Rule:
 # failure for them, or worse, a quiet second definition. Not baselinable.
 STD_HEADERS = frozenset("""
     stddef.h stdint.h stdbool.h string.h stdlib.h limits.h float.h
-    cstddef cstdint cstring cstdlib climits cfloat
+    cstddef cstdint cstdio cstring cstdlib climits cfloat exception
     memory new string type_traits utility vector array initializer_list
 """.split())
 

@@ -184,6 +184,9 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
     timeout-minutes: 90
     # Linux and Windows are known-broken. Marking them non-fatal keeps the
     # workflow useful from day one instead of permanently red — macOS still
@@ -284,6 +287,7 @@ jobs:
           key: ${{ matrix.slug }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
           max-size: 1G
+          evict-old-files: job
 
       # Resolve the launcher ONCE, from what exists, and pass it (or nothing) to
       # CMake. Hard-coding -DCMAKE_CXX_COMPILER_LAUNCHER=sccache on a runner
@@ -476,6 +480,19 @@ jobs:
         shell: bash
         run: ctest --test-dir build -L determinism --output-on-failure --timeout 600
 
+      # The RHI alone on a Mac. A job of its own waited 15 minutes for a Mac
+      # runner, and was cancelled, to do 20 seconds of work. rhi-standalone
+      # (Linux, no submodules) still proves it depends on nothing.
+      - name: RHI standalone
+        if: matrix.name == 'macOS (arm64, AppleClang)'
+        shell: bash
+        run: |
+          for shared in OFF ON; do
+            cmake -S modules/rhi -B build-rhi-$shared -DCMAKE_BUILD_TYPE=Release -DRHI_SHARED=$shared
+            cmake --build build-rhi-$shared --parallel
+            ctest --test-dir build-rhi-$shared --output-on-failure
+          done
+
       # Documentation/maturity contract (docs/process/engineering-standards.md): doc
       # front-matter must match the tree, tier claims must have evidence, and
       # ENGINE_STATUS.md must be regenerated. Platform-independent, so it runs
@@ -507,6 +524,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "${{ matrix.slug }}"
+
   # The RHI is a library of its own (DR-0012, WO-057), and this is the build
   # fact that keeps it one: modules/rhi configured ALONE, from a checkout with
   # NO submodules, so an engine, bgfx or third_party dependency fails here at
@@ -520,7 +550,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-latest }
           - { name: Linux, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
@@ -587,6 +616,9 @@ jobs:
   shipping-runtime:
     name: Shipping runtime (no source importers)
     runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -605,6 +637,7 @@ jobs:
         with:
           key: shipping-macos
           max-size: 1G
+          evict-old-files: job
 
       - name: Configure (importers OFF)
         run: |
@@ -612,6 +645,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DENGINE_WITH_SOURCE_IMPORTERS=OFF \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build engine_player
@@ -633,6 +667,19 @@ jobs:
         run: |
           cmake --build build-ship --target eng eng_shared_test transform_authority_test --parallel
           ctest --test-dir build-ship -R '^(eng_shared_test|eng_global_new_owner|transform_authority_test)$' --output-on-failure
+
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "shipping-macos"
 
   # ── The no-editor path ──────────────────────────────────────────────────────
   # Every tool in this engine is a CLI and every source format is text, so a
@@ -669,6 +716,9 @@ jobs:
   sdk-only-game:
     name: SDK-only game (no editor)
     runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -687,6 +737,7 @@ jobs:
         with:
           key: sdk-only-macos
           max-size: 1G
+          evict-old-files: job
 
       # Rust off: engine_net is not on the no-editor path and a toolchain install
       # would be most of this job's wall clock. Samples off for the same reason.
@@ -698,6 +749,7 @@ jobs:
             -DENGINE_BUILD_SAMPLES=OFF \
             -DENGINE_WITH_RUST=OFF \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build the CLI chain and the test
@@ -725,6 +777,19 @@ jobs:
       # tree that cannot open an editor because there isn't one.
       - name: Cook a hand-authored game with no editor present
         run: ctest --test-dir build-sdk -R sdk_only_game_test --output-on-failure
+
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "sdk-only-macos"
 
   # ── Sanitizers ──────────────────────────────────────────────────────────────
   # ENGINE_SANITIZE had been wired into CMake for a long time and NOTHING EVER
@@ -754,6 +819,9 @@ jobs:
   sanitizers:
     name: Sanitizers (${{ matrix.san }})
     runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -790,6 +858,7 @@ jobs:
         with:
           key: san-${{ matrix.slug }}-macos
           max-size: 2G
+          evict-old-files: job
 
       # Editor OFF: it needs ImGui + a window, contributes no coverage the unit
       # lane does not already have, and doubles the instrumented build.
@@ -800,6 +869,7 @@ jobs:
             -DENGINE_SANITIZE=${{ matrix.san }} \
             -DENGINE_BUILD_EDITOR=OFF \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
@@ -813,7 +883,7 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           TSAN_OPTIONS: halt_on_error=0:second_deadlock_stack=1
-        run: ctest -L unit --output-on-failure --timeout 600
+        run: ctest -L unit --output-on-failure --timeout 600 --parallel 2
 
       # The committed fuzz corpora, instrumented. Hostile-input parsers are
       # where sanitizers find the most, and this job ran the unit lane only:
@@ -837,6 +907,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "san-${{ matrix.slug }}-macos"
+
   # ── The GLFW window backend, until WO-103 (WO-102) ─────────────────────────
   # SDL3 became the default on 2026-12-02 and the main matrix builds it. GLFW
   # stays selectable until WO-103 deletes it, and this lane keeps it from
@@ -846,6 +929,9 @@ jobs:
     name: GLFW backend (${{ matrix.name }})
     needs: plan
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -899,7 +985,8 @@ jobs:
         with:
           key: ${{ matrix.slug }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
-          max-size: 1G
+          max-size: ${{ runner.os == 'Windows' && '600M' || '1G' }}
+          evict-old-files: job
 
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -922,6 +1009,19 @@ jobs:
 
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
+
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "${{ matrix.slug }}"
 
   # ── One compiler cache per leg (WO-038) ──────────────────────────────────
   # Every leg saves a new cache each run (the key carries a timestamp), about
