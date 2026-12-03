@@ -19,6 +19,7 @@ touches:
   - src/runtime/frame_pacer.h
   - src/runtime/frame_pacer.cpp
   - tests/frame_pacer_test.cpp
+  - tests/frame_pacing_window_test.cpp
   - src/runtime/runtime.h
   - src/runtime/runtime_boot.cpp
   - src/capi/eng_capi.cpp
@@ -53,7 +54,7 @@ The editor also draws continuously: 3 164 frames in 26.4 s (120 fps) on the WO-0
 
 ## Done when
 - [x] **a decision record**: the display (vsync) sets the frame timing whenever it does; the engine's sleep limiter caps the rate below it and holds the rate when waiting for vsync does not block. It names the three window states below, and says the RHI's display clock (decision 8) replaces the sleep where it exists
-- [x] **nothing drawn is still a frame**: when no view rendered, the back buffer is cleared and presented, so vsync is waited for exactly as in a frame that drew
+- [x] ~~nothing drawn is still a frame~~ **changed by the owner, 2026-12-03:** when no view rendered the last picture is cleared and then nothing is presented; the limiter holds the rate
 - [ ] **who paces** (DR-0030): the limiter runs inside `engStep` only when the host asks the engine to pace (`ENG_PACING_ENGINE`, the default for `engine_player` and the editor). With `ENG_PACING_HOST` (a display link, `requestAnimationFrame`, an embedding app's loop) `engStep` never sleeps, and reports the next frame's deadline so the host can schedule it
 - [ ] **the limiter**: a running target time advanced by one frame period, a sleep on an OS timer for the remainder (never a spin, never a poll), and the target clamped to within one frame of now after each frame (Godot's rule). The period is the display's refresh, or the game's cap if lower
 - [ ] **caps divide the refresh**: with vsync on, a cap is rounded down to the refresh rate divided by a whole number (on 120 Hz: 120, 60, 40, 30…), and the rate actually used is reported. With vsync off any cap is allowed. The cap is a project setting and can be changed at run time, so a game can drop to 30 on battery
@@ -96,3 +97,6 @@ Nothing: a game that sets no cap gets the display's refresh rate. A platform tha
 
   - **Finding: the blank frame costs 14 points of CPU over the limiter alone.** Both hold the rate. Kept, because this order asks for it; worth a decision against the idle-cost rule.
   - **Not built yet:** the next frame's deadline for host pacing; the run-time cap through the C API; `frameBegin` hosts (the editor, `engine_host`) ticking while unseen; the editor's redraw-on-change and 10 fps unfocused rate; the windowed gate; vsync off. Unfocused and unseen have not been tested with a real window.
+- 2026-12-03 — **The blank frame is off** (the owner's decision on the finding above): an empty project with no camera is 118 fps (startup included) at 6 % CPU, from 19 %. D3D12 presents even an undrawn frame, so a few frames are cleared, one for each buffer; that is from bgfx's source, not run on Windows.
+  - **The gate, `frame_pacing_window_test`** (`gui`; not in CI, whose runners have no reliable display): an empty game 122.4 fps on 120 Hz (limit 126) at under 5 % of a core, and a 30 fps cap. On SDL3 also: the unfocused cap, and minimised: no drawing, one wake-up in 0.5 s with no simulation, 59 steps in 60 wake-ups a second with one. With the limiter removed it fails, checked.
+  - **Not covered by it:** a covered window, vsync off (the engine has no such setting yet), and the editor.

@@ -338,6 +338,7 @@ void Renderer::shutdown() {
 
 void Renderer::resize(int w, int h) {
     m_backW = w; m_backH = h;
+    m_blankFrames = kBlankFrames;   // new buffers: nothing is in them
     // The FORMAT goes with the reset: a field left at its neutral value (Count)
     // keeps what the swap chain has, so this would keep RGBA16F on its own, but
     // naming it says an HDR window must never drop to an 8-bit swapchain the
@@ -416,10 +417,14 @@ uint32_t Renderer::droppedExternalDraws() const {
 }
 
 void Renderer::frame() {
-    // A frame in which no view rendered still clears and presents the back
-    // buffer, so vsync is waited for as in any other frame (WO-061). Without
-    // this bgfx had nothing to present and returned at once.
-    if (!m_viewRendered && m_initialized) {
+    // When views stop rendering, the back buffer is cleared for a few frames
+    // and then left alone: an empty game presents nothing (WO-061, DR-0040; the
+    // frame limiter holds the rate). Several, because the swap chain rotates
+    // between buffers and D3D12 presents them even when nothing was drawn, so
+    // each one must lose the last picture.
+    if (m_viewRendered) m_blankFrames = kBlankFrames;
+    else if (m_blankFrames > 0 && m_initialized) {
+        --m_blankFrames;
         bgfx::setViewFrameBuffer(kBgView, BGFX_INVALID_HANDLE);
         bgfx::setViewClear(kBgView, BGFX_CLEAR_COLOR, 0x000000ff);
         bgfx::setViewRect(kBgView, 0, 0, (uint16_t)m_backW, (uint16_t)m_backH);

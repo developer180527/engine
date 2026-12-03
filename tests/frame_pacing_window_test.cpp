@@ -1,0 +1,139 @@
+// The frame limiter in a real window (WO-061): the gate that turns red when an
+// empty game spins. Label `gui`; skips (77) where there is no display. Focus is
+// the OS's to give, so the unfocused check uses whichever state the window has.
+#include "core/memory/mem.h"
+#include "runtime/platform/platform.h"
+#include "runtime/runtime.h"
+
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+#include <SDL3/SDL.h>
+#endif
+
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <thread>
+
+static int g_bad = 0;
+#define CHECK(c, ...) do { std::printf((c) ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
+                           std::printf("\n"); if (!(c)) ++g_bad; } while (0)
+
+static double wall() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+static double cpu() { return (double)std::clock() / CLOCKS_PER_SEC; }   // all threads, on POSIX
+
+struct Run { double fps, cpuPercent; };
+static Run empty(EngineRuntime& rt, double seconds) {
+    float dt = 0;
+    for (int i = 0; i < 20; ++i) { rt.frameBegin(dt); rt.frameEnd(); }   // settle
+    const double t0 = wall(), c0 = cpu();
+    int n = 0;
+    while (wall() - t0 < seconds && rt.frameBegin(dt)) { rt.frameEnd(); ++n; }
+    const double w = wall() - t0;
+    return {n / w, 100.0 * (cpu() - c0) / w};
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("frame_pacing_window_test (%s)\n", windowBackendName());
+    { auto probe = makeDefaultPlatform();
+      if (!probe->windowControl() || probe->monitors().empty()) { std::printf("SKIP no display\n"); return 77; } }
+
+    EngineConfig cfg;
+    cfg.autoDetectProject = false; cfg.defaultScene = false; cfg.openAssetDatabase = false;
+    auto owned = makeDefaultPlatform();
+    IPlatform* plat = owned.get();
+    EngineRuntime rt;
+    if (!rt.init(cfg, std::move(owned))) { std::printf("SKIP no window or GPU\n"); return 77; }
+
+    WindowState st;
+    plat->pollEvents();
+    plat->windowState(st);
+    double refresh = 60;
+    for (const MonitorDesc& m : plat->monitors())
+        if (m.id == st.monitor && m.currentMode.refreshMilliHz > 0) refresh = m.currentMode.refreshMilliHz / 1000.0;
+
+    // 1. Nothing drawn: held at the refresh, at little cost.
+    const Run a = empty(rt, 3.0);
+    CHECK(a.fps <= refresh * 1.05 && a.fps >= refresh * 0.5,
+          "an empty game: %.1f fps on a %.0f Hz display", a.fps, refresh);
+    CHECK(a.cpuPercent < 25.0, "and %.1f %% of a core (budget 25)", a.cpuPercent);
+
+    // 2. The limiter alone, at a cap.
+    rt.setFrameCap(30);
+    const Run b = empty(rt, 2.0);
+    CHECK(b.fps > 27 && b.fps < 31.5, "a 30 fps cap: %.1f fps", b.fps);
+
+    // 3. The unfocused cap applies exactly when the window is not focused.
+    rt.setFrameCap(0, 20);
+    const Run c = empty(rt, 2.0);
+    plat->windowState(st);
+    if (st.focused) CHECK(c.fps > 25, "focused: the unfocused cap is not applied (%.1f fps)", c.fps);
+    else            CHECK(c.fps < 22, "unfocused: its own cap is applied (%.1f fps)", c.fps);
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+    if (st.focused) {   // take the focus away and ask again
+        SDL_Window* other = SDL_CreateWindow("other", 200, 120, 0);
+        SDL_RaiseWindow(other);
+        const double giveUp = wall() + 2;
+        do { plat->waitEvents(0.05); plat->windowState(st); } while (st.focused && wall() < giveUp);
+        if (st.focused) std::printf("  skip  the OS did not move the focus\n");
+        else {
+            const Run d = empty(rt, 2.0);
+            CHECK(d.fps < 22 && d.fps > 15, "unfocused: its own cap is applied (%.1f fps)", d.fps);
+        }
+        SDL_DestroyWindow(other);
+    }
+#endif
+    rt.setFrameCap(0);
+
+#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+    // 4. Minimised: nothing can be presented, and nothing polls.
+    auto* win = (SDL_Window*)plat->backendWindowHandle();
+    SDL_MinimizeWindow(win);
+    const double until = wall() + 5;
+    do { plat->waitEvents(0.05); plat->windowState(st); } while (!st.unseen() && wall() < until);
+    if (!st.unseen()) {
+        std::printf("  skip  the OS did not minimise the window\n");
+    } else {
+        CHECK(!rt.canPresent(), "minimised: the frame is not drawn");
+        plat->pollEvents();
+        // No simulation: it waits for an event. One arrives after half a second.
+        SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+        std::thread waker([] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            SDL_Event e{}; e.type = SDL_EVENT_USER; SDL_PushEvent(&e);
+        });
+        const double t0 = wall(), c0 = cpu();
+        int wakes = 0;
+        while (wall() - t0 < 0.45) { rt.paceFrame(); ++wakes; }
+        const double w = wall() - t0;
+        waker.join();
+        CHECK(wakes <= 5, "no simulation: %d wake-up(s) in %.2f s", wakes, w);
+        CHECK(100.0 * (cpu() - c0) / w < 10.0, "and %.1f %% of a core", 100.0 * (cpu() - c0) / w);
+
+        // A simulation keeps its rate: one wake per step, about.
+        rt.startSimulation();
+        const uint64_t ticks0 = rt.simulationTicks();
+        const double s0 = wall();
+        double last = s0;
+        int loops = 0;
+        while (wall() - s0 < 1.0) {
+            const double now = wall();
+            rt.frameHousekeeping();
+            rt.tickNoRender((float)(now - last));
+            last = now;
+            rt.frameEnd(false);
+            rt.paceFrame();
+            ++loops;
+        }
+        const int ticks = (int)(rt.simulationTicks() - ticks0);
+        CHECK(ticks >= 50 && ticks <= 62, "simulating while minimised: %d steps in 1 s", ticks);
+        CHECK(loops <= 90, "in %d wake-ups", loops);
+        rt.stopSimulation();
+    }
+#endif
+    rt.shutdown();
+    std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
+    return g_bad ? 1 : 0;
+}

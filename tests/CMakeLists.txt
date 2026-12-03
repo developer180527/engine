@@ -285,6 +285,13 @@ engine_test(change_stream_test)
 engine_test(empty_game_budget_test)
 # WO-061: the frame limiter's arithmetic, and one real sleep.
 engine_test(frame_pacer_test)
+# WO-061's gate: an empty game in a real window must not spin. Opens a window
+# for a few seconds and reads the clock, so `gui`, not `unit`.
+engine_test(frame_pacing_window_test LABEL gui TIMEOUT 60)
+set_tests_properties(frame_pacing_window_test PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+    target_link_libraries(frame_pacing_window_test PRIVATE SDL3::SDL3)
+endif()
 # WO-010: the import-frontend contract. The ImportedScene invariants, each shown
 # failing on a scene broken its way; and the contract suite every front end must
 # pass (tests/import_contract.h), shown passing the fake AND failing front ends

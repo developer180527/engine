@@ -15,6 +15,9 @@ so it does not compete with a vsync that works. With vsync on, a cap is the
 refresh divided by a whole number. Where the RHI has a display clock
 (`docs/rhi/open-decisions.md` decision 8) it replaces the sleep.
 
+When nothing is drawn, nothing is presented either: the last picture is cleared
+(a few frames, one for each swap-chain buffer) and the limiter holds the rate.
+
 Three window states:
 - **focused**: the refresh, or the cap;
 - **unfocused**: a separate cap. Games default to the focused rate; the editor
@@ -28,6 +31,8 @@ A covered window is known on SDL3 on macOS, X11 and Wayland. Windows, and every
 GLFW build, cannot say; it counts as unfocused there.
 
 ## Rejected
+- Presenting a blank frame every frame when nothing is drawn, so vsync paces it:
+  19 % of a core on an empty project, against 6 % without (owner, 2026-12-03).
 - A fixed sleep per frame: it drifts, and bursts after a stall.
 - A limiter at exactly the refresh: it and vsync disagree by a hair and drop frames.
 

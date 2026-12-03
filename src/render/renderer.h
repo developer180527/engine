@@ -370,6 +370,8 @@ public:
 private:
 
     bool               m_viewRendered  = false;  // any view built this frame (frame())
+    static constexpr int kBlankFrames  = 4;      // more than any swap chain's buffers
+    int                m_blankFrames   = kBlankFrames;  // clears left (frame())
     gpu::ViewId        m_viewCursor    = 5; // first free view past reserved 0..4
     gpu::TextureHandle m_flatNormalTex;
     gpu::TextureHandle m_whiteTex;
