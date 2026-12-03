@@ -21,6 +21,7 @@
 // the two backends actually differ.
 #include "hid/hid.h"
 #include "cli_args.h"
+#include "mouse_accel.h"
 
 #include <SDL3/SDL.h>
 
@@ -107,16 +108,67 @@ void row(const char* label, const char* fmt, double a, double b) {
     std::printf("  %-30s %14s %16s\n", label, sa, sb);
 }
 
+// `input_ab accel`: acceleration with no native reference (mouse_accel.h).
+int runAccel(SDL_Window* win) {
+    std::printf("\nPut the mouse against a ruler. Both strokes: the SAME distance\n"
+                "(about 15 cm), straight to the right. SPACE starts and ends each.\n"
+                "Move it back to the start between strokes. ESC quits. Keep the window focused.\n");
+    mouse_accel::Stroke strokes[2];
+    const char* names[2] = { "SLOW (about 4 seconds)", "QUICK (about half a second)" };
+    for (int i = 0; i < 2; ++i) {
+        std::printf("\n%s stroke: press SPACE, move, press SPACE.\n", names[i]);
+        bool active = false, done = false;
+        double net = 0;
+        uint64_t first = 0, last = 0;
+        while (!done) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e)) {
+                if (e.type == SDL_EVENT_QUIT ||
+                    (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE))
+                    return 1;
+                if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                    e.key.scancode == SDL_SCANCODE_SPACE) {
+                    if (active) { done = true; break; }
+                    active = true;
+                } else if (active && e.type == SDL_EVENT_MOUSE_MOTION) {
+                    net += e.motion.xrel;
+                    if (!first) first = e.motion.timestamp;
+                    last = e.motion.timestamp;
+                }
+            }
+            SDL_Delay(1);
+        }
+        strokes[i] = { std::fabs(net), (double)(last - first) / 1e9 };
+        std::printf("  %.0f counts in %.2f s\n", strokes[i].counts, strokes[i].seconds);
+    }
+    (void)win;
+    double ratio = 0;
+    switch (mouse_accel::judge(strokes[0], strokes[1], &ratio)) {
+    case mouse_accel::Verdict::NotEnoughMotion: std::printf("\nNO VERDICT: too little motion.\n"); return 2;
+    case mouse_accel::Verdict::TooSimilar:
+        std::printf("\nNO VERDICT: the slow stroke must take at least twice as long.\n"); return 2;
+    case mouse_accel::Verdict::Raw:
+        std::printf("\nRAW: quick/slow = %.2f (1.00 is exact; a hand is good to about 10%%).\n", ratio); return 0;
+    case mouse_accel::Verdict::Accelerated:
+        std::printf("\nNOT RAW: quick/slow = %.2f. Repeat it to be sure.\n", ratio); return 3;
+    }
+    return 2;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (const int rc = cliCheckPositionalOnly(argc, argv, "input_ab",
             "usage: input_ab [seconds]\n"
+            "       input_ab accel\n"
             "\n"
             "Captures SDL3 mouse motion and the native hid backend's from the same\n"
-            "hand movement for [seconds] (default 10), then compares them.\n",
+            "hand movement for [seconds] (default 10), then compares them.\n"
+            "accel checks for mouse acceleration on any OS, by hand.\n",
             1); rc >= 0)
         return rc;
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // prompts must show at once
+    const bool accel = argc > 1 && std::strcmp(argv[1], "accel") == 0;
     const double seconds = argc > 1 ? std::atof(argv[1]) : 10.0;
 
     // Measure SDL's RAW relative deltas, not OS-accelerated ones: the whole
@@ -139,6 +191,14 @@ int main(int argc, char** argv) {
     // during mouse-look, which is the case that matters.
     SDL_SetWindowRelativeMouseMode(win, true);
     SDL_RaiseWindow(win);
+
+    if (accel) {
+        const int rc = runAccel(win);
+        SDL_SetWindowRelativeMouseMode(win, false);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        return rc;
+    }
 
     hid::Context hidCtx;
     hid::Config cfg;             // mouse+keyboard+gamepad all on

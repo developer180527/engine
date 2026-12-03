@@ -39,6 +39,9 @@ touches:
   - cmake/EngineRuntimeConfig.cmake
   - scripts/check_no_glfw.py
   - tests/raw_mouse_backend_test.cpp
+  - src/tools/input_ab.cpp
+  - src/tools/mouse_accel.h
+  - tests/mouse_accel_test.cpp
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -133,3 +136,5 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
 - 2026-12-03 — **9e0acbf's run passed, every job.** The `sdl3` lane passed on all three OSes; its logs show `no_glfw_in_sdl3_build` ran and passed on Linux and macOS.
   - **BUG-0111, found while preparing the raw-mouse measurement:** an SDL3 build on macOS had no raw mouse, because hid's `auto` chose its gamepad-only backend. macOS is now pinned to `hid_iohid`, with a test.
 - 2026-12-03 — **9588401's run, the first with SDL3 as the default: Windows arm64 failed `sdl3_platform_memory_test`** by 32 bytes of 262144 in round 1; round 2 was exact. The likely cause is SDL freeing a block of its own during the round; not confirmed. The test now allows 4000 bytes either way, half its smallest block. Forcing a 32-byte free reproduced the old failure; the new test passes it.
+- 2026-12-03 — **The raw-mouse measurement, prepared.** `input_ab` compares SDL with `hid`, and only macOS has a native `hid` mouse, so on Windows and Linux it could not show acceleration. `input_ab accel` can: the same distance moved slowly, then quickly, must give the same counts. From SDL's source: Windows registers for raw input, X11 selects `XI_RawMotion`, Wayland reads `dx_unaccel`. That is reading, not measurement; the box stays open. Not run with a real mouse yet.
+  - The latency half still has no native figure on those OSes. `input_ab` prints how long an SDL event waits before the app sees it, on SDL's own timestamps; those are stamped when SDL receives the event, so time spent in the OS before that is not counted.

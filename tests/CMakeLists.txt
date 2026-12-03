@@ -149,6 +149,12 @@ if(APPLE)
     set_tests_properties(raw_mouse_backend_test PROPERTIES LABELS unit TIMEOUT 30)
 endif()
 
+# input_ab accel's verdict (WO-102): pure arithmetic, no mouse needed.
+add_executable(mouse_accel_test mouse_accel_test.cpp)
+target_include_directories(mouse_accel_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME mouse_accel_test COMMAND mouse_accel_test)
+set_tests_properties(mouse_accel_test PROPERTIES LABELS unit TIMEOUT 30)
+
 # SDL3 event plumbing — only meaningful (and only compilable) on sdl3 builds.
 # Catches "renders fine, receives no input": nothing crashes or logs when the
 # native-event hook wiring breaks, so it needs an explicit test.
