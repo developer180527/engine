@@ -928,24 +928,8 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      # BUG-0009's proof, made a check: an SDL3 build links no GLFW. Assimp's
-      # check in shipping-runtime reads the whole symbol table for the same
-      # reason: a static library's symbols are DEFINED in the binary.
-      - name: No GLFW in an SDL3 build
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          bad=0
-          for bin in build/engine_player build/editor build/editor.app/Contents/MacOS/editor; do
-            [ -f "$bin" ] || continue
-            if nm "$bin" 2>/dev/null | grep -qi glfw; then
-              echo "::error::$bin contains GLFW symbols in an SDL3 build (BUG-0009)"; bad=1
-            else
-              echo "OK: no GLFW symbols in $bin"
-            fi
-          done
-          exit $bad
-
+      # BUG-0009's proof (no GLFW in an SDL3 build) is ctest
+      # no_glfw_in_sdl3_build, in the unit lane below.
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
 

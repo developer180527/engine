@@ -142,6 +142,24 @@ if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     engine_test(sdl3_platform_memory_test TIMEOUT 60)
     target_link_libraries(sdl3_platform_memory_test PRIVATE SDL3::SDL3)
 endif()
+# BUG-0009's proof: an SDL3 build links no GLFW (scripts/check_no_glfw.py reads
+# the symbol tables of the player and the editor). nm is not on an MSVC runner.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND Python3_EXECUTABLE AND NOT MSVC)
+    set(_no_glfw_bins "")
+    foreach(_t engine_player editor)
+        if(TARGET ${_t})
+            list(APPEND _no_glfw_bins $<TARGET_FILE:${_t}>)
+        endif()
+    endforeach()
+    if(_no_glfw_bins)
+        add_test(NAME no_glfw_in_sdl3_build
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_glfw.py
+                         ${_no_glfw_bins})
+        set_tests_properties(no_glfw_in_sdl3_build PROPERTIES
+                             LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
+    endif()
+endif()
 
 # ── sim-purity gauntlet — compiling IS the test (audit A.1–A.4) ───────────────
 # Poisoned bgfx/assimp headers sit FIRST on the include path: a sim-facing

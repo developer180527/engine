@@ -37,6 +37,7 @@ touches:
   - .gitmodules
   - third_party/SDL
   - cmake/EngineRuntimeConfig.cmake
+  - scripts/check_no_glfw.py
 source: owner, 2026-12-02 ("why are we still using ImGui and GLFW — switch properly to libgui and SDL3", SDL3 first)
 ---
 ## Why
@@ -56,7 +57,7 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 - [x] the editor runs on SDL3 (`imgui_impl_sdl3`, already wired in `src/editor/CMakeLists.txt`): open a project, Play, Stop, a detached Scene View, quit; the editor's screenshot compared with the GLFW build's
 - [ ] gameplay mouse on Windows and Linux: SDL3 relative mode measured unaccelerated (raw `WM_INPUT` / XInput2 or the Wayland relative-pointer protocol) on the farm or a real machine, and its event-to-sample latency recorded against the macOS `hid_iohid` figure; if it is accelerated or slower, a native backend for that OS becomes a work order, not a hidden default
 - [x] `SDL_SetMemoryFunctions` routes SDL's allocations through `engine_core` under a tag; the `open-questions.md` allocator item closes for SDL3 (GLFW's half dies with WO-103)
-- [ ] BUG-0009's proof becomes a test: an SDL3 build's `engine_player` and `editor` contain no GLFW symbol (`nm`, as the `shipping-runtime` lane asserts Assimp is absent)
+- [x] BUG-0009's proof becomes a test: an SDL3 build's `engine_player` and `editor` contain no GLFW symbol (`nm`, as the `shipping-runtime` lane asserts Assimp is absent)
 - [x] the idle-cost check holds on SDL3: `empty_game_budget_test` and `device_heap_budget_test` pass with no new allowance
 - [ ] then the default flips to `sdl3`; `glfw` stays selectable and its CI lane stays green until WO-103
 
@@ -118,3 +119,8 @@ Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDO
   - **`player_has_no_cook_stack`.** A static SDL 3.4 carries stb_image (`SDL_stb.c`, for `SDL_LoadPNG` and camera MJPG), so the player had 261 stb symbols. The same failure reproduced here once the build linked the vendored static SDL; brew's dynamic SDL had hidden it. Built with `SDL_DISABLE_STB`, SDL's own switch. The engine uses neither feature.
   - **`sdl3_platform_memory_test`.** Windows kept 224 bytes in `Tag::Platform` across one malloc/realloc/calloc/free round trip, after video init. The cause is not confirmed; SDL allocating for itself once video is up is the likely one. The check is now that each round leaves less than its smallest block (8000 bytes); a free that missed the engine leaves 264 KB. It runs two rounds and prints each residue, so a residue that repeats every round, which would be an accounting bug, shows in the log. Here: 0 and 0.
   - **The default stays `glfw`** until the `sdl3` lane is green on all three OSes.
+- 2026-12-02 — **ab341e8 on CI:** the `sdl3` lane's Windows leg passed; both Windows fixes held. Linux failed in the "No GLFW in an SDL3 build" step, before its unit tests ran. That step, written in 772382d, was wrong both ways:
+  - **Too broad.** `grep -i glfw` matched the engine's own `input::usageFromGlfw` and `nameFromGlfw`. They translate the engine's `Key` values, which use GLFW's numbering, and are in every build; they are not GLFW.
+  - **Blind on macOS.** Under `pipefail`, `grep -q` closed the pipe at the first match, `nm` died of SIGPIPE, and the `if` printed "OK" exactly when it should have failed. The macOS leg's pass meant nothing.
+  - **Now a ctest, `no_glfw_in_sdl3_build`,** in the unit lane of every SDL3 build (`scripts/check_no_glfw.py`). `nm` runs to completion first, then the check matches symbols that start with `glfw` after leading underscores, which is how GLFW names its API and internals. Here: 0 in the SDL3 player and editor, 365 in the GLFW ones. Not on Windows (no `nm` with MSVC). BUG-0009's box is ticked.
+  - **The flip waits** for a run where the Linux leg's unit tests have actually run.
