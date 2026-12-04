@@ -222,7 +222,7 @@ std::string cookTexture(const imp::TextureRef& ref, bool isNormalMap, int slot,
             notes.push_back("texture pixels '" + ref.embeddedName + "' could not be encoded; the slot is left empty");
             return {};
         }
-        return writeSiblingTexture(tex, ctx, slot, ref.width, ref.height, isNormalMap, "embedded", dedup);
+        return writeSiblingTexture(tex, ctx, ref.width, ref.height, isNormalMap, "embedded", dedup);
     }
     if (!ref.embedded.empty()) {
         what = "embedded '" + ref.embeddedName + "'";
@@ -244,7 +244,7 @@ std::string cookTexture(const imp::TextureRef& ref, bool isNormalMap, int slot,
         notes.push_back("texture " + what + " could not be encoded; the slot is left empty");
         return {};
     }
-    return writeSiblingTexture(tex, ctx, slot, (uint32_t)w, (uint32_t)h, isNormalMap,
+    return writeSiblingTexture(tex, ctx, (uint32_t)w, (uint32_t)h, isNormalMap,
                                ref.embedded.empty() ? "external" : "embedded", dedup);
 }
 

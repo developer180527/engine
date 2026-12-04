@@ -291,14 +291,14 @@ inline void loadMeshMemory(flecs::entity e, const nlohmann::json& j) {
     {
         if (auto it = j.find("unresolved"); it != j.end() && it->is_object()) {
             e.set<UnresolvedMesh>({jsonread::dumpLoaded(*it), j.value("unresolvedReason", std::string{}), false});
-            if (const uint32_t pid = j.value("placeholderId", 0u)) {
+            if (const uint32_t pid = jsonread::readU32(j, "placeholderId", 0u)) {
                 MeshHandle mh; mh.id = pid;
                 e.set<MeshRenderer>({mh});
                 e.set<MeshPlaceholder>({mh});
             }
             return;
         }
-        uint32_t hid = j.value("handleId", 0u);
+        uint32_t hid = jsonread::readU32(j, "handleId", 0u);
         if (hid > 0) {
             MeshHandle mh; mh.id = hid; MeshRenderer mr{mh};
             if (j.contains("matOverrideId")) mr.materialOverride.id = j["matOverrideId"].get<uint32_t>();
@@ -538,7 +538,7 @@ inline void loadLodMesh(flecs::entity e, const nlohmann::json& j, SerdeContext& 
         if (lm.count >= ::kMaxLodLevels - 1) break;
         MeshHandle h;
         if (ctx.mode == SerdeMode::Memory) {
-            h.id = lj.value("handleId", 0u);
+            h.id = jsonread::readU32(lj, "handleId", 0u);
         } else {
             const std::string cooked = lj.value("cookedPath", std::string{});
             if (!cooked.empty() && ctx.sceneAssets && ctx.sceneAssets->loadCookedMesh)
@@ -576,7 +576,7 @@ inline void saveSkinnedMesh(flecs::entity e, nlohmann::json& j, const SerdeConte
 inline void loadSkinnedMesh(flecs::entity e, const nlohmann::json& j, SerdeContext& ctx) {
     SkinnedMesh sm;
     if (ctx.mode == SerdeMode::Memory)
-        sm.skeleton.id = j.value("skeletonId", 0u);
+        sm.skeleton.id = jsonread::readU32(j, "skeletonId", 0u);
     // Disk: handle stays invalid — the import callback resolves it.
     // (Legacy "skeletonId" in old scene files is deliberately ignored:
     // it was a load-order-dependent slot index, not an identity.)
@@ -609,7 +609,7 @@ inline void saveAnimator(flecs::entity e, nlohmann::json& j, const SerdeContext&
 inline void loadAnimator(flecs::entity e, const nlohmann::json& j, SerdeContext& ctx) {
     Animator a;
     if (ctx.mode == SerdeMode::Memory) {
-        a.clip.id  = j.value("clipId", 0u);
+        a.clip.id  = jsonread::readU32(j, "clipId", 0u);
         a.clipPath = j.value("clipPath", std::string{});
     } else {
         // Disk: resolve the standalone-clip AssetRef to a loadable source
@@ -626,7 +626,7 @@ inline void loadAnimator(flecs::entity e, const nlohmann::json& j, SerdeContext&
             if (a.clipPath.empty()) a.clipPath = ref.path;
         }
     }
-    a.clipIndex = j.value("clipIndex", 0);
+    a.clipIndex = jsonread::readI32(j, "clipIndex", 0);
     a.fade    = readFloat(j, "fade", 0.2f);
     a.time    = readFloat(j, "time", 0.0f);
     a.speed   = readFloat(j, "speed", 1.0f);

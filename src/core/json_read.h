@@ -96,6 +96,17 @@ inline uint32_t readU32(const nlohmann::json& j, const char* key, uint32_t dflt)
     return v > 0xFFFFFFFFull ? dflt : (uint32_t)v;
 }
 
+// A signed int, or the default. `j.value(key, 0)` on a float converts it, and a
+// float out of int's range (`-inf` in a fuzzed scene) is undefined behaviour.
+inline int32_t readI32(const nlohmann::json& j, const char* key, int32_t dflt) {
+    if (!j.is_object() || !j.contains(key)) return dflt;
+    const auto& v = j[key];
+    if (v.is_number_unsigned()) { const uint64_t u = v.get<uint64_t>(); return u > 0x7FFFFFFFull ? dflt : (int32_t)u; }
+    if (!v.is_number_integer()) return dflt;
+    const int64_t s = v.get<int64_t>();
+    return s < INT32_MIN || s > INT32_MAX ? dflt : (int32_t)s;
+}
+
 // A string, or the default. `j.value(key, std::string{})` has the same throwing
 // behaviour on a wrong-typed key.
 inline std::string readString(const nlohmann::json& j, const char* key,

@@ -279,9 +279,13 @@ fn a_sibling_path_the_format_cannot_carry_is_refused_not_mangled() {
             "expected a cooked sibling texture, got {sibling:?}");
 
     // ── The defect ──────────────────────────────────────────────────────────
-    // A newline in the asset's stem, which the sibling path inherits.
-    let bad_src = dir.join("bad\nname.gltf");
-    if std::fs::write(&bad_src, textured_gltf()).is_err() {
+    // A newline in the folder the cook writes to, which the sibling path
+    // inherits. (It was a newline in the asset's stem, when a sibling was
+    // named "<stem>_tN.ctex"; since WO-118 it is named by its content.)
+    let bad_dir = dir.join("bad\ndir");
+    let bad_src = dir.join("bad.gltf");
+    std::fs::write(&bad_src, textured_gltf()).expect("write gltf");
+    if std::fs::create_dir_all(&bad_dir).is_err() {
         // Windows rejects a newline in a filename outright, so the defect cannot
         // exist there: not a lane that failed to run (the control above did), but
         // a case the platform rules out. skip() would turn that into a failure
@@ -297,7 +301,7 @@ fn a_sibling_path_the_format_cannot_carry_is_refused_not_mangled() {
         return;
     }
 
-    let body = cook(&worker, &bad_src, &outdir.join("bad\nname.cooked"),
+    let body = cook(&worker, &bad_src, &bad_dir.join("bad.cooked"),
                     &dir.join("bad.result"))
         .unwrap_or_else(|e| panic!(
             "the result file for a newline-named asset did not parse — {e}\n\n\

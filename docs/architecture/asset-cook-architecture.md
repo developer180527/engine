@@ -161,3 +161,20 @@ decodes (a 4K image is 64 MB). So such meshes run as many at once as there are
 workers: 10 is about 1.9 GB where 160 MB was admitted. None is killed (the cap
 is at least 1 GB). Counting the images a mesh names would close the gap.
 
+
+## 9. Every machine cooks the same bytes (WO-118)
+
+Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`) and the
+`cook-compare` job fails on any cooked file that differs between legs.
+
+| cause | fix |
+|---|---|
+| Sibling textures named by the asset's uuid, stored in the mesh | Named by the texture's bytes (mesh cooker v25) |
+| FMA fusing where the CPU has it (arm64) | `-ffp-contract=off` ([DR-0043](../process/decisions/DR-0043-the-build-does-not-fuse-multiply-add.md)) |
+| Optimized, `sin`+`cos` become Apple's `__sincosf_stret` (differs in the last bit); assimp at -O0 cooked FBX clips differently | assimp optimized in every configuration (no flag stops the merge) |
+
+**Shaders** differ by platform on purpose: the key names the profiles the host
+compiles. The digest leaves them out. **Open**: `sin`, `cos`, `pow` are each
+platform's libm; if the legs differ on a clip or texture, either a
+correctly-rounded maths library goes into the cook or those cookers key by
+platform.

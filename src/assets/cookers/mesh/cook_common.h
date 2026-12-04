@@ -23,15 +23,15 @@ namespace meshcook {
 // meaningfully cheaper than its parent. Skinned meshes are skipped (R18).
 void appendLodLevels(assetlib::MeshAsset& asset);
 
-// Content -> sibling filename, scoped to ONE asset's cook (sibling names are
-// qualified by that mesh's uuid stem, so an entry must never outlive the cook).
+// Content hash -> sibling filename, scoped to ONE asset's cook.
 using SiblingDedup = std::unordered_map<std::string, std::string>;
 
-// Write `tex` as "<output stem>_t<slot>.ctex" beside the cooked mesh, or return
+// Write `tex` beside the cooked mesh as "<first 32 hex of its bytes' BLAKE3>.ctex"
+// (never the asset's uuid: the name is in the cooked bytes, WO-118), or return
 // the name of an identical sibling already written in this cook. Returns the
 // basename a CookedMaterial stores, or "" on failure.
 std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
-                                const assetlib::CookContext& ctx, int slot,
+                                const assetlib::CookContext& ctx,
                                 uint32_t w, uint32_t h, bool isNormalMap,
                                 const char* origin, SiblingDedup& dedup);
 

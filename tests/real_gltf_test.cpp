@@ -270,6 +270,36 @@ int main() {
     }
     fs::remove(out);
 
+    // ── 5. The cooked bytes do not depend on the asset's id (WO-118) ────────
+    // The cache keys a cook by its inputs, and an asset's uuid is not one: a
+    // teammate's project, or a second project on this machine, gives the same
+    // file another uuid and gets this cook from the cache. So the bytes must
+    // not hold it. The sibling texture was named "<uuid>_t0.ctex", and the
+    // mesh records that name, so no two projects cooked the same bytes.
+    {
+        auto cookUnder = [&](const char* id, std::map<std::string, std::string>& files) {
+            const fs::path dir = fs::temp_directory_path() / (std::string("real_gltf_test_id_") + id);
+            fs::remove_all(dir); fs::create_directories(dir);
+            assetlib::CookContext c; c.sourcePath = kFile; c.outputPath = dir / (std::string(id) + ".cooking");
+            const bool ok = MeshCooker{}.cook(c).success;
+            for (const auto& e : fs::directory_iterator(dir)) {
+                std::ifstream f(e.path(), std::ios::binary);
+                std::string bytes((std::istreambuf_iterator<char>(f)), {});
+                const std::string name = e.path().filename().string();
+                files[name.rfind(id, 0) == 0 && e.path().extension() == ".cooking" ? "(primary)" : name] = bytes;
+            }
+            fs::remove_all(dir);
+            return ok;
+        };
+        std::map<std::string, std::string> a1, a2;
+        const bool ok = cookUnder("5be5bcec-2ba2-442d-9a5d-ded05d9e5ac4", a1) &&
+                        cookUnder("97b176b9-ff45-456c-8ebd-c933270787fb", a2);
+        std::string names;
+        for (const auto& [n, b] : a1) names += n + " ";
+        CHECK(ok && a1.size() > 1 && a1 == a2,
+              "the same file cooked under two ids gives the same files, byte for byte (%s)", names.c_str());
+    }
+
     std::printf("real_gltf_test: %d failure(s)\n", g_failures);
     return g_failures ? 1 : 0;
 }

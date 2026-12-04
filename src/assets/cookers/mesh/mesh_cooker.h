@@ -7,7 +7,9 @@
 
 class MeshCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 24; // 24: on a skeleton of at most 128 bones, bone maps only
+    static constexpr uint32_t kVersion = 25; // 25: sibling .ctex named by its content hash,
+                                             //     not the uuid (WO-118)
+                                             // 24: on a skeleton of at most 128 bones, bone maps only
                                              //     where they upload less (BUG-0095).
                                              // 23: skeletons up to 1 024 bones (kMaxSkeletonBones),
                                              //     a submesh over 128 bones split (WO-053).

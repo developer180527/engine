@@ -83,6 +83,21 @@ if(MSVC)
         CACHE STRING "" FORCE)
 endif()
 
+# ── One floating-point answer on every machine (WO-118, DR-0043) ────────────
+# A shared cook cache hands one machine's cook to another, so the same source
+# must cook to the same bytes everywhere. Clang (on by default) and GCC (fast by
+# default) fuse `a*b + c` into one FMA instruction, which rounds once instead of
+# twice. Where the target has FMA (every arm64) the cook got one answer, where
+# it has none (baseline x86-64) another, and -O0 and -O2 fused different
+# expressions. Every cooked mesh and texture differed between a Debug and a
+# Release build with it off and on. Off everywhere, before any subdirectory, so
+# the vendored importers and encoders get it too. MSVC does not contract under
+# its default /fp:precise (Visual Studio 2022 on). Jolt and Recast set their own
+# in their own directories; neither reaches the cook.
+if(NOT MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-ffp-contract=off>)
+endif()
+
 # ── Shipping posture: source importers in or out ────────────────────────────
 # ON  (default): dev tree — editor, cookers, Assimp/FBX import, all tools.
 # OFF (shipping): a fully-cooked runtime. Assimp is not compiled OR linked
@@ -400,8 +415,16 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # -O0 the parse dominates cook time several-fold. It's a vendored parser
     # nobody steps through with the engine debugger — keep it optimized even
     # in Debug builds (same policy as the BC encoders in src/CMakeLists.txt).
+    #
+    # And in a build with no build type, for a second reason (WO-118, DR-0043):
+    # optimized, Clang and GCC merge sin(x) and cos(x) into one sincos call,
+    # and Apple's __sincosf_stret differs from sinf/cosf in the last bit. Every
+    # FBX rotation goes through that pair, so an assimp left at -O0 cooked a
+    # different clip from every other build on the same machine. Every
+    # configuration now compiles assimp optimized.
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
-        target_compile_options(assimp PRIVATE $<$<CONFIG:Debug>:-O2>)
+        target_compile_options(assimp PRIVATE
+            $<$<NOT:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>>:-O2>)
     endif()
     # Assimp 6.0.6 turns Clang's -Wunsafe-buffer-usage on for its own sources:
     # about 4 200 warnings a build, every one inside assimp, which would bury

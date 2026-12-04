@@ -239,6 +239,8 @@ engine_test(colour_grading_test)
 # through the output), concurrent writers must lose no reservations, and the
 # ring's loss must be countable exactly.
 engine_test(logger_test    LIB engine_core)
+# WO-118: the build does not fuse a*b + c (cooked bytes match across machines).
+engine_test(fp_contract_test LIB engine_core)
 # WO-117: assetlib's messages reach the engine's log and its level filter.
 engine_test(assetlib_log_test LIB engine_core)
 # A scene must outlive the kit that authored it. reflected_serde stashes unknown

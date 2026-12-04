@@ -269,8 +269,8 @@ static bool copyFile(const fs::path& from, const fs::path& to) {
 }
 
 // Reference walk: parse every cooked scene, collect the cooked meshes it
-// actually uses, and expand each to its sibling files (<uuid>_tN.ctex
-// embedded-texture extractions share the mesh's uuid stem). Only THAT
+// actually uses, and expand each to the sibling .ctex files its materials
+// name (pkg::meshClosure, see packaging/package_closure.h). Only THAT
 // closure ships — fps_shooter's un-walked .cache was 3.1 GB of cooked
 // textures and stale meshes nothing referenced.
 

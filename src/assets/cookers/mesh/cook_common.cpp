@@ -148,18 +148,17 @@ void appendLodLevels(assetlib::MeshAsset& asset) {
 }
 
 std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
-                                const assetlib::CookContext& ctx, int slot,
+                                const assetlib::CookContext& ctx,
                                 uint32_t w, uint32_t h, bool isNormalMap,
                                 const char* origin, SiblingDedup& g_siblingByContent) {
-    // Hash the payload plus the header fields that change interpretation, so
-    // two textures with identical blocks but different dimensions/format can
-    // never collide.
-    char hdr[64];
-    std::snprintf(hdr, sizeof(hdr), "%u|%u|%u|%u|", tex.header.width,
-                  tex.header.height, tex.header.format, tex.header.mipCount);
-    std::string blob(hdr);
-    blob.append(reinterpret_cast<const char*>(tex.pixels.data()),
-                tex.pixels.size());
+    // Named by its own bytes: the hash of exactly what saveTexture writes (the
+    // header, then the pixels). The name goes into the cooked mesh, so it must
+    // not depend on anything but the cook's inputs. It was "<uuid>_tN.ctex",
+    // and an asset's uuid differs in every project and on every machine, so
+    // no two of them cooked the same bytes from the same file, and the cache
+    // handed out whichever came first (WO-118). The same hash dedups slots.
+    std::string blob(reinterpret_cast<const char*>(&tex.header), sizeof(tex.header));
+    blob.append(reinterpret_cast<const char*>(tex.pixels.data()), tex.pixels.size());
     const std::string key = assetlib::blake3Bytes(blob.data(), blob.size());
 
     if (auto it = g_siblingByContent.find(key); it != g_siblingByContent.end()) {
@@ -170,16 +169,14 @@ std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
         return it->second;          // reference the existing sibling
     }
 
-    char name[64];
-    std::snprintf(name, sizeof(name), "%s_t%d.ctex",
-                  ctx.outputPath.stem().string().c_str(), slot);
+    const std::string name = key.substr(0, 32) + ".ctex";
     const auto outPath = ctx.outputPath.parent_path() / name;
     if (!assetlib::saveTexture(tex, outPath)) return {};
     if (ctx.addOutput) ctx.addOutput(outPath);   // travels with the DDC record
 
     g_siblingByContent.emplace(key, name);
     std::printf("[MeshCooker] %s texture -> %s (%ux%u %s, %u mips, %.1f MB)\n",
-                origin, name, w, h, isNormalMap ? "BC5" : "BC7",
+                origin, name.c_str(), w, h, isNormalMap ? "BC5" : "BC7",
                 tex.header.mipCount,
                 (double)tex.pixels.size() / (1024.0 * 1024.0));
     return name;

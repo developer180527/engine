@@ -1,0 +1,2 @@
+# BUG-0198: an animator clipIndex of -inf was converted to int (UB), entity_serializer.h loadAnimator
+8727285790878374818

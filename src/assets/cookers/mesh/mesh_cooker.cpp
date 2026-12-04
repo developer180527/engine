@@ -53,7 +53,7 @@ SettingsFingerprint MeshCooker::settingsFingerprint(const CookContext&) const {
 void MeshCooker::enumerateOutputs(const std::filesystem::path& primary,
                                   std::vector<std::filesystem::path>& out) const {
     // Read the sibling set back out of the cooked mesh itself. cook() writes
-    // each embedded texture as "<uuid>_tN.ctex" and stores that BASENAME in the
+    // each texture as "<content hash>.ctex" and stores that BASENAME in the
     // material record, so the material table is an exact list of what this cook
     // produced — unlike a glob, which would also match stale siblings that an
     // earlier cooker version left behind (nothing prunes .cache).

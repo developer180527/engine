@@ -439,6 +439,27 @@ jobs:
       - name: Test (fuzz regression corpus)
         run: ctest --test-dir build -L fuzz-regress --output-on-failure --timeout 600
 
+      # ── Two machines cook the same bytes (WO-118) ─────────────────────────
+      # A shared cook cache hands one machine's cook to another, so every leg
+      # must cook the same source into the same bytes. Each leg in a full run
+      # cooks one fixed corpus with engine_cook and uploads a digest of every
+      # cooked file; the `cook-compare` job fails on any difference, naming
+      # the file and the legs. scripts/cook_digest.py.
+      - name: Cook the corpus (WO-118)
+        if: needs.plan.outputs.full == '1'
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/cook_digest.py cook --build build --label "${{ matrix.name }}" \
+            --out "cook-digest-${{ matrix.slug }}.json"
+      - name: Upload the cook digest
+        if: needs.plan.outputs.full == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cook-digest-${{ matrix.slug }}
+          path: cook-digest-${{ matrix.slug }}.json
+          retention-days: 14
+
       # ── The shipped player (WO-088) ──────────────────────────────────────
       # The build players get links its providers statically, chosen by
       # engine_build; the tests above run the development build, which has them
@@ -1065,6 +1086,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: python3 scripts/ci_cache_prune.py
 
+  # ── Every leg cooked the same bytes (WO-118) ───────────────────────────────
+  # Compares the digests the build legs uploaded. A leg that failed before
+  # cooking has none; the comparison names who it had.
+  cook-compare:
+    name: Same cooked bytes on every leg
+    needs: [plan, build]
+    if: always() && needs.plan.outputs.full == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/cook_digest.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cook-digest-*
+          merge-multiple: true
+          path: digests
+      - name: Compare
+        run: python3 scripts/cook_digest.py compare digests/*.json
+
   # ── The nightly alarm (WO-038) ─────────────────────────────────────────────
   # A red nightly sat unseen for weeks, more than once (this order's log). This
   # keeps ONE open issue labelled `nightly-red` while the nightly is red: opened
@@ -1074,7 +1117,7 @@ jobs:
   # test_alarm checks the path itself, with the issue titled as a test.
   nightly-alarm:
     name: Nightly alarm
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw]
+    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw, cook-compare]
     if: always() && (github.event_name == 'schedule' || inputs.test_alarm)
     runs-on: ubuntu-latest
     timeout-minutes: 5
