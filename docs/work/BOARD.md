@@ -31,7 +31,6 @@ Nothing. Start the first order under **Next up**.
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
-| [WO-114](WO-114-a-stale-entity-handle-is-refused-for-ever.md) | A stale entity handle is refused for ever, and names one world | Process & context | M | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -89,10 +88,10 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-71 older finished orders are listed in [DONE.md](DONE.md).
+72 older finished orders are listed in [DONE.md](DONE.md).
 
 ## Done
 
 | order | title | done | evidence |
 |---|---|---|---|
-| [WO-113](WO-113-the-c-api-enforces-its-headers.md) | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | 2026-12-04 | tests/eng_api_misuse_test.cpp (12 refusal checks and the run_after warning, all failing before the fix: FAILED (11)); BUG-0182, BUG-0183 |
+| [WO-114](WO-114-a-stale-entity-handle-is-refused-for-ever.md) | A stale entity handle is refused for ever, and names one world | 2026-12-04 | tests/eng_api_misuse_test.cpp (65,536 reuses, then the stale handle refused by every entity call: FAILED (14) before the patch); third_party/patches/flecs__retire-id-at-last-generation.patch; DR-0042; BUG-0184 |

@@ -45,9 +45,9 @@
 // A stream reports the full 64-bit entity id, generation included. flecs
 // recycles a deleted entity's index with the generation bumped, so the next
 // entity in that slot has a DIFFERENT id: a REMOVED for the old one and an
-// ADDED for the new one are two entries, never merged. The limit, stated: the
-// generation is 16 bits, so a slot deleted and recreated 65 536 times between
-// two reads would wrap.
+// ADDED for the new one are two entries, never merged. The generation is 16
+// bits, and a slot at its last one is retired rather than wrapped (DR-0042),
+// so this holds however often a slot is reused between two reads.
 //
 // ── A NEW SUBSCRIBER SEES WHAT IS ALREADY THERE ─────────────────────────────
 // subscribe() queues every entity that has the component as ADDED, so a

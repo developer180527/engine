@@ -80,3 +80,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-101 | Take the upstream bug fixes our third-party pins are missing, in risk order | 2026-12-02 |
 | WO-108 | A hostile or broken script cannot take the game down | 2026-12-04 |
 | WO-112 | The C++ wrapper and the C client keep the API's rules — ownership, world identity, kit descriptors, once-only logging | 2026-12-04 |
+| WO-113 | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | 2026-12-04 |

@@ -31,9 +31,10 @@ ENG_API EngResult engDestroyWorld(EngWorld* world);
 
 /* ── Entities ──
  * An EngEntity carries a generation: once the entity is destroyed its handle
- * is refused (ENG_ERROR_STALE_HANDLE), and a new entity does not have it until
- * its id has been reused 65 536 times (the generation is 16 bits), so a handle
- * kept long after its entity is gone may name another: drop it then. The
+ * is refused (ENG_ERROR_STALE_HANDLE) for ever. The generation is 16 bits; an
+ * id at its last one is retired, not reused (DR-0042). An EngEntity names no
+ * world: one from another world is not detected, so keep each world's
+ * entities with that world. The
  * engine keeps components, systems and the like as entities too: changing or
  * destroying one of those is ENG_ERROR_REFUSED. */
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out);

@@ -127,8 +127,9 @@ typedef struct EngEngine EngEngine;
 typedef struct EngWorld EngWorld;
 
 /* Handles: plain values with a generation, so a stale one is refused rather
- * than crashing. Zero always means "none". An EngEntity is valid for this
- * session only; save the stable id instead (engGetEntityStableId). */
+ * than crashing, for ever: a slot at its last generation is retired, not
+ * reused. Zero always means "none". An EngEntity is valid for this session and
+ * its world only; save the stable id instead (engGetEntityStableId). */
 typedef uint64_t EngEntity;
 typedef uint32_t EngWindow;
 typedef uint32_t EngMonitor;

@@ -188,3 +188,4 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0181 | threading | The C client's "said once" flag for a missing function was a data race | tests/eng_client_absent_race_test.c |
 | BUG-0182 | logic | core.CharacterState and core.CollisionEvents, which only physics writes, took WRITE queries, add, set and remove through the C API | tests/eng_api_misuse_test.cpp |
 | BUG-0183 | logic | A run_after name no system had did nothing, and nothing said so | tests/eng_api_misuse_test.cpp |
+| BUG-0184 | logic | An entity handle went stale for only 65,535 reuses of its slot: the 65,536th entity had it, and every call on the old handle acted on the new entity | tests/eng_api_misuse_test.cpp |

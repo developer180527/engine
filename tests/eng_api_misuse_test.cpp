@@ -247,6 +247,53 @@ int main() {
         CHECK(engDestroyQuery(w, stale) == ENG_ERROR_STALE_HANDLE, "and it is still stale");
         engDestroyEngine(e);
     }
+    {   // A destroyed entity's handle never names a later entity. flecs keeps
+        // 16 bits of generation and reuses the last freed slot first, so a
+        // game that spawns and destroys one thing at a time cycles one slot:
+        // at its last generation the slot is retired, not wrapped (WO-114).
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        const EngComponent tc = engFindComponent(w, "core.Transform");
+        EngEntity stale = 0;
+        CHECK(engCreateEntity(w, "stale", &stale) == ENG_OK && engDestroyEntity(w, stale) == ENG_OK, "an entity, destroyed");
+        EngEntity x = 0;
+        int made = 0, aliased = 0;
+        uint32_t slots[4] = {}; int nslots = 0;
+        auto note = [&](EngEntity id) {
+            for (int k = 0; k < nslots; ++k) if (slots[k] == (uint32_t)id) return;
+            if (nslots < 4) slots[nslots] = (uint32_t)id;
+            ++nslots;
+        };
+        for (int i = 0; i < 65535; ++i) {   // every other generation the slot has
+            if (engCreateEntity(w, nullptr, &x) != ENG_OK) break;
+            ++made; note(x);
+            if (x == stale) ++aliased;
+            engDestroyEntity(w, x);
+        }
+        EngEntity live = 0;
+        CHECK(engCreateEntity(w, "live", &live) == ENG_OK, "and the 65 536th, kept");
+        note(live);
+        if (live == stale) ++aliased;
+        CHECK(made == 65535 && aliased == 0, "65 536 entities made after it, none with its handle (%d made first, %d did)", made, aliased);
+        CHECK(nslots <= 2, "at the cost of one slot: retired, and the next one used (%d slots)", nslots);
+        CHECK(!engIsEntityAlive(w, stale), "the stale handle is not alive");
+        EngTransform t{}; t.rotation.w = 1; t.scale = {1, 1, 1};
+        char name[16]; uint32_t nameLen = 0; uint64_t sid[2]; EngEntity copy = 0;
+        CHECK(engSetEntityName(w, stale, "renamed") == ENG_ERROR_STALE_HANDLE, "engSetEntityName refuses it");
+        CHECK(engGetEntityName(w, stale, name, sizeof name, &nameLen) == ENG_ERROR_STALE_HANDLE, "engGetEntityName refuses it");
+        CHECK(engAddComponent(w, stale, tc, &t, sizeof t) == ENG_ERROR_STALE_HANDLE, "engAddComponent refuses it");
+        CHECK(engSetComponent(w, stale, tc, &t, sizeof t) == ENG_ERROR_STALE_HANDLE, "engSetComponent refuses it");
+        CHECK(engGetComponent(w, stale, tc, &t, sizeof t) == ENG_ERROR_STALE_HANDLE, "engGetComponent refuses it");
+        CHECK(engRemoveComponent(w, stale, tc) == ENG_ERROR_STALE_HANDLE, "engRemoveComponent refuses it");
+        CHECK(!engHasComponent(w, stale, tc), "engHasComponent says no");
+        CHECK(engSetEntityParent(w, stale, 0) == ENG_ERROR_STALE_HANDLE, "engSetEntityParent refuses it");
+        CHECK(engSetEntityParent(w, live, stale) == ENG_ERROR_STALE_HANDLE, "it is refused as a parent");
+        CHECK(engGetEntityParent(w, stale) == 0, "engGetEntityParent gives 0");
+        CHECK(engGetEntityStableId(w, stale, sid) == ENG_ERROR_STALE_HANDLE, "engGetEntityStableId refuses it");
+        CHECK(engCloneEntity(w, stale, nullptr, &copy) == ENG_ERROR_STALE_HANDLE, "engCloneEntity refuses it");
+        CHECK(engDestroyEntity(w, stale) == ENG_ERROR_STALE_HANDLE, "engDestroyEntity refuses it");
+        CHECK(engIsEntityAlive(w, live) && engSetEntityName(w, live, "still") == ENG_OK, "and the live entity is untouched");
+        engDestroyEngine(e);
+    }
     {   // A system that ends itself, makes a successor in its slot, then throws:
         // it is the one stopped, not the successor (BUG-0162).
         static EngSystem self = 0, next = 0;

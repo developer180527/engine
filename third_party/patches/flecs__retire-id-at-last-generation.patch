@@ -1,0 +1,42 @@
+diff --git a/distr/flecs.c b/distr/flecs.c
+index 9a5730f6c..96bddf3ee 100644
+--- a/distr/flecs.c
++++ b/distr/flecs.c
+@@ -40956,6 +40956,16 @@ void flecs_entity_index_remove(
+         return;
+     }
+ 
++    /* Freed at its last generation, the id would come back with generation 0:
++     * the handle of the first entity it ever named, so that handle, and every
++     * other stale one in turn, would name a live entity again. Retire it: out
++     * of the dense array, never recycled. One id per 65,536 reuses of a slot.
++     * (Local patch: third_party/patches/flecs__retire-id-at-last-generation.patch) */
++    if (ECS_GENERATION(entity) == 0xFFFF) {
++        flecs_entity_index_remove_not_alive(index, r);
++        return;
++    }
++
+     ecs_entity_range_t *active = index->active_range;
+     if (!active) {
+         /* If no entity range is active, we're done. */
+diff --git a/src/storage/entity_index.c b/src/storage/entity_index.c
+index 9454263fa..4af8d2e3c 100644
+--- a/src/storage/entity_index.c
++++ b/src/storage/entity_index.c
+@@ -260,6 +260,16 @@ void flecs_entity_index_remove(
+         return;
+     }
+ 
++    /* Freed at its last generation, the id would come back with generation 0:
++     * the handle of the first entity it ever named, so that handle, and every
++     * other stale one in turn, would name a live entity again. Retire it: out
++     * of the dense array, never recycled. One id per 65,536 reuses of a slot.
++     * (Local patch: third_party/patches/flecs__retire-id-at-last-generation.patch) */
++    if (ECS_GENERATION(entity) == 0xFFFF) {
++        flecs_entity_index_remove_not_alive(index, r);
++        return;
++    }
++
+     ecs_entity_range_t *active = index->active_range;
+     if (!active) {
+         /* If no entity range is active, we're done. */
