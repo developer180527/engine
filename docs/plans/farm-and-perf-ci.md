@@ -8,7 +8,7 @@ covers:
 
 > **Status: plan, 2026-11-14.** The CI half is written (`perf.yml`, `tests/corebench/`)
 > and has not run on GitHub yet. The home-server half is a plan. It builds on
-> [`automated-testing-soak-fuzz-plan.md`](automated-testing-soak-fuzz-plan.md),
+> `automated-testing-soak-fuzz-plan.md`,
 > which stays the source for the database schema (Part 5) and benchmark
 > statistics (Part 7); this document says how to run it, with what exists now.
 

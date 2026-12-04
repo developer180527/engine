@@ -24,7 +24,7 @@ One front end per parsing library (Assimp, cgltf; later USD, the FBX SDK, our
 own). Each turns a source file into an `ImportedScene` in the engine's
 conventions, plus a list of what it could not represent. One back end
 (`cooker`) turns that into cooked assets. Design and rationale:
-[`docs/plans/imported-scene.md`](../plans/imported-scene.md). Built by
+`docs/plans/imported-scene.md`. Built by
 WO-010 to WO-013.
 
 ```cpp

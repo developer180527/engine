@@ -7,7 +7,7 @@ One file per **subsystem boundary** — the interface, C ABI, function set or da
 layout that other code is written against. The point is independent
 development: code written against a contract compiles and runs whether or not
 the real implementation exists yet, and gets a defined "nothing" when it does
-not. Why, and the survey this started from: `docs/plans/subsystem-contracts.md`.
+not.
 
 `scripts/engine_doctor.py` reads these files, checks them against the tree, and
 renders the **Contracts** chart in `ENGINE_STATUS.md`. Every column except

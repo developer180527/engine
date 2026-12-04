@@ -4,7 +4,7 @@ id: DR-0003
 title: macOS HDR output uses extended linear sRGB, not Display P3
 date: 2026-09-17
 source:
-  - docs/plans/colour-pipeline.md
+  - archive:docs/plans/colour-pipeline.md
 ---
 
 ## Decided

@@ -4,7 +4,7 @@ id: DR-0006
 title: No frozen renderer ABI (no third-party binary renderer), now or soon
 date: 2026-09-05
 source:
-  - docs/rhi/swappability.md
+  - archive:docs/rhi/swappability.md
 ---
 
 ## Decided

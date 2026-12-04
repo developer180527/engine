@@ -1,0 +1,161 @@
+# Fixed bugs
+
+One line each: what broke, and the test that fails if it comes back. The checker
+refuses a line whose test is gone. To read an old record, see "Old pages" in
+[docs/README.md](../../README.md).
+
+| id | class | what | pinned by |
+|---|---|---|---|
+| BUG-0001 | memory | UndoStack::push computed an iterator before begin() | tests/editor_undo_test.cpp |
+| BUG-0002 | memory | base64 helper read past its buffer on the short final group | tests/cooker_test.cpp |
+| BUG-0003 | threading | every external thread shared enkiTS thread-slot 0 | tests/api_primitives_test.cpp |
+| BUG-0004 | coverage | the audio ABI's frozen-layout asserts had never been compiled | tests/audio_abi_check.c |
+| BUG-0005 | abi | the API table's version gate rejected every older module | tests/api_abi_compat_test.cpp |
+| BUG-0006 | memory | warned[7] guarded nine API groups | tests/api_abi_compat_test.cpp |
+| BUG-0007 | abi | sample rate and host clock could not be correlated | tests/audio_conformance/src/lib.rs |
+| BUG-0008 | logic | miniaudio's node-graph clock reported as a device clock | tests/audio_conformance/src/lib.rs |
+| BUG-0009 | build | GLFW was linked into every build, including SDL3 ones | scripts/check_no_glfw.py, src/CMakeLists.txt |
+| BUG-0010 | coverage | kit_lifecycle_test could never pass in CI | tests/CMakeLists.txt |
+| BUG-0011 | logic | two material representations, and which one ran was incidental | tests/material_form_test.cpp |
+| BUG-0012 | logic | glTF's absent-factor default reaches a renderer that cannot use it | tests/cooked_format/tests/gltf_pbr_factors.rs |
+| BUG-0014 | logic | a behaviour change smuggled into a behaviour-preserving migration | src/assets/info.md |
+| BUG-0015 | memory | a bounds check that overflowed and accepted the worst input | tests/cooked_format/tests/cshader_ddc.rs |
+| BUG-0016 | coverage | four cooked-asset lanes that never ran and reported ok | tests/cooked_format/src/harness.rs |
+| BUG-0017 | coverage | assertions that disarmed instead of failing | tests/cooked_format/tests/cshader_ddc.rs |
+| BUG-0018 | logic | lossy UTF-8 repair ran BEFORE the name-safety check | tests/cooked_format/tests/cshader_ddc.rs |
+| BUG-0019 | threading | the reference audio provider's clock could not keep up with itself | tests/audio_conformance/src/reference.rs |
+| BUG-0020 | threading | a process-global counter driven by two parallel tests | tests/audio_conformance/tests/conformance.rs |
+| BUG-0021 | build | std::memcpy without <cstring>, in four files | .github/workflows/ci.yml |
+| BUG-0022 | memory | maRealloc read past the end of every block it grew | tests/audio_conformance/tests/conformance.rs |
+| BUG-0023 | coverage | the one test that exercises the audio provider is the one ASan cannot see | tests/audio_provider_asan_test.cpp |
+| BUG-0024 | threading | engineInit published without a happens-before edge | tests/audio_conformance/tests/conformance.rs |
+| BUG-0025 | threading | a cross-thread field hidden under a comment saying it was not one | tests/audio_conformance/tests/conformance.rs |
+| BUG-0026 | logic | an overrun counter that measured the runner instead of the mixer | tests/audio_conformance/tests/conformance.rs |
+| BUG-0027 | coverage | a generated file gated on content the commit itself changes | scripts/engine_doctor.py |
+| BUG-0028 | memory | the replacement operator new promised less alignment than the standard requires | tests/animator_system_test.cpp |
+| BUG-0029 | build | "Windows hosts do everything" was true of x64 only | tests/shader_cooker_test.cpp |
+| BUG-0030 | coverage | the doc-staleness gate could not be seen until after the commit | scripts/engine_doctor.py |
+| BUG-0031 | logic | src/core/info.md said the allocator never pools | src/core/info.md |
+| BUG-0032 | logic | the probe's verdicts travelled on a channel the thing under test could write | tests/module_abi/tests/gate.rs |
+| BUG-0033 | build | twelve defects in a shipped package, every one of them at exit 0 | tests/addon_protocol_test.cpp |
+| BUG-0034 | logic | a cooked sibling path the result format could not carry | tests/cooked_format/tests/cook_result_frame.rs |
+| BUG-0035 | logic | recordExact guarded the value and left the key open | tests/addon_protocol_test.cpp |
+| BUG-0036 | logic | a spec that used whitespace decoratively | include/engine/addon_protocol.h |
+| BUG-0037 | coverage | the doc gate counted documentation as code, so fixing docs broke the gate | scripts/engine_doctor.py |
+| BUG-0038 | coverage | a `pinned-by` that pointed at the ledger could never fail | scripts/engine_doctor.py |
+| BUG-0039 | coverage | the doc gate counted bug records as documents | scripts/engine_doctor.py |
+| BUG-0040 | threading | the test fixture's own allocator raced, under the sanitizer written to catch races | tests/audio_provider_asan_test.cpp |
+| BUG-0041 | logic | `verified:` dates from a UTC+5:30 machine read as the future to a UTC runner | scripts/engine_doctor.py |
+| BUG-0042 | logic | render_status claimed staleness a shallow clone cannot know | scripts/engine_doctor.py |
+| BUG-0043 | coverage | a test that asked "did the worker run" and believed it asked "did the cook succeed" | tests/cooked_format/tests/cook_result_frame.rs |
+| BUG-0044 | memory | Recast and Detour allocated through malloc, at runtime, behind a frozen API | tests/nav_test.cpp |
+| BUG-0045 | memory | a truncated ozz archive was read into uninitialised memory and used | tests/fuzz_cooked_skin_test.cpp |
+| BUG-0046 | memory | ozz asserts on corrupt counts that a short-read guard cannot see | tests/fuzz_cooked_skin_test.cpp |
+| BUG-0047 | perf | the residency sweep paid for a full ECS scan it then threw away | tests/residency_test.cpp |
+| BUG-0048 | logic | a plugin header documented a dynamic_cast that never happened | tests/ui_backend_test.cpp |
+| BUG-0049 | coverage | the regression test compared a constant to itself | tests/null_renderer_test.cpp |
+| BUG-0050 | memory | a unique_ptr renderer was null before init | tests/null_renderer_test.cpp |
+| BUG-0051 | memory | unloading a shared texture destroyed it for everyone | tests/texture_ownership_test.cpp |
+| BUG-0052 | memory | unloading a shared mesh destroyed it for everyone | tests/mesh_ownership_test.cpp |
+| BUG-0053 | logic | gameplay clocks advanced at render rate | tests/determinism_gate_test.cpp |
+| BUG-0054 | threading | collision events reached scripts in thread-race order | tests/determinism_gate_test.cpp |
+| BUG-0055 | threading | Jolt jobs on a general work-stealing pool: a use-after-free and a re-entrancy assert | tests/determinism_gate_test.cpp |
+| BUG-0056 | threading | a jobs::run control block was registered while it still read as "complete" | tests/determinism_gate_test.cpp |
+| BUG-0057 | logic | a gameplay pose write to a physics body was silently discarded | tests/physics_authority_test.cpp |
+| BUG-0058 | logic | a kinematic body could not be moved | tests/physics_authority_test.cpp |
+| BUG-0059 | logic | a character's collision shape never rotated | tests/physics_authority_test.cpp |
+| BUG-0060 | logic | a headless host discarded all input | tests/sim_intent_test.cpp |
+| BUG-0061 | memory | every animated entity a session spawned kept its animation buffers until Play stopped | tests/animator_system_test.cpp |
+| BUG-0062 | logic | Snapshot Play aborted on its first tick in any scene with a skinned entity | tests/snapshot_skinned_test.cpp |
+| BUG-0063 | logic | A cooked static OBJ or FBX lost every external texture | tests/cooked_texture_resolution_test.cpp |
+| BUG-0064 | logic | A single-submesh mesh drew with the file's first material, not its own | tests/cooked_texture_resolution_test.cpp |
+| BUG-0065 | logic | Every textured skinned mesh drew unskinned, in its raw bind pose | tests/render_pipeline_test.cpp |
+| BUG-0066 | logic | A cooked glTF spawned in the editor without its skeleton, so it could not animate | tests/async_loader_test.cpp |
+| BUG-0067 | logic | A skinned mesh was bounded in bind space, so it spawned floating and culled wrong | tests/real_gltf_test.cpp |
+| BUG-0068 | memory | mem::realloc lost the alignment Jolt needs, and SSE code segfaulted on x86-64 | tests/mem_test.cpp |
+| BUG-0069 | parse | A deep node tree crashed an import with a stack overflow | tests/frontend_cgltf_test.cpp, tests/frontend_assimp_test.cpp |
+| BUG-0070 | logic | A rig over the bone limit was silently truncated, or cooked never to animate | tests/mesh_backend_test.cpp, tests/frontend_assimp_test.cpp, tests/frontend_cgltf_test.cpp, tests/render_pipeline_test.cpp |
+| BUG-0071 | logic | Stacked bodies overflowed Jolt's caches, and the dropped contacts went unreported | tests/collision_events_test.cpp |
+| BUG-0072 | logic | A material override was never saved, and a streamed mesh dropped it at load | tests/scene_material_roundtrip_test.cpp |
+| BUG-0073 | numeric | parallelFor over a count near 2^32 ran ranges again, forever | tests/jobs_torture_test.cpp |
+| BUG-0074 | memory | An exception from a parallelFor body left tickets pointing at a dead stack frame | tests/jobs_torture_test.cpp |
+| BUG-0075 | threading | A thief that lost a race took Background work ahead of queued Frame work | tests/jobs_torture_test.cpp |
+| BUG-0076 | memory | A failed init() left its profiler channels and job pool behind | tests/providers_test.cpp |
+| BUG-0077 | logic | Every instance after the first of a shared skinned mesh had no skeleton | tests/mesh_ownership_test.cpp |
+| BUG-0078 | logic | A rigid body saved without bodyType became dynamic | tests/scene_schema_test.cpp, tests/sdk_only_game_test.cpp |
+| BUG-0079 | logic | A skinned mesh loaded from its cooked file in the editor never animated | tests/scene_schema_test.cpp |
+| BUG-0080 | logic | An animator clip that did not resolve was erased on save | tests/scene_schema_test.cpp |
+| BUG-0081 | parse | Invalid UTF-8 in a corrupt cooked scene threw out of the load | tests/fuzz_scene_service_test.cpp |
+| BUG-0082 | build | The packed scene header did not compile with MSVC | src/assets/packed_scene.h |
+| BUG-0083 | parse | A packed scene loaded NaN and infinity the JSON reader refused | tests/scene_schema_test.cpp |
+| BUG-0084 | logic | A malformed "extensions" block was read as declaring nothing | tests/scene_extensions_test.cpp |
+| BUG-0085 | build | The Clang shipping player could not link Jolt | scripts/shipped_player_check.py |
+| BUG-0086 | logic | A kit's query in a reused slot outlived the kit | tests/eng_world_scene_test.cpp |
+| BUG-0087 | logic | A C component's vector ignored a short or partly bad array | tests/eng_world_scene_test.cpp |
+| BUG-0088 | build | MSVC dropped a char-array default from eng.hpp's prototype | tests/eng_cpp_test.cpp |
+| BUG-0089 | logic | A C component's scene data aborted the second snapshot Play, and never reached the first | tests/c_kit_host_test.cpp |
+| BUG-0090 | logic | A stable id minted inside the simulation was random | tests/stable_id_test.cpp |
+| BUG-0091 | threading | The audio plugin read its device before the flag that publishes it | tests/eng_play_test.cpp |
+| BUG-0092 | logic | The shadow pass spun forever at the draw ceiling | tests/render_pipeline_test.cpp |
+| BUG-0093 | logic | The kit refusal lost its guide past one changed component | tests/module_abi/tests/gate.rs |
+| BUG-0094 | perf | `brief` spawned a git process per touched path, and its budget failed under load | tests/work_orders_test.py |
+| BUG-0095 | perf | Bone maps sent more bones than the palette for overlapping sections | tests/mesh_backend_test.cpp |
+| BUG-0096 | logic | A contact cache overflow reported contacts twice | tests/physics_conformance_test.cpp |
+| BUG-0097 | logic | A RigidBody removed from a live entity left its collider | tests/physics_authority_test.cpp |
+| BUG-0098 | logic | A long kit log category claimed a new category per line | tests/logger_test.cpp |
+| BUG-0099 | logic | An exception inside eng.hpp's Query::each left the iteration open | tests/eng_cpp_exceptions_test.cpp |
+| BUG-0100 | numeric | NaN skin weights passed the import check, and the front ends kept them | tests/import_frontend_contract_test.cpp, tests/frontend_cgltf_test.cpp, tests/assimp_weights_test.cpp |
+| BUG-0101 | memory | A kit's handle ended at unload read a freed C world | tests/cpp_kit_host_test.cpp, tests/fixtures/cpp_module_fails.cpp |
+| BUG-0102 | abi | A kit built against another flecs loaded, and crashed | tests/kit_lifecycle_test.cpp |
+| BUG-0103 | logic | An engine destroyed without shutdown() aborted the process | tests/runtime_raii_exit_test.cpp |
+| BUG-0104 | memory | bgfx was handed 8-byte-aligned blocks where it assumes 16 | tests/eng_window_test.c |
+| BUG-0105 | threading | A TSan suppression hid races in every Metal handler, and bgfx's GPU timer had four | tests/eng_window_test.c |
+| BUG-0106 | memory | A short ozz count read left it indeterminate, and ozz allocated from it | tests/cooked_skin_truncation_test.cpp |
+| BUG-0107 | build | The editor's UI shaders were a format bgfx 1.172 refuses | tests/editor_imgui_shaders_test.cpp |
+| BUG-0108 | memory | libeng handed libc++ engine-heap memory, and a Release libeng aborted at engine start | scripts/check_eng_global_new.py, tests/eng_shared_test.c |
+| BUG-0109 | logic | the SDL3 editor took ImGui's window IDs for windows: no Scene View camera, and a crash on tearing off a panel | scripts/editor_smoke.py, src/editor/main.cpp |
+| BUG-0110 | coverage | CI's "Assimp is not linked in" check printed OK exactly when Assimp was linked | scripts/check_no_assimp.py, tests/CMakeLists.txt |
+| BUG-0111 | build | an SDL3 build had no raw mouse on macOS | tests/raw_mouse_backend_test.cpp, CMakeLists.txt |
+| BUG-0112 | memory | a skeleton archive with fewer names than joints gave the leftover joints a pointer past ozz's allocation | tests/cooked_skin_truncation_test.cpp |
+| BUG-0113 | build | the engine took an installed SDL3 without a word: a checkout without the submodule, hid on SDL3 in a GLFW build, and the SDK's consumers | scripts/check_no_system_sdl.py, scripts/check_sdk_sdl3.py, tests/CMakeLists.txt |
+| BUG-0114 | logic | engWaitEvents with an infinite, NaN or very long timeout: undefined on SDL3, an abort on GLFW | tests/eng_wait_events_window_test.cpp |
+| BUG-0115 | logic | a frame cap within 1 % below the refresh was ignored | tests/frame_pacer_test.cpp |
+| BUG-0116 | logic | C API calls made in the wrong place crashed the engine | tests/eng_api_misuse_test.cpp |
+| BUG-0117 | threading | exit() with the engine alive aborted the process | tests/eng_exit_without_destroy_test.c |
+| BUG-0118 | parse | bad files and bad arguments crashed, hung, or deleted things | tests/cli_bad_input_test.cmake, tests/data_bad_input_test.cpp, tests/gpu_seam_test.cpp, tests/frame_pacer_test.cpp |
+| BUG-0119 | threading | exit() off the main thread, or inside a job, hung or aborted | tests/jobs_exit_test.cpp |
+| BUG-0120 | numeric | a frame cap at the display's nominal rate ran at half of it | tests/frame_pacer_test.cpp |
+| BUG-0121 | logic | minimised and not simulating, finished background work was never picked up | tests/frame_pacing_window_test.cpp |
+| BUG-0122 | parse | a deeply nested project.json overflowed the stack | tests/data_bad_input_test.cpp |
+| BUG-0123 | memory | a script call on a destroyed entity aborted the engine | scripts/script_torture.py |
+| BUG-0124 | logic | parents set in one frame could make a cycle or an over-deep chain | scripts/script_torture.py |
+| BUG-0125 | logic | a script could destroy or reuse the engine's own entities by name | scripts/script_torture.py |
+| BUG-0126 | logic | Lua errors outside a protected call, or after Play, ended the process | scripts/script_torture.py |
+| BUG-0127 | parse | hashing a long name overflowed the stack | scripts/script_torture.py |
+| BUG-0128 | numeric | scripts could put NaN, infinity or huge numbers into poses and physics | scripts/script_torture.py |
+| BUG-0129 | logic | a script that never ended froze the game | scripts/script_torture.py, tests/script_time_limit_test.cpp |
+| BUG-0130 | logic | a script could load a device file and block for ever | scripts/script_torture.py |
+| BUG-0131 | memory | a world or engine that had ended crashed the next call | scripts/native_torture.py |
+| BUG-0132 | threading | calls from another thread corrupted the engine | scripts/native_torture.py |
+| BUG-0133 | memory | a query iteration ended twice, or never, crashed the engine | scripts/native_torture.py |
+| BUG-0134 | memory | a kit could destroy a component and abort the game | scripts/native_torture.py |
+| BUG-0135 | logic | an exception leaving a system stopped or crashed the game | scripts/native_torture.py |
+| BUG-0136 | perf | creating many systems got slower with each one | scripts/native_torture.py |
+| BUG-0137 | logic | an exception through the C++ wrapper ended the program | tests/eng_cpp_exceptions_test.cpp |
+| BUG-0138 | logic | a script's onStart ran before the project's kits started | tests/lua_components_test.cpp |
+| BUG-0139 | memory | a C++ system that ended itself was freed while it ran | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0140 | logic | a refused reset() lost the only handle | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0141 | memory | adding a component found by name read past the C++ value | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0142 | memory | a field could claim the bytes of the fields beside it | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0143 | logic | "not ready" looked like a failure | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0144 | memory | a component handle built by hand had no size check | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0145 | abi | one missing engine function stopped a kit from loading | tests/eng_client_test.c |
+| BUG-0146 | build | ENG_INIT could not be passed, assigned or returned in C | tests/eng_client_test.c |
+| BUG-0147 | logic | Code that runs once a frame missed a button press, or saw it several times | tests/eng_input_test.cpp |
+| BUG-0148 | logic | A player named by a kit or script had no mouse look in its intents | tests/eng_input_test.cpp |
+| BUG-0149 | logic | engMoveCharacter and engJumpCharacter did nothing in UPDATE and said ENG_OK | tests/eng_input_test.cpp |
+| BUG-0150 | logic | A character's foot offset was lost when its scene was saved | tests/eng_world_scene_test.cpp |
+| BUG-0151 | logic | A handle from another world meant something else in this one | tests/eng_two_worlds_test.cpp |
+| BUG-0152 | logic | Some calls could not say they had failed | tests/eng_two_worlds_test.cpp, tests/eng_play_test.cpp |
+| BUG-0153 | logic | A model still loading looked like one that is missing | tests/eng_play_test.cpp |
+| BUG-0154 | threading | A renderer call on the wrong thread touched the renderer | tests/renderer_conformance/renderer_conformance.cpp |

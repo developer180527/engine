@@ -4,8 +4,8 @@ id: DR-0037
 title: Providers are declared once and resolved before the game runs
 date: 2026-11-26
 source:
-  - docs/plans/provider-selection.md
-  - docs/plans/provider-selection-research.md
+  - archive:docs/plans/provider-selection.md
+  - archive:docs/plans/provider-selection-research.md
 ---
 
 ## Decided

@@ -5,7 +5,7 @@ title: Kinematic bodies are gameplay-owned in both directions
 date: 2026-09-09
 source:
   - src/plugins/info.md
-  - docs/process/bugs/BUG-0058-a-kinematic-body-could-not-be-moved.md
+  - archive:docs/process/bugs/BUG-0058-a-kinematic-body-could-not-be-moved.md
 ---
 
 ## Decided

@@ -22,37 +22,6 @@ The design rationale lives in the file headers and in
 document is the subsystem's contract with `engine_doctor` and the place its
 defect history is summarised.
 
-## Why this document exists
-
-**There was no `info.md` here until 2026-08-29.** The subsystem did not appear on
-`ENGINE_STATUS.md` at all, so it had no tier, no `verified:` date, and no
-staleness check — while carrying the densest defect history in the engine.
-`docs/plans/subsystem-audit.md` §3.1 records it as Rank 0 for exactly that reason:
-you cannot rank what you cannot see, and this was invisible.
-
-## The defect history, and how to read it
-
-**Five of the engine's forty-four ledger entries name
-`miniaudio_provider.cpp`** — one source file:
-
-| | |
-|---|---|
-| BUG-0008 | miniaudio's node-graph clock reported as a device clock |
-| BUG-0022 | `maRealloc` read past the end of every block it grew |
-| BUG-0024 | `engineInit` published without a happens-before edge |
-| BUG-0025 | a cross-thread field hidden under a comment saying it was not one |
-| BUG-0026 | an overrun counter that measured the runner instead of the mixer |
-
-Two more (BUG-0019, BUG-0020) come from the conformance suite itself.
-
-**Density here measures attention as much as defects**, and saying so is not a
-hedge — it is the finding. This is one of very few subsystems with a Rust
-conformance suite *and* a dedicated ASan lane pointed at it, which is precisely
-why its defects are written down. Four of the five are threading or memory bugs
-in code that runs on a real-time callback thread; that is the risk profile of the
-subsystem, not evidence that it is the worst code in the tree. The subsystems with
-*zero* entries are the ones nobody has aimed a lane at.
-
 ## Tier: `working`, and what would make it `hardened`
 
 The evidence supports `working`: two real test lanes exist, both pass, and both
@@ -91,12 +60,3 @@ Both builds come from one source, so the conformance suite tests the code the ga
 actually runs. Deleting the module target would leave the static build passing
 while the standalone property silently rotted; it exists for that reason and not
 because anything dlopens it in a shipping game.
-
-## Future Work
-- The fuzz lane above, which is what `hardened` is blocked on.
-- A second provider (FMOD, Wwise, or a null/deterministic one for tests) is the
-  only real proof the ABI generalises. `docs/guides/audio-provider.md` is written
-  for that reader; nobody has been that reader yet.
-- Nothing here is `production`: that additionally needs every CI platform and a
-  perf claim backed by a test, and the audio thread's deadline behaviour is not
-  measured on any platform but macOS today.

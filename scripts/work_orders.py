@@ -6,6 +6,7 @@
     python3 scripts/work_orders.py check          validate every order; exit 1 on error
     python3 scripts/work_orders.py board          regenerate docs/work/BOARD.md
     python3 scripts/work_orders.py board --check  fail if BOARD.md is out of date (CI)
+    python3 scripts/work_orders.py archive        move finished orders to DONE.md
     python3 scripts/work_orders.py decisions      regenerate docs/process/decisions/README.md
     python3 scripts/work_orders.py decisions --check   ... fail if it is out of date (CI)
 
@@ -34,6 +35,7 @@ REPO = Path(__file__).resolve().parent.parent
 WORK_DIR = "docs/work"
 CONTRACT_DIR = "docs/contracts"
 BOARD = "BOARD.md"
+DONE = "DONE.md"     # finished orders, one line each; git keeps their files
 DECISIONS_DIR = "docs/process/decisions"
 DECISIONS_INDEX = "README.md"
 
@@ -148,7 +150,44 @@ def load(root: Path) -> tuple[list[Order], list[str]]:
             errs.append(f"{p.name}: {o}")
         else:
             orders.append(o)
+    live = {o.id for o in orders}
+    for o in archived_orders(root):
+        if o.id in live:
+            errs.append(f"{DONE}: {o.id} is listed as finished, but its order file still exists")
+        else:
+            orders.append(o)
     return orders, errs
+
+
+DONE_ROW_RE = re.compile(r"^\| (WO-\d{3}) \| (.+) \| (\d{4}-\d{2}-\d{2}) \|$")
+
+
+def archived_orders(root: Path) -> list[Order]:
+    p = root / WORK_DIR / DONE
+    if not p.exists():
+        return []
+    rows = [DONE_ROW_RE.match(l) for l in p.read_text(encoding="utf-8").splitlines()]
+    return [Order(p, {"id": m[1], "title": m[2], "done": m[3], "state": "done",
+                      "archived": True}, "") for m in rows if m]
+
+
+def archive(root: Path, orders: list[Order]) -> list[str]:
+    """Add each finished order to DONE.md and delete its file. Refuses a file git
+    has not committed as it stands, because git is where the old page is kept."""
+    moved = []
+    p = root / WORK_DIR / DONE
+    for o in orders:
+        if o.state != "done" or o.meta.get("archived"):
+            continue
+        rel = f"{WORK_DIR}/{o.path.name}"
+        if not git(root, "ls-files", rel) or git(root, "status", "--porcelain", "--", rel):
+            print(f"{o.id}: commit it first, so git keeps the page")
+            continue
+        p.write_text(p.read_text(encoding="utf-8").rstrip("\n")
+                     + f"\n| {o.id} | {o.meta['title']} | {o.meta['done']} |\n", encoding="utf-8")
+        o.path.unlink()
+        moved.append(o.id)
+    return moved
 
 
 def known_contracts(root: Path) -> set[str]:
@@ -190,6 +229,11 @@ def check(root: Path, orders: list[Order]) -> list[str]:
 
     for o in orders:
         n = o.path.name
+        if o.meta.get("archived"):
+            if o.id in by_id:
+                errs.append(f"{DONE}: {o.id} is listed twice")
+            by_id[o.id] = o
+            continue
         def e(msg): errs.append(f"{n}: {msg}")
         for k in REQUIRED:
             if not o.meta.get(k):
@@ -385,7 +429,10 @@ def render(orders: list[Order]) -> str:
             out.append(f"| {link(o)} | {o.meta['title']} | {o.meta['size']} | {o.meta['parked-until']} |")
         out.append("")
 
-    done = sorted([o for o in orders if o.state == "done"],
+    old = sum(1 for o in orders if o.meta.get("archived"))
+    if old:
+        out += [f"{old} older finished orders are listed in [{DONE}]({DONE}).", ""]
+    done = sorted([o for o in orders if o.state == "done" and not o.meta.get("archived")],
                   key=lambda o: (str(o.meta.get("done", "")), o.id), reverse=True)
     if done:
         out += ["## Done", "", "| order | title | done | evidence |", "|---|---|---|---|"]
@@ -676,6 +723,8 @@ def check_decisions(root: Path, recs: list[Order]) -> list[str]:
         if not srcs:
             e("missing `source:` (where the decision was made)")
         for src in srcs:
+            if src.startswith("archive:"):      # the page was removed; git keeps it
+                continue
             sp = root / src
             if not sp.exists():
                 e(f"`source:` {src} does not exist")
@@ -747,6 +796,7 @@ def main(argv=None) -> int:
     b = sub.add_parser("board"); b.add_argument("--check", action="store_true")
     dr = sub.add_parser("decisions"); dr.add_argument("--check", action="store_true")
     sub.add_parser("next")
+    sub.add_parser("archive", help="move finished orders to DONE.md")
     br = sub.add_parser("brief", help="regain context: git, lanes, stale docs, the queue")
     br.add_argument("--since", help="a git ref to list commits from (default: your "
                                     "last commit before today)")
@@ -756,6 +806,10 @@ def main(argv=None) -> int:
     errs += check(a.root, orders)
     recs, derrs = load_decisions(a.root)
     errs += derrs + check_decisions(a.root, recs)
+    if a.cmd == "archive" and not errs:
+        moved = archive(a.root, orders)
+        print(f"archived: {', '.join(moved) or 'nothing'}")
+        return 0
     if a.cmd == "brief":                 # runs even with errors: that is when you need it
         return brief(a.root, orders, errs, a.since)
     if errs:

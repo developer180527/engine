@@ -5,7 +5,7 @@ title: The renderer contract is a versioned C table that names no GPU API
 date: 2026-11-30
 source:
   - docs/plans/renderer-contract.md
-  - docs/work/WO-075-renderer-contract-headers.md
+  - archive:docs/work/WO-075-renderer-contract-headers.md
 ---
 
 ## Decided

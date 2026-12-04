@@ -43,64 +43,6 @@ is miserable to diagnose because each material is individually fine. Same rule
 for samplers: every declared sampler emits a binding, so an unset stage gets its
 fallback rather than the last texture bound there.
 
-## Why it reads the .shader SOURCE, not the cooked .cshader
-The interface is **authored** in the manifest; compiling only *verifies* it, and
-`ShaderCooker` already does that once against the real uniform table. Reading
-the manifest means a material has no cook-order dependency on its shader, which
-avoids inventing a deferral mechanism the pipeline doesn't have (`ICooker` has
-no "my input isn't ready yet" result, and registry dependency edges only exist
-after a first successful cook has recorded them).
-
-The cost, stated plainly: a material can cook successfully against a shader
-whose own cook failed. That surfaces at load, and the shader's failure is
-already loud.
-
-## Files — one concern each
-
-| File | Concern |
-|---|---|
-| `material_manifest.h/.cpp` | Parse a `.material`. No shader lookup, no validation. |
-| `material_resolve.h/.cpp` | Bind authored values to a declared interface. Pure. |
-| `material_cooker.cpp` | `ICooker`: find the shader, sequence, write. |
-| `assetlib/material_asset.h` | The `.cmat` container format. |
-
-## Authoring
-
-```json
-{
-  "shader": "shaders/standard.shader",
-  "parameters": { "roughness": 0.85, "baseColorFactor": [0.72, 0.25, 0.10, 1.0] },
-  "textures":   { "baseColor": "textures/rust_albedo.png" },
-  "features":   [],
-  "doubleSided": false
-}
-```
-
-A single number splats across a vector (`"baseColorFactor": 0.5` = mid grey) —
-that is real authoring intent. Any other arity mismatch fails, because silently
-truncating three values into a float is never what someone meant.
-
-The shader reference is resolved against, in order: the material's own
-directory, the project root, then `<project>/assets`. All three are listed in
-the error when it isn't found.
-
-## How a scene names one
-`MeshRenderer` carries a material by its **authored name**:
-
-```json
-"meshRenderer": { "cookedPath": "meshs/<uuid>.cooked", "material": "rust" }
-```
-
-That name is what the scene closure resolves, so a scene-scoped cook (the
-default) produces the `.cmat` — previously a material only cooked under `--all`,
-and authoring one then running the game silently gave you the mesh's baked
-material with nothing reporting a problem.
-
-It replaces `matOverrideId`, which persisted a **session-local MaterialHandle
-slot index** to disk. Handles are indices over a free list with no generation
-counter, so a reloaded scene restored an override pointing at whatever occupied
-that slot — usually nothing, occasionally the wrong material.
-
 ## Known limitations
 - **~~Mesh-EMBEDDED materials still use the fixed struct.~~ Done (Phase 5
   step 4).** A cooked mesh's `CookedMaterial` records become the standard
@@ -127,17 +69,3 @@ that slot — usually nothing, occasionally the wrong material.
   nothing yet. Revisit if shared-parameter-block editing becomes a real workflow.
 - **`.mat` is still mapped to `AssetType::Material`** for legacy scans but has
   no cooker; `.material` is the cookable unit.
-
-## Tier evidence (`working`)
-- `tests/material_cooker_test.cpp` — hermetic: manifest validation, resolution
-  rules, default-filling, feature masks, and the container including every
-  truncation offset.
-- End-to-end verified by really cooking a `.material` against
-  `shaders/standard.shader`: `u_colorFactor` = the authored colour, `u_params` =
-  `[0, 0.85, 0, 0]` (roughness authored, metallic defaulted), `s_normalMap`
-  bound to its `flatNormal` fallback.
-- **Mutation-proved on a real cook**: `roughtness` + an `emissive` texture fail
-  the cook and list the declared names.
-
-`parses-external-input: true` — a `.material` is project-authored JSON. Reaching
-`hardened` requires a FUZZ lane over the manifest parser and `loadMaterial`.

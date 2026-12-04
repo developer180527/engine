@@ -32,30 +32,6 @@ cooked clip `.cache/anim/<assetlib::packagedClipFileName(source path)>`, the
 name `ClipLibrary` looks up from the path a scene stores (WO-016: before it, a
 dist carried only the clips someone had played in the editor).
 
-## Why this exists as a module
-The first three lived inline in `engine_build.cpp`'s main flow, reachable only by
-running a full project build — kits compiled, player copied, the lot. So none of
-them had a test, and two shipped real bugs. `materialFiles` was written here from
-the start, for the same reason.
-
-They share one failure signature, which is the reason to be careful here:
-
-> **They succeed loudly and break silently.** The build prints `DONE`, the
-> package looks plausible, the game launches and runs. What is missing is
-> content, and content that is absent looks like content that was never
-> authored.
-
-| Bug | What shipped |
-|---|---|
-| Sibling `.ctex` copied by guessing `<meshUuid>_t*.ctex` | Every mesh present, **every surface untextured** |
-| Unreadable cooked scene hit a bare `continue` | **Every object in that scene gone** |
-| Shader files counted, not name-checked | Game renders on **compiled-in fallbacks**; custom shading never runs |
-
-The first arrived from an entirely ordinary flow — a clean rebuild against a warm
-shared DDC — because the DDC restores siblings under the names they were *first*
-written with while the mesh output takes the *current* uuid, so the filename
-prefixes stop matching. That is what a CI runner or a second dev machine does.
-
 ## The rule
 > **Ship what the cooked asset REFERENCES, never what its filename suggests.**
 
@@ -69,12 +45,6 @@ still provide nothing the game asks for. Both ship wholesale rather than by
 closure — nothing in a scene references a material yet, and a `.cmat` is a few
 hundred bytes — so the diagnostics below are the only thing standing between a
 shadowed name and a silently wrong look.
-
-## Diagnostics are part of the return value
-Each function reports what it *could not* ship — `missing`, `unreadableScenes`,
-`unreadable`, `duplicateNames` — rather than skipping past it. `engine_build`
-turns each into a warning naming the file. A packager that silently drops things
-is how all three bugs survived.
 
 ## Determinism
 Directory walks are sorted. `directory_iterator` order is filesystem-defined, and
@@ -100,17 +70,3 @@ the difference would only ever surface as a mysterious diff in shipped bytes.
   happen to come back ordered. So `materialFiles`' determinism rests on reading
   the code, not on the test. Fixing it needs a fixture whose creation order is
   deliberately the reverse of its sort order.
-
-## Tier evidence (`working`)
-- `tests/package_closure_test.cpp` — 58 assertions across all four functions,
-  hermetic, building real cooked meshes/scenes/shaders/materials through the same
-  `saveMesh`/`saveScene`/`saveShader`/`saveMaterial` the cookers use.
-- **Mutation-proved**, each original bug reinstated and caught: the filename
-  prefix scan fails 6 assertions, the silent `continue` fails 1, file-counting
-  instead of name-reading fails 2, removing either sort fails 1. For
-  `materialFiles` (proved 2026-08-02): disabling duplicate-name detection fails
-  1 assertion.
-- A real `engine_build` of `fps_shooter` produces an unchanged 53.7 MB dist.
-
-Reaching `hardened` wants a fuzz lane: cooked scenes and meshes are external
-input arriving from a shared DDC, and the packager parses both.

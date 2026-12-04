@@ -23,19 +23,19 @@ Each phase must be independently defensible — no phase justified only by the n
 
 | # | Phase | Exit criterion |
 |---|---|---|
-| **G0a** | **The bgfx GPU-driven spike** ([`evidence-bgfx.md`](evidence-bgfx.md) §2.2): compute cull → indirect args → indirect draw, per-instance data from a storage buffer, on the 50 k fuzz scene. No new backend. | Either extraction stops dominating, or we can name the exact wall. ~~**Weeks, not months, and it decides whether G2–G6 are worth a year.**~~ **Re-scoped 2026-10-05 by DR-0012:** the RHI is a standalone library and bgfx has no bindless, so G0a no longer gates G2. It is now a baseline (WO-026): the bgfx path measured at 50 k so the RHI has a number to beat. |
-| **G0b** | **GPU measurement lane on the farm** (one NVIDIA + one AMD box, D3D12 + Vulkan, GPU timings into the SQLite results DB) | The current bgfx renderer's numbers reproduced on discrete hardware. **We will learn things here that change the rest of this plan.** Gates G4–G8; does NOT gate G1 ([`method-measurement.md`](method-measurement.md) §3.1). |
+| **G0a** | **The bgfx GPU-driven spike** (`evidence-bgfx.md` §2.2): compute cull → indirect args → indirect draw, per-instance data from a storage buffer, on the 50 k fuzz scene. No new backend. | Either extraction stops dominating, or we can name the exact wall. ~~**Weeks, not months, and it decides whether G2–G6 are worth a year.**~~ **Re-scoped 2026-10-05 by DR-0012:** the RHI is a standalone library and bgfx has no bindless, so G0a no longer gates G2. It is now a baseline (WO-026): the bgfx path measured at 50 k so the RHI has a number to beat. |
+| **G0b** | **GPU measurement lane on the farm** (one NVIDIA + one AMD box, D3D12 + Vulkan, GPU timings into the SQLite results DB) | The current bgfx renderer's numbers reproduced on discrete hardware. **We will learn things here that change the rest of this plan.** Gates G4–G8; does NOT gate G1 (`method-measurement.md` §3.1). |
 | **G1a** ✅ | **The asset path.** `render/gpu.h`: opaque handles, an opaque staging blob, five operations. All five non-test, non-editor files that mixed loading with upload are clean — **landed 2026-09-04** | Three checks, each seeing what the others cannot: `scripts/check_gpu_seam.py` (grep, `unit` lane) fails the build if any file outside `src/render/` includes a graphics API; `tests/headless_include_probe.cpp` catches the TRANSITIVE case a grep cannot; `tests/gpu_seam_test.cpp` pins the BEHAVIOUR neither can see — headless produces no handles, and texture formats are checked before staging. All mutation-checked. **65/65 unit, 6/6 fuzz, 2/2 asset, 7/7 stress, 1/1 perf** |
 | **G1b** ✅ | **`RenderContext`** now carries `gpu::TextureHandle` and `gpu::ViewId` — **landed 2026-09-04**, alongside G1c and for the same reason: it was the last transitive path from `runtime.h` to bgfx | A third-party `IRenderPipeline` compiles with bgfx absent from the include path, asserted by `tests/headless_include_probe.cpp`. The `ViewId` worry was misplaced: aliasing the concept costs nothing and prejudges nothing — the render graph still deletes it (axiom 4) |
 | **G1c** ⚠️ | **Headless: headers done, link NOT done — landed 2026-09-04.** `runtime.h` compiles with bgfx entirely off the include path; `renderer.h`, `render_view.h`, `render_context.h`, `mesh.h`, `texture.h`, `vertex.h`, `asset_registry.h` and `primitive_library.h` are all backend-free | **Header half:** `headless_includes` in the `unit` lane, mutation-checked. **Link half:** `engine_runtime_server` (step B) links with zero bgfx symbols and no graphics frameworks — 0 vs `engine_host`'s 4030, 13 MB vs 29 MB — asserted by `tests/server_link_probe.cpp`, which BOOTS and ticks the engine rather than merely referencing it. Mutation-checked: a bgfx include in any server TU fails to compile |
-| **G2** | **`rhi` core**: device (chosen at runtime, [`design-api.md`](design-api.md) §4.7), queues, timelines, buffers, textures, bindless heap, command lists, and the validation device (§4.6). Metal 4 + Vulkan 1.3: **tier L only** (`design-axioms.md` "Tiers"). Triangle. | One triangle, both tier-L backends (Metal 4 and Vulkan 1.3), under validation layers with zero warnings |
+| **G2** | **`rhi` core**: device (chosen at runtime, `design-api.md` §4.7), queues, timelines, buffers, textures, bindless heap, command lists, and the validation device (§4.6). Metal 4 + Vulkan 1.3: **tier L only** (`design-axioms.md` "Tiers"). Triangle. | One triangle, both tier-L backends (Metal 4 and Vulkan 1.3), under validation layers with zero warnings |
 | **G3** | **Shader toolchain**: Slang (study 008, DR-0013) → SPIR-V and Metal, through the existing cooker and DDC. No DXIL while D3D12 is deferred (axiom 6) | Every current shader cooks and renders on both tier-L backends |
 | **G4** | **Port the forward pipeline 1:1**, CPU-driven, but *no per-draw uniforms* — per-draw data in a structured buffer indexed by draw ID | Pixel-comparable to bgfx on the fuzz scene, **and the 4 096 draw ceiling is gone**. First point where we beat bgfx on something real. |
 | **G5** | **Render graph**: declared passes, derived barriers, transient aliasing | Shadow + opaque + a post pass through the graph; peak VRAM measurably lower than the hand-managed version |
 | **G6** | **GPU-driven**: compute cull → HZB occlusion → indirect draws; incremental instance upload | `Render.extract` no longer scales with entity count. **This is the phase the whole directory is for.** |
 | **G7** | **Inline ray tracing**: BVH management, RT shadows, RTAO, gameplay ray queries | RT shadows replace the shadow map on the fuzz scene at equal or better cost |
 | **G8** | **Mesh shaders / cluster LOD** — where decimation graduates toward Nanite-style clusters | Dense geometry stops costing draws at all |
-| — | **Tier H (portable: web, low end) is NOT a phase.** A reach target ([`design-axioms.md`](design-axioms.md) "Tiers", study 007): Dawn's `webgpu.h`, adopted not written, and not scheduled. Nothing above depends on it, and no phase's exit criterion includes it. Do not schedule it by accident. | — |
+| — | **Tier H (portable: web, low end) is NOT a phase.** A reach target (`design-axioms.md` "Tiers", study 007): Dawn's `webgpu.h`, adopted not written, and not scheduled. Nothing above depends on it, and no phase's exit criterion includes it. Do not schedule it by accident. | — |
 
 > ## ⚠️ The highest-value renderer work is not in this table
 >
@@ -43,7 +43,7 @@ Each phase must be independently defensible — no phase justified only by the n
 > G0a was the next thing to do. It is not, and this table is why they thought so.)*
 >
 > **The measured bottleneck is `Render.extract` at 18.8 ms of a 24.8 ms CPU frame**
-> ([`../../src/render/issues.md`](../../src/render/issues.md) R20; re-measured
+> (`../../src/render/issues.md` R20; re-measured
 > 2026-10-01 by WO-019 at 4.0–4.6 ms on the same scene shape). The fix for it
 > is a **retained scene** — and that work is
 > [`../plans/renderer-program.md`](../plans/renderer-program.md) **P3**, which has
@@ -53,7 +53,7 @@ Each phase must be independently defensible — no phase justified only by the n
 >
 > 1. **P3 runs entirely on bgfx.** No RHI, no new backend, no G0a, no bindless.
 >    It is available today and it attacks the actual bottleneck.
->    [`open-decisions.md`](open-decisions.md) decision 5 already recommends it
+>    `open-decisions.md` decision 5 already recommends it
 >    *"in parallel with G0–G1"*, and decision 5 is described there as "the one
 >    that could move the frame time **this month**".
 > 2. **G0a does not gate it.** G0a decides whether *G2–G6* are worth a year. It
@@ -75,7 +75,7 @@ Each phase must be independently defensible — no phase justified only by the n
 > **The G1c decision, corrected 2026-09-05.** This block previously offered a
 > null renderer and conditional compilation as ALTERNATIVES and recommended the
 > first. That framing was wrong, and verifying Unreal's actual mechanisms is
-> what showed it — see [`headless.md`](headless.md) §3.
+> what showed it — see `headless.md` §3.
 >
 > `engine_runtime` still links bgfx because `EngineRuntime` calls
 > `Renderer::frame()`, `renderScene()` and 15 others unconditionally — guarded
@@ -112,13 +112,13 @@ Each phase must be independently defensible — no phase justified only by the n
 >
 > And the premise underneath all of it: routing all 26 interface methods through a
 > virtual is **~18 ns per tick, 0.00005% of a 30 Hz server tick**. None of this
-> is a performance decision ([`headless.md`](headless.md) §1). Not started.
+> is a performance decision (`headless.md` §1). Not started.
 
 **G7 and G8 are optional tiers, not baseline.** Neither reaches the stated minimum
-spec — see [`open-decisions.md`](open-decisions.md) decision 3.
+spec — see `open-decisions.md` decision 3.
 
 > **G2's backend list was corrected on 2026-09-04** from "D3D12 + Vulkan" to
-> "Metal 4 + Vulkan", to match [`design-axioms.md`](design-axioms.md) axiom 6.
+> "Metal 4 + Vulkan", to match `design-axioms.md` axiom 6.
 > The original line predated the axiom's second rewrite and had been left behind
 > — exactly the kind of internal disagreement this split is meant to make visible.
 

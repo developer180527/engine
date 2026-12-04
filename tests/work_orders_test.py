@@ -9,6 +9,7 @@ Exits non-zero on the first run with any failure (all failures are printed).
 """
 import importlib.util
 import io
+import subprocess
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -392,6 +393,40 @@ rc, out, idx = run_dr({"DR-0001-a.md": record()}, GOOD_DOC, ("decisions",))
 check(rc == 0 and "[DR-0001](DR-0001-a.md)" in idx and "GENERATED" in idx, f"index written:\n{out}\n{idx}")
 rc, out, _ = run_dr({"DR-0001-a.md": record()}, GOOD_DOC, ("decisions", "--check"))
 check(rc == 1 and "out of date" in out, f"a missing index fails --check:\n{out}")
+
+# Finished orders as one line in DONE.md: the line satisfies a dependency, and
+# an order may not be both a line and a file.
+DONE_PAGE = "# Done\n\n| order | title | done |\n|---|---|---|\n"
+files = base(); del files["WO-001-a.md"]
+files["DONE.md"] = DONE_PAGE + "| WO-001 | Order | 2026-09-01 |\n"
+r = run(files)
+check(r[0] == 0, f"an order may depend on a line of DONE.md:\n{r[1]}")
+rejects("a line and a file", with_("DONE.md", DONE_PAGE + "| WO-001 | Order | 2026-09-01 |\n"), "still exists")
+files["DONE.md"] += "| WO-001 | Order | 2026-09-01 |\n"
+rejects("listed twice", files, "listed twice")
+# A record whose page was removed says so, and is not an error.
+rc, out, _ = run_dr({"DR-0001-a.md": record(source="archive:docs/plans/gone.md")}, GOOD_DOC)
+check(rc == 0, f"`source: archive:` passes:\n{out}")
+# archive: moves a committed order, and refuses one git does not have.
+with tempfile.TemporaryDirectory() as td:
+    root = Path(td)
+    (root / "docs/work").mkdir(parents=True); (root / "docs/contracts").mkdir(parents=True)
+    (root / "src").mkdir(); (root / "src/a.cpp").write_text("")
+    (root / "docs/contracts/cooker.md").write_text("---\ncontract: cooker\n---\n")
+    (root / "docs/work/DONE.md").write_text(DONE_PAGE)
+    done_file = root / "docs/work/WO-001-a.md"
+    done_file.write_text(base()["WO-001-a.md"])
+    def sh(*a): subprocess.run(a, cwd=root, check=True, capture_output=True)
+    def arch(): return subprocess.run([sys.executable, str(HERE.parent / "scripts" / "work_orders.py"), "--root", str(root), "archive"],
+                                      capture_output=True, text=True).stdout
+    sh("git", "init", "-q")
+    out = arch()
+    check("commit it first" in out and done_file.exists(), f"an uncommitted order is kept:\n{out}")
+    sh("git", "add", "."); sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    out = arch()
+    check("archived: WO-001" in out and not done_file.exists()
+          and "| WO-001 | Order WO-001 | 2026-09-01 |" in (root / "docs/work/DONE.md").read_text(),
+          f"a committed one becomes a line:\n{out}")
 
 if failures:
     print(f"\n{len(failures)} failure(s)")

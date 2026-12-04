@@ -13,7 +13,7 @@ editor and tools on top. It runs on macOS, Windows and Linux (x64 and arm64).
 
 ```
   your game · kits (C, C++) · Lua · editor · CLI tools · Python / Swift / JS / Rust
-  ────────────────────── one public C API (planned, DR-0028) ──────────────────────
+  ────────────────────── one public C API (DR-0028) ─────── ──────────────────────
   CORE (fixed, private)                      PROVIDERS (chosen per project)
   memory · jobs · ECS world · scenes         rendering · physics · audio
   assets and loading · frame loop            scripting · networking · UI
@@ -34,7 +34,7 @@ planned are in [`ARCHITECTURE.md`](ARCHITECTURE.md).**
 | Gets | the engine as source, linked as a library (`engine::runtime`) | a prebuilt engine, editor and tools |
 | Receives as binaries | only the tools: cooker, packager, profiler (and the editor if wanted) | everything |
 | Writes | games, kits, and new providers | kits in C or C++, and Lua scripts |
-| Contract | the C API, with a C++ wrapper (planned) | the same C API; today, the **kit ABI** ([`docs/contracts/kit-abi.md`](docs/contracts/kit-abi.md)): C, versioned; a kit built for another version is refused by name |
+| Contract | the C API, with a C++ wrapper | the same C API; today, the **kit ABI** ([`docs/contracts/kit-abi.md`](docs/contracts/kit-abi.md)): C, versioned; a kit built for another version is refused by name |
 
 A shipped game contains the runtime, its providers, its kits and its cooked
 assets. Never the cooker or the editor (`player_has_no_cook_stack` checks it).
@@ -83,7 +83,8 @@ build/engine_project create ~/MyGame && build/editor ~/MyGame
 | `src/plugins/` | the providers: physics, scripting, audio |
 | `src/editor/` | the editor |
 | `src/tools/` | the command-line tools |
-| `include/engine/` | the installed SDK (kit ABI) |
+| `include/eng/` | the C API |
+| `include/engine/` | the older kit ABI |
 | `modules/` | separate libraries: `assetlib` (asset registry and cook pipeline), `hid`, `net` (Rust) |
 | `samples/` | `minimal_game` (the engine as a library), `hot_reload_game` (kits) |
 | `tests/` | ctest lanes (labels): unit, docs, audit, asset, determinism, perf, stress, soak, fuzz-regress, fuzz-explore |
@@ -91,6 +92,7 @@ build/engine_project create ~/MyGame && build/editor ~/MyGame
 
 ## Where to read next
 
+- **Start here:** [`docs/START.md`](docs/START.md).
 - **The architecture, in one map:** [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - **Where things stand:** [`ENGINE_STATUS.md`](ENGINE_STATUS.md) (generated
   from the tree) and `python3 scripts/work_orders.py brief`.

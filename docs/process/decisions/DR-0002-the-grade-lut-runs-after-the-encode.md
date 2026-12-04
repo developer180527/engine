@@ -4,7 +4,7 @@ id: DR-0002
 title: The colour-grading LUT runs after the sRGB encode, on display-referred values
 date: 2026-09-17
 source:
-  - docs/plans/colour-pipeline.md
+  - archive:docs/plans/colour-pipeline.md
 ---
 
 ## Decided

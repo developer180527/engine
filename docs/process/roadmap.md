@@ -117,14 +117,4 @@ the second active slot. Game UI waits until a game needs a HUD.
 - **A fiber job system.** The engine's own scheduler (DR-0036) is sufficient at this scale.
 - **A frozen ABI for third-party renderers.** Swap the backend below the
   renderer, never the renderer through an ABI
-  ([`docs/rhi/swappability.md`](../rhi/swappability.md)).
-
-## Where the old content went
-
-- **Renderer findings R1–R9, A4, A5**, with their measurements:
-  [`renderer-audit-and-plan.md`](../plans/renderer-audit-and-plan.md).
-- **The engine's shaders as a second asset root** (the old §3):
-  `src/render/shader/info.md`.
-- **The open items:** retiring the compiled-in standard program, which includes
-  the unchecked "fps_shooter renders identically", is WO-030. Shader hot-reload
-  is WO-031.
+  (`docs/rhi/swappability.md`).

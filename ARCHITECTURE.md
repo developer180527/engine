@@ -3,8 +3,6 @@ status: target
 covers:
   - src/
   - include/engine/
-  - docs/plans/engine-architecture.md
-  - docs/plans/engine-api.md
 ---
 # Architecture
 
@@ -40,16 +38,16 @@ a new record that reverses it first (`docs/process/decisions/`).
 
 | # | Rule | Source |
 |---|---|---|
-| 1 | **Core is fixed but private; providers are swappable behind contracts.** The ECS is core. The public surface names only the engine's own types, never flecs, bgfx or any other library. | DR-0029, [engine-architecture.md](docs/plans/engine-architecture.md) §1 |
-| 2 | **One C API is the only public boundary.** C, so that any language can bind to it and it stays stable across compilers. C++ is a wrapper over it. What we promise, we check. | DR-0028, [engine-api.md](docs/plans/engine-api.md) (draft) |
-| 3 | **The host owns the loop and the windows.** The engine does one frame when asked and never pumps events on its own. It sleeps only when asked to pace (`ENG_PACING_ENGINE`); with host pacing it never blocks. | DR-0030, [platform-embedder.md](docs/plans/platform-embedder.md) |
+| 1 | **Core is fixed but private; providers are swappable behind contracts.** The ECS is core. The public surface names only the engine's own types, never flecs, bgfx or any other library. | DR-0029, engine-architecture.md §1 |
+| 2 | **One C API is the only public boundary.** C, so that any language can bind to it and it stays stable across compilers. C++ is a wrapper over it. What we promise, we check. | DR-0028, engine-api.md (draft) |
+| 3 | **The host owns the loop and the windows.** The engine does one frame when asked and never pumps events on its own. It sleeps only when asked to pace (`ENG_PACING_ENGINE`); with host pacing it never blocks. | DR-0030, platform-embedder.md |
 | 4 | **The runtime reads cooked content only, and builds nothing.** The one exception is the GPU driver's last step for compiled shaders, done at load. | DR-0009, WO-018, WO-068 |
 | 5 | **Cooked files are in the engine's own formats.** A provider's own form is a cache built from them, never the only copy. | DR-0031, WO-069 |
-| 6 | **Development machinery is absent from a shipped game:** not disabled, absent from the binary. Checked, not trusted. | DR-0032, engine-architecture.md §2a, WO-066 |
+| 6 | **Development machinery is absent from a shipped game:** not disabled, absent from the binary. Checked, not trusted. | DR-0032, WO-066 |
 | 7 | **Capacity grows with content.** An empty game costs almost nothing. | DR-0011, `empty_game_budget_test` |
-| 8 | **Every tool is a CLI over the library,** so people and agents can do what the editor does. | DR-0033, engine-architecture.md §7a |
-| 9 | **Old data migrates, never breaks.** Unknown components are kept, not dropped. | DR-0034, engine-architecture.md §4 |
-| 10 | **Refuse by name, never fall back silently.** A missing provider, kit or asset is an error that names it. | DR-0035, engine-architecture.md §7 |
+| 8 | **Every tool is a CLI over the library,** so people and agents can do what the editor does. | DR-0033a |
+| 9 | **Old data migrates, never breaks.** Unknown components are kept, not dropped. | DR-0034 |
+| 10 | **Refuse by name, never fall back silently.** A missing provider, kit or asset is an error that names it. | DR-0035 |
 
 ## 3. Two kinds of user
 
@@ -67,22 +65,17 @@ contract.
 ## 4. The public boundary
 
 **Built:**
-- `include/engine/engine_api.h` and `engine_api_table.h`: the kit ABI. It is C,
-  with frozen, versioned groups of functions, and a kit built for an older
-  version still loads. Why it is shaped this way:
-  [extension-model.md](docs/architecture/extension-model.md) §1.
-- `include/engine/engine.h`: the C++ SDK. It still includes private headers from
-  `src/`, so it is not yet a real boundary.
+- `include/eng/`: the C API (DR-0028), still 0.x. Engine, windows, input, world,
+  kits, physics, audio, animation, navigation. Programs link it (`libeng`). Kits
+  look functions up by name at load, so they link nothing. `eng.hpp` wraps it for C++.
+- `include/engine/engine_api.h` and `engine_api_table.h`: the older kit ABI, still
+  loaded ([kit-abi.md](docs/contracts/kit-abi.md)).
+- `include/engine/engine.h`: the C++ SDK. It includes private headers from `src/`,
+  so it is not a real boundary.
 
-**Planned** ([engine-api.md](docs/plans/engine-api.md), **----DRAFT------**):
-- One C API with the `eng` prefix: engine, windows, views, input, world, assets,
-  modules and services. The headers are in `docs/plans/engine-api-draft/`.
-- Programs link its symbols. Kits look functions up by name at load, so no table
-  layout has to be frozen.
-- From 1.0, a stable promise covering source, binary, behaviour and data within a
-  major version, checked in CI against a recorded release and against old binaries.
-- Generated bindings for Python, Swift, JS (WASM) and Rust. Bulk data crosses as
-  arrays, not per-entity calls.
+**Planned:** a stable promise from 1.0, under which a kit works forever (DR-0041);
+kits that offer functions to other kits; generated bindings for Python, Swift, JS
+and Rust.
 
 ## 5. Core
 
@@ -98,7 +91,7 @@ contract.
 | Platform | `IPlatform` (GLFW, SDL3, headless): one game window | first-class windows, monitors and events for games (§8) |
 | Input | actions from `input.json`; intents for replayable simulation; raw HID (`modules/hid`) | per-window routing; actions fed from any source |
 | Logging, profiling | categorised log ring; profiler channels | compiled out of shipped games (WO-066) |
-| Crash reporting | | in every shipped desktop and server build ([crash-reporting.md](docs/plans/future-plans/crash-reporting.md)) |
+| Crash reporting | | in every shipped desktop and server build (crash-reporting.md) |
 
 ## 6. Providers and services
 
@@ -128,7 +121,7 @@ resolver (`src/project/provider_resolve.h`) checks the choice in
 development startup. A shipped player is built with exactly the chosen
 providers and resolves nothing (WO-086).
 
-**Planned** ([provider-selection.md](docs/plans/provider-selection.md), DR-0037):
+**Planned** (provider-selection.md, DR-0037):
 - **Declared once.** Each provider has a manifest beside its source: kind, name,
   contract, an allow list of platforms, platform needs, SDKs and required services.
   CMake builds a provider only for platforms it lists (WO-085).
@@ -166,7 +159,7 @@ and handles resizes. `tick` runs the fixed simulation steps and the systems.
 **Built:** one game window, with title, size and HDR. Extra windows exist only
 for the editor (`IToolWindow`, `wsi::`), and games may not use them.
 
-**Planned** ([engine-api.md](docs/plans/engine-api.md), `eng_window.h`, `eng_view.h`):
+**Planned** (engine-api.md, `eng_window.h`, `eng_view.h`):
 - **Windows** for games: windowed, borderless or exclusive fullscreen; resize
   limits and aspect; monitor choice and listing; position; window events, with a
   close request the game may decline. A fullscreen-only game sets the mode and
@@ -257,22 +250,11 @@ libgui is a separate decision.
 | `src/plugins/` | providers: physics, scripting, audio |
 | `src/editor/` | the editor; nothing outside it may include it |
 | `src/tools/` | CLI tools: player, cook, build, project, module probe |
-| `include/engine/` | the installed SDK (kit ABI) |
+| `include/eng/` | the C API |
+| `include/engine/` | the older kit ABI and C++ SDK |
 | `modules/` | separate libraries: `assetlib`, `hid`, `net` (Rust) |
 | `experiments/` | off-by-default trials (libgui front end) |
-| `docs/plans/engine-api-draft/` | the draft public C API (not built, not installed) |
 
 ## 14. Where to read next
 
-| For | Read |
-|---|---|
-| where things stand right now | [ENGINE_STATUS.md](ENGINE_STATUS.md) (generated), `python3 scripts/work_orders.py brief` |
-| what to do next | [docs/work/BOARD.md](docs/work/BOARD.md) |
-| why something is the way it is | [docs/process/decisions/](docs/process/decisions/README.md) |
-| the target shape in detail | [engine-architecture.md](docs/plans/engine-architecture.md), [engine-api.md](docs/plans/engine-api.md), [renderer-contract.md](docs/plans/renderer-contract.md) |
-| how code attaches to the engine | [extension-model.md](docs/architecture/extension-model.md), [provider-abi.md](docs/architecture/provider-abi.md), [provider-selection.md](docs/plans/provider-selection.md) |
-| contracts between parts | [docs/contracts/](docs/contracts/README.md) |
-| all documentation | [docs/README.md](docs/README.md) |
-
-**Open questions for the owner** are listed at the end of
-`engine-architecture.md` (§9), `engine-api.md` (§11) and `renderer-contract.md` (§6).
+[docs/README.md](docs/README.md) lists every page by the question it answers.

@@ -4,7 +4,7 @@ id: DR-0041
 title: A kit built against 1.0 works on every later release, major ones too
 date: 2026-12-04
 source:
-  - docs/plans/engine-api.md
+  - archive:docs/plans/engine-api.md
 ---
 
 ## Decided

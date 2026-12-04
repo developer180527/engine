@@ -5,7 +5,7 @@ title: One C API is the engine's only public boundary; every language binds to i
 date: 2026-11-06
 source:
   - ARCHITECTURE.md
-  - docs/plans/engine-api.md
+  - archive:docs/plans/engine-api.md
 ---
 
 ## Decided

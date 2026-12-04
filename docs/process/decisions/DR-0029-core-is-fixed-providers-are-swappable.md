@@ -5,7 +5,7 @@ title: Core is fixed and private, the ECS is core; providers are swappable behin
 date: 2026-10-29
 source:
   - ARCHITECTURE.md
-  - docs/plans/engine-architecture.md
+  - archive:docs/plans/engine-architecture.md
 ---
 
 ## Decided

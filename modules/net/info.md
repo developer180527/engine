@@ -6,9 +6,6 @@ covers:
   - modules/net/
 tests:
   - tests/rust_ffi_test.cpp
-# `prototype` is capped by absent CAPABILITY, not absent tests: the FFI seam is
-# fully covered (18 C++ assertions + 4 cargo tests), but this module does not
-# do any networking yet. Raising the tier needs a transport, not more tests.
 ---
 # net — networking core (Rust behind a C ABI)
 
@@ -16,29 +13,6 @@ tests:
 The engine's networking module. Rust core, C ABI, linked as a **staticlib**
 into the C++ build. Today it is the *toolchain seam only* — the transport
 itself is an open design decision (see "Open decisions" below).
-
-## Why this module is Rust
-Networking parses untrusted bytes off the wire, carries a stateful connection
-machine, and is brand-new code with no rewrite cost. That combination is where
-memory safety actually pays: a malformed packet must not become a heap
-overflow.
-
-This is deliberately **not** a blanket migration. ozz-animation and Jolt keep
-the hot numeric loops — they touch no untrusted input, so a rewrite would buy
-approximately nothing while costing two mature libraries. The rule:
-
-> Rust where untrusted data or complex ownership lives; C++ where mature
-> numeric libraries already live.
-
-## Why a staticlib, not a kit
-Kits (`include/engine/game_module.h`) are hot-reloadable `.so` modules for
-*gameplay*. Infrastructure should not be: dlopen adds ABI-drift risk between a
-running host and a rebuilt module, and a second allocator in the process. A
-staticlib links once, has no load order, and cannot drift.
-
-(Rust **kits** are separately viable — `EngineGameModuleV1` is a plain C struct
-of function pointers, so a Rust `cdylib` can implement it with no engine
-changes. That is a different, gameplay-side option.)
 
 ## The boundary contract
 `include/engine_net.h` is hand-written and is the source of truth. Five rules,
@@ -72,33 +46,6 @@ a static library, so the rest of the tree sees an ordinary CMake target.
   ws2_32/userenv/ntdll/bcrypt/advapi32/synchronization on Windows; the last since
   Rust 1.91's `std` locks use `WaitOnAddress`, 2026-11-14). A missing one appears as
   undefined symbols that never mention Rust, so they are listed explicitly.
-
-## Testing
-Two layers, deliberately overlapping:
-- `cargo test` — Rust-side unit tests (pinned FNV vectors, null/length
-  rejection, ABI mismatch).
-- `tests/rust_ffi_test.cpp` — the **seam**: both call directions, borrowed
-  buffers, binary payloads with embedded NULs, callback attach/detach,
-  post-shutdown calls, double init/shutdown.
-
-The checksum vector is asserted on **both** sides on purpose: if the linked
-staticlib ever diverges from what `cargo test` exercises, that shows up as a
-test failure rather than as a protocol mismatch much later.
-
-## Open decisions (do not infer these from the code)
-The skeleton is deliberately protocol-free. Deciding these *is* the next
-design step, and the current entry points exist only to exercise the shapes
-the real transport needs (buffers in, callbacks out, status codes):
-
-- **Transport:** raw UDP + a hand-rolled reliability layer (sequencing, ack
-  bitfields, fragmentation, ordered/unordered channels) vs QUIC (`quinn`).
-  QUIC brings encryption and multiplexing for free but has no unreliable
-  channel, which action games generally want for state.
-- **Scope split:** what the engine owns (transport, RTT/time-sync) vs what
-  kits own (replication, interest management, lobbies, rollback). Current
-  intent is transport-only — APIs, not a subsystem built over them.
-- **Dependencies:** `Cargo.toml` has none on purpose. Adding a crate commits
-  the protocol before the choice is made.
 
 ## Known limitations
 - No networking. This is a seam, not a transport.

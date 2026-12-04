@@ -463,6 +463,25 @@ def parse_bug_ledger() -> list[dict]:
     return entries
 
 
+# Fixed bugs, one line each. Their records are in git (docs/README.md, Old
+# pages); the line keeps the id taken and its test required.
+FIXED_BUGS = BUG_DIR / "FIXED.md"
+_FIXED_ROW = re.compile(r"^\| (BUG-\d{4}) \| ([a-z]+) \| (.+) \| (.+) \|$")
+
+
+def parse_fixed_bugs() -> list[dict]:
+    if not FIXED_BUGS.exists():
+        return []
+    out = []
+    for n, line in enumerate(FIXED_BUGS.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.startswith("| BUG-"):
+            continue
+        m = _FIXED_ROW.match(line)
+        out.append({"line": n, "file": FIXED_BUGS, "text": line,
+                    **(dict(zip(("id", "class", "title", "pinned-by"), m.groups())) if m else {})})
+    return out
+
+
 def check_bug_records_are_not_docs(docs: list[Doc]) -> list[Finding]:
     """Bug records must never appear in the DOCUMENT scan (BUG-0039).
 
@@ -496,11 +515,26 @@ def check_bug_records_are_not_docs(docs: list[Doc]) -> list[Finding]:
 def check_bugs() -> list[Finding]:
     f: list[Finding] = []
     entries = parse_bug_ledger()
-    if not entries:
+    fixed = parse_fixed_bugs()
+    if not entries and not fixed:
         return [Finding("warn", str(BUG_DIR.relative_to(REPO)),
                         "no ledger entries found")]
 
     seen: dict[str, str] = {}
+    frel = str(FIXED_BUGS.relative_to(REPO))
+    for e in fixed:
+        if "id" not in e:
+            f.append(Finding("error", frel, f"line {e['line']} is not `| id | class | what | pinned by |`"))
+            continue
+        if e["id"] in seen:
+            f.append(Finding("error", frel, f"{e['id']} is listed twice"))
+        seen[e["id"]] = frel
+        if e["class"] not in BUG_CLASSES:
+            f.append(Finding("error", frel, f"{e['id']}: unknown class `{e['class']}`"))
+        for item in (x.strip() for x in e["pinned-by"].split(",")):
+            if not (REPO / item.split("::", 1)[0].strip()).exists():
+                f.append(Finding("error", frel, f"{e['id']}: `{item}` does not exist "
+                                 "— the regression proof is orphaned"))
     for e in entries:
         bid = e["id"]
         # Findings name the ENTRY'S OWN FILE, not a line number in a shared one.
@@ -584,6 +618,47 @@ def check_bugs() -> list[Finding]:
                                      f"{bid}: `{field}: {path}` does not exist"
                                      + (" — the regression proof is orphaned"
                                         if field == "pinned-by" else "")))
+    return f
+
+
+# ── Size and links ───────────────────────────────────────────────────────────
+# The docs reached 39,000 lines (2026-12): nobody could read them, so nobody
+# could tell which were true. Over the limit, remove something finished
+# (docs/README.md, Keeping it small) instead of raising it.
+DOC_LIMIT = 11500
+PAGE_LIMIT = 520
+GENERATED_PAGES = ("docs/work/BOARD.md", "docs/process/decisions/README.md", "ENGINE_STATUS.md")
+_LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
+
+
+def check_size_and_links() -> list[Finding]:
+    f: list[Finding] = []
+    total = 0
+    subs = submodule_paths()
+    for rel in sorted(TRACKED_DOCS or ()):
+        p = REPO / rel
+        if not p.exists() or "third_party" in Path(rel).parts or any(rel.startswith(s + "/") for s in subs):
+            continue
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        total += len(lines)
+        if len(lines) > PAGE_LIMIT and rel not in GENERATED_PAGES:
+            f.append(Finding("error", rel, f"{len(lines)} lines; a page may have {PAGE_LIMIT}"))
+        code = False
+        for n, line in enumerate(lines, 1):
+            if line.lstrip().startswith("```"):
+                code = not code
+            if code:
+                continue
+            for target in _LINK.findall(re.sub(r"`[^`]*`", "", line)):
+                path = target.split("#", 1)[0]
+                if not path or "://" in path or path.startswith("mailto:"):
+                    continue
+                if not (p.parent / path).exists():
+                    f.append(Finding("error", rel, f"line {n}: link to {path}, which does not exist"))
+    if total > DOC_LIMIT:
+        f.append(Finding("error", "docs/README.md",
+                         f"the docs are {total} lines; the limit is {DOC_LIMIT}. Remove finished "
+                         "work (Keeping it small), do not raise the limit"))
     return f
 
 
@@ -1275,6 +1350,7 @@ def main() -> int:
     findings = check_docs(docs, strict_missing=args.strict_missing)
     findings += check_contracts(find_contracts(docs))
     findings += check_bugs()
+    findings += check_size_and_links()
     findings += check_bug_records_are_not_docs(docs)
     errs = [f for f in findings if f.level == "error"]
     warns = [f for f in findings if f.level == "warn"]

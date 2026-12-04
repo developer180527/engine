@@ -5,7 +5,7 @@ title: Physics is a bulk-array seam; the engine keeps the sync with the world
 date: 2026-11-29
 source:
   - docs/architecture/provider-abi.md
-  - docs/work/WO-074-physics-on-the-world-api.md
+  - archive:docs/work/WO-074-physics-on-the-world-api.md
 ---
 
 ## Decided

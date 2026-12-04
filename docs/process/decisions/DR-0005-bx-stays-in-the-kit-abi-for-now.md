@@ -4,7 +4,7 @@ id: DR-0005
 title: bx's math types stay inside the frozen kit ABI until a deliberate break
 date: 2026-09-18
 source:
-  - docs/rhi/evidence-coupling.md
+  - archive:docs/rhi/evidence-coupling.md
 ---
 
 ## Decided

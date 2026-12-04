@@ -4,7 +4,7 @@ id: DR-0013
 title: Shaders are written in Slang; SPIR-V and Metal come from one source
 date: 2026-10-12
 source:
-  - docs/rhi/toolchain-shaders.md
+  - archive:docs/rhi/toolchain-shaders.md
 ---
 
 ## Decided

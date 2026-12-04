@@ -67,7 +67,8 @@ Nothing: what a caller gets before the real implementation exists.
 ```
 
 Finished orders add `done: YYYY-MM-DD` and `evidence:` (a commit, a test, or a
-measurement). Parked orders add `parked-until:`, which says what would unpark them.
+measurement). Once committed, `python3 scripts/work_orders.py archive` turns them
+into a line in [DONE.md](DONE.md) and deletes the file. Parked orders add `parked-until:`, which says what would unpark them.
 
 ## The rules the checker enforces
 

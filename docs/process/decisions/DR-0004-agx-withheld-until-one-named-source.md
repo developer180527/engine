@@ -4,7 +4,7 @@ id: DR-0004
 title: AgX is withheld until its constants come from one named source
 date: 2026-09-17
 source:
-  - docs/plans/colour-pipeline.md
+  - archive:docs/plans/colour-pipeline.md
   - src/core/display_transform.h
 ---
 

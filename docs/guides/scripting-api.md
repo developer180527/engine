@@ -5,37 +5,6 @@ status: unreviewed
 
 **Last updated:** June 8, 2026
 
-## Architecture
-
-The scripting system uses a three-layer design that makes adding new languages straightforward:
-
-```
-  Game scripts                (Lua 5.4, C#, C++ — per-language syntax)
-       |
-  Language wrapper            (LuaBindings, CSharpBindings, NativeBindings)
-       |                      (thin: translates language types to C++ primitives)
-       |
-  ScriptHost                  (THE contract — flat C++ methods, no templates,
-       |                       only primitives/const char*/uint32_t for FFI)
-       |
-  Engine services             (AssetService, SceneService, flecs::world,
-                               IPhysicsService, IAudioService)
-```
-
-**ScriptHost** is the single source of truth. Every language backend exposes the exact same
-methods. If you add a method to ScriptHost, it becomes available in ALL languages once each
-wrapper adds a one-line forwarding call.
-
-### Why flat signatures?
-
-Every ScriptHost method uses only:
-- `const char*` for strings
-- `uint32_t` / `float` / `double` / `bool` for values
-- `flecs::entity` for entity references (exposed as opaque handles to scripts)
-
-This makes FFI trivial: Lua's `lua_pushinteger`, C#'s `[DllImport]` P/Invoke, and C's
-function pointers all work without marshaling structs across language boundaries.
-
 ## Script Lifecycle
 
 Every script file returns a table of methods (a "behavior"):
@@ -348,15 +317,3 @@ scripts/
   `defer_begin`/`defer_end` blocks, preventing iterator invalidation.
 
 ---
-
-## File Map
-
-| File | What it contains |
-|------|------------------|
-| `src/engine/scripting/script_host.h` | **THE contract** — all engine methods scripts can call |
-| `src/engine/scripting/script_services.h` | `IPhysicsService`, `IAudioService` interfaces |
-| `src/engine/scripting/lua_bindings.h` | Lua 5.4 wrapper (C functions → ScriptHost) |
-| `src/plugins/lua_script_plugin.h` | Plugin: VM lifecycle, per-entity instances, autorun |
-| `src/engine/asset_service.h` | Asset loading API (sync + async) |
-| `src/engine/scene_service.h` | Scene loading API (built on AssetService) |
-| `src/core/handle.h` | Typed handle system (`Handle<Tag>`) |

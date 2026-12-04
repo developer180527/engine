@@ -116,9 +116,9 @@ What "landed" means for a change of any size:
 |--------------------------|-------------------------------------------------|
 |What is stable right now? |`ENGINE_STATUS.md` (generated — never hand-edit) |
 |How does subsystem X work?|that subsystem's `info.md`                       |
-|Why is it built this way? |a `decided`/`as-built` doc in `docs/`            |
-|What are we going to do?  |`docs/plans/infrastructure-backlog.md` (`plan`)        |
-|What is broken in X?      |`issues.md` beside the code, with resolution status|
+|Why is it built this way? |`docs/process/decisions/`                       |
+|What are we going to do?  |`docs/work/BOARD.md` (generated)                |
+|What is broken in X?      |`docs/process/open-questions.md`|
 
 One rule: `ENGINE_STATUS.md`** is generated.** Editing it by hand reintroduces
 exactly the hand-maintained-status-that-drifts problem it exists to remove.
@@ -134,30 +134,3 @@ python3 scripts/engine_doctor.py bootstrap  # add placeholders to new docs
 `check` currently treats missing front-matter as a warning so the contract can
 be adopted incrementally. Once `unreviewed` reaches zero, flip CI to `
 \--strict-missing --warnings-as-errors` and it becomes a ratchet.
-
-## 7\. Adoption state
-
-Bootstrapped 2026-07-31: 49 documents under contract; **all 14 in-repo
-subsystems classified** against real test evidence — 4 `hardened`, 7 `working`,
-3 `prototype`. Live numbers are in `ENGINE_STATUS.md`; the remaining
-`unreviewed` docs are issue logs and plans, which make no tier claim.
-
-Git **submodules are excluded** from the contract: `modules/hid` is a genuine
-engine subsystem but a separate repo, and this tool must not gate or edit files
-another project owns. Classify it there.
-
-Three subsystems sit at `prototype` because the evidence says so, and each
-`info.md` records exactly what would raise it:
-
-- `src/render` — the pipeline has no test at all (no GPU harness); registries
-  are only exercised incidentally by asset tests.
-- `src/systems` — `AnimatorSystem` has no direct test; notably its
-  `>kMaxSkeletonBones` guard is a silent-corruption path.
-- `src/editor` — zero automated tests, deliberately contained (nothing else
-  depends on it).
-
-And the most-tested subsystem in the tree is deliberately **not** `hardened`:
-`src/runtime` has 11 tests including a days-long soak, but its own parsers
-(`input.json`, cooked scenes) have never been fuzzed. Volume of tests is not
-adversarial coverage — that distinction is the entire value of the ladder.
-

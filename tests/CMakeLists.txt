@@ -553,6 +553,24 @@ if(TARGET eng)
     add_test(NAME eng_shared_test COMMAND eng_shared_test)
     set_tests_properties(eng_shared_test PROPERTIES LABELS unit TIMEOUT 120)
 endif()
+# The C examples in docs/START.md: what the page shows is what is built, and the
+# program is run.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    set(_guide ${CMAKE_SOURCE_DIR}/docs/START.md)
+    set(_guide_out ${CMAKE_CURRENT_BINARY_DIR}/guide)
+    add_custom_command(OUTPUT ${_guide_out}/guide_program.c ${_guide_out}/guide_kit.c
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/extract_guide_code.py
+                ${_guide} ${_guide_out} program kit
+        DEPENDS ${_guide} ${CMAKE_SOURCE_DIR}/scripts/extract_guide_code.py)
+    eng_c_module(guide_kit ${_guide_out}/guide_kit.c)
+    add_executable(guide_program ${_guide_out}/guide_program.c)
+    target_link_libraries(guide_program PRIVATE engine_capi)
+    set_target_properties(guide_program PROPERTIES LINKER_LANGUAGE CXX C_STANDARD 99
+                          C_STANDARD_REQUIRED ON RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    add_test(NAME guide_program COMMAND guide_program)
+    set_tests_properties(guide_program PROPERTIES LABELS unit TIMEOUT 120)
+endif()
 add_library(eng_header_check OBJECT eng_header_check.c)
 target_include_directories(eng_header_check PRIVATE ${CMAKE_SOURCE_DIR}/include)
 set_target_properties(eng_header_check PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
