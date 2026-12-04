@@ -768,6 +768,11 @@ engine_test(render_world_test)
 # one real bug (the material name cache in fd08408) — so the aliasing contract is
 # asserted rather than assumed. bgfx Noop: Texture/Mesh own real bgfx handles.
 engine_test(render_registry_test)
+# Built as a release is (NDEBUG): the sort key's id limits must be refused by
+# the registries, not by an assert a release build compiles out (WO-115).
+if(TARGET render_registry_test)
+    target_compile_definitions(render_registry_test PRIVATE NDEBUG)
+endif()
 # Bone palettes moved out of the SkinnedMesh component into a slot pool, which
 # turns a component field into an ALLOCATION — so the two ways an allocator fails
 # are asserted: a slot never returned (8 KB a time, invisible for a thousand

@@ -488,6 +488,10 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     if (boneMaps) mesh.boneMap = asset.boneMap;
 
     MeshHandle result = m_meshes.addMesh(std::move(mesh));
+    if (!result.valid()) {   // the registry is full, and said so (WO-115): as a failed load
+        for (MaterialHandle mh : matHandles) m_materials.removeMaterial(mh);
+        return {};
+    }
 
     // Publish into the shared cache so the next reference to this path reuses
     // these buffers. Residency bytes match what the async drain records, so
@@ -756,7 +760,8 @@ MaterialHandle AssetService::loadMaterialAsset(const char* name) {
         mat.textureBinds.push_back(std::move(bind));
     }
 
-    const MaterialHandle h = m_materials.addMaterial(std::move(mat));
+    const MaterialHandle h = m_materials.addMaterial(std::move(mat), ma.name.c_str());
+    if (!h.valid()) return {};   // the registry is full, and said so (WO-115): not cached
     m_materialLoaded.emplace(key, h);
     // insert_or_assign, not emplace: addMaterial reuses freed slots, so this id
     // may still carry the name of a material unloaded some other way.
@@ -1505,6 +1510,10 @@ bool AssetService::drainUploads() {
         }
 
         MeshHandle h = m_meshes.addMesh(std::move(mesh));
+        if (!h.valid()) {   // the registry is full, and said so (WO-115): as a failed upload
+            for (MaterialHandle mh : matHandles) m_materials.removeMaterial(mh);
+            return true;
+        }
         {
             // Residency bookkeeping: GPU-side byte cost + fresh LRU stamp.
             // (the backend releases the staging blob at frame end — reading the

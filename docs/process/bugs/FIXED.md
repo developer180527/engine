@@ -189,3 +189,4 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0182 | logic | core.CharacterState and core.CollisionEvents, which only physics writes, took WRITE queries, add, set and remove through the C API | tests/eng_api_misuse_test.cpp |
 | BUG-0183 | logic | A run_after name no system had did nothing, and nothing said so | tests/eng_api_misuse_test.cpp |
 | BUG-0184 | logic | An entity handle went stale for only 65,535 reuses of its slot: the 65,536th entity had it, and every call on the old handle acted on the new entity | tests/eng_api_misuse_test.cpp |
+| BUG-0185 | logic | A release build masked the 65,536th live material's id to 16 bits in the draw key, so it batched with material 0 and drew with the wrong one bound | tests/render_registry_test.cpp |

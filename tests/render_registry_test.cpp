@@ -27,6 +27,7 @@
 // Proving submission needs either a real-GPU harness or a counting seam in the
 // pipeline, and neither is invented here for a test alone.
 #include <cstdio>
+#include <cstring>
 #include "render/gpu_bgfx.h"   // fromBgfx — this test owns real bgfx handles
 
 #include <bgfx/bgfx.h>
@@ -35,6 +36,8 @@
 #include "render/asset_registry.h"
 #include "render/material_registry.h"
 #include "render/texture_registry.h"
+#include "render/world/sort_key.h"
+#include "core/logger.h"
 
 namespace { int g_failures = 0; }
 #define CHECK(cond, ...) do {                                       \
@@ -162,6 +165,57 @@ static void testTextureRegistry() {
     CHECK(liveTextures() == base, "no textures leaked across the whole test");
 }
 
+// ── The draw key's limit is refused where ids are made (WO-115) ────────────
+// A draw's sort key holds a material id in 16 bits. A release build used to
+// mask a wider one in makeSortKey, so material 65 536 sorted and batched as
+// material 0: drawn instanced with the wrong one bound, and nothing said.
+// This target is built with NDEBUG (tests/CMakeLists.txt), as a release is.
+static int refusalsSince(uint64_t from) {
+    int n = 0;
+    elog::Entry en;
+    for (uint64_t q = from; q < elog::written(); ++q)
+        if (elog::read(q, en) && std::strstr(en.msg, "refused") && std::strstr(en.msg, "sort key")) ++n;
+    return n;
+}
+static void testKeyLimit() {
+    std::printf("\n-- the sort key's id limits --\n");
+#ifndef NDEBUG
+    CHECK(false, "built without NDEBUG: this is to check what a release build does");
+#endif
+    MaterialRegistry reg;
+    uint32_t highest = 0, made = 0;
+    for (uint32_t i = 0; i < rworld::kMaxMaterialKey; ++i) {
+        const MaterialHandle h = reg.addMaterial(Material{});
+        if (!h.valid()) break;
+        ++made;
+        if (h.id > highest) highest = h.id;
+    }
+    CHECK(made == rworld::kMaxMaterialKey && highest == rworld::kMaxMaterialKey,
+          "65 535 materials live, the highest id 0xFFFF (%u made, highest %u)", made, highest);
+    const uint64_t from = elog::written();
+    const MaterialHandle over = reg.addMaterial(Material{}, "probe.mat");
+    CHECK(!over.valid(), "the 65 536th is refused (got id %u, which the key would read as %u)",
+          over.id, over.id & rworld::kMaxMaterialKey);
+    CHECK(refusalsSince(from) == 1, "and the refusal is logged once (%d)", refusalsSince(from));
+    CHECK(reg.materialCount() == rworld::kMaxMaterialKey, "nothing was added (%zu)", reg.materialCount());
+    CHECK(reg.removeMaterial(MaterialHandle{7}), "one is unloaded");
+    const MaterialHandle again = reg.addMaterial(Material{});
+    CHECK(again.valid() && again.id == 7, "and its slot takes the next (id %u)", again.id);
+
+    // Meshes: the same rule at 21 bits. Filling 2 097 151 is too slow for a
+    // unit test, so the same code runs at a cap of 2.
+    AssetRegistry meshes(2);
+    const MeshHandle m1 = meshes.addMesh(Mesh{}), m2 = meshes.addMesh(Mesh{});
+    Mesh third;
+    third.sourcePath = "probe.mesh";
+    const uint64_t mfrom = elog::written();
+    const uint64_t rev = meshes.revision();
+    const MeshHandle m3 = meshes.addMesh(std::move(third));
+    CHECK(m1.id == 1 && m2.id == 2 && !m3.valid(), "a mesh past the cap is refused (%u %u %u)", m1.id, m2.id, m3.id);
+    CHECK(refusalsSince(mfrom) == 1 && meshes.revision() == rev, "logged once, and nothing changed");
+    CHECK(third.sourcePath == "probe.mesh", "the caller's mesh is not taken, so it frees its own buffers");
+}
+
 // ── AssetRegistry (meshes) — same contract ──────────────────────────────────
 static void testMeshRegistry() {
     std::printf("\n-- AssetRegistry (meshes) --\n");
@@ -190,6 +244,7 @@ int main() {
     testMaterialRegistry();
     testTextureRegistry();
     testMeshRegistry();
+    testKeyLimit();
 
     bgfx::frame();
     shutdownTestDevice();

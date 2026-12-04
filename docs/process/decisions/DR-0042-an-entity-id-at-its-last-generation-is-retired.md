@@ -4,7 +4,7 @@ id: DR-0042
 title: An entity id at its last generation is retired, by a patch to flecs; EngEntity stays the flecs id
 date: 2026-12-04
 source:
-  - docs/work/WO-114-a-stale-entity-handle-is-refused-for-ever.md
+  - archive:docs/work/WO-114-a-stale-entity-handle-is-refused-for-ever.md
 ---
 
 ## Decided

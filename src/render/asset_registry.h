@@ -2,6 +2,8 @@
 
 #include "mesh.h"
 #include "core/handle.h"
+#include "core/logger.h"
+#include "render/world/sort_key.h"
 
 #include <cstdint>
 #include <vector>
@@ -23,7 +25,10 @@
 // as a magenta cube to make the problem visually obvious.
 class AssetRegistry {
 public:
-    AssetRegistry() {
+    // maxId: the highest id it hands out. The draw's sort key holds a mesh id
+    // in 21 bits (sort_key.h), and an id past that would alias another mesh:
+    // refused here, where ids are made (WO-115). Smaller only in tests.
+    explicit AssetRegistry(uint32_t maxId = rworld::kMaxMeshKey) : m_maxId(maxId) {
         m_meshes.emplace_back();  // slot 0 reserved — maps to invalid handle
     }
 
@@ -32,6 +37,13 @@ public:
     // Reuses freed slots when available; otherwise appends.
     // Index 0 is reserved as "invalid" (matches Handle's default).
     MeshHandle addMesh(Mesh&& mesh) {
+        if (m_freeSlots.empty() && m_meshes.size() > m_maxId) {
+            // Not moved from: the caller's Mesh releases its buffers as usual.
+            LOG_ERROR("AssetRegistry", "%s: refused, %u meshes are live, the most a draw's sort "
+                      "key can tell apart; unload some first",
+                      mesh.sourcePath.empty() ? "a mesh" : mesh.sourcePath.c_str(), m_maxId);
+            return MeshHandle{};
+        }
         ++m_revision;
         if (!m_freeSlots.empty()) {
             uint32_t slot = m_freeSlots.back();
@@ -93,6 +105,7 @@ public:
     uint64_t revision() const { return m_revision; }
 
 private:
+    uint32_t m_maxId;
     uint64_t m_revision = 0;
     std::vector<Mesh>     m_meshes;     // Index = handle id. Slot 0 is unused.
     std::vector<uint32_t> m_freeSlots;  // Indices of removed slots available for reuse.

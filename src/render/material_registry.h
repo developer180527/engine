@@ -1,23 +1,36 @@
 #pragma once
 #include <vector>
 #include "core/handle.h"
+#include "core/logger.h"
 #include "material.h"
+#include "render/world/sort_key.h"
 
 class MaterialRegistry {
 public:
-    MaterialRegistry() {
+    // maxId: the highest id it hands out. The draw's sort key holds a material
+    // id in 16 bits (sort_key.h), and an id past that would alias another
+    // material: sameBatch would draw both with one bound. So the limit is
+    // refused here, where ids are made (WO-115). Smaller only in tests.
+    explicit MaterialRegistry(uint32_t maxId = rworld::kMaxMaterialKey) : m_maxId(maxId) {
         m_materials.emplace_back();  // slot 0 reserved
         m_occupied.push_back(false); // slot 0 is not a real material
     }
 
     // Register a material. Reuses freed slots when available; otherwise appends.
-    MaterialHandle addMaterial(Material m) {
+    // Full (maxId live materials): refused, logged naming `what`, and an
+    // invalid handle returned, so the caller draws as for a missing material.
+    MaterialHandle addMaterial(Material m, const char* what = nullptr) {
         if (!m_freeSlots.empty()) {
             uint32_t slot = m_freeSlots.back();
             m_freeSlots.pop_back();
             m_materials[slot] = std::move(m);
             m_occupied[slot]  = true;
             return MaterialHandle{ slot };
+        }
+        if (m_materials.size() > m_maxId) {
+            LOG_ERROR("MaterialRegistry", "%s: refused, %u materials are live, the most a draw's "
+                      "sort key can tell apart; unload some first", what ? what : "a material", m_maxId);
+            return MaterialHandle{};
         }
         m_materials.push_back(std::move(m));
         m_occupied.push_back(true);
@@ -65,4 +78,5 @@ private:
     std::vector<Material> m_materials;
     std::vector<bool>     m_occupied;   // Parallel to m_materials; needed because Material lacks valid().
     std::vector<uint32_t> m_freeSlots;  // Indices of removed slots available for reuse.
+    uint32_t              m_maxId;
 };

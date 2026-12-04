@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-28
+verified: 2026-12-04
 covers:
   - src/render/world/
 tests:
@@ -102,6 +102,9 @@ prerequisite for treating "byte-identical submit counters" as evidence of anythi
 - **`BlendClass` is always `Opaque` today.** `RenderItem` does not carry a blend
   class yet, because the pipeline has no transparent path wired. The sort key
   handles transparency correctly; nothing produces it. Stated rather than hidden.
+- **65,535 live materials and 2,097,151 live meshes, hard.** The sort key's
+  widths (16 and 21 bits). The registries refuse an id past them, logged by name,
+  and the load fails as a missing one would (WO-115); release builds no longer mask.
 - **`kMaxLights = 16`, hard.** Lights past the cap are dropped. The fix is
   clustered forward (`docs/architecture/renderer-architecture.md` §2), not a bigger array.
 - **LOD selection decides the level, not the visibility.** `selectLod` can never

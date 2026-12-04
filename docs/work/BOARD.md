@@ -57,7 +57,6 @@ Nothing. Start the first order under **Next up**.
 | [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
-| [WO-115](WO-115-render-id-limits-refused-where-ids-are-made.md) | The draw key's id limits are refused where ids are made, not truncated in release builds | Renderer & RHI | S | **ready** | — |
 | [WO-116](WO-116-fuzz-the-audio-decoders.md) | Fuzz the audio decoders — malformed WAV, MP3, FLAC and Vorbis through createSound | Providers & modules | S | **ready** | — |
 | [WO-117](WO-117-the-cooker-says-what-went-wrong.md) | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | Asset import & cooking | M | **ready** | — |
 | [WO-118](WO-118-two-machines-cook-the-same-bytes.md) | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | Asset import & cooking | M | **ready** | — |
@@ -88,10 +87,10 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-72 older finished orders are listed in [DONE.md](DONE.md).
+73 older finished orders are listed in [DONE.md](DONE.md).
 
 ## Done
 
 | order | title | done | evidence |
 |---|---|---|---|
-| [WO-114](WO-114-a-stale-entity-handle-is-refused-for-ever.md) | A stale entity handle is refused for ever, and names one world | 2026-12-04 | tests/eng_api_misuse_test.cpp (65,536 reuses, then the stale handle refused by every entity call: FAILED (14) before the patch); third_party/patches/flecs__retire-id-at-last-generation.patch; DR-0042; BUG-0184 |
+| [WO-115](WO-115-render-id-limits-refused-where-ids-are-made.md) | The draw key's id limits are refused where ids are made, not truncated in release builds | 2026-12-04 | tests/render_registry_test.cpp::testKeyLimit, built with NDEBUG (3 failures before the fix: the 65,536th material got id 65,536, which the key reads as 0); BUG-0185 |

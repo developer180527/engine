@@ -41,7 +41,7 @@ enum class BlendClass : uint8_t {
 
 // `depth01` is normalized [0,1] view depth (0 = nearest). Quantized to 24
 // bits, so draws only tie when genuinely coincident.
-// FIELD WIDTHS ARE A HARD LIMIT, and overflowing one is silent (issues.md A1.6).
+// FIELD WIDTHS ARE A HARD LIMIT, and overflowing one here would be silent.
 // Material ids get 16 bits and mesh ids 21; both are registry SLOT INDICES, so a
 // project with more than 65 535 live materials wraps. What makes that worse than a
 // wrong sort is `sameBatch`: it compares these very bits, so two DIFFERENT
@@ -49,9 +49,9 @@ enum class BlendClass : uint8_t {
 // one instanced submit with one material bound — the wrong one. Nothing would
 // report it; it renders confidently wrong.
 //
-// Asserted in debug rather than masked. A release build still truncates, which is
-// recorded as the open half of A1.6: catching it properly belongs at registry-add
-// time, where a limit can be refused loudly instead of discovered here.
+// So the registries refuse to make an id past these widths (MaterialRegistry,
+// AssetRegistry: WO-115), logged by name, and the asserts below only catch an id
+// that came from somewhere else.
 constexpr uint32_t kMaxMaterialKey = 0xFFFFu;      // 16 bits
 constexpr uint32_t kMaxMeshKey     = 0x1FFFFFu;    // 21 bits
 
