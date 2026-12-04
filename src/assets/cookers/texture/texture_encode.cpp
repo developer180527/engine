@@ -344,7 +344,9 @@ bool encodeTexture(const uint8_t* rgba, uint32_t w, uint32_t h,
 
     std::string why;
     const TexTarget target = resolveTexTarget(&why);
-    if (!why.empty()) std::printf("[TexEncode] WARNING: %s\n", why.c_str());
+    // Unreachable through the pipeline: the texture and mesh fingerprints fail
+    // the asset first (WO-117). A direct call still says what it did.
+    if (!why.empty()) std::printf("[TexEncode] WARNING: %s; encoding for bc\n", why.c_str());
 
     bool hasAlpha = false;
     if (!isNormalMap) {

@@ -4,6 +4,7 @@
 // key derivation in hash.cpp, so this file is only ever about MOVING BYTES
 // safely between a cook's output, the store, and a project's .cache.
 #include "assetlib/ddc.h"
+#include "assetlib/log.h"
 #include "ddc/internal.h"
 #include "blake3.h"
 
@@ -64,7 +65,7 @@ DdcStore::DdcStore(fs::path localRoot, fs::path sharedRoot)
     std::error_code ec;
     fs::create_directories(m_local, ec);
     if (ec)
-        std::fprintf(stderr, "[DDC] cannot create local store %s: %s\n",
+        log(LogLevel::Error, "DDC", "cannot create local store %s: %s",
                      m_local.string().c_str(), ec.message().c_str());
     // Deliberately do NOT create the shared root — if the mount is absent we
     // must degrade to local-only, not scribble a directory onto the mount
@@ -158,8 +159,8 @@ bool DdcStore::store(const std::string& key, const fs::path& src) {
     if (!m_shared.empty()) {
         std::error_code ec;
         if (fs::exists(m_shared, ec) && !ingest(m_shared, key, src))
-            std::fprintf(stderr, "[DDC] shared push failed for %s (local copy "
-                         "intact)\n", key.c_str());
+            log(LogLevel::Warning, "DDC", "shared push failed for %s (local copy "
+                         "intact)", key.c_str());
     }
     return true;
 }

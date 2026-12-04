@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-04
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -12,6 +12,8 @@ tests:
   - tests/fuzz_scene_loader_test.cpp  # loadScene, hostile bytes
   - tests/cook_hardening_test.cpp   # result framing, DDC GC, schema versioning
   - tests/cook_deps_test.cpp        # declared inputs must move the cook key
+  - tests/fuzz_cook_result_test.cpp # the worker's result file, mutated
+  - tests/assetlib_log_test.cpp     # messages reach the engine's log
 ---
 # assetlib
 
@@ -30,6 +32,19 @@ and the editor all failed to open the project. Entries that cannot be statted
 are logged and skipped. A walk that stops on an error commits what it saw and
 does NOT sweep for Missing: it has not seen everything, so it cannot say what is
 gone. Pinned by `tests/data_bad_input_test.cpp`.
+
+A folder it cannot open is logged and its assets keep their records; a file it
+cannot read is recorded, and its cook fails by name ("cannot read
+assets/x.png: Permission denied"), once (WO-117).
+
+## Saying what went wrong (WO-117)
+- Logs go to a sink the host sets (`assetlib/log.h`); the engine's,
+  `engine::routeAssetLibLog`, writes into elog under the same tag and filter.
+- A cooker that cannot read its settings returns
+  `SettingsFingerprint::failed(why)`, and the asset fails by name.
+- A worker's result file is accepted only as `cookresult::write` writes it.
+- Manifest member names refuse device names (`assetlib/file_names.h`, shared
+  with script paths) and names Windows would shorten.
 
 ## Concurrency Model
 WAL mode: exactly one writer connection (the cook thread / CLI) plus any

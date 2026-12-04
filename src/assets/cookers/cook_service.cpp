@@ -6,6 +6,7 @@
 #include "assets/cookers/shader/shader_cooker.h"
 #include "assets/cookers/material/material_cooker.h"
 #include "assets/asset_path.h"
+#include "core/assetlib_log.h"
 #include "core/logger.h"
 #include "core/thread_qos.h"
 #include <assetlib/scene_asset.h>   // header peek: version-aware staleness
@@ -40,7 +41,10 @@ CookService::CookService(const std::filesystem::path& dbPath,
                          const std::filesystem::path& assetsRoot,
                          const std::filesystem::path& cacheRoot)
     : m_dbPath(dbPath), m_projectRoot(projectRoot),
-      m_assetsRoot(assetsRoot), m_cacheRoot(cacheRoot) {}
+      m_assetsRoot(assetsRoot), m_cacheRoot(cacheRoot) {
+    // The scan and cook messages go to the engine's log (WO-117).
+    engine::routeAssetLibLog();
+}
 
 CookService::~CookService() {
     m_running = false;

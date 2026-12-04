@@ -1,4 +1,5 @@
 #include "assetlib/mesh_asset.h"
+#include "assetlib/log.h"
 #include <fstream>
 #include <cstring>
 #include <cstdio>
@@ -30,7 +31,7 @@ bool saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath) {
     std::filesystem::create_directories(outPath.parent_path());
     std::ofstream f(outPath, std::ios::binary | std::ios::trunc);
     if (!f) {
-        std::fprintf(stderr, "[MeshAsset] Cannot write: %s\n",
+        log(LogLevel::Error, "MeshAsset", "Cannot write: %s",
                      outPath.string().c_str());
         return false;
     }
@@ -118,11 +119,11 @@ bool saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath) {
     }
 
     if (!f) {
-        std::fprintf(stderr, "[MeshAsset] Write error: %s\n",
+        log(LogLevel::Error, "MeshAsset", "Write error: %s",
                      outPath.string().c_str());
         return false;
     }
-    std::printf("[MeshAsset] Saved %s  verts=%u idx=%u submeshes=%u mats=%u lods=%u\n",
+    log(LogLevel::Info, "MeshAsset", "Saved %s  verts=%u idx=%u submeshes=%u mats=%u lods=%u",
         outPath.filename().string().c_str(),
         mesh.header.vertexCount, mesh.header.indexCount,
         mesh.header.submeshCount, mesh.header.materialCount,
@@ -151,7 +152,7 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     std::error_code ec;
     const auto fileSizeRaw = std::filesystem::file_size(inPath, ec);
     if (ec) {
-        std::fprintf(stderr, "[MeshAsset] Cannot stat: %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Cannot stat: %s",
                      inPath.string().c_str());
         return false;
     }
@@ -159,23 +160,23 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
 
     std::ifstream f(inPath, std::ios::binary);
     if (!f) {
-        std::fprintf(stderr, "[MeshAsset] Cannot open: %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Cannot open: %s",
                      inPath.string().c_str());
         return false;
     }
     if (fileSize < sizeof(MeshHeader)) {
-        std::fprintf(stderr, "[MeshAsset] Truncated (no header): %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Truncated (no header): %s",
                      inPath.string().c_str());
         return false;
     }
     f.read(reinterpret_cast<char*>(&out.header), sizeof(MeshHeader));
     if (!f || out.header.magic != 0x4D455348) {
-        std::fprintf(stderr, "[MeshAsset] Bad magic: %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Bad magic: %s",
                      inPath.string().c_str());
         return false;
     }
     if (out.header.version < 2 || out.header.version > 7) {
-        std::fprintf(stderr, "[MeshAsset] Unsupported version %u: %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Unsupported version %u: %s",
                      out.header.version, inPath.string().c_str());
         return false;
     }
@@ -186,14 +187,14 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     size_t offset = sizeof(MeshHeader);
     auto claim = [&](size_t count, size_t elemSize, const char* what) -> bool {
         if (elemSize != 0 && count > (SIZE_MAX / elemSize)) {
-            std::fprintf(stderr, "[MeshAsset] %s size overflows: %s\n",
+            log(LogLevel::Warning, "MeshAsset", "%s size overflows: %s",
                          what, inPath.string().c_str());
             return false;
         }
         const size_t bytes = count * elemSize;
         if (bytes > fileSize - offset) {
-            std::fprintf(stderr, "[MeshAsset] %s declares %zu B but only %zu B "
-                         "remain: %s\n", what, bytes, fileSize - offset,
+            log(LogLevel::Warning, "MeshAsset", "%s declares %zu B but only %zu B "
+                         "remain: %s", what, bytes, fileSize - offset,
                          inPath.string().c_str());
             return false;
         }
@@ -206,13 +207,13 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     // geometry rather than failing.
     if (out.header.indexCount > 0 &&
         out.header.indexStride != 2 && out.header.indexStride != 4) {
-        std::fprintf(stderr, "[MeshAsset] Invalid indexStride %u (must be 2 or "
-                     "4): %s\n", out.header.indexStride, inPath.string().c_str());
+        log(LogLevel::Warning, "MeshAsset", "Invalid indexStride %u (must be 2 or "
+                     "4): %s", out.header.indexStride, inPath.string().c_str());
         return false;
     }
     if (out.header.vertexCount > 0 && out.header.vertexStride == 0) {
-        std::fprintf(stderr, "[MeshAsset] vertexStride is 0 with %u vertices: "
-                     "%s\n", out.header.vertexCount, inPath.string().c_str());
+        log(LogLevel::Warning, "MeshAsset", "vertexStride is 0 with %u vertices: "
+                     "%s", out.header.vertexCount, inPath.string().c_str());
         return false;
     }
 
@@ -240,8 +241,8 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     // 64-bit sum so offset+count cannot wrap.
     for (const auto& s : out.submeshes) {
         if ((uint64_t)s.indexOffset + s.indexCount > out.header.indexCount) {
-            std::fprintf(stderr, "[MeshAsset] Submesh range [%u,%llu) exceeds "
-                         "indexCount %u: %s\n", s.indexOffset,
+            log(LogLevel::Warning, "MeshAsset", "Submesh range [%u,%llu) exceeds "
+                         "indexCount %u: %s", s.indexOffset,
                          (unsigned long long)s.indexOffset + s.indexCount,
                          out.header.indexCount, inPath.string().c_str());
             return false;
@@ -281,8 +282,8 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
         // here is what keeps ozz from ever seeing them (BUG-0046).
         if (out.header.version >= 6 &&
             blobDigest(out.skeletonBlob) != out.skeletonBlobDigest) {
-            std::fprintf(stderr, "[MeshAsset] skeleton blob digest mismatch "
-                         "(%u B) — the file is corrupt: %s\n",
+            log(LogLevel::Warning, "MeshAsset", "skeleton blob digest mismatch "
+                         "(%u B) — the file is corrupt: %s",
                          skelSize, inPath.string().c_str());
             return false;
         }
@@ -320,8 +321,8 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
             c.blob.resize(blobSize);
             f.read(reinterpret_cast<char*>(c.blob.data()), blobSize);
             if (out.header.version >= 6 && blobDigest(c.blob) != c.blobDigest) {
-                std::fprintf(stderr, "[MeshAsset] clip blob digest mismatch "
-                             "(%u B) — the file is corrupt: %s\n",
+                log(LogLevel::Warning, "MeshAsset", "clip blob digest mismatch "
+                             "(%u B) — the file is corrupt: %s",
                              blobSize, inPath.string().c_str());
                 return false;
             }
@@ -374,9 +375,9 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
                 return count * stride == bytes;
             };
             if (!exactly(vcount, vs, vbytes) || !exactly(icount, is, ibytes)) {
-                std::fprintf(stderr, "[MeshAsset] LOD level declares %u verts /"
+                log(LogLevel::Warning, "MeshAsset", "LOD level declares %u verts /"
                              " %u B (stride %u) and %u indices / %u B (stride %u)"
-                             " — counts do not match the payload: %s\n",
+                             " — counts do not match the payload: %s",
                              vcount, vbytes, vs, icount, ibytes, is,
                              inPath.string().c_str());
                 return false;
@@ -401,9 +402,9 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
                 for (const auto& s : l.submeshes) {
                     if (s.indexCount > icount ||
                         s.indexOffset > icount - s.indexCount) {
-                        std::fprintf(stderr, "[MeshAsset] LOD submesh range "
+                        log(LogLevel::Warning, "MeshAsset", "LOD submesh range "
                                      "[%u,+%u) is outside the level's %u indices:"
-                                     " %s\n", s.indexOffset, s.indexCount, icount,
+                                     " %s", s.indexOffset, s.indexCount, icount,
                                      inPath.string().c_str());
                         return false;
                     }
@@ -435,8 +436,8 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
         // a map past the table is an out-of-bounds read one step later.
         for (uint16_t b : out.boneMap) {
             if (b >= out.header.boneCount) {
-                std::fprintf(stderr, "[MeshAsset] Bone map entry %u is past the "
-                             "skeleton's %u bones: %s\n", (unsigned)b,
+                log(LogLevel::Warning, "MeshAsset", "Bone map entry %u is past the "
+                             "skeleton's %u bones: %s", (unsigned)b,
                              out.header.boneCount, inPath.string().c_str());
                 return false;
             }
@@ -445,8 +446,8 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
             for (const auto& sm : subs) {
                 if (sm.boneMapCount > kBoneMapMax ||
                     (uint32_t)sm.boneMapOffset + sm.boneMapCount > out.boneMap.size()) {
-                    std::fprintf(stderr, "[MeshAsset] Bone map [%u,+%u) is outside "
-                                 "the %zu-entry table or over %u: %s\n",
+                    log(LogLevel::Warning, "MeshAsset", "Bone map [%u,+%u) is outside "
+                                 "the %zu-entry table or over %u: %s",
                                  (unsigned)sm.boneMapOffset, (unsigned)sm.boneMapCount,
                                  out.boneMap.size(), kBoneMapMax, inPath.string().c_str());
                     return false;
@@ -454,9 +455,9 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
                 // Without a map, joints index the skeleton, and one draw
                 // uploads at most kBoneMapMax of it.
                 if (sm.boneMapCount == 0 && out.header.boneCount > kBoneMapMax) {
-                    std::fprintf(stderr, "[MeshAsset] A submesh has no bone map, but "
+                    log(LogLevel::Warning, "MeshAsset", "A submesh has no bone map, but "
                                  "the skeleton's %u bones are more than one draw "
-                                 "uploads (%u): %s\n", out.header.boneCount,
+                                 "uploads (%u): %s", out.header.boneCount,
                                  kBoneMapMax, inPath.string().c_str());
                     return false;
                 }
@@ -473,7 +474,7 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     // (`f.eof()` is deliberately NOT accepted: that is what let truncated files
     // through as success.)
     if (!f) {
-        std::fprintf(stderr, "[MeshAsset] Short read: %s\n",
+        log(LogLevel::Warning, "MeshAsset", "Short read: %s",
                      inPath.string().c_str());
         return false;
     }

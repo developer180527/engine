@@ -1,0 +1,16 @@
+# Found under generator version 1 (WO-117), all of one bug: the parent accepted
+# result files the worker cannot write. Lines out of order, a second RESULT (the
+# last won), unknown lines (skipped), an OUTPUT with a control character, and a
+# DEP that is not a uuid (recorded as a dependency on the null uuid).
+2277151743773813066
+6965110661002779539
+11260262344090063936
+2674027516112049475
+12348081055662259564
+3962192520265978569
+14935072500733692310
+8569843240039361327
+10138258515577627249
+17628086978193997334
+4975010938394813799
+14004016862532616030

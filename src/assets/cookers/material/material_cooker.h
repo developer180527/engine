@@ -36,7 +36,7 @@ public:
     // validates. Editing the shader must therefore re-cook every material that
     // instances it — hashing it in is what makes that happen, since the shader
     // is a separate registry asset that this cooker only reads.
-    std::string settingsFingerprint(const assetlib::CookContext& ctx) const override;
+    assetlib::SettingsFingerprint settingsFingerprint(const assetlib::CookContext& ctx) const override;
     // The .shader manifest this material resolves its parameters against.
     std::vector<std::filesystem::path>
     declaredInputs(const assetlib::CookContext& ctx) const override;

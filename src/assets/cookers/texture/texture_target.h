@@ -43,9 +43,10 @@ enum class TexTarget : uint8_t {
     ETC2,   // GLES 3.0 compatibility floor
 };
 
-// Resolved from COOK_TEX_TARGET. Unrecognised values fall back to BC and set
-// `*why` — a silent fallback would ship a desktop-only build from a mobile
-// build script and the failure would surface on a device, not in the log.
+// Resolved from COOK_TEX_TARGET. Unrecognised values return BC and set `*why`.
+// The texture and mesh cookers' fingerprints fail the asset on it (WO-117): a
+// fallback would ship a desktop-only build from a mobile build script, and the
+// failure would surface on a device, not in the cook.
 TexTarget   resolveTexTarget(std::string* why = nullptr);
 const char* texTargetName(TexTarget t);
 

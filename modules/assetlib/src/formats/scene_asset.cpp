@@ -1,4 +1,5 @@
 #include "assetlib/scene_asset.h"
+#include "assetlib/log.h"
 #include <cstdio>
 #include <fstream>
 
@@ -9,7 +10,7 @@ bool saveScene(const SceneAsset& scene, const std::filesystem::path& outPath) {
     std::filesystem::create_directories(outPath.parent_path(), ec);
     std::ofstream f(outPath, std::ios::binary | std::ios::trunc);
     if (!f) {
-        std::fprintf(stderr, "[SceneAsset] Cannot write: %s\n", outPath.string().c_str());
+        log(LogLevel::Error, "SceneAsset", "Cannot write: %s", outPath.string().c_str());
         return false;
     }
     SceneHeader hdr   = scene.header;
@@ -21,7 +22,7 @@ bool saveScene(const SceneAsset& scene, const std::filesystem::path& outPath) {
         f.write(reinterpret_cast<const char*>(scene.payload.data()),
                 static_cast<std::streamsize>(scene.payload.size()));
     if (!f) {
-        std::fprintf(stderr, "[SceneAsset] Write error: %s\n", outPath.string().c_str());
+        log(LogLevel::Error, "SceneAsset", "Write error: %s", outPath.string().c_str());
         return false;
     }
     return true;
@@ -29,7 +30,7 @@ bool saveScene(const SceneAsset& scene, const std::filesystem::path& outPath) {
 
 bool loadScene(SceneAsset& out, const std::filesystem::path& inPath, std::string* why) {
     auto refuse = [&](std::string reason) {
-        std::fprintf(stderr, "[SceneAsset] %s: %s\n", reason.c_str(), inPath.string().c_str());
+        log(LogLevel::Warning, "SceneAsset", "%s: %s", reason.c_str(), inPath.string().c_str());
         if (why) *why = std::move(reason);
         return false;
     };

@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace assetlib::cookresult {
 
@@ -117,9 +118,115 @@ inline bool unframe(std::string_view file, std::string& body, std::string& err) 
         err = "corrupt: body digest does not match END";
         return false;
     }
+    // The header and trailer exactly as frame() spells them: sscanf above
+    // takes "1junk" as 1 and "00ff" as ff, and the worker writes neither.
+    if (frame(payload, lines) != file) {
+        err = "the header or END line is not in the form the worker writes";
+        return false;
+    }
 
     body.assign(payload);
     return true;
+}
+
+// A result's fields, as the parent reads them from a validated body.
+struct Parsed {
+    std::string              verdict;      // "ok", "skip" or "fail"
+    std::string              error;
+    std::vector<std::string> outputs;      // OUTPUT lines, in order
+    std::vector<std::string> deps;         // DEP lines, in order
+};
+
+// The body a worker writes for these fields: RESULT, then ERROR if there is
+// one, then each OUTPUT, then each DEP. `lines` is set for frame().
+inline std::string bodyOf(const Parsed& p, size_t& lines) {
+    std::string body;
+    lines = 0;
+    auto put = [&](std::string_view tag, std::string_view v) {
+        body.append(tag).append(v).append("\n"); ++lines;
+    };
+    put("RESULT ", p.verdict);
+    if (!p.error.empty()) put("ERROR ", p.error);
+    for (const auto& o : p.outputs) put("OUTPUT ", o);
+    for (const auto& d : p.deps)    put("DEP ", d);
+    return body;
+}
+
+// The whole file a worker writes for these fields.
+inline std::string write(const Parsed& p) {
+    size_t lines = 0;
+    const std::string body = bodyOf(p, lines);
+    return frame(body, lines);
+}
+
+// Read the fields of a body unframe() accepted. Only what the worker writes
+// is accepted, in its order: one RESULT (ok, skip or fail), at most one ERROR,
+// then OUTPUT lines, then DEP lines. A second verdict, a line of another kind,
+// an OUTPUT with a control character (the worker refuses those), or a DEP
+// that is not a uuid is refused, naming the line. Before WO-117 the last
+// RESULT won, unknown lines were skipped, and a DEP of garbage became a
+// dependency on the null uuid (fuzz_cook_result_test).
+inline bool parseBody(std::string_view body, Parsed& out, std::string& err) {
+    out = Parsed{};
+    auto isUuid = [](std::string_view v) {
+        if (v.size() != 36) return false;
+        for (size_t i = 0; i < 36; ++i) {
+            const char c = v[i];
+            if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return false; }
+            else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        }
+        return true;
+    };
+    auto hasControl = [](std::string_view v) {
+        for (unsigned char c : v) if (c < 0x20 || c == 0x7f) return true;
+        return false;
+    };
+    enum Stage { kVerdict, kError, kOutput, kDep } stage = kVerdict;
+    size_t at = 0, n = 0;
+    while (at < body.size()) {
+        size_t nl = body.find('\n', at);
+        if (nl == std::string_view::npos) nl = body.size();
+        const std::string_view line = body.substr(at, nl - at);
+        at = nl + 1;
+        ++n;
+        auto refuse = [&](const char* why) {
+            err = "line " + std::to_string(n) + ": " + why;
+            return false;
+        };
+        if (stage == kVerdict) {
+            if (line != "RESULT ok" && line != "RESULT skip" && line != "RESULT fail")
+                return refuse("the first line is not RESULT ok, skip or fail");
+            out.verdict = std::string(line.substr(7));
+            stage = kError;
+        } else if (line.rfind("ERROR ", 0) == 0) {
+            if (stage != kError) return refuse("ERROR after OUTPUT or DEP, or a second ERROR");
+            const std::string_view v = line.substr(6);
+            if (v.empty() || v.find('\r') != std::string_view::npos)
+                return refuse("an ERROR that is empty or holds a line break");
+            out.error = std::string(v);
+            stage = kOutput;
+        } else if (line.rfind("OUTPUT ", 0) == 0) {
+            if (stage == kDep) return refuse("OUTPUT after DEP");
+            const std::string_view v = line.substr(7);
+            if (v.empty() || hasControl(v)) return refuse("an OUTPUT path that is empty or holds a control character");
+            out.outputs.emplace_back(v);
+            stage = kOutput;
+        } else if (line.rfind("DEP ", 0) == 0) {
+            if (!isUuid(line.substr(4))) return refuse("a DEP that is not a uuid");
+            out.deps.emplace_back(line.substr(4));
+            stage = kDep;
+        } else {
+            return refuse("not a line the worker writes");
+        }
+    }
+    if (stage == kVerdict) { err = "no RESULT line"; return false; }
+    return true;
+}
+
+// A whole result file: the frame, then the fields.
+inline bool parse(std::string_view file, Parsed& out, std::string& err) {
+    std::string body;
+    return unframe(file, body, err) && parseBody(body, out, err);
 }
 
 } // namespace assetlib::cookresult

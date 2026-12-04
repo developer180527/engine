@@ -4,6 +4,7 @@
 // registry where a mistake is not recoverable by re-running: it is edited rarely
 // and reviewed carefully, and mixing it into the CRUD churn hides that.
 #include "assetlib/asset_registry.h"
+#include "assetlib/log.h"
 #include "registry/internal.h"
 
 #include <cstdio>
@@ -102,7 +103,7 @@ bool AssetRegistry::execSQL(const std::string& sql) {
 bool AssetRegistry::migrate() {
     char* err = nullptr;
     if (sqlite3_exec(db(m_db), kSchema, nullptr, nullptr, &err) != SQLITE_OK) {
-        std::fprintf(stderr, "[AssetLib] schema creation failed: %s\n",
+        log(LogLevel::Error, "AssetLib", "schema creation failed: %s",
                      err ? err : "(no message)");
         if (err) sqlite3_free(err);
         return false;
@@ -120,11 +121,10 @@ bool AssetRegistry::migrate() {
         sqlite3_finalize(st);
     }
     if (onDisk > kSchemaVersion) {
-        std::fprintf(stderr,
-            "[AssetLib] registry schema v%lld is NEWER than this build's v%d — "
+        log(LogLevel::Warning, "AssetLib", "registry schema v%lld is NEWER than this build's v%d — "
             "refusing to open. A newer engine wrote this cache; writing to it "
             "would discard columns this build cannot see. Use a matching build, "
-            "or delete .cache/registry.db to re-scan from scratch.\n",
+            "or delete .cache/registry.db to re-scan from scratch.",
             (long long)onDisk, kSchemaVersion);
         return false;
     }
@@ -139,7 +139,7 @@ bool AssetRegistry::migrate() {
         if (err) sqlite3_free(err);
         // The one benign failure: this column landed on an earlier open.
         if (msg.rfind("duplicate column name", 0) == 0) continue;
-        std::fprintf(stderr, "[AssetLib] migration failed (%s): %s\n", m,
+        log(LogLevel::Error, "AssetLib", "migration failed (%s): %s", m,
                      msg.empty() ? "(no message)" : msg.c_str());
         return false;
     }

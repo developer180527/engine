@@ -53,6 +53,7 @@
 #include "assets/cookers/texture/texture_cooker.h"
 #include "assets/cookers/shader/shader_cooker.h"
 #include "assets/cookers/material/material_cooker.h"
+#include "core/assetlib_log.h"
 
 #include <assetlib/cook_result_file.h>   // the framing, shared with the parent
 
@@ -126,6 +127,7 @@ static bool carryable(const std::string& s) {
 }
 
 int main(int argc, char** argv) {
+    engine::routeAssetLibLog();   // assetlib's messages, as the engine's (WO-117)
     // The engine's CLI contract (WO-063): --help to stdout with exit 0, a usage
     // error to stderr with exit 2. This was exit 64 (EX_USAGE); nothing read
     // it, and every other tool says 2.
@@ -261,16 +263,14 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::string body;
-    size_t lines = 0;
-    auto put = [&](const std::string& s) { body += s; body += '\n'; ++lines; };
-
-    put(std::string("RESULT ") + (res.success ? "ok" : res.skipped ? "skip" : "fail"));
-    if (!res.error.empty()) put("ERROR " + oneLine(res.error));
-    for (const auto& p : extras) put("OUTPUT " + p.string());
-    for (const auto& d : deps)   put("DEP "    + d);
-
-    const std::string framed = assetlib::cookresult::frame(body, lines);
+    // The writer is cookresult::write, next to the parser that reads it, so
+    // the two cannot drift; the parent accepts nothing else (WO-117).
+    assetlib::cookresult::Parsed out;
+    out.verdict = res.success ? "ok" : res.skipped ? "skip" : "fail";
+    out.error   = oneLine(res.error);
+    for (const auto& p : extras) out.outputs.push_back(p.string());
+    out.deps    = deps;
+    const std::string framed = assetlib::cookresult::write(out);
 
     std::ofstream f(resultPath, std::ios::binary | std::ios::trunc);
     if (!f) return 65;                               // parent reports "no result"

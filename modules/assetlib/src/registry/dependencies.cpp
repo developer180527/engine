@@ -4,6 +4,7 @@
 // staleness. Cook invalidation is decided by the DDC key alone, so nothing here
 // marks anything stale — see the comment on transitiveDependents.
 #include "assetlib/asset_registry.h"
+#include "assetlib/log.h"
 #include "registry/internal.h"
 
 #include <string>
@@ -29,7 +30,7 @@ bool AssetRegistry::wouldCreateCycle(const UUID& from, const UUID& to) const {
 }
 bool AssetRegistry::addDependency(const UUID& asset, const UUID& dep) {
     if (wouldCreateCycle(asset,dep)) {
-        std::fprintf(stderr,"[AssetLib] Cycle rejected: %s -> %s\n",
+        log(LogLevel::Warning, "AssetLib", "Cycle rejected: %s -> %s",
             asset.toString().c_str(), dep.toString().c_str());
         return false;
     }

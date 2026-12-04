@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-09-30
+verified: 2026-12-04
 covers:
   - src/assets/cookers/material/
   - modules/assetlib/src/formats/material_asset.cpp
@@ -63,6 +63,8 @@ fallback rather than the last texture bound there.
   in the dev machine's registry and writes the material into the package with
   its `cooked` fields filled with cache-relative paths (`84aa16e`: before it,
   every textured material in a shipped game bound its white fallback).
+- **A `.material` that does not parse fails before its cook** (WO-117); it
+  used to key as the string "unparsed".
 - **No material instancing.** Every `.material` is standalone. Unreal's
   Material/Material-Instance split exists to avoid recompiling shaders per
   material — here materials never trigger compilation at all, so the split buys

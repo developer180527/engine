@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-std::string TextureCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
+assetlib::SettingsFingerprint TextureCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
     // ── Why the TARGET has to be in here ────────────────────────────────────
     // The DDC names a cooked output by a hash of its inputs and shares that
     // store across machines. A source PNG is byte-identical whichever device
@@ -24,7 +24,12 @@ std::string TextureCooker::settingsFingerprint(const assetlib::CookContext& ctx)
     const bool  hq     = hqEnv && *hqEnv && hqEnv[0] != '0';
     const bool  normal = cook::looksLikeNormalMap(
         ctx.sourcePath.filename().string().c_str());
-    const cook::TexTarget target = cook::resolveTexTarget();
+    // A target it does not know fails the texture, by name. It used to key
+    // and cook as bc with a warning, so a phone build that misspelled its
+    // target shipped blocks no phone can decode (WO-117).
+    std::string why;
+    const cook::TexTarget target = cook::resolveTexTarget(&why);
+    if (!why.empty()) return assetlib::SettingsFingerprint::failed(why);
 
     // hasAlpha is a property of the source BYTES, which the pipeline already
     // hashes into the key — so the fingerprint covers both branches by naming

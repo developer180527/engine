@@ -20,9 +20,7 @@ TexTarget resolveTexTarget(std::string* why) {
     if (s == "etc2" || s == "gles3")                 return TexTarget::ETC2;
 
     if (why)
-        *why = "COOK_TEX_TARGET='" + s + "' is not one of bc|astc|etc2 — "
-               "cooking for bc (desktop). A mobile build script that lands here "
-               "ships blocks no phone can decode.";
+        *why = "COOK_TEX_TARGET='" + s + "' is not one of bc|astc|etc2";
     return TexTarget::BC;
 }
 

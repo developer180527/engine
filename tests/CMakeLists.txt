@@ -239,6 +239,8 @@ engine_test(colour_grading_test)
 # through the output), concurrent writers must lose no reservations, and the
 # ring's loss must be countable exactly.
 engine_test(logger_test    LIB engine_core)
+# WO-117: assetlib's messages reach the engine's log and its level filter.
+engine_test(assetlib_log_test LIB engine_core)
 # A scene must outlive the kit that authored it. reflected_serde stashes unknown
 # component blobs in ReflectedPending and re-emits them on save — and the SAVE was
 # never tested, which is the only step that can destroy anything: a load that
@@ -1074,6 +1076,9 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     endfunction()
 
     engine_fuzz_target(fuzz_ddc_manifest_test ddc_manifest)
+    # WO-117: the cook worker's result file, mutated and reframed. Anything the
+    # parent accepts must be exactly what the worker writes.
+    engine_fuzz_target(fuzz_cook_result_test cook_result)
     engine_fuzz_target(fuzz_take_decode       take_decode)
     engine_fuzz_target(fuzz_cube_lut          cube_lut)
     engine_fuzz_target(fuzz_mesh_loader_test  mesh_loader)

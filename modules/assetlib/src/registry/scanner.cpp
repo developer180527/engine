@@ -4,6 +4,7 @@
 // touches the filesystem — which is why the stat and hash helpers live here
 // rather than in a shared header: nothing else needs them.
 #include "assetlib/asset_registry.h"
+#include "assetlib/log.h"
 #include "assetlib/ddc.h"
 #include "registry/internal.h"
 
@@ -183,15 +184,32 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     // throwing overload, so a symlink loop, an unreadable entry or a path past
     // PATH_MAX threw out of scan() and took the tool, player or editor with it
     // (BUG-0118). The ec constructor above was never enough on its own.
+    std::vector<std::string> unreadableDirs;   // project-relative, with a trailing '/'
     std::error_code walkEc;
     std::filesystem::recursive_directory_iterator walk(
         assetsRoot, std::filesystem::directory_options::skip_permission_denied, walkEc);
     for (; !walkEc && walk != std::filesystem::recursive_directory_iterator(); walk.increment(walkEc)) {
         const std::filesystem::directory_entry& entry = *walk;
         std::error_code entryEc;
+        // A folder the scan cannot open is said by name, and the assets under
+        // it keep their records: skip_permission_denied used to pass over it in
+        // silence, and the sweep below then marked everything in it Missing, as
+        // if deleted (WO-117).
+        if (entry.is_directory(entryEc)) {
+            std::error_code dirEc;
+            std::filesystem::directory_iterator probe(entry.path(), dirEc);
+            if (dirEc) {
+                const std::string rel = entry.path().lexically_relative(rootNorm).generic_string();
+                log(LogLevel::Warning, "AssetLib", "scan: cannot read folder %s: %s; the assets in it keep their records",
+                            rel.c_str(), dirEc.message().c_str());
+                unreadableDirs.push_back(rel + "/");
+                walk.disable_recursion_pending();
+            }
+            continue;
+        }
         if (!entry.is_regular_file(entryEc)) {   // a loop or a dangling link: skipped
             if (entryEc)
-                std::printf("[AssetLib] scan: skipped %s: %s\n",
+                log(LogLevel::Warning, "AssetLib", "scan: skipped %s: %s",
                             entry.path().string().c_str(), entryEc.message().c_str());
             continue;
         }
@@ -236,6 +254,8 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             if (!statChanged(*existing, entry)
                     && !isLegacyHash(existing->sourceHash)) continue;
             auto newHash=hashFile(entry.path());
+            if (newHash.empty())
+                log(LogLevel::Warning, "AssetLib", "scan: cannot read %s; its cook will fail, saying why", rel.c_str());
             if (newHash==existing->sourceHash) {
                 fillStat(*existing,entry); update(*existing);        // touch only
             } else {
@@ -243,18 +263,21 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
                 existing->state=AssetState::Stale;
                 fillStat(*existing,entry);
                 update(*existing);
-                std::printf("[AssetLib] Stale: %s\n",rel.c_str());
+                log(LogLevel::Info, "AssetLib", "Stale: %s",rel.c_str());
                 ++changed;
             }
         } else {
             auto newHash=hashFile(entry.path());
+            if (newHash.empty())
+                log(LogLevel::Warning, "AssetLib", "scan: cannot read %s; its cook will fail, saying why", rel.c_str());
 
             // Moved/renamed file? Same content hash as a record whose source
             // file is gone — re-point that record instead of minting a new
             // UUID, so scene references (which key on UUID) survive renames.
             std::optional<AssetRecord> moved;
             auto& index = hashIndex();
-            if (auto it = index.find(newHash); it != index.end()) {
+            // Never by an empty hash: every unreadable file has it.
+            if (auto it = newHash.empty() ? index.end() : index.find(newHash); it != index.end()) {
                 for (auto& rec : it->second) {
                     if (rec.sourcePath==rel) continue;
                     if (claimed.count(rec.uuid.toString())) continue;  // taken
@@ -265,7 +288,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             }
             if (moved) {
                 claimed.insert(moved->uuid.toString());
-                std::printf("[AssetLib] Moved: %s -> %s (%s)\n",
+                log(LogLevel::Info, "AssetLib", "Moved: %s -> %s (%s)",
                             moved->sourcePath.c_str(),rel.c_str(),
                             moved->uuid.toString().c_str());
                 moved->sourcePath=rel;
@@ -286,7 +309,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             rec.sourceHash=newHash;
             fillStat(rec,entry);
             insert(rec);
-            std::printf("[AssetLib] New: %s -> %s\n",rel.c_str(),rec.uuid.toString().c_str());
+            log(LogLevel::Info, "AssetLib", "New: %s -> %s",rel.c_str(),rec.uuid.toString().c_str());
             ++changed;
         }
     }
@@ -312,17 +335,21 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         if (rec.state==AssetState::Missing) continue;
         if (!underScannedRoot(rec.sourcePath, scanPrefix)) continue;
         if (seen.count(rec.sourcePath)) continue;
+        bool unseeable = false;
+        for (const std::string& d : unreadableDirs)
+            unseeable = unseeable || rec.sourcePath.compare(0, d.size(), d) == 0;
+        if (unseeable) continue;                 // not seen, because not seeable
         setState(rec.uuid,AssetState::Missing);
-        std::printf("[AssetLib] Missing: %s\n",rec.sourcePath.c_str());
+        log(LogLevel::Info, "AssetLib", "Missing: %s",rec.sourcePath.c_str());
         ++changed;
     }
     txn.commit();
     if (walkEc)
-        std::printf("[AssetLib] scan: %s (partial scan committed; nothing marked Missing)\n",
+        log(LogLevel::Warning, "AssetLib", "scan: %s (partial scan committed; nothing marked Missing)",
                     walkEc.message().c_str());
     const double ms = std::chrono::duration<double, std::milli>(
                           std::chrono::steady_clock::now() - t0).count();
-    std::printf("[AssetLib] scan: %d asset(s) in %.1f ms (%d changed)\n",
+    log(LogLevel::Info, "AssetLib", "scan: %d asset(s) in %.1f ms (%d changed)",
                 scanned, ms, changed);
     return changed;
 }

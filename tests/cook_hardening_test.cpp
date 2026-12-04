@@ -38,9 +38,13 @@
 #include <engine/addon_protocol.h>
 
 #include <assetlib/asset_registry.h>
+#include <assetlib/cook_pipeline.h>
+#include <assetlib/cooker.h>
 #include <assetlib/cook_result_file.h>
 #include <assetlib/ddc.h>
+#include "test_env.h"
 #include <chrono>
+#include <memory>
 
 namespace fs = std::filesystem;
 namespace { int g_failures = 0; }
@@ -387,6 +391,163 @@ static void testMultiRootScan() {
     fs::remove_all(root, ec);
 }
 
+// ── 6. An unreadable source is an error by name (WO-117) ────────────────────
+// A source the cooker cannot read used to vanish twice over. The scanner
+// skipped a folder it could not open (skip_permission_denied) and then marked
+// every asset in it Missing, as if deleted. And a file it could not read
+// hashed to "", which made its cook key empty, which cookIsStale read as "up
+// to date": never cooked, never reported, and the batch path's resolve()
+// failure was a bare `continue`.
+#if !defined(_WIN32)   // Windows has no owner-permission bits to take away
+struct CopyCooker final : ICooker {
+    std::vector<std::string> extensions() const override { return {".png"}; }
+    const char* id() const override { return "test.copy"; }
+    uint32_t version() const override { return 1; }
+    CookResult cook(const CookContext& ctx) override {
+        std::ifstream in(ctx.sourcePath, std::ios::binary);
+        if (!in) return { .success = false, .error = "the stub could not open it" };
+        std::ofstream out(ctx.outputPath, std::ios::binary);
+        out << in.rdbuf();
+        return { .success = true };
+    }
+};
+
+static void testUnreadableSources() {
+    std::printf("\n-- an unreadable source is an error by name --\n");
+    const fs::path root = fs::temp_directory_path() / "engine_unreadable_test";
+    std::error_code ec;
+    fs::permissions(root / "assets" / "sub", fs::perms::owner_all, ec);
+    fs::permissions(root / "assets" / "locked.png", fs::perms::owner_all, ec);
+    fs::remove_all(root, ec);
+    const fs::path assets = root / "assets";
+    fs::create_directories(assets / "sub", ec);
+    auto write = [](const fs::path& p, const char* s) { std::ofstream(p, std::ios::binary) << s; };
+    write(assets / "a.png", "alpha");
+    write(assets / "locked.png", "one");
+    write(assets / "sub" / "kept.png", "kept");
+
+    // Its own cache, not the developer's (~/.engine): the DDC root is read
+    // when the pipeline is made.
+    testenv::set("ENGINE_DDC", (root / "ddc").string().c_str());
+    testenv::set("ENGINE_DDC_SHARED", "");
+    AssetRegistry reg;
+    CHECK(reg.open(root / ".cache" / "registry.db"), "registry opens");
+    reg.scan(assets, root);
+    CookPipeline pipe(reg, root, root / ".cache");
+    pipe.registerCooker(std::make_unique<CopyCooker>());
+    std::vector<UUID> all;
+    for (const auto& r : reg.all()) all.push_back(r.uuid);
+    CHECK(all.size() == 3 && pipe.cookMany(all) == 3, "three sources cook (%zu)", all.size());
+
+    // The file changes and becomes unreadable; the folder becomes unreadable.
+    write(assets / "locked.png", "two, longer");
+    fs::permissions(assets / "locked.png", fs::perms::none, ec);
+    fs::permissions(assets / "sub", fs::perms::none, ec);
+    if (std::ifstream(assets / "locked.png")) {
+        std::printf("  SKIP  permissions are not enforced here (root?): nothing was tested\n");
+    } else {
+        reg.scan(assets, root);
+        const auto kept = reg.findBySourcePath("assets/sub/kept.png");
+        CHECK(kept && kept->state != AssetState::Missing,
+              "an asset in a folder the scan cannot open is not declared deleted (%s)",
+              kept ? assetStateName(kept->state).c_str() : "no record");
+
+        std::vector<std::string> said;
+        all.clear();
+        for (const auto& r : reg.all()) all.push_back(r.uuid);
+        pipe.cookMany(all, [&](const std::string& src, bool ok) { if (!ok) said.push_back(src); });
+        const auto locked = reg.findBySourcePath("assets/locked.png");
+        CHECK(said.size() == 1 && said[0] == "assets/locked.png",
+              "the cook reports the unreadable file as a failure (%zu reported)", said.size());
+        CHECK(locked && locked->state == AssetState::Failed
+                  && locked->errorMessage.find("cannot read") != std::string::npos
+                  && locked->errorMessage.find("locked.png") != std::string::npos,
+              "its record is Failed, saying why: \"%s\"", locked ? locked->errorMessage.c_str() : "");
+        said.clear();
+        pipe.cookMany(all, [&](const std::string& src, bool ok) { if (!ok) said.push_back(src); });
+        CHECK(said.empty(), "and it is said once, not at every cook (%zu again)", said.size());
+
+        fs::permissions(assets / "locked.png", fs::perms::owner_read | fs::perms::owner_write, ec);
+        fs::permissions(assets / "sub", fs::perms::owner_all, ec);
+        reg.scan(assets, root);
+        pipe.cookMany(all);
+        const auto back = reg.findBySourcePath("assets/locked.png");
+        CHECK(back && back->state == AssetState::Ready, "readable again, it cooks (%s)",
+              back ? assetStateName(back->state).c_str() : "no record");
+    }
+    fs::permissions(assets / "locked.png", fs::perms::owner_all, ec);
+    fs::permissions(assets / "sub", fs::perms::owner_all, ec);
+    reg.close();
+    fs::remove_all(root, ec);
+}
+#endif
+
+// A cooker that cannot read its settings (an unknown target, a manifest that
+// does not parse) had no way to say so: settingsFingerprint returned a string,
+// and the asset was keyed and cooked on a guess. Now it returns a failure,
+// which the pipeline records as the asset's error, by name, on both paths.
+namespace {
+bool g_settingsBroken = false;
+struct SettingsCooker final : ICooker {
+    std::vector<std::string> extensions() const override { return {".png"}; }
+    const char* id() const override { return "test.settings"; }
+    uint32_t version() const override { return 1; }
+    SettingsFingerprint settingsFingerprint(const CookContext&) const override {
+        if (g_settingsBroken) return SettingsFingerprint::failed("QUALITY='ultra' is not one of low|high");
+        return "quality=high";
+    }
+    CookResult cook(const CookContext& ctx) override {
+        std::ofstream(ctx.outputPath, std::ios::binary) << "cooked";
+        return { .success = true };
+    }
+};
+}  // namespace
+
+static void testUnreadableSettings() {
+    std::printf("\n-- a cooker that cannot read its settings fails the asset, by name --\n");
+    const fs::path root = fs::temp_directory_path() / "engine_unreadable_settings_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "assets", ec);
+    std::ofstream(root / "assets" / "a.png", std::ios::binary) << "a";
+    std::ofstream(root / "assets" / "b.png", std::ios::binary) << "b";
+    testenv::set("ENGINE_DDC", (root / "ddc").string().c_str());
+    testenv::set("ENGINE_DDC_SHARED", "");
+    AssetRegistry reg;
+    CHECK(reg.open(root / ".cache" / "registry.db"), "registry opens");
+    reg.scan(root / "assets", root);
+    CookPipeline pipe(reg, root, root / ".cache");
+    pipe.registerCooker(std::make_unique<SettingsCooker>());
+    const auto a = reg.findBySourcePath("assets/a.png");
+    const auto b = reg.findBySourcePath("assets/b.png");
+    CHECK(a && b, "both sources are registered");
+    if (!a || !b) { reg.close(); fs::remove_all(root, ec); return; }
+
+    g_settingsBroken = true;
+    const CookResult one = pipe.cookOne(a->uuid);
+    CHECK(!one.success && one.error.find("QUALITY='ultra'") != std::string::npos
+              && one.error.find("a.png") != std::string::npos,
+          "cookOne fails, naming the asset and the setting: \"%s\"", one.error.c_str());
+    std::vector<std::string> said;
+    pipe.cookMany({b->uuid}, [&](const std::string& src, bool ok) { if (!ok) said.push_back(src); });
+    const auto bf = reg.findBySourcePath("assets/b.png");
+    CHECK(said.size() == 1 && bf && bf->state == AssetState::Failed
+              && bf->errorMessage.find("QUALITY='ultra'") != std::string::npos,
+          "cookMany reports it, and the record is Failed, saying why: \"%s\"",
+          bf ? bf->errorMessage.c_str() : "");
+    said.clear();
+    pipe.cookMany({a->uuid, b->uuid}, [&](const std::string& src, bool ok) { if (!ok) said.push_back(src); });
+    CHECK(said.empty(), "and it is said once, not at every cook (%zu again)", said.size());
+
+    g_settingsBroken = false;
+    CHECK(pipe.cookMany({a->uuid, b->uuid}) == 2, "settings fixed, both cook");
+    const auto back = reg.findBySourcePath("assets/b.png");
+    CHECK(back && back->state == AssetState::Ready, "and are Ready (%s)",
+          back ? assetStateName(back->state).c_str() : "no record");
+    reg.close();
+    fs::remove_all(root, ec);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("cook_hardening_test: DDC/cook audit reliability fixes\n");
@@ -395,6 +556,10 @@ int main() {
     testSchemaVersion();
     testMoveDetection();
     testMultiRootScan();
+#if !defined(_WIN32)
+    testUnreadableSources();
+#endif
+    testUnreadableSettings();
 
     if (g_failures) {
         std::printf("\ncook_hardening_test: %d FAILURE(S)\n", g_failures);

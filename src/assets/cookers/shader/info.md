@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-02
+verified: 2026-12-04
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp
@@ -51,6 +51,9 @@ a cooker added later with an undeclared second input fails a test instead of
 silently serving stale output. Ordering no longer matters either — the key sorts
 declared inputs, so cross-machine determinism does not rest on the include walk
 being stable.
+
+With no profile this host can emit, `settingsFingerprint` fails and the shader
+fails by name, before a cook is spent on it (WO-117).
 
 ## Parameter packing
 Parameters do not each get their own GPU uniform. They pack into a shared `vec4`

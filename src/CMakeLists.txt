@@ -170,6 +170,7 @@ add_library(engine_core STATIC
     core/jobs/jobs_native.cpp
     core/thread_qos.cpp
     core/thread_stack.cpp
+    core/assetlib_log.cpp  # assetlib's log hook, into elog (WO-117)
     ${CMAKE_SOURCE_DIR}/third_party/tlsf/tlsf.c
 )
 

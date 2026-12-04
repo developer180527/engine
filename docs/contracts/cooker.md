@@ -12,9 +12,11 @@ implementations:
   - real: src/assets/cookers/shader/shader_cooker.h
 tests:
   - tests/cooker_test.cpp
+  - tests/cook_hardening_test.cpp
+  - tests/texture_format_test.cpp
 covers:
   - modules/assetlib/include/assetlib/cooker.h
-verified: 2026-09-27
+verified: 2026-12-04
 ---
 
 # cooker — source assets to runtime formats
@@ -38,6 +40,11 @@ Not yet written.
 A cook returns `CookResult{success=false, error}` with a human-readable reason;
 `skipped` means "not this cooker's type", and `cancelled` means host shutdown,
 never a verdict on the asset.
+
+**Settings a cooker cannot read fail the asset before the cook**:
+`settingsFingerprint` returns `SettingsFingerprint::failed(why)`, and the record
+is Failed, "cannot cook <source>: <why>", said once (an unreadable source:
+"cannot read <source>: <reason>"). It cooks again once that changes (WO-117).
 
 **A feature in the source that the cooked format cannot carry is a refusal that
 names what was lost, never a success.** A cooked asset that silently lacks part

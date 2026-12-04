@@ -38,6 +38,7 @@
 #include <bimg/bimg.h>
 #include <bx/allocator.h>
 
+#include "assets/cookers/mesh/mesh_cooker.h"
 #include "assets/cookers/texture/texture_cooker.h"
 #include "assets/cookers/texture/texture_eac.h"
 #include "assets/cookers/texture/texture_encode.h"
@@ -174,9 +175,9 @@ static void testFingerprintKeysTheTarget() {
     ctx.sourcePath = "art/rock_albedo.png";
     ctx.outputPath = "cache/rock.ctex";
 
-    withTarget("bc");   const std::string bc   = cooker.settingsFingerprint(ctx);
-    withTarget("astc"); const std::string astc = cooker.settingsFingerprint(ctx);
-    withTarget("etc2"); const std::string etc2 = cooker.settingsFingerprint(ctx);
+    withTarget("bc");   const std::string bc   = cooker.settingsFingerprint(ctx).value;
+    withTarget("astc"); const std::string astc = cooker.settingsFingerprint(ctx).value;
+    withTarget("etc2"); const std::string etc2 = cooker.settingsFingerprint(ctx).value;
     withTarget(nullptr);
 
     CHECK(bc != astc && astc != etc2 && bc != etc2,
@@ -187,7 +188,7 @@ static void testFingerprintKeysTheTarget() {
     // cook and the cache never hits at all — the opposite failure, equally fatal
     // and much easier to ship because everything still looks correct.
     withTarget("astc");
-    CHECK(cooker.settingsFingerprint(ctx) == astc,
+    CHECK(cooker.settingsFingerprint(ctx).value == astc,
           "and the same environment gives the same fingerprint twice");
     withTarget(nullptr);
 
@@ -195,8 +196,31 @@ static void testFingerprintKeysTheTarget() {
     // format for the same source bytes.
     assetlib::CookContext nrm = ctx;
     nrm.sourcePath = "art/rock_normal.png";
-    CHECK(cooker.settingsFingerprint(nrm) != bc,
+    CHECK(cooker.settingsFingerprint(nrm).value != bc,
           "the normal-map heuristic still moves the key too");
+
+    // A target the cooker does not know is a mistake in the build script, and
+    // the texture fails, by name. It used to key and cook as bc with a warning
+    // in the log, so a phone build shipped desktop blocks (WO-117).
+    withTarget("mobil");
+    const assetlib::SettingsFingerprint bogus = cooker.settingsFingerprint(ctx);
+    withTarget(nullptr);
+    CHECK(!bogus.ok() && bogus.value.empty() && bogus.error.find("mobil") != std::string::npos,
+          "an unknown COOK_TEX_TARGET fails, naming it ('%s'), and keys nothing", bogus.error.c_str());
+
+    // A mesh writes its embedded textures through the same encoder, for the
+    // same target, so the target keys it too. It did not: a mesh cooked for
+    // desktop was a shared-cache hit for a phone build, with BC textures
+    // beside it (BUG-0190).
+    MeshCooker mesh;
+    assetlib::CookContext mctx;
+    mctx.sourcePath = "art/rock.glb";
+    withTarget("bc");    const std::string meshBc   = mesh.settingsFingerprint(mctx).value;
+    withTarget("astc");  const std::string meshAstc = mesh.settingsFingerprint(mctx).value;
+    withTarget("mobil"); const assetlib::SettingsFingerprint meshBogus = mesh.settingsFingerprint(mctx);
+    withTarget(nullptr);
+    CHECK(meshBc != meshAstc, "the target keys a mesh too ('%s' / '%s')", meshBc.c_str(), meshAstc.c_str());
+    CHECK(!meshBogus.ok(), "and an unknown target fails a mesh, as it fails a texture");
 }
 
 // ── 3. Whole-image encode, every family ─────────────────────────────────────

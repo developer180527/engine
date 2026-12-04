@@ -41,7 +41,8 @@ std::string cookSourceHash(const AssetRecord& rec,
 // the first line.
 std::string computeCookKey(const AssetRecord& rec, ICooker& cooker,
                            const std::filesystem::path& projectRoot,
-                           const std::vector<std::string>& depHashes = {});
+                           const std::vector<std::string>& depHashes = {},
+                           std::string* whyNoKey = nullptr);
 
 // Content-addressed staleness, given the record and its current key:
 //   • key differs from the last attempt's → stale (inputs changed)
@@ -50,8 +51,18 @@ std::string computeCookKey(const AssetRecord& rec, ICooker& cooker,
 //   • same key + empty cookedPath → NOT stale (deliberately skipped)
 //   • same key + materialized output missing → stale (a .cache wipe; the
 //     DDC restores it without recooking)
+//   • no key (the source cannot be read, or the cooker cannot read its
+//     settings) → stale until that is recorded as
+//     a failure (Failed, with no key), so it is said once and not every cook,
+//     and cooks again once it can be read (WO-117)
 // No mtime comparison, no global cook version.
 bool cookIsStale(const AssetRecord& rec, const std::string& currentKey,
                  const std::filesystem::path& cacheRoot);
+
+// Why a source cannot be read, naming it: "cannot read assets/x.png:
+// Permission denied". computeCookKey's whyNoKey for an unreadable source;
+// a cooker that cannot read its settings gives "cannot cook <source>: <why>".
+std::string sourceReadError(const AssetRecord& rec,
+                            const std::filesystem::path& projectRoot);
 
 } // namespace assetlib

@@ -17,6 +17,8 @@
 // file named NUL went through, and a pipe blocked the game for ever.
 #pragma once
 
+#include <assetlib/file_names.h>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -27,15 +29,8 @@
 namespace script_paths {
 
 // Windows opens a device for these names in any folder, with any extension.
-inline bool isWindowsDeviceName(std::string_view part) {
-    std::string stem(part.substr(0, part.find('.')));
-    while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.')) stem.pop_back();
-    for (char& c : stem) c = (char)std::toupper((unsigned char)c);
-    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$")
-        return true;
-    return stem.size() == 4 && (stem.rfind("COM", 0) == 0 || stem.rfind("LPT", 0) == 0) &&
-           stem[3] >= '0' && stem[3] <= '9';
-}
+// One copy, in assetlib, shared with the DDC manifest (WO-117).
+using assetlib::isWindowsDeviceName;
 
 inline bool inside(const std::filesystem::path& root, const std::filesystem::path& p) {
     const std::filesystem::path rel = p.lexically_relative(root);

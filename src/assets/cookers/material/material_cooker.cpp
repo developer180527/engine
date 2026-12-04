@@ -67,9 +67,16 @@ fs::path resolveShader(const std::string& ref, const fs::path& materialPath) {
 // WHICH shader, by name. The shader's CONTENT arrives through declaredInputs
 // below, so this carries identity only: re-pointing a material at a different
 // shader that happens to have identical bytes is still a change of inputs.
-std::string MaterialCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
+//
+// A manifest that does not parse names no shader, so there is nothing to key:
+// the material fails, saying why. It used to key as the string "unparsed"
+// (WO-117).
+assetlib::SettingsFingerprint
+MaterialCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
     MaterialManifest man;
-    if (!parseMaterialManifest(slurp(ctx.sourcePath), man).ok) return "unparsed";
+    const auto parsed = parseMaterialManifest(slurp(ctx.sourcePath), man);
+    if (!parsed.ok)
+        return assetlib::SettingsFingerprint::failed("invalid .material: " + parsed.error);
     return "shader=" + man.shaderRef;
 }
 

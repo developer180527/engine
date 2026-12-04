@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The COOKER CONTRACT — everything needed to implement or invoke a cooker,
@@ -46,6 +47,23 @@ struct CookResult {
     std::string cookedPath;
 };
 
+// What ICooker::settingsFingerprint returns: the settings, keyed, or why they
+// could not be read. Built from a string, so `return "hq=1";` still works.
+struct SettingsFingerprint {
+    std::string value;      // folded into the cache key
+    std::string error;      // non-empty: the settings could not be read
+
+    SettingsFingerprint() = default;
+    SettingsFingerprint(std::string v) : value(std::move(v)) {}   // NOLINT: implicit on purpose
+    SettingsFingerprint(const char* v) : value(v) {}              // NOLINT
+    static SettingsFingerprint failed(std::string why) {
+        SettingsFingerprint f;
+        f.error = why.empty() ? std::string("its settings cannot be read") : std::move(why);
+        return f;
+    }
+    bool ok() const { return error.empty(); }
+};
+
 // ── Cooker interface ──────────────────────────────────────────────────────────
 // Implement this for each source format. The pipeline calls cook() when it
 // detects a source file is stale (hash changed or never cooked).
@@ -67,7 +85,13 @@ public:
     // quality knobs, per-asset flags derived from the path (a filename-based
     // normal-map heuristic changes the encode!). MUST be deterministic for a
     // given (environment, source path). Default: no extra settings.
-    virtual std::string settingsFingerprint(const CookContext& ctx) const {
+    //
+    // A cooker that cannot read its settings (an unknown target, a manifest
+    // that does not parse) returns SettingsFingerprint::failed(why). The asset
+    // then has no key and fails, by name, with that reason; nothing is cooked
+    // on a guess. Before WO-117 there was no way to say so: an empty string
+    // meant both "no settings" and "could not read them".
+    virtual SettingsFingerprint settingsFingerprint(const CookContext& ctx) const {
         (void)ctx; return {};
     }
 

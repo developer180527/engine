@@ -155,9 +155,16 @@ std::vector<uint32_t> ShaderCooker::resolveProfiles(std::string* whyEmpty) {
     return out;
 }
 
-std::string ShaderCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
+assetlib::SettingsFingerprint
+ShaderCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
+    // No profile to cook for: the shader fails here, by name, before a cook
+    // is spent finding that out (WO-117).
+    std::string whyEmpty;
+    const auto profiles = resolveProfiles(&whyEmpty);
+    if (profiles.empty())
+        return assetlib::SettingsFingerprint::failed("no shader profiles to cook — " + whyEmpty);
     std::string fp = "profiles=";
-    for (uint32_t p : resolveProfiles()) { fp += assetlib::profileName(p); fp += ','; }
+    for (uint32_t p : profiles) { fp += assetlib::profileName(p); fp += ','; }
 
     // The .sc STAGE SOURCES moved to declaredInputs() below — they are files,
     // and the pipeline hashes declared files into the key. What stays here is

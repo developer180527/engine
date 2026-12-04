@@ -38,7 +38,7 @@ public:
     // The profile set changes the output for identical source bytes, and so
     // does the shaderc binary itself — a bgfx bump changes the bytecode
     // format. Both must key the cache.
-    std::string settingsFingerprint(const assetlib::CookContext& ctx) const override;
+    assetlib::SettingsFingerprint settingsFingerprint(const assetlib::CookContext& ctx) const override;
     // The .sc stage sources and everything they #include, transitively.
     std::vector<std::filesystem::path>
     declaredInputs(const assetlib::CookContext& ctx) const override;

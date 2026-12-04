@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-04
 covers:
   - src/core/
 tests:
@@ -9,6 +9,7 @@ tests:
   - tests/arena_test.cpp
   - tests/stress_deep_tree.cpp
   - tests/stress_swarm.cpp
+  - tests/assetlib_log_test.cpp     # assetlib_log.cpp: assetlib's log into elog
 ---
 # Core
 

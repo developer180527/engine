@@ -61,33 +61,22 @@ CookResult finishFromResultFile(const std::filesystem::path& resultPath,
     // clean success with its OUTPUT lines missing — and the asset commits
     // without its siblings. Refuse anything whose trailer does not agree with
     // its body; an incomplete result is a failed cook, not a successful one.
-    std::string body, frameErr;
-    if (!cookresult::unframe(raw, body, frameErr)) {
-        cleanup();
+    cookresult::Parsed parsed;
+    std::string why;
+    const bool usable = cookresult::parse(raw, parsed, why);
+    cleanup();
+    if (!usable)
         return { .success=false,
                  .error="cook worker " + exitDesc + ", but its result file is "
-                        "unusable: " + frameErr };
-    }
+                        "unusable: " + why };
+    for (const auto& o : parsed.outputs)
+        if (ctx.addOutput) ctx.addOutput(fs::path(o));
+    for (const auto& d : parsed.deps)
+        if (ctx.addDependency) ctx.addDependency(UUID::fromString(d));
 
-    std::string verdict, error, line;
-    std::istringstream in(body);
-    while (std::getline(in, line)) {
-        if      (line.rfind("RESULT ", 0) == 0) verdict = line.substr(7);
-        else if (line.rfind("ERROR ", 0)  == 0) error   = line.substr(6);
-        else if (line.rfind("OUTPUT ", 0) == 0) {
-            if (ctx.addOutput) ctx.addOutput(fs::path(line.substr(7)));
-        }
-        else if (line.rfind("DEP ", 0) == 0) {
-            if (ctx.addDependency)
-                ctx.addDependency(UUID::fromString(line.substr(4)));
-        }
-    }
-    cleanup();
-
-    if (verdict == "ok")   return { .success=true };
-    if (verdict == "skip") return { .success=false, .skipped=true, .error=error };
-    if (verdict == "fail") return { .success=false, .error=error };
-    return { .success=false, .error="worker result file had no RESULT line" };
+    if (parsed.verdict == "ok")   return { .success=true };
+    if (parsed.verdict == "skip") return { .success=false, .skipped=true, .error=parsed.error };
+    return { .success=false, .error=parsed.error };
 }
 
 // The per-task memory cap in MB: 2x the cooker's estimate with a 1 GB floor

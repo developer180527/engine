@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-03
+verified: 2026-12-04
 covers:
   - modules/assetlib/src/cook/*.cpp
   - modules/assetlib/src/ddc/*.cpp
@@ -141,4 +141,23 @@ These are load-bearing. Breaking one is usually silent.
 | `COOK_TASK_TIMEOUT_SEC` | Per-task kill deadline (default 3600). |
 | `COOK_INPROC=1` | Force in-process cooking (no crash isolation). |
 | `COOK_TEX_HQ=1` | BC7 final-bake quality. Part of the cache key. |
+| `COOK_TEX_TARGET` | `bc` (default), `astc` or `etc2`. Keys textures and meshes; an unknown value fails them, by name. |
 | `COOK_WORKER_TEST_CRASH` / `_HANG` | Fault injection, matched on source filename. |
+
+## 8. Memory estimates against real cooks (WO-117)
+
+The mesh cooker's `estimatePeakBytes` is the default, source size × 10 +
+16 MB. Measured 2026-12-04 on 200 meshes (`assets/`, assimp, ozz and bgfx test
+models; 150 cooked), release worker, peak memory less its own 9.5 MB:
+
+| meshes | heap against estimate |
+|---|---|
+| 144 of 150 | at or under it; median 0.18 (the estimate is about 5× high) |
+| 3, sources of 0.8 to 28 MB | 1.07 to 1.33× over |
+| 3 with 4K textures in separate files | 5 to 12× over: a 2.7 KB `.gltf` used 187 MB |
+
+Only the mesh file is counted, not the textures beside it that the same cook
+decodes (a 4K image is 64 MB). So such meshes run as many at once as there are
+workers: 10 is about 1.9 GB where 160 MB was admitted. None is killed (the cap
+is at least 1 GB). Counting the images a mesh names would close the gap.
+

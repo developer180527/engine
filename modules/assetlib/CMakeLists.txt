@@ -10,6 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # not have to grep a 700-line file to find out.
 add_library(assetlib STATIC
     src/uuid.cpp
+    src/log.cpp                     # the log hook (WO-117)
     src/dependency_graph.cpp
     src/file_watcher.cpp
     src/task_graph.cpp              # cost-weighted DAG scheduler

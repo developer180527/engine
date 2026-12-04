@@ -204,6 +204,21 @@ static void testManifestRejectsHostileNames(const fs::path& tmp) {
     tryName("C:evil.ctex",      "windows-drive-relative");
     tryName("/abs/evil.ctex",   "absolute");
     tryName("..",               "dotdot");
+    // Windows opens a device for these in any folder, with any extension: a
+    // fetch would write the cached bytes to the console or a serial port
+    // (WO-117). And it drops a trailing dot or space, so "a.ctex." is a
+    // second name for "a.ctex".
+    tryName("CON",              "device-con");
+    tryName("con.ctex",         "device-con-ext");
+    tryName("AUX.tar.gz",       "device-aux-two-ext");
+    tryName("COM1.ctex",        "device-com1");
+    tryName("lpt9",             "device-lpt9");
+    tryName("nul .ctex",        "device-nul-space");
+    tryName("CONIN$",           "device-conin");
+    tryName("COM\xc2\xb9.ctex", "device-com-superscript");
+    tryName("mesh_t0.ctex.",    "trailing-dot");
+    tryName("mesh_t0.ctex ",    "trailing-space");
+    tryName(std::string(256, 'n'), "over-255");
 
     // The honest case must still work.
     {

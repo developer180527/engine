@@ -1,4 +1,6 @@
 #include "assetlib/ddc_manifest.h"
+#include "assetlib/log.h"
+#include "assetlib/file_names.h"
 
 #include <cstdio>
 
@@ -16,6 +18,10 @@ bool isPlainFilename(const std::string& name) {
     if (name.empty() || name.size() > 255)                return false;
     if (name == "." || name == "..")                      return false;
     if (name.find_first_of("/\\:") != std::string::npos)  return false;
+    // A device on Windows (CON, AUX, COM1, with any extension), or a second
+    // name for another file (a trailing dot or space): refused everywhere, so
+    // a shared cache means the same thing on every machine (WO-117).
+    if (isWindowsDeviceName(name) || windowsDropsTheEnd(name)) return false;
     // Reject control characters (a name is a filesystem path, not a payload).
     for (unsigned char c : name) if (c < 0x20 || c == 0x7f) return false;
     // Belt and braces: the path itself must agree it is just a filename.
@@ -72,8 +78,8 @@ bool ddcFetchRecord(DdcStore& ddc, const std::string& key,
         // "/ \ .." still lets "C:evil" through on Windows, where a
         // drive-relative path escapes the cache directory entirely.
         if (name != kPrimaryName && !isPlainFilename(name)) {
-            std::fprintf(stderr, "[DDC] rejected manifest member name '%s' "
-                         "for key %s\n", name.c_str(), key.c_str());
+            log(LogLevel::Warning, "DDC", "rejected manifest member name '%s' "
+                         "for key %s", name.c_str(), key.c_str());
             return false;
         }
         const bool isPrimary = (name == kPrimaryName);

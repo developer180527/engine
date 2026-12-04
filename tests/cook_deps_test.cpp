@@ -54,7 +54,7 @@ static std::string keyOf(assetlib::ICooker& cooker, const fs::path& source) {
     assetlib::DdcKeyInputs in;
     in.cookerId      = cooker.id();
     in.cookerVersion = cooker.version();
-    in.settings      = cooker.settingsFingerprint(ctx);
+    in.settings      = cooker.settingsFingerprint(ctx).value;
     in.sourceHash    = assetlib::blake3File(source);
     for (const auto& p : cooker.declaredInputs(ctx)) {
         const std::string h = assetlib::blake3File(p);

@@ -2,6 +2,10 @@
 #include "assetlib/ddc.h"
 
 #include <cctype>
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <utility>
 
 namespace assetlib {
 
@@ -19,9 +23,13 @@ std::string cookSourceHash(const AssetRecord& rec,
 
 std::string computeCookKey(const AssetRecord& rec, ICooker& cooker,
                            const std::filesystem::path& projectRoot,
-                           const std::vector<std::string>& depHashes) {
+                           const std::vector<std::string>& depHashes,
+                           std::string* whyNoKey) {
     const std::string srcHash = cookSourceHash(rec, projectRoot);
-    if (srcHash.empty()) return {};        // unreadable source — no identity
+    if (srcHash.empty()) {                 // unreadable source — no identity
+        if (whyNoKey) *whyNoKey = sourceReadError(rec, projectRoot);
+        return {};
+    }
 
     CookContext ctx;                        // fingerprint may inspect the path
     ctx.uuid       = rec.uuid;
@@ -30,7 +38,12 @@ std::string computeCookKey(const AssetRecord& rec, ICooker& cooker,
     DdcKeyInputs in;
     in.cookerId      = cooker.id();
     in.cookerVersion = cooker.version();
-    in.settings      = cooker.settingsFingerprint(ctx);
+    SettingsFingerprint fp = cooker.settingsFingerprint(ctx);
+    if (!fp.ok()) {                        // the cooker cannot read its settings
+        if (whyNoKey) *whyNoKey = "cannot cook " + rec.sourcePath + ": " + fp.error;
+        return {};
+    }
+    in.settings      = std::move(fp.value);
     if (!rec.importSettings.empty()) {
         in.settings += '\n';
         in.settings += rec.importSettings.json;
@@ -61,8 +74,11 @@ std::string computeCookKey(const AssetRecord& rec, ICooker& cooker,
 
 bool cookIsStale(const AssetRecord& rec, const std::string& currentKey,
                  const std::filesystem::path& cacheRoot) {
-    if (currentKey.empty()) return false;   // unreadable source — cooking
-                                            // would fail identically
+    // Unreadable source: stale until its failure is on the record (Failed,
+    // no key), so the cook says so once. It used to be "up to date": never
+    // cooked and never reported (WO-117).
+    if (currentKey.empty())
+        return !(rec.state == AssetState::Failed && rec.ddcKey.empty());
     // Inputs changed since the last attempt (or never attempted).
     if (rec.ddcKey != currentKey) return true;
 
@@ -76,6 +92,19 @@ bool cookIsStale(const AssetRecord& rec, const std::string& currentKey,
     // it without recooking.
     std::error_code ec;
     return !std::filesystem::exists(cacheRoot / rec.cookedPath, ec);
+}
+
+std::string sourceReadError(const AssetRecord& rec,
+                            const std::filesystem::path& projectRoot) {
+    const std::filesystem::path p = projectRoot / rec.sourcePath;
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec)) return "cannot read " + rec.sourcePath + ": it is gone";
+    if (std::filesystem::is_directory(p, ec)) return "cannot read " + rec.sourcePath + ": it is a folder";
+    errno = 0;
+    std::ifstream f(p, std::ios::binary);
+    if (f) return "cannot read " + rec.sourcePath + ": a read failed part way";
+    const int e = errno;
+    return "cannot read " + rec.sourcePath + ": " + (e ? std::strerror(e) : "it cannot be opened");
 }
 
 } // namespace assetlib

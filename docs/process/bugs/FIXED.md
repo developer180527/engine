@@ -194,3 +194,8 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0187 | memory | A full decode whose buffer could not grow leaked miniaudio's decoder (ma_decode_memory never ended it) | tests/audio_provider_asan_test.cpp |
 | BUG-0188 | logic | .ogg files shipped with a game, but the audio provider had no Vorbis decoder: every .ogg was E_BAD_DATA | tests/fuzz_audio_decode.cpp, tests/audio_provider_asan_test.cpp |
 | BUG-0189 | memory | stb_vorbis sized its setup tables from the file's header: a 1.5 KB .ogg asked for 640 MB | tests/fuzz/corpus/audio_decode/found.seeds |
+| BUG-0190 | logic | A mesh's cache key ignored COOK_TEX_TARGET, though its embedded textures are encoded for it: a mesh cooked on a desktop was a shared-cache hit for a phone build, with BC textures | tests/texture_format_test.cpp |
+| BUG-0191 | logic | The cook worker's result file was read loosely: the last RESULT won, unknown lines were skipped, and a DEP that was not a uuid became a dependency on the null uuid | tests/fuzz/corpus/cook_result/found.seeds |
+| BUG-0192 | logic | A shared cache's manifest could name a cooked file CON, AUX or COM1 (with any extension), or a second name for another file ("a.ctex."); on Windows the fetch wrote to a device | tests/cook_infra_test.cpp |
+| BUG-0193 | logic | An unreadable source was never cooked and never reported: its key was empty, which read as up to date; a folder the scan could not open had every asset in it marked Missing | tests/cook_hardening_test.cpp |
+| BUG-0194 | logic | An unknown COOK_TEX_TARGET cooked textures for desktop with only a warning in the log, so a misspelled mobile target shipped blocks no phone can decode | tests/texture_format_test.cpp |

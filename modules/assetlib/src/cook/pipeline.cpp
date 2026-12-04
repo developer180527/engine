@@ -16,6 +16,7 @@
 //   ddc.h             the content-addressed two-tier store
 //   task_graph.h      cost-weighted DAG scheduler + thermal governance
 #include "assetlib/cook_pipeline.h"
+#include "assetlib/log.h"
 #include "assetlib/ddc_manifest.h"
 #include "assetlib/task_graph.h"
 #include "cook/dispatch.h"
@@ -106,13 +107,14 @@ bool CookPipeline::isStaleWith(const AssetRecord& rec,
 // ── Per-record resolution + output placement ─────────────────────────────────
 
 std::optional<CookPipeline::Resolved>
-CookPipeline::resolve(const AssetRecord& rec, const DepHashIndex* idx) const {
+CookPipeline::resolve(const AssetRecord& rec, const DepHashIndex* idx,
+                      std::string* whyNoKey) const {
     Resolved r;
     r.cooker = findCooker(lowerExtOf(rec.sourcePath));
     if (!r.cooker) return std::nullopt;
     r.key = computeCookKey(rec, *r.cooker, m_projectRoot,
-                           depHashesFor(rec, idx));
-    if (r.key.empty()) return std::nullopt;     // unreadable source
+                           depHashesFor(rec, idx), whyNoKey);
+    if (r.key.empty()) return std::nullopt;     // unreadable source or settings
 
     const auto outDir = m_cacheRoot / (assetTypeName(rec.type) + "s");
     std::error_code ec;
@@ -239,12 +241,17 @@ CookResult CookPipeline::cookInternal(const UUID& uuid, bool useFetch) {
     if (!rec) return { .success=false, .error="UUID not found in registry" };
     if (!isStale(*rec)) return { .success=true }; // already fresh
 
-    auto r = resolve(*rec);
+    std::string whyNoKey;
+    auto r = resolve(*rec, nullptr, &whyNoKey);
     if (!r) {
         const std::string ext = lowerExtOf(rec->sourcePath);
-        return { .success=false,
-                 .error=findCooker(ext) ? "source unreadable (no content hash)"
-                        : "No cooker registered for extension: " + ext };
+        ICooker* cooker = findCooker(ext);
+        if (!cooker) return { .success=false, .error="No cooker registered for extension: " + ext };
+        // An unreadable source, or settings its cooker cannot read: a
+        // failure on the record, by name (WO-117).
+        CookResult res{ .success=false, .error=whyNoKey };
+        commitResult(uuid, res, {}, cooker->version(), {}, {});
+        return res;
     }
 
     // Cache hit: someone (this machine, a teammate via the shared tier)
@@ -252,7 +259,7 @@ CookResult CookPipeline::cookInternal(const UUID& uuid, bool useFetch) {
     if (useFetch && ddcFetchRecord(m_ddc, r->key, r->outPath)) {
         commitResult(uuid, { .success=true }, r->key, r->cooker->version(),
                      r->outPath, {});
-        std::printf("[AssetLib] DDC hit: %s\n", r->sourceRel.c_str());
+        log(LogLevel::Info, "AssetLib", "DDC hit: %s", r->sourceRel.c_str());
         return { .success=true, .cookedPath=r->outPath.string() };
     }
 
@@ -272,7 +279,7 @@ CookResult CookPipeline::cookInternal(const UUID& uuid, bool useFetch) {
     commitResult(uuid, result, r->key, r->cooker->version(), r->outPath, deps);
     if (result.success) {
         result.cookedPath = r->outPath.string();
-        std::printf("[AssetLib] Cooked: %s\n", r->sourceRel.c_str());
+        log(LogLevel::Info, "AssetLib", "Cooked: %s", r->sourceRel.c_str());
     }
     return result;
 }

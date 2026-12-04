@@ -122,9 +122,10 @@ private:
     ICooker*     findCooker(const std::string& ext) const;
 
     // Everything a cook of one record needs, resolved once on the caller
-    // thread. Empty optional = not cookable (no cooker, or unreadable
-    // source): the three cook entry points all made these same four
-    // decisions before.
+    // thread. Empty optional = not cookable: no cooker, or no key (an
+    // unreadable source, or settings its cooker cannot read; *whyNoKey says
+    // which, by name, and is left empty when there is no cooker). The three
+    // cook entry points all made these same four decisions before.
     struct Resolved {
         ICooker*              cooker = nullptr;
         std::string           key;         // DDC key of current inputs
@@ -143,7 +144,8 @@ private:
                                           const DepHashIndex* idx) const;
 
     std::optional<Resolved> resolve(const AssetRecord& rec,
-                                    const DepHashIndex* idx = nullptr) const;
+                                    const DepHashIndex* idx = nullptr,
+                                    std::string* whyNoKey = nullptr) const;
 
     // Move a finished cook's temp output into the DDC and materialize it at
     // outPath (falling back to a plain rename if the store is unusable), or

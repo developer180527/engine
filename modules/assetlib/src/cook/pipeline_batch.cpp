@@ -16,6 +16,7 @@
 //   ddc.h             the content-addressed two-tier store
 //   task_graph.h      cost-weighted DAG scheduler + thermal governance
 #include "assetlib/cook_pipeline.h"
+#include "assetlib/log.h"
 #include "assetlib/ddc_manifest.h"
 #include "assetlib/task_graph.h"
 #include "cook/dispatch.h"
@@ -50,7 +51,7 @@ int CookPipeline::cookAll(std::function<void(int,int)> progress) {
         }
     }
     if (backfilled > 0)
-        std::printf("[AssetLib] DDC: back-filled %d up-to-date asset(s)\n",
+        log(LogLevel::Info, "AssetLib", "DDC: back-filled %d up-to-date asset(s)",
                     backfilled);
 
     std::atomic<int> done{ total - static_cast<int>(stale.size()) };
@@ -90,8 +91,21 @@ int CookPipeline::cookGraph(const std::vector<UUID>& uuids,
             if (backfillDdc(*rec)) ++backfilled;
             continue;
         }
-        auto r = resolve(*rec, &depIdx);
-        if (!r) continue;                   // no cooker / unreadable source
+        std::string whyNoKey;
+        auto r = resolve(*rec, &depIdx, &whyNoKey);
+        if (!r) {
+            // No cooker: nothing to say. An unreadable source, or settings its
+            // cooker cannot read: a failure on the record, by name, and
+            // reported. It was a bare `continue`, so the asset vanished from
+            // the cook without a word (WO-117).
+            if (ICooker* cooker = findCooker(lowerExtOf(rec->sourcePath))) {
+                const CookResult res{ .success=false, .error=whyNoKey };
+                log(LogLevel::Error, "Cook", "%s", res.error.c_str());
+                commitResult(uuid, res, {}, cooker->version(), {}, {});
+                if (onResult) onResult(rec->sourcePath, false);
+            }
+            continue;
+        }
 
         if (ddcFetchRecord(m_ddc, r->key, r->outPath)) {
             commitResult(uuid, { .success=true }, r->key, r->cooker->version(),
@@ -104,9 +118,9 @@ int CookPipeline::cookGraph(const std::vector<UUID>& uuids,
     }
     const int numWork = static_cast<int>(work.size());
     if (hits > 0)
-        std::printf("[AssetLib] DDC: %d asset(s) restored from cache\n", hits);
+        log(LogLevel::Info, "AssetLib", "DDC: %d asset(s) restored from cache", hits);
     if (backfilled > 0)
-        std::printf("[AssetLib] DDC: back-filled %d up-to-date asset(s)\n",
+        log(LogLevel::Info, "AssetLib", "DDC: back-filled %d up-to-date asset(s)",
                     backfilled);
     if (numWork == 0 && extras.empty()) return hits;
 
@@ -159,7 +173,7 @@ int CookPipeline::cookGraph(const std::vector<UUID>& uuids,
                 // it as a failure would just spam the shutdown log.
                 if (w.result.cancelled) { ++cancelled; return; }
                 if (!w.result.success && !w.result.skipped)
-                    std::printf("[AssetLib] Cook FAILED: %s — %s\n",
+                    log(LogLevel::Error, "AssetLib", "Cook FAILED: %s — %s",
                                 w.r.sourceRel.c_str(), w.result.error.c_str());
                 commitResult(w.uuid, w.result, w.r.key, w.r.cooker->version(),
                              w.r.outPath, w.deps);
@@ -203,10 +217,10 @@ int CookPipeline::cookGraph(const std::vector<UUID>& uuids,
 
     const double ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - t0).count();
-    std::printf("[AssetLib] Cooked %d/%d asset(s), %zu extra task(s) in %.1f ms "
-                "(+%d from DDC)\n", cooked, numWork, extras.size(), ms, hits);
+    log(LogLevel::Info, "AssetLib", "Cooked %d/%d asset(s), %zu extra task(s) in %.1f ms "
+                "(+%d from DDC)", cooked, numWork, extras.size(), ms, hits);
     if (cancelled > 0)
-        std::printf("[AssetLib] %d cook(s) cancelled — left stale, will retry\n",
+        log(LogLevel::Warning, "AssetLib", "%d cook(s) cancelled — left stale, will retry",
                     cancelled);
     return cooked + hits;
 }

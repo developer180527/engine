@@ -46,7 +46,7 @@ public:
     uint32_t    version() const override { return kVersion; }
     // Embedded/material textures run through the shared encode path, so the
     // COOK_TEX_HQ tier changes THIS cooker's output too.
-    std::string settingsFingerprint(const assetlib::CookContext&) const override;
+    assetlib::SettingsFingerprint settingsFingerprint(const assetlib::CookContext&) const override;
 
     // Sibling .ctex files of an already-cooked mesh, read back from its own
     // material table (the exact set cook() reported via addOutput) so the DDC

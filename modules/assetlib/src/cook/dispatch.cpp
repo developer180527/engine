@@ -4,6 +4,7 @@
 // here — the child implementations are per-platform files, so neither is
 // half-visible to the compiler that cannot build it.
 #include "cook/dispatch.h"
+#include "assetlib/log.h"
 #include "cook/dispatch_internal.h"
 #include "cook/env.h"
 #include "assetlib/cook_result_file.h"
@@ -161,8 +162,8 @@ CookResult dispatchCook(const std::filesystem::path& workerExe,
                        / ("determinism_" + ctx.uuid.toString());
     std::filesystem::create_directories(scratch, ec);
     if (ec) {
-        std::fprintf(stderr, "[Determinism] cannot create scratch dir — check "
-                             "skipped for %s\n", ctx.sourcePath.string().c_str());
+        log(LogLevel::Warning, "Determinism", "cannot create scratch dir — check "
+                             "skipped for %s", ctx.sourcePath.string().c_str());
         return first;
     }
 
@@ -204,7 +205,7 @@ CookResult dispatchCook(const std::filesystem::path& workerExe,
           "the cache serve what recooking would not reproduce. Look for "
           "uninitialised padding, hash-map iteration order, a timestamp, an "
           "absolute path in the output, or undefined float conversions.";
-    std::fprintf(stderr, "[Determinism] %s\n", msg.c_str());
+    log(LogLevel::Warning, "Determinism", "%s", msg.c_str());
     return { .success=false, .error=msg };
 }
 

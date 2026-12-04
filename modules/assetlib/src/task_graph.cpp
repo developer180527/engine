@@ -1,4 +1,5 @@
 #include "assetlib/task_graph.h"
+#include "assetlib/log.h"
 #include "cook/env.h"
 
 #include <algorithm>
@@ -101,8 +102,8 @@ struct MemGovernor {
             // scheduler FOREVER (every admission test fails) — a silent hang
             // is the worst possible failure mode here, so clamp loudly.
             if (need > used) {
-                std::fprintf(stderr, "[TaskGraph] BUG: memory release of %zu "
-                             "with only %zu reserved — clamping\n", need, used);
+                log(LogLevel::Error, "TaskGraph", "BUG: memory release of %zu "
+                             "with only %zu reserved — clamping", need, used);
                 // The clamp keeps a RELEASE build scheduling; it does not make
                 // the imbalance correct. Anything reaching here is an
                 // acquire/release bug in the graph, so fail loudly where a
@@ -158,8 +159,8 @@ size_t TaskGraph::run(const Options& opts) {
     }
     MemGovernor gov(budget);
 
-    std::printf("[TaskGraph] %zu task(s), %zu edge(s), %d worker(s), "
-                "mem budget %zu MB\n", total, m_edges, workers, budget >> 20);
+    log(LogLevel::Info, "TaskGraph", "%zu task(s), %zu edge(s), %d worker(s), "
+                "mem budget %zu MB", total, m_edges, workers, budget >> 20);
 
     // ── Shared state (all under one mutex; work runs outside it) ──────────
     std::mutex              mtx;
@@ -234,7 +235,7 @@ size_t TaskGraph::run(const Options& opts) {
         if (cur < 0) {   // no loop found (shouldn't happen) — list the stuck set
             for (int i = 0; i < n; ++i)
                 if (m_nodes[i].unmet > 0)
-                    std::fprintf(stderr, "[TaskGraph]   stuck: %s\n",
+                    log(LogLevel::Warning, "TaskGraph", "  stuck: %s",
                                  m_nodes[i].name.c_str());
             return;
         }
@@ -245,7 +246,7 @@ size_t TaskGraph::run(const Options& opts) {
         std::string s;
         for (int i : cyc) { s += m_nodes[i].name; s += " -> "; }
         s += m_nodes[cyc.front()].name;          // close the loop
-        std::fprintf(stderr, "[TaskGraph]   cycle: %s\n", s.c_str());
+        log(LogLevel::Warning, "TaskGraph", "  cycle: %s", s.c_str());
     };
 
     // ── Drain (caller thread): done() callbacks + dependency release ──────
@@ -276,8 +277,8 @@ size_t TaskGraph::run(const Options& opts) {
             } else if (ready.empty() && inFlight == 0) {
                 if (drained == total) break;       // all done
                 // Nothing running, nothing ready, tasks remain → cycle.
-                std::fprintf(stderr, "[TaskGraph] dependency cycle — %zu "
-                             "task(s) unreachable\n", total - drained);
+                log(LogLevel::Warning, "TaskGraph", "dependency cycle — %zu "
+                             "task(s) unreachable", total - drained);
                 reportCycle();
                 break;
             } else {
@@ -287,7 +288,7 @@ size_t TaskGraph::run(const Options& opts) {
 
         Node& n = m_nodes[idx];
         try { if (n.done) n.done(); } catch (...) {
-            std::fprintf(stderr, "[TaskGraph] done() threw for %s\n",
+            log(LogLevel::Error, "TaskGraph", "done() threw for %s",
                          n.name.c_str());
         }
         ++drained;

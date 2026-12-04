@@ -53,6 +53,7 @@
 #include "components/mesh_renderer.h"
 #include "components/spinner.h"
 #include "core/transform.h"
+#include "core/assetlib_log.h"
 
 namespace {
 #if ENGINE_SERVER_BUILD
@@ -115,6 +116,8 @@ bool EngineRuntime::init(const EngineConfig& cfg,
     // regardless, so this only routes info-level chatter — see logger.h.
     // Called first so nothing logged during boot lands in the wrong console.
     elog::markGameFacingDefaults();
+    // assetlib (meshes, the registry, the DDC) logs into the same ring (WO-117).
+    engine::routeAssetLibLog();
     prof::Profiler::get().addChannel(m_frameStats.get());
     prof::Profiler::get().beginFrame();   // boot = "frame 0"
     m_frameArena.init(4 * 1024 * 1024);   // 4 MB per-frame transient pool

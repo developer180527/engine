@@ -57,7 +57,6 @@ Nothing. Start the first order under **Next up**.
 | [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
-| [WO-117](WO-117-the-cooker-says-what-went-wrong.md) | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | Asset import & cooking | M | **ready** | — |
 | [WO-118](WO-118-two-machines-cook-the-same-bytes.md) | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | Asset import & cooking | M | **ready** | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 
@@ -87,3 +86,9 @@ Nothing. Start the first order under **Next up**.
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 75 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-117](WO-117-the-cooker-says-what-went-wrong.md) | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | 2026-12-04 | tests/cook_hardening_test.cpp (unreadable sources and settings); tests/texture_format_test.cpp (the target fails and keys meshes); tests/fuzz_cook_result_test.cpp (corpus tests/fuzz/corpus/cook_result/, in both sanitizer jobs); tests/cook_infra_test.cpp (device names); tests/assetlib_log_test.cpp; docs/architecture/asset-cook-architecture.md section 8 (the estimate, measured); BUG-0190..0194 |

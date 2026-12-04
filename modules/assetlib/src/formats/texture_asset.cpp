@@ -1,4 +1,5 @@
 #include "assetlib/texture_asset.h"
+#include "assetlib/log.h"
 #include <cstdio>
 #include <cstring>
 
@@ -34,8 +35,8 @@ bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
     if (h.version < 3) {
         out.header.colourSpace = kTexColourLegacy;
     } else if (h.colourSpace >= kTexColourCount) {
-        std::printf("[TextureAsset] %s: unknown colour space %u — refusing. "
-                    "Cooked by a newer engine?\n",
+        log(LogLevel::Warning, "TextureAsset", "%s: unknown colour space %u — refusing. "
+                    "Cooked by a newer engine?",
                     inPath.string().c_str(), (unsigned)h.colourSpace);
         std::fclose(f);
         return false;

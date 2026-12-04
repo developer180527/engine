@@ -17,6 +17,7 @@
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "assets/cookers/clip/clip_cook.h"
 #include "assets/cookers/mesh/mesh_backend.h"
+#include "assets/cookers/texture/texture_target.h"
 #include "assets/import/frontend_assimp.h"
 #include "assets/import/frontend_cgltf.h"
 
@@ -29,15 +30,23 @@
 
 using namespace assetlib;
 
-std::string MeshCooker::settingsFingerprint(const CookContext&) const {
+SettingsFingerprint MeshCooker::settingsFingerprint(const CookContext&) const {
     // Embedded/material textures share cook::encodeTexture, so the quality
     // tier changes this cooker's .ctex outputs (mirrors texture_encode.cpp).
     const char* hqEnv = std::getenv("COOK_TEX_HQ");
     const bool  hq    = hqEnv && *hqEnv && hqEnv[0] != '0';
+    // `target=`: the encoder picks BC, ASTC or ETC2 by COOK_TEX_TARGET for
+    // these too. Without it, a mesh cooked for desktop was a shared-cache hit
+    // for a phone build, BC textures and all (BUG-0190). An unknown target
+    // fails the mesh, as it fails a texture.
+    std::string why;
+    const cook::TexTarget target = cook::resolveTexTarget(&why);
+    if (!why.empty()) return SettingsFingerprint::failed(why);
     // `ctex=`: this cooker writes sibling .ctex files, so the cooked-texture
     // format version keys it too — see TextureCooker::settingsFingerprint. Without
     // it, a v3 bump left every embedded texture as a cached v2 (legacy) sibling.
     return std::string("hq=") + (hq ? "1" : "0")
+         + ";target=" + cook::texTargetName(target)
          + ";ctex=" + std::to_string(assetlib::TextureHeader{}.version);
 }
 

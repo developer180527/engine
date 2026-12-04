@@ -25,7 +25,7 @@ public:
     // Output varies with the COOK_TEX_HQ tier (BC7 vs fast squish) and the
     // filename normal-map heuristic (BC5 + linear mips) — both must key the
     // cache or an iteration-quality blob could satisfy a final-bake request.
-    std::string settingsFingerprint(const assetlib::CookContext& ctx) const override;
+    assetlib::SettingsFingerprint settingsFingerprint(const assetlib::CookContext& ctx) const override;
 
     // Textures are the memory hogs the budget scheduler most needs to know
     // about: an 8K source decodes to 256 MB RGBA and ~1 GB in the BC7 float

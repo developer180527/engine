@@ -460,12 +460,12 @@ int main() {
         // cache hit hands back a v2 blob and the runtime falls to legacy.
         assetlib::CookContext ctx;
         ctx.sourcePath = dir / "rock_diff.png";
-        CHECK(TextureCooker{}.settingsFingerprint(ctx).find(";ctex=3") != std::string::npos,
+        CHECK(TextureCooker{}.settingsFingerprint(ctx).value.find(";ctex=3") != std::string::npos,
               "the texture cooker's fingerprint names ctex v3 (%s)",
-              TextureCooker{}.settingsFingerprint(ctx).c_str());
-        CHECK(MeshCooker{}.settingsFingerprint(ctx).find(";ctex=3") != std::string::npos,
+              TextureCooker{}.settingsFingerprint(ctx).value.c_str());
+        CHECK(MeshCooker{}.settingsFingerprint(ctx).value.find(";ctex=3") != std::string::npos,
               "and so does the mesh cooker's, which writes sibling .ctex files (%s)",
-              MeshCooker{}.settingsFingerprint(ctx).c_str());
+              MeshCooker{}.settingsFingerprint(ctx).value.c_str());
     }
 
     // ── 3. Garbage in, failure out — never a crash ────────────────────────
