@@ -1095,6 +1095,18 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # built from the contract suite's reference scenes: no crash, no escaping
     # exception, nothing invalid cooks, and every cook loads back.
     engine_fuzz_target(fuzz_import_frontend_test import_frontend LIB engine_runtime engine_cooking)
+    # The audio decoders (dr_wav, dr_mp3, dr_flac inside miniaudio) behind the
+    # shipping provider module, fed mutated WAV, MP3 and FLAC (WO-116).
+    if(TARGET engine_audio_miniaudio_module)
+        engine_fuzz_target(fuzz_audio_decode audio_decode)
+        target_compile_definitions(fuzz_audio_decode PRIVATE
+            ENGINE_AUDIO_MODULE_PATH="$<TARGET_FILE:engine_audio_miniaudio_module>"
+            ENGINE_FUZZ_AUDIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio")
+        add_dependencies(fuzz_audio_decode engine_audio_miniaudio_module)
+        if(UNIX)
+            target_link_libraries(fuzz_audio_decode PRIVATE ${CMAKE_DL_LIBS})
+        endif()
+    endif()
     engine_test(residency_test LIB engine_runtime engine_cooking)
 # ── The editor's first automated coverage ────────────────────────────────────
 # UndoStack is header-only with no ImGui in its include graph, and it is the

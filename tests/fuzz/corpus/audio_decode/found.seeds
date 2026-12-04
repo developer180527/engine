@@ -1,0 +1,4 @@
+# audio_decode, generator version 1.
+# A WAV whose sample-rate field became 3 Hz: resampled to 48 kHz it asked for 268 MB
+# from 9 KB, and when that was refused miniaudio leaked its decoder (WO-116).
+5128594013486330378

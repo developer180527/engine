@@ -377,6 +377,59 @@ EngineAudioResult adoptStreamingDecoder(Provider* pv, Sound& s, uint32_t idx,
     return ENGINE_AUDIO_OK;
 }
 
+// The lowest source rate a sound may have: miniaudio's lowest standard rate.
+// Every sound is resampled to the device's rate, so a header claiming 3 Hz
+// turned a 9 KB WAV into 280 MB of decoded PCM (fuzz_audio_decode, WO-116).
+// At 8 kHz the rate can multiply a sound's frames by 6 at most, at 48 kHz.
+constexpr ma_uint32 kMinSourceRate = 8000;
+
+bool sourceRateOk(ma_decoder* d) {
+    ma_uint32 rate = 0;
+    if (ma_data_source_get_data_format(d->pBackend, nullptr, nullptr, &rate, nullptr, 0) != MA_SUCCESS) return false;
+    return rate >= kMinSourceRate;
+}
+
+// The whole file, decoded and converted to the device's format. Not
+// ma_decode_memory: when a buffer cannot grow, it returns without
+// uninitialising its decoder, and the decoder's own allocations leak (found
+// by fuzz_audio_decode, WO-116). Here every way out ends the decoder.
+ma_result decodeAll(const void* bytes, size_t count, const ma_decoder_config* cfg,
+                    ma_uint64* outFrames, void** outPcm) {
+    *outFrames = 0;
+    *outPcm = nullptr;
+    ma_decoder dec;
+    ma_result r = ma_decoder_init_memory(bytes, count, cfg, &dec);
+    if (r != MA_SUCCESS) return r;
+    if (!sourceRateOk(&dec)) { ma_decoder_uninit(&dec); return MA_INVALID_DATA; }
+    const ma_uint64 bpf = ma_get_bytes_per_frame(dec.outputFormat, dec.outputChannels);
+    ma_uint64 total = 0, cap = 0;
+    void* pcm = nullptr;
+    for (;;) {
+        if (total == cap) {
+            const ma_uint64 newCap = cap ? cap * 2 : 4096;
+            if (newCap * bpf > MA_SIZE_MAX) { r = MA_TOO_BIG; break; }
+            void* grown = ma_realloc(pcm, (size_t)(newCap * bpf), &dec.allocationCallbacks);
+            if (!grown) { r = MA_OUT_OF_MEMORY; break; }
+            pcm = grown;
+            cap = newCap;
+        }
+        const ma_uint64 want = cap - total;
+        ma_uint64 got = 0;
+        const ma_result rr = ma_decoder_read_pcm_frames(&dec, (ma_uint8*)pcm + total * bpf, want, &got);
+        total += got;
+        if (rr != MA_SUCCESS || got < want) break;   // the end, or a read error: keep what decoded, as miniaudio did
+    }
+    if (r != MA_SUCCESS) {
+        ma_free(pcm, &dec.allocationCallbacks);
+        ma_decoder_uninit(&dec);
+        return r;
+    }
+    ma_decoder_uninit(&dec);
+    *outFrames = total;
+    *outPcm = pcm;
+    return MA_SUCCESS;
+}
+
 int findFreeSound(Provider* pv) {
     for (uint32_t i = 0; i < kMaxSounds; ++i) if (!pv->sounds[i].inUse) return (int)i;
     return -1;
@@ -561,14 +614,15 @@ static EngineAudioResult maCreateSound(void* p, const void* bytes, uint64_t coun
         // play-time flag: the decision has to be made here, not later.
         if (ma_decoder_init_memory(bytes, (size_t)count, &dcfg, &s.decoder) != MA_SUCCESS)
             return ENGINE_AUDIO_E_BAD_DATA;
+        if (!sourceRateOk(&s.decoder)) { ma_decoder_uninit(&s.decoder); return ENGINE_AUDIO_E_BAD_DATA; }
         s.isPull = false;
         return adoptStreamingDecoder(pv, s, (uint32_t)slot, outSound);
     }
 
     ma_uint64 frameCount = 0;
     void*     pcm        = nullptr;
-    if (ma_decode_memory(bytes, (size_t)count, &dcfg, &frameCount, &pcm) != MA_SUCCESS)
-        return ENGINE_AUDIO_E_BAD_DATA;
+    if (const ma_result r = decodeAll(bytes, (size_t)count, &dcfg, &frameCount, &pcm); r != MA_SUCCESS)
+        return r == MA_OUT_OF_MEMORY ? ENGINE_AUDIO_E_OOM : ENGINE_AUDIO_E_BAD_DATA;
     if (!pcm || frameCount == 0) {
         if (pcm) ma_free(pcm, &pv->maAlloc);
         return ENGINE_AUDIO_E_BAD_DATA;
@@ -613,6 +667,12 @@ static EngineAudioResult maCreateStream(void* p, const EngineAudioStreamSource* 
                                                     pv->sampleRate);
     dcfg.allocationCallbacks = pv->maAlloc;
     if (ma_decoder_init(onStreamRead, onStreamSeek, &s, &dcfg, &s.decoder) != MA_SUCCESS) {
+        s.src = EngineAudioStreamSource{};
+        s.isPull = false;
+        return ENGINE_AUDIO_E_BAD_DATA;
+    }
+    if (!sourceRateOk(&s.decoder)) {
+        ma_decoder_uninit(&s.decoder);
         s.src = EngineAudioStreamSource{};
         s.isPull = false;
         return ENGINE_AUDIO_E_BAD_DATA;

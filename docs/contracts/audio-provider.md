@@ -14,7 +14,7 @@ tests:
 covers:
   - include/engine/engine_audio_provider.h
   - src/audio/miniaudio_provider.cpp
-verified: 2026-09-27
+verified: 2026-12-04
 ---
 
 # audio-provider — audio, replaceable down to the device
@@ -33,8 +33,9 @@ budget.
 
 ## Ownership
 The provider owns the device, the real-time thread and the mixer. Sound data:
-the provider owns the result of `createSound`; the engine may free the input
-bytes the moment the call returns. A stream source's `read` and `userData` must
+the provider owns the result of `createSound`. With flags 0 the engine may free
+the input bytes the moment the call returns; with `F_STREAM` it keeps them
+until `destroySound`. A stream source's `read` and `userData` must
 stay valid until `destroySound`. The host services pointer is never null and
 outlives the instance.
 
@@ -51,4 +52,7 @@ and listener. The mixer runs at audio rate and crosses the ABI zero times.
 
 ## Errors
 Status codes on every call that can fail; a device failure in a shipped game
-must stay visible. No unwinding across the boundary.
+must stay visible. No unwinding across the boundary. `createSound` on bytes that do not
+decode is `E_BAD_DATA`; a decode the host cannot give memory to is `E_OOM`, and
+keeps nothing. The miniaudio provider also refuses a source rate below 8 kHz
+(`E_BAD_DATA`), so a header cannot multiply a sound's size (WO-116).
