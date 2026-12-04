@@ -26,14 +26,21 @@ on:
     # NOTE: a commit touching code AND docs still lands here (path filters are
     # per-commit, not per-file), so the docs ctest lane below still guards
     # staleness whenever code actually moves — which is the case that matters.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'ENGINE_STATUS.md'
+    # docs/START.md is the exception: the build compiles its C and the tests
+    # follow its kit steps (guide_program, guide_kit_steps), so a change to it
+    # alone is a code change (BUG-0172). The last pattern that matches wins.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!ENGINE_STATUS.md'
+      - 'docs/START.md'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - 'docs/START.md'
   # Nightly, so the legs that no longer run on every push still run EVERY DAY
   # against whatever landed. 02:00 UTC — after the working day, before the next.
   schedule:

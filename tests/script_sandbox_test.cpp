@@ -7,6 +7,9 @@
 // 2. Shared tables. One script cannot break Log, World, the libraries, the
 //    globals or the entity methods for another, by any write, raw included;
 //    scripts still make, change and share globals of their own.
+// 3. What the lock costs a script's own global: a write to one is checked
+//    against the engine's names, once (BUG-0176: three lookups, 5.6 times as
+//    long on a loop of global writes; now about 2.2).
 #include "components/name.h"
 #include "components/script_component.h"
 #include "core/transform.h"
@@ -15,6 +18,7 @@
 #include "runtime/runtime.h"
 #include "runtime/scripting/script_paths.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -31,6 +35,41 @@ namespace fs = std::filesystem;
 static int g_failures = 0;
 #define CHECK(c, ...) do { const bool ok_ = (c); std::printf(ok_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
                            std::printf("\n"); if (!ok_) ++g_failures; } while (0)
+
+// Sanitizers change what a lookup costs against the rest; time only without.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define SANDBOX_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+#define SANDBOX_SANITIZED 1
+#endif
+#endif
+
+// Seconds for the best of five runs of `src`, in a state whose globals are
+// locked as the engine locks them (lockShared: every name there now kept).
+static double globalWrites(bool lock, const char* src) {
+    lua_State* L = luaL_newstate();
+    luaL_openlibs(L);
+    if (lock) {
+        lua_pushglobaltable(L);
+        lua_newtable(L);                                  // the engine's names
+        lua_pushnil(L);
+        while (lua_next(L, -3)) { lua_pop(L, 1); lua_pushvalue(L, -1); lua_pushboolean(L, 1); lua_rawset(L, -4); }
+        lua_newtable(L);
+        lua_pushvalue(L, -2); lua_setfield(L, -2, "__guard");
+        lua_setmetatable(L, -3);
+        lua_guardtable(L, -1); lua_pop(L, 1);
+        lua_guardtable(L, -1); lua_pop(L, 1);
+    }
+    double best = 1e9;
+    for (int k = 0; k < 5; ++k) {
+        const auto a = std::chrono::steady_clock::now();
+        if (luaL_dostring(L, src) != 0) { std::printf("  lua: %s\n", lua_tostring(L, -1)); best = -1; break; }
+        best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+    }
+    lua_close(L);
+    return best;
+}
 
 static void write(const fs::path& p, const std::string& s) {
     fs::create_directories(p.parent_path());
@@ -174,6 +213,17 @@ int main() {
         CHECK(made.count("Locked"), "the strings', entities' and libraries' metatables are locked");
         CHECK(made.count("OwnGlobals"), "a script still makes globals of its own");
     }
+
+#if !defined(SANDBOX_SANITIZED)
+    {
+        const char* loop = "for i = 1, 3e6 do own_global = i end";
+        const double open = globalWrites(false, loop), locked = globalWrites(true, loop);
+        // Fixed, 2.1 to 2.2 times; three lookups, 4.3 unoptimised and 5.6 at -O2.
+        CHECK(open > 0 && locked > 0 && locked < open * 3.2,
+              "a script's own global costs one check more to write under the lock: %.1f times as long",
+              locked / open);
+    }
+#endif
 
     std::error_code ec;
     fs::remove_all(root, ec);

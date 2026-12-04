@@ -46,8 +46,8 @@ build/engine_project create ~/MyGame --name MyGame
 build/editor ~/MyGame
 ```
 
-Give the editor the project's path. Without one it opens the project you used
-last. A project is a folder:
+Give the editor the project's path. Without one it shows a list of projects to
+open or make. A project is a folder:
 
 | In it | What it is |
 |---|---|
@@ -173,14 +173,40 @@ ENG_MODULE_EXPORT const EngModuleDesc* engModuleEntry(EngGetProcFn get_proc) {
 }
 ```
 
-Build it as a shared library with `ENG_CLIENT` defined and `include/` on the
-include path. It links nothing of the engine. Copy the CMake file from
-[`samples/combat_c`](../samples/combat_c/CMakeLists.txt). Then name it in
-`project.json`:
+Save it in the project as `kits/mygame/mygame.c`, with this
+`kits/mygame/CMakeLists.txt` beside it. The kit links nothing of the engine; it
+needs only `include/`.
 
-```json
-"kits": [ { "name": "mygame", "module": "kits/mygame", "enabled": true } ]
+```cmake kit
+cmake_minimum_required(VERSION 3.20)
+project(mygame C)
+set(ENGINE_ROOT "" CACHE PATH "the engine checkout")
+add_library(mygame MODULE mygame.c)
+target_include_directories(mygame PRIVATE ${ENGINE_ROOT}/include)
+target_compile_definitions(mygame PRIVATE ENG_CLIENT)
+set_target_properties(mygame PROPERTIES PREFIX "" C_STANDARD 99
+                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 ```
+
+Build it from the engine checkout:
+
+```bash kit
+cmake -S ~/MyGame/kits/mygame -B ~/MyGame/kits/mygame/build -DENGINE_ROOT=$PWD
+```
+
+```bash kit
+cmake --build ~/MyGame/kits/mygame/build
+```
+
+Then name the built file in `project.json`, from the project folder and with its
+extension (`.so` on macOS and Linux, `.dll` on Windows):
+
+```json kit
+"kits": [ { "name": "mygame", "module": "kits/mygame/build/mygame.so", "enabled": true } ]
+```
+
+Keep the kit in this layout: `engine_build` builds it again from the folder two
+above the file `project.json` names, so that folder holds the `CMakeLists.txt`.
 
 Rules worth knowing on day one:
 

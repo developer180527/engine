@@ -517,6 +517,10 @@ def open_questions(md: str) -> list[dict]:
             w = re.match(r"\s*- \*\*where\*\*\s+(\S+)", line)
             if w: cur["where"].append(w.group(1))
     if cur: items.append(cur)
+    # A bold title may wrap onto the next line; take it from the whole bullet.
+    for q in items:
+        m = re.match(r"- \*\*(.+?)\*\*", q["text"], re.S)
+        if m: q["title"] = re.sub(r"\s+", " ", m.group(1)).rstrip(".")
     return items
 
 

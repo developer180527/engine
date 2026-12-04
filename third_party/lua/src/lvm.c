@@ -335,18 +335,27 @@ void luaV_finishget (lua_State *L, const TValue *t, TValue *key, StkId val,
 ** metatable has no '__guard' table, or if that table holds the key; else made,
 ** raw. So a guarded table with no '__guard' is read-only, and one whose
 ** '__guard' lists some keys keeps those and takes any other.
+** 'slot', when not NULL, is where 'luaV_fastget' found the key, or an absent
+** key: a key already there is written in place, as an unguarded table would
+** be, so a script's own global costs one lookup more than without the lock,
+** not three (BUG-0176).
 */
-void luaV_guardedset (lua_State *L, Table *h, const TValue *key, TValue *val) {
+void luaV_guardedset (lua_State *L, Table *h, const TValue *key, TValue *val,
+                      const TValue *slot) {
   const TValue *keep = NULL;
   if (h->metatable) {
-    TString *name = luaS_newliteral(L, "__guard");
-    const TValue *g = luaH_getshortstr(h->metatable, name);
+    const TValue *g = luaH_getshortstr(h->metatable, G(L)->tmname[TM_GUARD]);
     if (ttistable(g)) keep = g;
   }
   if (keep == NULL || !isempty(luaH_get(hvalue(keep), key))) {
     if (ttisstring(key))
       luaG_runerror(L, "'%s' is the engine's: a script cannot change it", getstr(tsvalue(key)));
     luaG_runerror(L, "this table is the engine's: a script cannot change it");
+  }
+  if (slot != NULL && !isempty(slot)) {  /* the key is there: as luaV_finishfastset */
+    setobj2t(L, cast(TValue *, slot), val);
+    luaC_barrierback(L, obj2gco(h), val);
+    return;
   }
   sethvalue2s(L, L->top.p, h);  /* anchor 'h' */
   L->top.p++;  /* assume EXTRA_STACK */
@@ -365,7 +374,7 @@ void luaV_finishset (lua_State *L, const TValue *t, TValue *key,
     if (slot != NULL) {  /* is 't' a table? */
       Table *h = hvalue(t);  /* save 't' table */
       if (l_unlikely(isguarded(h))) {  /* ENGINE CHANGE (WO-108) */
-        luaV_guardedset(L, h, key, val);
+        luaV_guardedset(L, h, key, val, slot);
         return;
       }
       lua_assert(isempty(slot));  /* slot must be empty */

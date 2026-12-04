@@ -1258,7 +1258,11 @@ def main() -> int:
         return bootstrap(docs)
 
     if args.cmd == "bugs":
-        entries = parse_bug_ledger()
+        # Open records, then the fixed ones from FIXED.md (BUG-0174: this used
+        # to read the records alone, and called a ledger of 168 bugs "1 bug").
+        entries = parse_bug_ledger() + [{**r, "status": "fixed"} for r in parse_fixed_bugs()
+                                        if "id" in r]
+        entries.sort(key=lambda e: e["id"])
         if args.klass:
             entries = [e for e in entries if e.get("class") == args.klass]
         if getattr(args, "open_only", False):

@@ -899,7 +899,7 @@ static void aux_rawset (lua_State *L, int idx, TValue *key, int n) {
   api_checknelems(L, n);
   t = gettable(L, idx);
   if (l_unlikely(isguarded(t))) {  /* ENGINE CHANGE (WO-108): raw is no way round */
-    luaV_guardedset(L, t, key, s2v(L->top.p - 1));
+    luaV_guardedset(L, t, key, s2v(L->top.p - 1), NULL);
     L->top.p -= n;
     lua_unlock(L);
     return;
@@ -932,7 +932,7 @@ LUA_API void lua_rawseti (lua_State *L, int idx, lua_Integer n) {
   if (l_unlikely(isguarded(t))) {  /* ENGINE CHANGE (WO-108) */
     TValue k;
     setivalue(&k, n);
-    luaV_guardedset(L, t, &k, s2v(L->top.p - 1));
+    luaV_guardedset(L, t, &k, s2v(L->top.p - 1), NULL);
     L->top.p--;
     lua_unlock(L);
     return;

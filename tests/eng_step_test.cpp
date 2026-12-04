@@ -16,6 +16,7 @@
 #include "capi/eng_internal.h"
 #include "components/rigid_body.h"
 #include "components/script_component.h"
+#include "core/memory/mem.h"
 #include "core/transform.h"
 #include "plugins/stock_plugins.h"
 #include "runtime/platform/headless_platform.h"
@@ -229,6 +230,43 @@ int main() {
         refused(engStepWithDelta(e, kDt, nullptr), ENG_ERROR_REFUSED, "quit", "a step after quit");
         engDestroyEngine(e);
     }
+
+    // A system's name costs no allocation per step (BUG-0175). One the string
+    // keeps inline and one it cannot: if a step copies the name, the long one
+    // allocates once more each step than the short one, 100 more in 100 steps.
+    // The engine's own threads (audio, jobs) add a few either way, so the
+    // margin is half of that, not zero.
+#if !(defined(ENGINE_MEM_ROUTE) && ENGINE_MEM_ROUTE == 0)
+    {
+        auto allocs = [] {
+            uint64_t n = 0;
+            for (int t = 0; t < (int)mem::Tag::Count; ++t) n += mem::stats((mem::Tag)t).allocCount;
+            return n;
+        };
+        auto perStep = [&](const char* name) {
+            EngEngineDesc d = ENG_INIT(EngEngineDesc);
+            d.api_version = ENG_API_VERSION; d.app_name = "eng_step_test"; d.pacing = ENG_PACING_HOST;
+            EngEngine* e = nullptr; EngWorld* w = nullptr; EngSystem sys = 0;
+            if (engCreateEngine(&d, &e) != ENG_OK) return ~0ull;
+            EngWorldDesc wd = ENG_INIT(EngWorldDesc);
+            EngSystemDesc sd = ENG_INIT(EngSystemDesc);
+            sd.name = name; sd.phase = ENG_PHASE_UPDATE;
+            sd.fn = [](const EngSystemContext*, const EngQueryBatch*) {};
+            if (engCreateWorld(e, &wd, &w) != ENG_OK || engCreateSystem(w, &sd, &sys) != ENG_OK) return ~0ull;
+            for (int i = 0; i < 20; ++i) engStepWithDelta(e, kDt, nullptr);   // warm
+            const uint64_t before = allocs();
+            for (int i = 0; i < 100; ++i) engStepWithDelta(e, kDt, nullptr);
+            const uint64_t n = allocs() - before;
+            engDestroyEngine(e);
+            return n;
+        };
+        const uint64_t shortName = perStep("a.b");
+        const uint64_t longName  = perStep("a_kit_with_a_long_name.a_system_with_a_long_name");
+        CHECK(shortName != ~0ull && longName < shortName + 50,
+              "a long system name costs no allocation per step (100 steps: %llu long, %llu short)",
+              (unsigned long long)longName, (unsigned long long)shortName);
+    }
+#endif
 
     std::printf("%s (%d failure%s)\n", g_failures ? "FAILED" : "PASSED", g_failures, g_failures == 1 ? "" : "s");
     return g_failures ? 1 : 0;

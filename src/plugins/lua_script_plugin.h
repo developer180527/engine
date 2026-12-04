@@ -254,7 +254,10 @@ private:
     //     (__metatable), and the entities' methods are read-only.
     // A first version read the globals and the libraries through __index
     // views: 38 % slower on a loop of library calls (21 % for the globals
-    // alone). Guarded tables cost nothing there, and 1 % on a loop of writes.
+    // alone). Guarded tables cost nothing there, and 1 % on a loop of writes
+    // to a script's own table. A write to a global is checked against the
+    // engine's names: about 3 ns more each, 2.2 times as long on a loop that
+    // does nothing else (BUG-0176; it was 5.6 times).
     static constexpr const char* kLocked = "locked";
     static void lockShared(lua_State* L) {
         lua_pushglobaltable(L);

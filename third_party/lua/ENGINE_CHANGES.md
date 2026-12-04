@@ -24,11 +24,15 @@ Lua has them; neither settles anything.
 raw or not, from Lua or C, is refused, unless its metatable has a `__guard`
 table without the key, when it is made. Its metatable cannot be changed. Reads
 take the usual path, so they cost nothing; a write anywhere tests one more bit
-(1 % on a loop of table writes).
+(1 % on a loop of table writes). A write to a guarded table with a `__guard`
+(a script's own global) looks the key up there: about 3 ns more a write, 2.2
+times as long on a loop of global writes alone. A key already in the table is
+written in place, and `__guard` is kept with the tag-method names (BUG-0176).
 - `src/lobject.h`: `BITGUARD` (bit 6 of `Table.flags`, unused by Lua), `isguarded`.
 - `src/lvm.h`: `luaV_fastset`, `luaV_fastseti`: `luaV_fastget` that a guarded table never passes.
 - `src/lvm.c`: `luaV_guardedset`; `luaV_finishset` sends guarded tables there; `OP_SETTABUP`,
   `OP_SETTABLE`, `OP_SETI`, `OP_SETFIELD` use the set tracks.
+- `src/ltm.h`, `src/ltm.c`: `TM_GUARD`, the name `__guard` made once with the others.
 - `src/lapi.c`: `lua_guardtable`; `auxsetstr`, `lua_settable`, `lua_seti` use the set tracks;
   `aux_rawset` and `lua_rawseti` check the guard; `lua_setmetatable` refuses a guarded table.
 - `src/lua.h`: `lua_guardtable`.

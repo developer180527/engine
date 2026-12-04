@@ -41,6 +41,8 @@ typedef enum {
   TM_CONCAT,
   TM_CALL,
   TM_CLOSE,
+  TM_GUARD,  /* ENGINE CHANGE (WO-108): not an event; its name is kept here
+                so 'luaV_guardedset' does not make it again on every write */
   TM_N		/* number of elements in the enum */
 } TMS;
 

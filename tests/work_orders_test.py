@@ -265,6 +265,15 @@ check(wo.overlapping(qs, ["src/runtime"]) == ["Resize redraw on Wayland"],
       "a directory touch matches questions under it, and src/runtime is NOT a prefix of src/runtime_extra")
 check(wo.overlapping(qs, ["scripts/work_orders.py"]) == [], "no false matches")
 
+# A bold title that wraps onto the next line is read whole.
+wrapped = wo.open_questions("- **Only one of ten has a test that its memory lands\n  on the heap** (nav_test).\n")
+check([q["title"] for q in wrapped] == ["Only one of ten has a test that its memory lands on the heap"],
+      f"a wrapped bold title: {[q['title'] for q in wrapped]}")
+# BUG-0173: the docs rewrite dropped every `where` line, and `brief` stopped
+# linking open questions to the orders that touch them, without a sound.
+live = wo.open_questions((HERE.parent / "docs/process/open-questions.md").read_text(encoding="utf-8"))
+check(any(q["where"] for q in live), "the live open-questions page keeps its `where` lines")
+
 # A partial ctest run must say it is partial.
 partial = "Start testing\n106/120 Testing: docs_contract\n107/120 Testing: docs_status_current\n" \
           "Label Time Summary:\ndocs =   4.10 sec*proc (2 tests)\n"

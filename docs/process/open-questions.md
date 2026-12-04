@@ -6,6 +6,8 @@ status: reference
 What is wrong, or is a cost we chose, and has no test. One bullet each. When one
 is fixed, delete it; if it was a defect, add its line to [bugs/FIXED.md](bugs/FIXED.md).
 An open defect with a record of its own: [BUG-0013](bugs/BUG-0013-the-source-import-upload-path-drops-cooked-roughness.md).
+A `- **where** <path>` line under a bullet links it to the work orders that touch
+that path: `work_orders.py brief` shows it to whoever starts one.
 
 ## CI
 
@@ -23,6 +25,7 @@ An open defect with a record of its own: [BUG-0013](bugs/BUG-0013-the-source-imp
   (`ENG_CLIENT`) do not have this problem.
 - **GLFW allocates outside the engine's heaps.** SDL3, the default, does not
   (WO-102). GLFW's half goes away with it (WO-103).
+  - **where** src/runtime/platform/
 - **Windows device names are accepted in cook-cache manifests** (`CON`, `AUX`,
   `COM1`, and names over 255 characters). Reachable only from a hostile shared cache.
 
@@ -56,6 +59,7 @@ An open defect with a record of its own: [BUG-0013](bugs/BUG-0013-the-source-imp
 - **World matrices are not cached.** Each request walks the parents, up to 256 deep.
 - **Only one of the ten vendored libraries has a test that its memory lands on
   the engine's heap** (Recast/Detour, `nav_test`). A version bump could undo the rest.
+  - **where** src/core/memory/info.md
 
 ## Physics and movement
 

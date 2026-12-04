@@ -576,6 +576,15 @@ if(Python3_Interpreter_FOUND)
                           C_STANDARD_REQUIRED ON RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     add_test(NAME guide_program COMMAND guide_program)
     set_tests_properties(guide_program PROPERTIES LABELS unit TIMEOUT 120)
+    # The guide's kit steps, followed as written: its CMake file and commands,
+    # its project.json line, the layout engine_build rebuilds from, and a play
+    # with no kit error (BUG-0169, BUG-0170). A .so, so not on Windows.
+    if(NOT WIN32 AND TARGET engine_project AND TARGET engine_cook AND TARGET engine_player)
+        add_test(NAME guide_kit_steps
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/guide_kit_check.py
+                         --build $<TARGET_FILE_DIR:engine_player> --work ${CMAKE_CURRENT_BINARY_DIR}/guide_kit_work)
+        set_tests_properties(guide_kit_steps PROPERTIES LABELS unit TIMEOUT 300)
+    endif()
 endif()
 add_library(eng_header_check OBJECT eng_header_check.c)
 target_include_directories(eng_header_check PRIVATE ${CMAKE_SOURCE_DIR}/include)
@@ -1232,6 +1241,15 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME doc_size_limit_test
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/doc_size_limit_test.py)
     set_tests_properties(doc_size_limit_test PROPERTIES LABELS docs TIMEOUT 60)
+    # BUG-0174: `engine_doctor bugs` lists the fixed bugs too (FIXED.md), not
+    # only the open records. BUG-0001 is fixed, so it is listed only if they are.
+    add_test(NAME docs_bugs_lists_fixed
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/engine_doctor.py bugs)
+    set_tests_properties(docs_bugs_lists_fixed PROPERTIES LABELS docs TIMEOUT 60
+                         PASS_REGULAR_EXPRESSION "BUG-0001  memory")
+    # BUG-0172: a push that changes only docs/START.md runs CI's build.
+    add_test(NAME ci_paths_test COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ci_paths_test.py)
+    set_tests_properties(ci_paths_test PROPERTIES LABELS docs TIMEOUT 60)
 
     # ENGINE_STATUS.md is generated; treat it like a formatter's output so it
     # can never silently disagree with the tree.

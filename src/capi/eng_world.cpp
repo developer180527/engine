@@ -449,6 +449,7 @@ struct EngWorld : englive::Quarantined {
     bool orderDirty[kPhases] = {};
     uint64_t nextSeq = 1;
     uint32_t running = 0;                   // phases running right now
+    uint32_t runningSystem = UINT32_MAX;    // the slot whose function is running: not reused under it
     std::unique_ptr<IEnginePlugin> first, last;   // the plugin registry's edges
     // The C kit whose code runs right now (its callback, or a system it made):
     // what is created is its, and goes when it stops (engInternalDropOwned).
@@ -942,15 +943,22 @@ void stopSystem(EngWorld* w, uint32_t idx) {
 // One call of a system. What it leaves behind cannot break the next: an
 // exception stops that system (it would leave the engine's frame half done),
 // and an iteration it did not end is ended (BUG-0133, BUG-0135).
-// It may end itself and make another in its slot while it runs: what follows
-// is about it only while the slot is still its own (generation and all), so a
-// successor is never stopped for it (BUG-0162).
+// It may end itself and make another while it runs: what follows is about it
+// only while it is still live, so a successor is never stopped for it
+// (BUG-0162). Its slot is not reused while it runs (engCreateSystem skips
+// runningSystem), so its name is still there afterwards without a copy: a
+// copy was one allocation per system per step for a long name (BUG-0175).
 void runSystem(EngWorld* w, uint32_t idx, EngSystemFn fn, const EngSystemContext* ctx, const EngQueryBatch* b) {
     const size_t open = w->open.size();
     const uint16_t gen = w->systems[idx].gen;
-    const std::string name = w->systems[idx].name;
+    struct Mark {
+        EngWorld* w; uint32_t was;
+        Mark(EngWorld* w_, uint32_t i) : w(w_), was(w_->runningSystem) { w->runningSystem = i; }
+        ~Mark() { w->runningSystem = was; }
+    } mark(w, idx);
     const std::string threw = engInternalThrown([&] { fn(ctx, b); });
-    const bool same = idx < w->systems.size() && w->systems[idx].live && w->systems[idx].gen == gen;
+    const bool same = w->systems[idx].live && w->systems[idx].gen == gen;
+    const std::string& name = w->systems[idx].name;
     if (!threw.empty()) {
         LOG_ERROR("EngWorld", "system '%s' threw %s: it is stopped", name.c_str(), threw.c_str());
         if (same) stopSystem(w, idx);
@@ -1816,7 +1824,7 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
         // A free slot, its generation bumped, or a new one.
         uint32_t idx = (uint32_t)w->systems.size();
         for (uint32_t i = 0; i < w->systems.size(); ++i)
-            if (!w->systems[i].live && w->systems[i].gen != 0xFFFF) { idx = i; break; }
+            if (!w->systems[i].live && w->systems[i].gen != 0xFFFF && i != w->runningSystem) { idx = i; break; }
         if (idx == w->systems.size()) {
             if (idx >= 0xFFFF) return fail(ENG_ERROR_OUT_OF_MEMORY, "65 535 systems are held");
             w->systems.emplace_back();

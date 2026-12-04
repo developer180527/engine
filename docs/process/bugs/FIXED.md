@@ -173,3 +173,11 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0166 | perf | A chain of weak-keyed tables froze the game where the time limit does not reach | tests/script_time_limit_test.cpp |
 | BUG-0167 | logic | A script's cycle check used parents set earlier in the tick, and flecs aborted on the loop | tests/script_physics_scope_test.cpp |
 | BUG-0168 | logic | Physics.raycast took an infinite or NaN length and missed without a word | tests/script_physics_scope_test.cpp |
+| BUG-0169 | logic | The starting guide named the kit without its extension, and the player found no module | scripts/guide_kit_check.py |
+| BUG-0170 | logic | The starting guide's kit layout was one engine_build cannot rebuild, so the game did not ship | scripts/guide_kit_check.py |
+| BUG-0171 | logic | The starting guide said the editor opens the last project; it shows the list of projects | docs/START.md |
+| BUG-0172 | build | A push that changed only docs/START.md skipped the build that compiles its code | tests/ci_paths_test.py |
+| BUG-0173 | logic | The docs rewrite dropped every `where` line, and `brief` stopped linking open questions to orders | tests/work_orders_test.py |
+| BUG-0174 | logic | `engine_doctor bugs` read the open records only, and called 168 bugs "1 bug" | tests/CMakeLists.txt::docs_bugs_lists_fixed |
+| BUG-0175 | perf | Each system call copied the system's name: an allocation per system per step for a long name | tests/eng_step_test.cpp |
+| BUG-0176 | perf | Every write to a script's own global took three lookups under the lock: 5.6 times as long | tests/script_sandbox_test.cpp |
