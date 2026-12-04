@@ -1,0 +1,183 @@
+// script_sandbox_test — what scripts share, and which files they open (WO-108).
+//
+// 1. Files. A script makes the engine open a file only inside the project, and
+//    only an ordinary one: not through a link that leads out, not a device, not
+//    a pipe (which blocked the game for ever), not a name Windows reads as a
+//    device. Its own module the same.
+// 2. Shared tables. One script cannot break Log, World, the libraries, the
+//    globals or the entity methods for another, by any write, raw included;
+//    scripts still make, change and share globals of their own.
+#include "components/name.h"
+#include "components/script_component.h"
+#include "core/transform.h"
+#include "plugins/lua_script_plugin.h"
+#include "runtime/platform/headless_platform.h"
+#include "runtime/runtime.h"
+#include "runtime/scripting/script_paths.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
+namespace fs = std::filesystem;
+static int g_failures = 0;
+#define CHECK(c, ...) do { const bool ok_ = (c); std::printf(ok_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
+                           std::printf("\n"); if (!ok_) ++g_failures; } while (0)
+
+static void write(const fs::path& p, const std::string& s) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << s;
+}
+
+// Plays the project with one entity per script, for `ticks`; the names of the
+// entities the scripts made.
+static std::set<std::string> play(const fs::path& root, const std::vector<std::string>& scripts, int ticks) {
+    EngineConfig cfg;
+    cfg.openAssetDatabase = false; cfg.autoDetectProject = false; cfg.defaultScene = false;
+    cfg.projectRoot = root;
+    std::set<std::string> made;
+    EngineRuntime e;
+    if (!e.init(cfg, std::make_unique<HeadlessPlatform>())) return made;
+    e.plugins().add(std::make_shared<LuaScriptPlugin>());
+    e.attachPlugins();
+    int i = 0;
+    for (const std::string& s : scripts)
+        e.ctx().ecs.entity().set<Name>({"S" + std::to_string(i++)}).set<Transform>({}).set<ScriptComponent>({s});
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+    for (int t = 0; t < ticks; ++t) e.tick(1.0f / 60.0f);
+    e.simWorld().each([&](const Name& n) { made.insert(n.value); });
+    e.stopSimulation();
+    e.shutdown();
+    return made;
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("script_sandbox_test\n");
+    const fs::path root = fs::temp_directory_path() /
+        ("script_sandbox_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path outside = root.string() + "_outside";
+    fs::create_directories(root / ".cache");
+    fs::create_directories(outside);
+    write(root / "project.json", "{\"name\":\"t\"}");
+    write(root / ".cache/real.cmesh", "not a mesh");
+    write(outside / "secret.cmesh", "secret");
+
+    std::printf("-- 1. which files\n");
+    {
+        using script_paths::refuse;
+        const fs::path c = root / ".cache";
+        CHECK(refuse(root, c, "real.cmesh").empty(), "an ordinary file in the project may be opened");
+        CHECK(refuse(root, c, "not/yet/there.cmesh").empty(), "so may a name that is not there yet (the load says why)");
+        CHECK(!refuse({}, {}, "real.cmesh").empty(), "with no project, nothing: %s", refuse({}, {}, "real.cmesh").c_str());
+        for (const char* bad : {"/etc/hosts", "\\\\server\\x", "C:/x", "file:x", "../x", "a/../../x", "a\\..\\x",
+                                "NUL", "nul.cmesh", "a/COM1.txt", "LPT9", "CON .x", "aux"})
+            CHECK(!refuse(root, c, bad).empty(), "'%s' is refused: %s", bad, refuse(root, c, bad).c_str());
+        CHECK(!refuse(root, c, std::string_view("real.cmesh\0x", 12)).empty(), "a name with a NUL in it is refused");
+        CHECK(refuse(root, c, "console.cmesh").empty() && refuse(root, c, "COM10").empty(),
+              "names that only look like devices are not");
+#if !defined(_WIN32)
+        fs::create_symlink(outside / "secret.cmesh", c / "out.cmesh");
+        fs::create_symlink("/dev/zero", c / "zero.cmesh");
+        fs::create_symlink(outside, c / "dir");
+        fs::create_symlink(c / "gone.cmesh", c / "dangling.cmesh");
+        fs::create_symlink(c / "real.cmesh", c / "in.cmesh");
+        fs::create_directories(root / "assets/scripts");
+        CHECK(mkfifo((c / "pipe.cmesh").c_str(), 0600) == 0 && mkfifo((root / "assets/scripts/pipe.lua").c_str(), 0600) == 0,
+              "pipes made, one a load and one a script module");
+        CHECK(!refuse(root, c, "out.cmesh").empty(), "a link to a file outside is refused: %s", refuse(root, c, "out.cmesh").c_str());
+        CHECK(!refuse(root, c, "dir/secret.cmesh").empty(), "so is a path through a linked folder outside");
+        CHECK(!refuse(root, c, "zero.cmesh").empty(), "a link to /dev/zero is refused: %s", refuse(root, c, "zero.cmesh").c_str());
+        CHECK(!refuse(root, c, "pipe.cmesh").empty(), "a pipe is refused: %s", refuse(root, c, "pipe.cmesh").c_str());
+        CHECK(!refuse(root, c, "dangling.cmesh").empty(), "a link to nothing is refused");
+        CHECK(!refuse(root, root, ".cache").empty(), "a folder is refused");
+        CHECK(refuse(root, c, "in.cmesh").empty(), "a link that stays inside the project is fine");
+
+        // Through Lua: refused calls raise; a pipe, as a module or a load, no
+        // longer blocks the game.
+        write(root / "assets/scripts/files.lua",
+              "local M = {}\n"
+              "local function refused(f, p) return not pcall(f, p) end\n"
+              "function M:onStart()\n"
+              "  if refused(Assets.loadMesh, 'pipe.cmesh') then World.create('PipeRefused') end\n"
+              "  if refused(Assets.loadTexture, 'zero.cmesh') then World.create('ZeroRefused') end\n"
+              "  if refused(Scene.load, 'out.cmesh') then World.create('OutRefused') end\n"
+              "  if refused(Audio.play, 'NUL.wav') then World.create('DeviceRefused') end\n"
+              "  if not refused(Assets.queryMesh, 'real.cmesh') then World.create('RealAllowed') end\n"
+              "end\nreturn M\n");
+#endif
+    }
+#if !defined(_WIN32)
+    {
+        const auto made = play(root, {"assets/scripts/pipe.lua", "assets/scripts/files.lua"}, 2);
+        CHECK(made.count("PipeRefused") && made.count("ZeroRefused") && made.count("OutRefused") && made.count("DeviceRefused"),
+              "from a script: a pipe, /dev/zero, a link out and a device name are refused");
+        CHECK(made.count("RealAllowed"), "and a file of the project is not");
+        CHECK(true, "a script module that is a pipe did not block the game");
+    }
+#endif
+
+    std::printf("-- 2. what scripts share\n");
+    write(root / "assets/scripts/bad.lua",
+          "local M = {}\n"
+          "local function try(f) local ok = pcall(f) if ok then World.create('BadWrote') end end\n"
+          "function M:onStart()\n"
+          "  Mine = 41\n"                                            // its own, removed below
+          "  try(function() Log = nil end)\n"
+          "  try(function() Log.info = nil end)\n"
+          "  try(function() World.find = nil end)\n"
+          "  try(function() math.floor = nil end)\n"
+          "  try(function() string.format = nil end)\n"
+          "  try(function() pairs = nil end)\n"
+          "  try(function() rawset(Log, 'info', 1) end)\n"
+          "  try(function() rawset(_G, 'World', 1) end)\n"
+          "  try(function() setmetatable(_G, {}) end)\n"
+          "  try(function() getmetatable('').__index = nil end)\n"
+          "  try(function() getmetatable(self.entity).__index = nil end)\n"
+          "  try(function() self.entity.__index.getTransform = nil end)\n"
+          "  try(function() local n = 0 for k, v in pairs(math) do n = n + 1 end if n < 10 then error('x') end math.pi = 3 end)\n"
+          "  try(function() setmetatable(Log, nil) end)\n"
+          "  try(function() table.insert(math, 1) end)\n"
+          "  try(function() rawset(math, 'floor', 1) end)\n"
+          "  try(function() rawset(_G, 'pairs', 1) end)\n"
+          "  try(function() setmetatable(math, {__index = function() return 1 end}) end)\n"
+          "  for k in pairs(_G) do pcall(function() _G[k] = nil end) end\n"   // its own go; the engine's stay
+          "end\nreturn M\n");
+    write(root / "assets/scripts/good.lua",
+          "local M = {}\n"
+          "function M:onUpdate()\n"
+          "  if self.done then return end self.done = true\n"
+          "  local ok = type(Log.info) == 'function' and World.find('S1') ~= nil and math.floor(1.5) == 1\n"
+          "    and string.format('%d', 3) == '3' and ('x'):rep(2) == 'xx' and type(pairs) == 'function'\n"
+          "    and self.entity:getTransform() ~= nil\n"
+          "  if ok then World.create('GoodWorks') end\n"
+          "  local n = 0 for k in pairs(math) do if k == 'floor' then n = n + 1 end end\n"
+          "  if n == 1 then World.create('PairsLists') end\n"
+          "  if getmetatable('') == 'locked' and getmetatable(self.entity) == 'locked' and getmetatable(_G) == 'locked'\n"
+          "    and not pcall(setmetatable, Log, {}) and self.entity.__index == nil then World.create('Locked') end\n"
+          "  Shared = 1 Shared = Shared + 1 rawset(_G, 'Shared2', 3)\n"
+          "  if Shared == 2 and Shared2 == 3 and Mine == nil then World.create('OwnGlobals') end\n"
+          "end\nreturn M\n");
+    {
+        const auto made = play(root, {"assets/scripts/bad.lua", "assets/scripts/good.lua"}, 3);
+        CHECK(!made.count("BadWrote"), "every write to what scripts share is refused");
+        CHECK(made.count("GoodWorks"), "and another script finds Log, World, the libraries and its entity working");
+        CHECK(made.count("PairsLists"), "pairs still lists a library");
+        CHECK(made.count("Locked"), "the strings', entities' and libraries' metatables are locked");
+        CHECK(made.count("OwnGlobals"), "a script still makes globals of its own");
+    }
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::remove_all(outside, ec);
+    std::printf(g_failures ? "FAILED (%d)\n" : "PASSED\n", g_failures);
+    return g_failures != 0;
+}

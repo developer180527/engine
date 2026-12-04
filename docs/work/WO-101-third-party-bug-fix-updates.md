@@ -5,7 +5,9 @@ title: Take the upstream bug fixes our third-party pins are missing, in risk ord
 program: process
 priority: P1
 size: L
-state: active
+state: done
+done: 2026-12-02
+evidence: commits 3c0a63b, e4ddc82, 357cbbe; BUG-0104..0106, BUG-0112
 depends: []
 touches:
   - third_party/miniaudio/miniaudio.h

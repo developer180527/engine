@@ -846,6 +846,9 @@ engine_test(sim_clock_test)
 # makes no archetype change per tick.
 engine_test(collision_events_test)
 engine_test(script_time_limit_test)
+# What scripts share is read-only, and they open files inside the project only,
+# never a device or a pipe (WO-108).
+engine_test(script_sandbox_test)
 # Scripts against physics and the hierarchy: a raycast's length is finite, and
 # a script's cycle check sees a parent set outside the scripts between two of
 # their scopes in one tick (BUG-0167, BUG-0168).

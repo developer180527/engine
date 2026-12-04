@@ -18,3 +18,17 @@ for as long as it liked and the time limit stopped whichever script ran next
 (BUG-0166). Weak values (`"v"`) and all-weak tables (`"kv"`) are as
 Lua has them; neither settles anything.
 - `src/lgc.c`: `traversetable`.
+
+**Guarded tables**: a table scripts cannot change, for what every script shares
+(WO-108). `lua_guardtable` sets a bit in the table's flags; every write to it,
+raw or not, from Lua or C, is refused, unless its metatable has a `__guard`
+table without the key, when it is made. Its metatable cannot be changed. Reads
+take the usual path, so they cost nothing; a write anywhere tests one more bit
+(1 % on a loop of table writes).
+- `src/lobject.h`: `BITGUARD` (bit 6 of `Table.flags`, unused by Lua), `isguarded`.
+- `src/lvm.h`: `luaV_fastset`, `luaV_fastseti`: `luaV_fastget` that a guarded table never passes.
+- `src/lvm.c`: `luaV_guardedset`; `luaV_finishset` sends guarded tables there; `OP_SETTABUP`,
+  `OP_SETTABLE`, `OP_SETI`, `OP_SETFIELD` use the set tracks.
+- `src/lapi.c`: `lua_guardtable`; `auxsetstr`, `lua_settable`, `lua_seti` use the set tracks;
+  `aux_rawset` and `lua_rawseti` check the guard; `lua_setmetatable` refuses a guarded table.
+- `src/lua.h`: `lua_guardtable`.

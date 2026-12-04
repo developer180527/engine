@@ -102,6 +102,17 @@ typedef enum {
 
 
 /*
+** ENGINE CHANGE (WO-108): the fast track for a set. As 'luaV_fastget', but a
+** guarded table never takes it: its writes go to 'luaV_finishset', which
+** checks them ('luaV_guardedset').
+*/
+#define luaV_fastset(L,t,k,slot,f) \
+  (luaV_fastget(L,t,k,slot,f) && !isguarded(hvalue(t)))
+#define luaV_fastseti(L,t,k,slot) \
+  (luaV_fastgeti(L,t,k,slot) && !isguarded(hvalue(t)))
+
+
+/*
 ** Finish a fast set operation (when fast get succeeds). In that case,
 ** 'slot' points to the place to put the value.
 */
@@ -129,6 +140,8 @@ LUAI_FUNC void luaV_finishget (lua_State *L, const TValue *t, TValue *key,
                                StkId val, const TValue *slot);
 LUAI_FUNC void luaV_finishset (lua_State *L, const TValue *t, TValue *key,
                                TValue *val, const TValue *slot);
+LUAI_FUNC void luaV_guardedset (lua_State *L, Table *h, const TValue *key,
+                                TValue *val);  /* ENGINE CHANGE (WO-108) */
 LUAI_FUNC void luaV_finishOp (lua_State *L);
 LUAI_FUNC void luaV_execute (lua_State *L, CallInfo *ci);
 LUAI_FUNC void luaV_concat (lua_State *L, int total);

@@ -91,6 +91,7 @@ public:
 
     // ── Configuration ──
     void setCacheRoot(const std::filesystem::path& root) { m_cacheRoot = root; }
+    const std::filesystem::path& cacheRoot() const { return m_cacheRoot; }   // resolvePath's
 
 private:
     // A loaded scene tracks which entities and assets it owns for cleanup.

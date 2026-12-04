@@ -11,6 +11,7 @@ tests:
   - tests/determinism_gate_test.cpp   # the physics tier pins the contact sort
   - tests/collision_events_test.cpp   # contacts reach scripts; no archetype churn
   - tests/script_physics_scope_test.cpp  # raycast length; parents set between script scopes
+  - tests/script_sandbox_test.cpp  # files a script may open; what scripts share is read-only
   - tests/physics_authority_test.cpp  # kinematic movability, character rotation, teleport
   - tests/physics_capacity_test.cpp   # nothing until content; grows; events survive a rebuild
 ---
@@ -68,6 +69,10 @@ Both run through the same `PluginRegistry` broadcasts.
   is no content: the Lua plugin runs no autorun scripts then. Its empty roots
   used to make `scripts/autorun` a relative path, so any program started from a
   folder holding one ran it (WO-070; `eng_step_test` §2b).
+- What all scripts share is guarded in our Lua (`lockShared`, `lua_guardtable`): the
+  library and engine tables are read-only, the engine's globals cannot be replaced, and the
+  metatables of strings, entities and the globals are locked (WO-108). Every file a script
+  names is checked by `ScriptHost::refuseFile` (`script_paths.h`) where its service looks.
 - Lua scripts load as text only: Lua does not check bytecode (BUG-0164; WO-068
   will let the shipped game load its own cooked chunks). A call the time limit
   stopped stops its script even if the script caught the stop (BUG-0165). Weak

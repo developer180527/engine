@@ -237,21 +237,19 @@ inline int world_create(lua_State* L) {
 
 // A file a script names: below the project, so no absolute path, no drive or
 // scheme, and no "..". /dev/stdin blocked the game for ever (BUG-0130).
-inline const char* checkPath(lua_State* L, int arg) {
-    const char* p = luaL_checkstring(L, arg);
-    bool ok = *p != '/' && *p != '\\' && !std::strchr(p, ':');
-    for (const char* s = p; ok && s; ) {   // each part
-        const size_t n = std::strcspn(s, "/\\");
-        ok = !(n == 2 && s[0] == '.' && s[1] == '.');
-        s = s[n] ? s + n + 1 : nullptr;
-    }
-    if (!ok) luaL_argerror(L, arg, "a path inside the project is needed");
+// A file the script may make the engine open: inside the project, an
+// ordinary file, never a device (script_paths.h, WO-108).
+inline const char* checkPath(lua_State* L, int arg, ScriptHost::FileKind kind) {
+    size_t n = 0;
+    const char* p = luaL_checklstring(L, arg, &n);
+    const std::string why = host(L)->refuseFile(kind, std::string_view(p, n));
+    if (!why.empty()) luaL_argerror(L, arg, why.c_str());
     return p;
 }
 
-inline int audio_play(lua_State* L)   { lua_pushinteger(L, (lua_Integer)host(L)->playSound(checkPath(L, 1))); return 1; }
+inline int audio_play(lua_State* L)   { lua_pushinteger(L, (lua_Integer)host(L)->playSound(checkPath(L, 1, ScriptHost::FileKind::Audio))); return 1; }
 inline int audio_playAt(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->playSoundAt(checkPath(L, 1),
+    lua_pushinteger(L, (lua_Integer)host(L)->playSoundAt(checkPath(L, 1, ScriptHost::FileKind::Audio),
         (float)luaL_checknumber(L,2), (float)luaL_checknumber(L,3), (float)luaL_checknumber(L,4))); return 1;
 }
 
@@ -285,7 +283,7 @@ inline int phys_raycast(lua_State* L) {
 // Flat integer handles (0 = invalid). Scripts manage asset lifetimes
 // explicitly: load in onStart / preload, unload when done.
 inline int assets_loadMesh(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadMesh(checkPath(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadMesh(checkPath(L, 1, ScriptHost::FileKind::Cooked)));
     return 1;
 }
 inline int assets_unloadMesh(lua_State* L) {
@@ -293,7 +291,7 @@ inline int assets_unloadMesh(lua_State* L) {
     return 1;
 }
 inline int assets_loadTexture(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadTexture(checkPath(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetLoadTexture(checkPath(L, 1, ScriptHost::FileKind::Cooked)));
     return 1;
 }
 inline int assets_unloadTexture(lua_State* L) {
@@ -306,22 +304,22 @@ inline int assets_unloadMaterial(lua_State* L) {
 }
 // Async: queue load, returns immediately
 inline int assets_loadMeshAsync(lua_State* L) {
-    host(L)->assetLoadMeshAsync(checkPath(L, 1)); return 0;
+    host(L)->assetLoadMeshAsync(checkPath(L, 1, ScriptHost::FileKind::Cooked)); return 0;
 }
 inline int assets_loadTextureAsync(lua_State* L) {
-    host(L)->assetLoadTextureAsync(checkPath(L, 1)); return 0;
+    host(L)->assetLoadTextureAsync(checkPath(L, 1, ScriptHost::FileKind::Cooked)); return 0;
 }
 // Async: poll for completion — returns handle (>0) or 0 if still pending
 inline int assets_queryMesh(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryMesh(checkPath(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryMesh(checkPath(L, 1, ScriptHost::FileKind::Cooked)));
     return 1;
 }
 inline int assets_queryTexture(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryTexture(checkPath(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->assetQueryTexture(checkPath(L, 1, ScriptHost::FileKind::Cooked)));
     return 1;
 }
 inline int assets_isLoading(lua_State* L) {
-    lua_pushboolean(L, host(L)->assetIsLoading(checkPath(L, 1))); return 1;
+    lua_pushboolean(L, host(L)->assetIsLoading(checkPath(L, 1, ScriptHost::FileKind::Cooked))); return 1;
 }
 inline int assets_meshCount(lua_State* L) {
     lua_pushinteger(L, (lua_Integer)host(L)->assetMeshCount()); return 1;
@@ -337,7 +335,7 @@ inline int assets_materialCount(lua_State* L) {
 // Binary scene loading via SceneService. Scenes are loaded from cooked
 // .scene files and return a handle for tracking/unloading.
 inline int scene_load(lua_State* L) {
-    lua_pushinteger(L, (lua_Integer)host(L)->sceneLoad(checkPath(L, 1)));
+    lua_pushinteger(L, (lua_Integer)host(L)->sceneLoad(checkPath(L, 1, ScriptHost::FileKind::Scene)));
     return 1;
 }
 inline int scene_unload(lua_State* L) {
@@ -345,10 +343,10 @@ inline int scene_unload(lua_State* L) {
     return 1;
 }
 inline int scene_preload(lua_State* L) {
-    host(L)->scenePreload(checkPath(L, 1)); return 0;
+    host(L)->scenePreload(checkPath(L, 1, ScriptHost::FileKind::Scene)); return 0;
 }
 inline int scene_isReady(lua_State* L) {
-    lua_pushboolean(L, host(L)->sceneIsReady(checkPath(L, 1))); return 1;
+    lua_pushboolean(L, host(L)->sceneIsReady(checkPath(L, 1, ScriptHost::FileKind::Scene))); return 1;
 }
 inline int scene_entityCount(lua_State* L) {
     lua_pushinteger(L, (lua_Integer)host(L)->sceneEntityCount(
@@ -571,9 +569,15 @@ inline int e_remove(lua_State* L) {
 
 // ── install ──────────────────────────────────────────────────────────────
 inline void install(lua_State* L, ScriptHost* h) {
-    // Entity metatable (methods resolve via __index = metatable)
+    // Entity metatable. The methods are a table of their own behind __index,
+    // and the metatable is locked (__metatable): with the methods in the
+    // metatable itself, `self.entity.__index` handed any script the table
+    // every entity shares, and one script could replace another's methods
+    // (WO-108).
     luaL_newmetatable(L, kEntityMT);
-    lua_pushvalue(L, -1); lua_setfield(L, -2, "__index");
+    lua_pushliteral(L, "locked");
+    lua_setfield(L, -2, "__metatable");
+    lua_newtable(L);   // the methods
     static const luaL_Reg kEntity[] = {
         {"getTransform", e_getTransform}, {"setTransform", e_setTransform},
         {"get", e_get}, {"set", e_set}, {"add", e_add}, {"has", e_has}, {"remove", e_remove},
@@ -588,6 +592,7 @@ inline void install(lua_State* L, ScriptHost* h) {
     };
     lua_pushlightuserdata(L, h);
     luaL_setfuncs(L, kEntity, 1);
+    lua_setfield(L, -2, "__index");
     lua_pop(L, 1); // metatable
 
     auto table = [&](const char* gname, const luaL_Reg* fns) {

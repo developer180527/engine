@@ -170,6 +170,8 @@ public:
         m_cacheRoot   = root.empty() ? std::filesystem::path{}
                                      : root / ".cache";
     }
+    // Where a relative cooked path is looked up (resolvePath).
+    const std::filesystem::path& cacheRoot() const { return m_cacheRoot; }
 
     // Read-only view of the texture dedup cache, for the VRAM census
     // (render/diag/resource_census.h). The census tooling was built in Phase 2

@@ -29,8 +29,9 @@ TICKS = 120
 TIMEOUT = 30.0            # seconds with nothing logged: frozen. A busy CI machine is only slow.
 LONGEST = 240.0           # seconds, whatever it logs
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
-# Known, agreed, and not fixed yet (WO-108). Take a line out with its fix.
-PENDING = ("tamper_",)
+# Known, agreed, and not fixed yet. Take a line out with its fix. Empty since
+# WO-108's shared tables became read-only.
+PENDING: tuple[str, ...] = ()
 # Memory and entities have no limit: how much a game uses is the developer's choice (the owner, 2026-12-03).
 NO_LIMIT = ("runaway_memory_", "runaway_coroutines", "runaway_entities")
 # Deliberate: they destroy the witness itself.

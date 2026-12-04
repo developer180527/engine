@@ -17,6 +17,7 @@
 #include "components/name.h"
 #include "components/mesh_renderer.h"
 #include "components/change_stream.h"   // declared writes (WO-072)
+#include "runtime/scripting/script_paths.h"
 #include "runtime/input/input.h"
 #include "runtime/input/input_event.h"
 #include "core/logger.h"
@@ -492,6 +493,26 @@ public:
     float animTime(flecs::entity e) const          { return live(e) && m_anim ? m_anim->time(*m_world, e.id()) : 0.0f; }
     float animDuration(flecs::entity e) const      { return live(e) && m_anim ? m_anim->duration(*m_world, e.id()) : 0.0f; }
 
+    // ── Which files a script may open (WO-108, script_paths.h) ─────────
+    // The scripting backend gives the project's roots; each kind of file is
+    // looked up where the service that opens it looks.
+    enum class FileKind { Script, Cooked, Scene, Audio };
+    void setFileRoots(std::filesystem::path project, std::filesystem::path assets) {
+        m_fileProject = std::move(project);
+        m_fileAssets = std::move(assets);
+    }
+    // Why a script may not open `name` as `kind`; empty if it may.
+    std::string refuseFile(FileKind kind, std::string_view name) const {
+        std::filesystem::path base;
+        switch (kind) {
+            case FileKind::Script: base = m_fileProject; break;
+            case FileKind::Cooked: if (m_assetService) base = m_assetService->cacheRoot(); break;
+            case FileKind::Scene:  if (m_sceneService) base = m_sceneService->cacheRoot(); break;
+            case FileKind::Audio:  base = m_fileAssets; break;
+        }
+        return script_paths::refuse(m_fileProject, base, name);
+    }
+
     uint32_t assetLoadMesh(const char* cookedPath) {
         return m_assetService ? m_assetService->loadMesh(cookedPath).id : 0;
     }
@@ -618,6 +639,7 @@ private:
     }
 
     PendingParents m_pendingParents;
+    std::filesystem::path m_fileProject, m_fileAssets;   // setFileRoots
     std::unordered_set<std::string> m_warnedFinite;
     bool m_warnedPhysics  = false;
     bool m_warnedAudio    = false;

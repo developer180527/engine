@@ -69,7 +69,9 @@ public:
             return 0;   // Lua abort()s after this returns
         });
         openSafeLibs(m_L);
+        m_host->setFileRoots(m_projectRoot, m_assetsRoot);   // what scripts may open
         LuaBindings::install(m_L, m_host);
+        lockShared(m_L);
         m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
         LOG_SUCCESS("Script", "%s online — bindings installed", LUA_RELEASE);
     }
@@ -237,23 +239,67 @@ private:
         for (int i = 0; kStrip[i]; ++i) { lua_pushnil(L); lua_setglobal(L, kStrip[i]); }
     }
 
-    // Reject absolute paths, ".." components, and any path that resolves
-    // outside the project root.
-    bool validateScriptPath(const std::string& rel, std::filesystem::path& outFull) {
-        namespace fs = std::filesystem;
-        fs::path p(rel);
-        if (p.is_absolute()) {
-            LOG_ERROR("Script", "Rejected absolute script path: %s", rel.c_str()); return false;
+    // ── What every script shares is read-only (WO-108) ──────────────────
+    // All scripts run in one Lua state, so one that wrote `Log = nil`,
+    // `Log.info = f`, `math.floor = nil`, `rawset(World, ...)` or into an
+    // entity's metatable broke every other script. Our Lua guards tables
+    // (lua_guardtable, third_party/lua/ENGINE_CHANGES.md): every write to one,
+    // raw included, is checked, and reads cost what they did. After this:
+    //   - each library and engine table (math, string, Log, World...) is
+    //     read-only;
+    //   - the globals keep the engine's names (print, pairs, Log...), which a
+    //     script cannot replace or remove; any other global is the scripts'
+    //     own, made and shared as before;
+    //   - the globals', the strings' and the entities' metatables are locked
+    //     (__metatable), and the entities' methods are read-only.
+    // A first version read the globals and the libraries through __index
+    // views: 38 % slower on a loop of library calls (21 % for the globals
+    // alone). Guarded tables cost nothing there, and 1 % on a loop of writes.
+    static constexpr const char* kLocked = "locked";
+    static void lockShared(lua_State* L) {
+        lua_pushglobaltable(L);
+        const int g = lua_gettop(L);
+        lua_newtable(L);                                    // the engine's global names
+        const int names = lua_gettop(L);
+        lua_pushnil(L);
+        while (lua_next(L, g)) {
+            if (lua_istable(L, -1) && !lua_rawequal(L, -1, g)) lua_guardtable(L, -1);
+            lua_pop(L, 1);
+            lua_pushvalue(L, -1); lua_pushboolean(L, 1); lua_rawset(L, names);
         }
-        for (const auto& part : p)
-            if (part == "..") { LOG_ERROR("Script", "Rejected '..' in script path: %s", rel.c_str()); return false; }
-        fs::path root = fs::weakly_canonical(m_projectRoot);
-        fs::path full = fs::weakly_canonical(m_projectRoot / p);
-        fs::path relToRoot = full.lexically_relative(root);
-        bool escapes = relToRoot.empty();
-        if (!escapes) { auto f = relToRoot.begin(); if (f != relToRoot.end() && *f == "..") escapes = true; }
-        if (escapes) { LOG_ERROR("Script", "Script path escapes project root: %s", rel.c_str()); return false; }
-        outFull = full; return true;
+        lua_newtable(L);                                    // the globals' metatable
+        lua_pushvalue(L, names); lua_setfield(L, -2, "__guard");
+        lua_pushstring(L, kLocked); lua_setfield(L, -2, "__metatable");
+        lua_guardtable(L, -1);
+        lua_setmetatable(L, g);
+        lua_guardtable(L, g);
+        lua_guardtable(L, names);
+        // Strings share one metatable, whose __index is the string library.
+        lua_pushliteral(L, "");
+        if (lua_getmetatable(L, -1)) {
+            lua_pushstring(L, kLocked); lua_setfield(L, -2, "__metatable");
+            lua_guardtable(L, -1);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        // The entities' metatable and their methods (LuaBindings::install).
+        if (luaL_getmetatable(L, LuaBindings::kEntityMT) == LUA_TTABLE) {
+            if (lua_getfield(L, -1, "__index") == LUA_TTABLE) lua_guardtable(L, -1);
+            lua_pop(L, 1);
+            lua_guardtable(L, -1);
+        }
+        lua_settop(L, g - 1);
+    }
+
+    // A script module may be opened if any file may: inside the project, an
+    // ordinary file (script_paths.h). The canonical check alone let a pipe
+    // inside the project block the game for ever (WO-108).
+    bool validateScriptPath(const std::string& rel, std::filesystem::path& outFull) {
+        const std::string why = m_host ? m_host->refuseFile(ScriptHost::FileKind::Script, rel)
+                                       : std::string("there is no script host");
+        if (!why.empty()) { LOG_ERROR("Script", "Rejected script path %s: %s", rel.c_str(), why.c_str()); return false; }
+        outFull = std::filesystem::weakly_canonical(m_projectRoot / rel);
+        return true;
     }
 
     int loadModule(const std::string& path) {

@@ -474,6 +474,12 @@ typedef void (*lua_InterruptHandler) (lua_State *L);
 LUA_API void (lua_requestinterrupt) (int on);
 LUA_API void (lua_setinterrupthandler) (lua_InterruptHandler f);
 
+/* ENGINE CHANGE (WO-108): a table scripts cannot change. Every write to it,
+** raw included, from Lua or C, is refused, unless its metatable has a
+** '__guard' table that does not hold the key: then it is made. Its metatable
+** cannot be changed either; set it first. Reads cost nothing more. */
+LUA_API void (lua_guardtable) (lua_State *L, int idx);
+
 LUA_API void (lua_sethook) (lua_State *L, lua_Hook func, int mask, int count);
 LUA_API lua_Hook (lua_gethook) (lua_State *L);
 LUA_API int (lua_gethookmask) (lua_State *L);

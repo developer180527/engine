@@ -307,8 +307,19 @@ scripts/
 - **Sandbox**: Only `base`, `table`, `string`, `math`, `coroutine` libraries are loaded.
   `io`, `os`, `package`, `debug` are **never** opened.
 - **Stripped globals**: `dofile`, `loadfile`, `load`, `require`, `collectgarbage` are removed.
-- **Path validation**: Absolute paths and `..` traversal are rejected. Scripts cannot escape
-  the project root.
+- **Files**: a script's module, and every path it gives `Assets`, `Scene` or `Audio`, must be
+  an ordinary file inside the project: absolute paths, `..`, `:`, and Windows device names
+  (`NUL`, `COM1`...) are refused, links are followed and must stay inside, and a device, a pipe
+  or a folder is refused. With no project a script opens nothing. Script files load as text,
+  never as bytecode.
+- **What scripts share is read-only**: `Log`, `World`, `math`, `string` and the other library
+  and engine tables cannot be changed, by any write, `rawset` included; the engine's globals
+  (`print`, `pairs`, `Log`...) cannot be replaced; the metatables of strings, entities and the
+  globals are locked. A script still makes globals of its own, and other scripts see them.
+- **Time limit**: a call that runs longer than `scripting.timeLimitSeconds` (2 s by default)
+  is stopped, with its script, even if the script catches the stop.
+- **Weak tables**: weak values (`__mode = "v"`) work; weak keys alone (`"k"`) are kept as strong
+  keys. `__gc` finalizers are refused.
 - **Epoch stamps**: Entity references carry a session epoch. Stale refs from a prior Play
   session raise a Lua error instead of aliasing a different entity.
 - **Error isolation**: A script that errors in `onUpdate` is flagged `errored` and never

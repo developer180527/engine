@@ -330,6 +330,33 @@ void luaV_finishget (lua_State *L, const TValue *t, TValue *key, StkId val,
 ** is no such entry.  (The value at 'slot' must be empty, otherwise
 ** 'luaV_fastget' would have done the job.)
 */
+/*
+** ENGINE CHANGE (WO-108): a write to a guarded table. Refused if the table's
+** metatable has no '__guard' table, or if that table holds the key; else made,
+** raw. So a guarded table with no '__guard' is read-only, and one whose
+** '__guard' lists some keys keeps those and takes any other.
+*/
+void luaV_guardedset (lua_State *L, Table *h, const TValue *key, TValue *val) {
+  const TValue *keep = NULL;
+  if (h->metatable) {
+    TString *name = luaS_newliteral(L, "__guard");
+    const TValue *g = luaH_getshortstr(h->metatable, name);
+    if (ttistable(g)) keep = g;
+  }
+  if (keep == NULL || !isempty(luaH_get(hvalue(keep), key))) {
+    if (ttisstring(key))
+      luaG_runerror(L, "'%s' is the engine's: a script cannot change it", getstr(tsvalue(key)));
+    luaG_runerror(L, "this table is the engine's: a script cannot change it");
+  }
+  sethvalue2s(L, L->top.p, h);  /* anchor 'h' */
+  L->top.p++;  /* assume EXTRA_STACK */
+  luaH_set(L, h, key, val);
+  L->top.p--;
+  invalidateTMcache(h);
+  luaC_barrierback(L, obj2gco(h), val);
+}
+
+
 void luaV_finishset (lua_State *L, const TValue *t, TValue *key,
                      TValue *val, const TValue *slot) {
   int loop;  /* counter to avoid infinite loops */
@@ -337,6 +364,10 @@ void luaV_finishset (lua_State *L, const TValue *t, TValue *key,
     const TValue *tm;  /* '__newindex' metamethod */
     if (slot != NULL) {  /* is 't' a table? */
       Table *h = hvalue(t);  /* save 't' table */
+      if (l_unlikely(isguarded(h))) {  /* ENGINE CHANGE (WO-108) */
+        luaV_guardedset(L, h, key, val);
+        return;
+      }
       lua_assert(isempty(slot));  /* slot must be empty */
       tm = fasttm(L, h->metatable, TM_NEWINDEX);  /* get metamethod */
       if (tm == NULL) {  /* no metamethod? */
@@ -361,7 +392,7 @@ void luaV_finishset (lua_State *L, const TValue *t, TValue *key,
       return;
     }
     t = tm;  /* else repeat assignment over 'tm' */
-    if (luaV_fastget(L, t, key, slot, luaH_get)) {
+    if (luaV_fastset(L, t, key, slot, luaH_get)) {  /* ENGINE CHANGE (WO-108) */
       /* execute 'luaV_finishfastset', but preserving the original 't'
          for the barrier. 't' and 'slot' can point to the same value,
          and so the assignment can change 't' value */
@@ -1318,7 +1349,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         TValue *rb = KB(i);
         TValue *rc = RKC(i);
         TString *key = tsvalue(rb);  /* key must be a short string */
-        if (luaV_fastget(L, upval, key, slot, luaH_getshortstr)) {
+        if (luaV_fastset(L, upval, key, slot, luaH_getshortstr)) {
           luaV_finishfastset(L, upval, slot, rc);
         }
         else
@@ -1332,8 +1363,8 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         TValue *rc = RKC(i);  /* value */
         lua_Unsigned n;
         if (ttisinteger(rb)  /* fast track for integers? */
-            ? (cast_void(n = ivalue(rb)), luaV_fastgeti(L, s2v(ra), n, slot))
-            : luaV_fastget(L, s2v(ra), rb, slot, luaH_get)) {
+            ? (cast_void(n = ivalue(rb)), luaV_fastseti(L, s2v(ra), n, slot))
+            : luaV_fastset(L, s2v(ra), rb, slot, luaH_get)) {
           luaV_finishfastset(L, s2v(ra), slot, rc);
         }
         else
@@ -1345,7 +1376,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         const TValue *slot;
         int c = GETARG_B(i);
         TValue *rc = RKC(i);
-        if (luaV_fastgeti(L, s2v(ra), c, slot)) {
+        if (luaV_fastseti(L, s2v(ra), c, slot)) {
           luaV_finishfastset(L, s2v(ra), slot, rc);
         }
         else {
@@ -1361,7 +1392,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
         TValue *rb = KB(i);
         TValue *rc = RKC(i);
         TString *key = tsvalue(rb);  /* key must be a short string */
-        if (luaV_fastget(L, s2v(ra), key, slot, luaH_getshortstr)) {
+        if (luaV_fastset(L, s2v(ra), key, slot, luaH_getshortstr)) {
           luaV_finishfastset(L, s2v(ra), slot, rc);
         }
         else

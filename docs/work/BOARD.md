@@ -12,12 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-101](WO-101-third-party-bug-fix-updates.md) **Take the upstream bug fixes our third-party pins are missing, in risk order** — 8/8 done. Still open:
-  - (all ticked: close it)
-- [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) **A hostile or broken script cannot take the game down** — 2/5 done. Still open:
-  - **Files.** Loads open files inside the project only, and never a device
-  - **Shared tables are read-only.** A script cannot break `Log`, `World` or the entity methods for another
-  - Each fixed group leaves `PENDING` in `scripts/script_torture.py`; `PENDING` is empty at the end
+Nothing. Start the first order under **Next up**.
+
 
 ## Next up
 
@@ -33,9 +29,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
-| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | Process & context | L | **active** 8/8 | — |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
-| [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | Process & context | M | **active** 2/5 | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
@@ -88,3 +82,10 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 68 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | 2026-12-04 | script_sandbox_test, script_time_limit_test; script_torture.py 158 cases, none pending |
+| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | 2026-12-02 | commits 3c0a63b, e4ddc82, 357cbbe; BUG-0104..0106, BUG-0112 |

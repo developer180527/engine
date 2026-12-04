@@ -729,6 +729,10 @@ typedef union Node {
 */
 
 #define BITRAS		(1 << 7)
+/* ENGINE CHANGE (WO-108): a guarded table. Every write to it, raw or not, from
+** Lua or C, goes through 'luaV_guardedset'; reads are as fast as ever. */
+#define BITGUARD	(1 << 6)
+#define isguarded(t)		((t)->flags & BITGUARD)
 #define isrealasize(t)		(!((t)->flags & BITRAS))
 #define setrealasize(t)		((t)->flags &= cast_byte(~BITRAS))
 #define setnorealasize(t)	((t)->flags |= BITRAS)
