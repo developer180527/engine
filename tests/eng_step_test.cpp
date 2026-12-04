@@ -243,7 +243,7 @@ int main() {
             for (int t = 0; t < (int)mem::Tag::Count; ++t) n += mem::stats((mem::Tag)t).allocCount;
             return n;
         };
-        auto perStep = [&](const char* name) {
+        auto perStep = [&](const char* name) -> uint64_t {
             EngEngineDesc d = ENG_INIT(EngEngineDesc);
             d.api_version = ENG_API_VERSION; d.app_name = "eng_step_test"; d.pacing = ENG_PACING_HOST;
             EngEngine* e = nullptr; EngWorld* w = nullptr; EngSystem sys = 0;
