@@ -7,7 +7,10 @@
 
 class MeshCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 25; // 25: sibling .ctex named by its content hash,
+    static constexpr uint32_t kVersion = 26; // 26: a sibling already there is used, never
+                                             //     written over; v25 cooks of a second mesh
+                                             //     with the same texture lost it (BUG-0200)
+                                             // 25: sibling .ctex named by its content hash,
                                              //     not the uuid (WO-118)
                                              // 24: on a skeleton of at most 128 bones, bone maps only
                                              //     where they upload less (BUG-0095).

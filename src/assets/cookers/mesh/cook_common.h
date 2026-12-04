@@ -28,12 +28,16 @@ using SiblingDedup = std::unordered_map<std::string, std::string>;
 
 // Write `tex` beside the cooked mesh as "<first 32 hex of its bytes' BLAKE3>.ctex"
 // (never the asset's uuid: the name is in the cooked bytes, WO-118), or return
-// the name of an identical sibling already written in this cook. Returns the
-// basename a CookedMaterial stores, or "" on failure.
+// the name of an identical sibling already written in this cook. A file of that
+// name already holding these bytes (another mesh's, or a cache hardlink) is
+// used as it is; otherwise the bytes go to a private copy renamed over the
+// name, never written in place (BUG-0200). Returns the basename a
+// CookedMaterial stores, or "" with `error` set: the cook must fail.
 std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
                                 const assetlib::CookContext& ctx,
                                 uint32_t w, uint32_t h, bool isNormalMap,
-                                const char* origin, SiblingDedup& dedup);
+                                const char* origin, SiblingDedup& dedup,
+                                std::string& error);
 
 // Inverse-transpose of the upper 3x3 of a column-major 4x4 (translation in
 // m[12..14]), with a SCALE-INVARIANT singularity guard: |det| is compared with

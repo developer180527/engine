@@ -212,7 +212,8 @@ void emitSkinned(Emitter& e, const imp::Mesh& m) {
 // deduplicated by content. A texture that cannot be read leaves its slot empty
 // and says so, never a reference that resolves to nothing at run time.
 std::string cookTexture(const imp::TextureRef& ref, bool isNormalMap, int slot,
-                        const CookContext& ctx, SiblingDedup& dedup, std::vector<std::string>& notes) {
+                        const CookContext& ctx, SiblingDedup& dedup, std::vector<std::string>& notes,
+                        std::string& writeError) {
     int w = 0, h = 0, ch = 0;
     stbi_uc* px = nullptr;
     std::string what;
@@ -222,7 +223,7 @@ std::string cookTexture(const imp::TextureRef& ref, bool isNormalMap, int slot,
             notes.push_back("texture pixels '" + ref.embeddedName + "' could not be encoded; the slot is left empty");
             return {};
         }
-        return writeSiblingTexture(tex, ctx, ref.width, ref.height, isNormalMap, "embedded", dedup);
+        return writeSiblingTexture(tex, ctx, ref.width, ref.height, isNormalMap, "embedded", dedup, writeError);
     }
     if (!ref.embedded.empty()) {
         what = "embedded '" + ref.embeddedName + "'";
@@ -245,11 +246,15 @@ std::string cookTexture(const imp::TextureRef& ref, bool isNormalMap, int slot,
         return {};
     }
     return writeSiblingTexture(tex, ctx, (uint32_t)w, (uint32_t)h, isNormalMap,
-                               ref.embedded.empty() ? "external" : "embedded", dedup);
+                               ref.embedded.empty() ? "external" : "embedded", dedup, writeError);
 }
 
-void emitMaterials(const imp::ImportedScene& s, MeshAsset& asset, const CookContext& ctx,
-                   std::vector<std::string>& notes) {
+// "" or why a texture that was read and encoded could not be written: unlike
+// an unreadable source texture (a note, the slot left empty), that is the
+// machine failing, and the cook fails rather than cache a mesh without it.
+std::string emitMaterials(const imp::ImportedScene& s, MeshAsset& asset, const CookContext& ctx,
+                          std::vector<std::string>& notes) {
+    std::string writeError;
     SiblingDedup dedup;                                // scoped to THIS asset's cook
     int slot = 0;
     for (const imp::Material& m : s.materials) {
@@ -259,14 +264,16 @@ void emitMaterials(const imp::ImportedScene& s, MeshAsset& asset, const CookCont
         cm.roughness = m.roughness;
         cm.metallic  = m.metallic;
         if (!m.baseColor.empty()) {
-            const std::string fn = cookTexture(m.baseColor, false, slot++, ctx, dedup, notes);
+            const std::string fn = cookTexture(m.baseColor, false, slot++, ctx, dedup, notes, writeError);
+            if (!writeError.empty()) return writeError;
             if (!fn.empty()) {
                 std::snprintf(cm.baseColorPath, sizeof cm.baseColorPath, "%s", fn.c_str());
                 cm.flags |= kMatFlag_HasBaseColor;
             }
         }
         if (!m.normal.empty()) {
-            const std::string fn = cookTexture(m.normal, true, slot++, ctx, dedup, notes);
+            const std::string fn = cookTexture(m.normal, true, slot++, ctx, dedup, notes, writeError);
+            if (!writeError.empty()) return writeError;
             if (!fn.empty()) {
                 std::snprintf(cm.normalMapPath, sizeof cm.normalMapPath, "%s", fn.c_str());
                 cm.flags |= kMatFlag_HasNormalMap;
@@ -275,6 +282,7 @@ void emitMaterials(const imp::ImportedScene& s, MeshAsset& asset, const CookCont
         asset.materials.push_back(cm);
     }
     asset.header.materialCount = (uint32_t)asset.materials.size();
+    return {};
 }
 
 // ── Skeleton and clips ──────────────────────────────────────────────────────
@@ -448,7 +456,7 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
         std::memcpy(asset.indexData.data(), e.indices.data(), asset.indexData.size());
     }
 
-    emitMaterials(s, asset, ctx, notes);
+    if (std::string why = emitMaterials(s, asset, ctx, notes); !why.empty()) return refuse(why);
 
     if (anySkinned) {
         std::string error;

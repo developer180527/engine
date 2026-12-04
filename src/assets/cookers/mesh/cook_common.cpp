@@ -8,9 +8,12 @@
 #include <ozz/base/io/stream.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <random>
 
 namespace meshcook {
 
@@ -147,10 +150,29 @@ void appendLodLevels(assetlib::MeshAsset& asset) {
     }
 }
 
+namespace {
+// A name for a private copy beside `out`: unique across processes (two cook
+// workers) and threads (two graph workers), so no writer ever opens a file
+// another is writing or has placed.
+std::filesystem::path privateTempBeside(const std::filesystem::path& out) {
+    static std::atomic<uint64_t> counter{0};
+    static const uint64_t salt = [] {
+        std::random_device rd;
+        return ((uint64_t)rd() << 32) ^ rd();
+    }();
+    char suffix[48];
+    std::snprintf(suffix, sizeof suffix, ".%016llx.%llu.writing", (unsigned long long)salt,
+                  (unsigned long long)counter.fetch_add(1, std::memory_order_relaxed));
+    return out.parent_path() / (out.filename().string() + suffix);
+}
+}  // namespace
+
 std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
                                 const assetlib::CookContext& ctx,
                                 uint32_t w, uint32_t h, bool isNormalMap,
-                                const char* origin, SiblingDedup& g_siblingByContent) {
+                                const char* origin, SiblingDedup& g_siblingByContent,
+                                std::string& error) {
+    namespace fs = std::filesystem;
     // Named by its own bytes: the hash of exactly what saveTexture writes (the
     // header, then the pixels). The name goes into the cooked mesh, so it must
     // not depend on anything but the cook's inputs. It was "<uuid>_tN.ctex",
@@ -171,14 +193,51 @@ std::string writeSiblingTexture(const assetlib::TextureAsset& tex,
 
     const std::string name = key.substr(0, 32) + ".ctex";
     const auto outPath = ctx.outputPath.parent_path() / name;
-    if (!assetlib::saveTexture(tex, outPath)) return {};
+
+    // Never written in place. The file is named by its content, so another
+    // mesh with the same texture, or this mesh's last cook, may have placed
+    // it already, and the cache places it as a READ-ONLY HARDLINK to its blob:
+    // opening it to write failed, and the slot was left empty with no word,
+    // in a cook that reported success (BUG-0200). Writing through the link
+    // would have changed the blob for every project sharing it. So: a file
+    // already there with these bytes is used as it is; otherwise the bytes go
+    // to a private copy that is renamed over the name.
+    std::error_code ec;
+    const bool there = fs::exists(outPath, ec);
+    if (!there || assetlib::blake3File(outPath) != key) {
+        const fs::path tmp = privateTempBeside(outPath);
+        if (!assetlib::saveTexture(tex, tmp)) {
+            fs::remove(tmp, ec);
+            error = std::string(origin) + " texture: cannot write " + tmp.string();
+            return {};
+        }
+        fs::rename(tmp, outPath, ec);
+        if (ec) {
+            // Windows will not replace a read-only file: it is a wrong copy
+            // (a right one was used above), so it goes, and this one replaces it.
+            std::error_code ec2;
+            fs::permissions(outPath, fs::perms::owner_write, fs::perm_options::add, ec2);
+            fs::remove(outPath, ec2);
+            ec.clear();
+            fs::rename(tmp, outPath, ec);
+        }
+        if (ec) {
+            fs::remove(tmp, ec);
+            // Another cook placed the same bytes at the same moment: fine.
+            if (assetlib::blake3File(outPath) != key) {
+                error = std::string(origin) + " texture: cannot place " + outPath.string();
+                return {};
+            }
+        }
+    }
     if (ctx.addOutput) ctx.addOutput(outPath);   // travels with the DDC record
 
     g_siblingByContent.emplace(key, name);
-    std::printf("[MeshCooker] %s texture -> %s (%ux%u %s, %u mips, %.1f MB)\n",
+    std::printf("[MeshCooker] %s texture -> %s (%ux%u %s, %u mips, %.1f MB%s)\n",
                 origin, name.c_str(), w, h, isNormalMap ? "BC5" : "BC7",
                 tex.header.mipCount,
-                (double)tex.pixels.size() / (1024.0 * 1024.0));
+                (double)tex.pixels.size() / (1024.0 * 1024.0),
+                there ? ", already there" : "");
     return name;
 }
 // Inverse-transpose of the upper 3x3 with the SAME scale-invariant

@@ -300,6 +300,86 @@ int main() {
               "the same file cooked under two ids gives the same files, byte for byte (%s)", names.c_str());
     }
 
+    // ── 6. A sibling already there is used, never written over (BUG-0200) ──
+    // The sibling is named by its content, so a second mesh with the same
+    // texture (or this mesh's next cook) finds it in place, and the cache
+    // places it as a READ-ONLY HARDLINK to its blob. The cooker opened it to
+    // write: that failed, and the slot was left empty in a cook that reported
+    // success. Here the cache's placement is made by hand, a blob outside the
+    // folder linked in read-only, and a second asset cooked into the folder.
+    {
+        const fs::path dir  = fs::temp_directory_path() / "real_gltf_test_sibling";
+        const fs::path blobs = fs::temp_directory_path() / "real_gltf_test_sibling_blobs";
+        auto clear = [&](const fs::path& d) {
+            std::error_code ec;
+            if (fs::exists(d, ec))
+                for (const auto& e : fs::recursive_directory_iterator(d, ec))
+                    fs::permissions(e.path(), fs::perms::owner_write, fs::perm_options::add, ec);
+            fs::remove_all(d, ec);
+        };
+        clear(dir); clear(blobs);
+        fs::create_directories(dir); fs::create_directories(blobs);
+        auto readAll = [](const fs::path& p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), {});
+        };
+        auto cookAs = [&](const char* id) {
+            assetlib::CookContext c; c.sourcePath = kFile; c.outputPath = dir / (std::string(id) + ".cooking");
+            return MeshCooker{}.cook(c);
+        };
+        // The texture slot the cooked mesh names, or "".
+        auto texOf = [&](const char* id) -> std::string {
+            assetlib::MeshAsset m;
+            if (!assetlib::loadMesh(m, dir / (std::string(id) + ".cooking")) || m.materials.empty()) return {};
+            return (m.materials[0].flags & assetlib::kMatFlag_HasBaseColor) ? m.materials[0].baseColorPath : "";
+        };
+        // As the cache materializes a file: the blob read-only, and the
+        // folder's name a hardlink to it.
+        auto placeAsCache = [&](const fs::path& sibling, const fs::path& blob, const std::string& bytes) {
+            std::error_code ec;
+            fs::remove(sibling, ec);
+            { std::ofstream(blob, std::ios::binary) << bytes; }
+            fs::permissions(blob, fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                            fs::perm_options::remove, ec);
+            fs::create_hard_link(blob, sibling, ec);
+            return !ec;
+        };
+
+        const assetlib::CookResult first = cookAs("first");
+        const std::string tex = texOf("first");
+        CHECK(first.success && !tex.empty(), "the first mesh cooks with its texture (%s)", tex.c_str());
+        const fs::path sibling = dir / tex;
+        const std::string good = readAll(sibling);
+
+        // 6a. The right bytes, in place as the cache leaves them.
+        const bool linked = placeAsCache(sibling, blobs / "blob", good);
+        const assetlib::CookResult second = cookAs("second");
+        CHECK(linked && second.success && texOf("second") == tex,
+              "a second mesh with the same texture keeps it when the file is a read-only cache link "
+              "(cook %s, slot '%s'%s)", second.success ? "ok" : second.error.c_str(), texOf("second").c_str(),
+              linked ? "" : ", the link could not be made");
+        CHECK(readAll(blobs / "blob") == good, "and the cache's blob is not written through the link");
+        std::error_code eqEc;
+        CHECK(fs::equivalent(sibling, blobs / "blob", eqEc),
+              "the file already there with the right bytes is used as it is: still the cache's link");
+
+        // 6b. Wrong bytes under the name (a damaged copy), read-only, linked:
+        // replaced by the right ones, and the blob it was linked to untouched.
+        const std::string bad = good.substr(0, good.size() / 2);
+        const bool linked2 = placeAsCache(sibling, blobs / "damaged", bad);
+        const assetlib::CookResult third = cookAs("third");
+        CHECK(linked2 && third.success && texOf("third") == tex && readAll(sibling) == good,
+              "a damaged copy under the name is replaced with the right bytes (cook %s)",
+              third.success ? "ok" : third.error.c_str());
+        CHECK(readAll(blobs / "damaged") == bad, "without writing through to what it was linked to");
+
+        int leftovers = 0;
+        for (const auto& e : fs::directory_iterator(dir))
+            if (e.path().extension() == ".writing") ++leftovers;
+        CHECK(leftovers == 0, "no private copy is left behind (%d)", leftovers);
+        clear(dir); clear(blobs);
+    }
+
     std::printf("real_gltf_test: %d failure(s)\n", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -8,10 +8,13 @@ namespace assetlib {
 bool saveTexture(const TextureAsset& tex, const std::filesystem::path& outPath) {
     FILE* f = std::fopen(outPath.string().c_str(), "wb");
     if (!f) return false;
-    std::fwrite(&tex.header, sizeof(TextureHeader), 1, f);
-    std::fwrite(tex.pixels.data(), 1, tex.pixels.size(), f);
-    std::fclose(f);
-    return true;
+    // Every write checked, the close too: a full disk returned true over a
+    // truncated file (BUG-0200).
+    bool ok = std::fwrite(&tex.header, sizeof(TextureHeader), 1, f) == 1;
+    if (ok && !tex.pixels.empty())
+        ok = std::fwrite(tex.pixels.data(), 1, tex.pixels.size(), f) == tex.pixels.size();
+    ok = (std::fclose(f) == 0) && ok;
+    return ok;
 }
 
 bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {

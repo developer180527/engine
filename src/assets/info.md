@@ -54,19 +54,17 @@ Session handles (registry slot indices) must NEVER be serialized.
 ## Import format (`import/`, WO-010)
 `ImportedScene` is the engine's own import format: what a source file *means*,
 in engine conventions (right-handed, +Y up, metres, top-left UVs, CCW front
-faces), owned by value. Front ends, one per parsing library, produce it. One
-back end will turn it into cooked assets (WO-011). Today the directory holds
-the type (`imported_scene.h`), the contract's shape (`import_frontend.h`,
-`IImportFrontend` + `ImportFrontendRegistry`), its structural invariants
-(`imported_scene_check.h`) and its fake (`fake_frontend.h`). No real front end
-is ported yet: WO-012 (cgltf) and WO-013 (Assimp).
+faces), owned by value. Two front ends produce it (`frontend_cgltf`,
+`frontend_assimp`), checked by `imported_scene_check.h`; `fake_frontend.h` is
+the contract's fake.
 
 **The one cook back end is built** (`cookers/mesh/mesh_backend.cpp`, WO-011):
 `meshcook::cookImportedScene` turns an `ImportedScene` into a cooked mesh plus
 sibling `.ctex` textures. It bakes static meshes (flipping the winding of a
 mirrored instance), keeps skinned ones in bind space, generates missing
 tangents, cooks every texture to a deduplicated sibling, and builds the ozz
-skeleton and clips. It refuses an invalid scene, a `Wrong` loss, or a rig over
+skeleton and clips. A sibling already there with its bytes (perhaps the cache's
+read-only hardlink) is used; it is never written in place (BUG-0200). It refuses an invalid scene, a `Wrong` loss, or a rig over
 `kMaxSkeletonBones` (1 024, `core/bone_limit.h`). A skinned cook gives each submesh a
 bone map (`cookers/mesh/bone_maps.cpp`, WO-053): the bones its vertices weight,
 its vertices' joints rewritten to index it, and a vertex two submeshes share
