@@ -1,0 +1,11 @@
+## BUG-0153 — A model still loading looked like one that is missing
+- found:     2026-12-04
+- status:    fixed
+- class:     logic
+- where:     src/capi/eng_play.cpp, src/runtime/services/anim_service.h
+- symptom:   Playing an animation gave NOT_FOUND while the model loaded, so a kit could not tell whether to ask again. Setting looping then said OK and did nothing.
+- cause:     The animation service answered only yes or no.
+- fix:       It says whether the model is missing, loading, or loaded; loading is ENG_NOT_READY.
+- pinned-by: tests/eng_play_test.cpp
+- lane:      unit
+- proof:     engPlayAnimation's one failure was NOT_FOUND, with both causes in its message; the test now sees NOT_READY, then NOT_FOUND.

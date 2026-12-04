@@ -156,6 +156,19 @@ R guard(R onError, F&& f) noexcept {
 
 constexpr uint32_t kMaxTerms = 16;
 
+// ── A handle's world ──
+// Every world counts its queries from 1, so a handle kept from one world would
+// name whatever another has in the same place (BUG-0151). So a world mixes its
+// own mark into the top half of the handles it gives out, and takes it off
+// again on the way in: another world's is then no handle of this one. 65 535
+// marks, spread so that two worlds' differ in their high bits, which a
+// generation or an index does not reach in practice.
+uint32_t newMark() {
+    static std::atomic<uint32_t> serial{0};
+    for (;;)
+        if (const uint32_t m = (serial.fetch_add(1) + 1) * 40503u & 0xFFFFu) return m << 16;
+}
+
 // One component the C API can name. Engine ones ("core.Transform") have no
 // field list here: their schema is the engine's own.
 struct CompEntry {
@@ -191,6 +204,7 @@ constexpr uint32_t kMaxBlobBytes = 16u << 20;
 
 class BlobStore final : public EntitySerde::DynamicBlobStore {
 public:
+    BlobStore() : m_firstGen(newMark() >> 1) {}   // where generations start: the world's mark
     struct Slot {
         std::vector<uint8_t> bytes;
         uint32_t gen = 0;
@@ -209,7 +223,7 @@ public:
         if (n > kMaxBlobBytes) return 0;
         uint32_t i;
         if (!m_free.empty()) { i = m_free.back(); m_free.pop_back(); }
-        else { i = (uint32_t)m_slots.size(); m_slots.emplace_back(); }
+        else { i = (uint32_t)m_slots.size(); m_slots.emplace_back(); m_slots[i].gen = m_firstGen; }
         Slot& s = m_slots[i];
         s.gen += 1;
         s.live = true;
@@ -289,6 +303,7 @@ private:
     struct KeyHash {
         size_t operator()(const Key& k) const { return std::hash<uint64_t>()(k.e * 0x9E3779B97F4A7C15ull ^ k.c); }
     };
+    const uint32_t m_firstGen;
     std::vector<Slot> m_slots;
     std::vector<uint32_t> m_free;
     std::unordered_map<Key, std::vector<uint64_t>, KeyHash> m_owners;
@@ -340,6 +355,7 @@ void watchBlobs(flecs::world& w, const CompEntry& c) {
 // The world's table of C API components, as a singleton of that world: the
 // sim hash keeps a pointer into it (std::deque never moves an element).
 struct CapiComponents {
+    uint32_t mark = 0;   // in each EngComponent of this world
     std::deque<CompEntry> comps;
 };
 
@@ -420,6 +436,7 @@ struct EngWorld : englive::Quarantined {
     uint32_t        kitRefs = 0;
     flecs::world*   w = nullptr;   // null: the world has ended
     CapiComponents* table = nullptr;
+    const uint32_t  mark = newMark();   // in each query, system and stream handle
     std::vector<QueryEntry> queries;
     std::vector<changes::StreamId> streams;
     std::vector<EngQueryIter*> open;        // iterations between Begin and End, in that order
@@ -508,9 +525,11 @@ EngResult checkOwnEntity(EngWorld* w, EngEntity e) {
         return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(e) + " is the engine's own");
     return ENG_OK;
 }
-const CompEntry* comp(EngWorld* w, EngComponent c) {
-    if (!c || c > w->table->comps.size()) return nullptr;
-    return &w->table->comps[c - 1];
+EngComponent compHandle(const EngWorld* w, size_t index) { return (EngComponent)(index + 1) ^ w->table->mark; }
+CompEntry* comp(EngWorld* w, EngComponent c) {
+    const uint32_t i = c ^ w->table->mark;
+    if (!c || !i || i > w->table->comps.size()) return nullptr;
+    return &w->table->comps[i - 1];
 }
 EngResult checkComp(EngWorld* w, EngComponent c, const CompEntry** out) {
     *out = comp(w, c);
@@ -549,7 +568,7 @@ CapiComponents* tableOf(flecs::world& w) {
     if (!w.has<CapiComponents>()) {
         simhash::exemptId(w, w.component<CapiComponents>(),
                           "C API bookkeeping — which component ids the C API names; never simulated");
-        w.set<CapiComponents>({});
+        w.set<CapiComponents>({newMark(), {}});
         // The engine components this version exposes as bytes
         // (eng_components.h). Defaults are each type's own.
         auto& comps = w.get_mut<CapiComponents>().comps;
@@ -747,7 +766,7 @@ bool installComponent(flecs::world& w, CompEntry c, std::string& why) {
 }
 
 QueryEntry* queryOf(EngWorld* w, EngQuery q) {
-    const uint32_t i = q & 0xFFFFu, gen = q >> 16;
+    const uint32_t i = q & 0xFFFFu, gen = (q ^ w->mark) >> 16;
     if (!q || i == 0 || i > w->queries.size()) return nullptr;
     QueryEntry& e = w->queries[i - 1];
     return (e.q && e.gen == gen && !e.ending) ? &e : nullptr;
@@ -1001,9 +1020,9 @@ private:
     bool m_first;
 };
 
-EngSystem systemHandle(const EngWorld* w, uint32_t i) { return ((EngSystem)w->systems[i].gen << 16) | (EngSystem)(i + 1); }
+EngSystem systemHandle(const EngWorld* w, uint32_t i) { return (((EngSystem)w->systems[i].gen << 16) | (EngSystem)(i + 1)) ^ w->mark; }
 SystemEntry* systemOf(EngWorld* w, EngSystem h, uint32_t* index = nullptr) {
-    const uint32_t i = h & 0xFFFFu, gen = h >> 16;
+    const uint32_t i = h & 0xFFFFu, gen = (h ^ w->mark) >> 16;
     if (!i || i > w->systems.size()) return nullptr;
     SystemEntry& s = w->systems[i - 1];
     if (!s.live || s.gen != gen) return nullptr;
@@ -1023,7 +1042,7 @@ uint64_t engInternalComponentId(EngWorld* w, EngComponent c) {
 }
 
 void engInternalAddOlderSize(EngWorld* w, EngComponent c, uint32_t size) {
-    if (w && c && c <= w->table->comps.size()) w->table->comps[c - 1].olderSizes.push_back(size);
+    if (CompEntry* ce = w ? comp(w, c) : nullptr) ce->olderSizes.push_back(size);
 }
 
 namespace {
@@ -1391,7 +1410,7 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
             if (!sameSchema(c, d, fields, defaults, why))
                 return fail(ENG_ERROR_REFUSED, "'" + name + "' is already registered differently: " + why);
             w->table->comps[i].flags |= d.flags & ENG_COMPONENT_EDITOR_ADDABLE;
-            *out = (EngComponent)(i + 1);
+            *out = compHandle(w, i);
             return ENG_OK;
         }
         if (const auto* s = EntitySerde::schemas().byName(name); s && s->key != name)
@@ -1408,7 +1427,7 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         c.blobOffsets = blobOffsets;
         std::string why;
         if (!installComponent(*w->w, std::move(c), why)) return fail(ENG_ERROR_REFUSED, "'" + name + "' " + why);
-        *out = (EngComponent)w->table->comps.size();
+        *out = compHandle(w, w->table->comps.size() - 1);
         return ENG_OK;
     });
 }
@@ -1418,7 +1437,7 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
         if (checkWorld(w) != ENG_OK) return 0;
         if (!name) { engInternalSetError("name is NULL"); return 0; }
         for (size_t i = 0; i < w->table->comps.size(); ++i)
-            if (w->table->comps[i].name == name) return (EngComponent)(i + 1);
+            if (w->table->comps[i].name == name) return compHandle(w, i);
         engInternalSetError(std::string("no component '") + name + "' in this world" +
                             (std::string(name).rfind("core.", 0) == 0
                                  ? " (this version exposes core.Transform, core.Camera, "
@@ -1584,13 +1603,13 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
             qe.gen = (uint16_t)(w->queries[i].gen + 1);
             if (!qe.gen) qe.gen = 1;
             w->queries[i] = std::move(qe);
-            *out = ((EngQuery)w->queries[i].gen << 16) | (EngQuery)(i + 1);
+            *out = (((EngQuery)w->queries[i].gen << 16) | (EngQuery)(i + 1)) ^ w->mark;
             return ENG_OK;
         }
         if (w->queries.size() >= 0xFFFF) { ecs_query_fini(qe.q); return fail(ENG_ERROR_OUT_OF_MEMORY, "65 535 queries are held"); }
         qe.gen = 1;
         w->queries.push_back(std::move(qe));
-        *out = ((EngQuery)1 << 16) | (EngQuery)w->queries.size();
+        *out = (((EngQuery)1 << 16) | (EngQuery)w->queries.size()) ^ w->mark;
         return ENG_OK;
     });
 }
@@ -1641,35 +1660,31 @@ EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out) {
     });
 }
 
-void engQueryEnd(EngQueryIter* iter) {
-    guard<int>(0, [&] {
+EngResult engQueryEnd(EngQueryIter* iter) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         Iter* it = checkIter(iter, "engQueryEnd");
-        if (!it) return 0;
-        if (it->system) { engInternalSetError("engQueryEnd refused: the engine ends a system's own iteration"); return 0; }
+        if (!it) return iter ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT;
+        if (it->system) return fail(ENG_ERROR_REFUSED, "engQueryEnd refused: the engine ends a system's own iteration");
         endIter(it);
-        return 0;
+        return ENG_OK;
     });
 }
 
-void engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count) {
-    guard<int>(0, [&] {
+EngResult engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         Iter* it = checkIter(iter, "engMarkChanged");
-        if (!it) return 0;
-        if (!it->batch) { engInternalSetError("engMarkChanged: no current batch"); return 0; }
+        if (!it) return iter ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT;
+        if (!it->batch) return fail(ENG_ERROR_REFUSED, "engMarkChanged: no current batch");
         EngWorld* w = it->world;
         QueryEntry& qe = w->queries[it->query - 1];
-        if (term >= qe.ids.size() || qe.access[term] != ENG_ACCESS_WRITE_MARKED) {
-            engInternalSetError("engMarkChanged: term " + std::to_string(term) + " is not ENG_ACCESS_WRITE_MARKED");
-            return 0;
-        }
+        if (term >= qe.ids.size() || qe.access[term] != ENG_ACCESS_WRITE_MARKED)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "engMarkChanged: term " + std::to_string(term) + " is not ENG_ACCESS_WRITE_MARKED");
         const uint32_t n = (uint32_t)it->it.count;
-        if (first > n || count > n - first) {
-            engInternalSetError("engMarkChanged: rows [" + std::to_string(first) + ", " + std::to_string(first + count) +
-                                ") are outside the batch of " + std::to_string(n));
-            return 0;
-        }
+        if (first > n || count > n - first)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "engMarkChanged: rows [" + std::to_string(first) + ", " + std::to_string((uint64_t)first + count) +
+                                                    ") are outside the batch of " + std::to_string(n));
         markRows(w, qe.ids[term], it->it.entities + first, count);
-        return 0;
+        return ENG_OK;
     });
 }
 
@@ -1821,7 +1836,7 @@ EngResult engSubscribeChanges(EngWorld* w, EngComponent c, EngChangeStream* out)
         if (!w->open.empty()) return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd");
         const changes::StreamId id = changes::Streams::ensure(raw(w)).subscribe(ce->id);
         w->streams.push_back(id);
-        *out = id;
+        *out = id ^ w->mark;
         return ENG_OK;
     });
 }
@@ -1829,6 +1844,7 @@ EngResult engSubscribeChanges(EngWorld* w, EngComponent c, EngChangeStream* out)
 EngResult engUnsubscribeChanges(EngWorld* w, EngChangeStream s) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        s ^= w->mark;
         for (size_t i = 0; i < w->streams.size(); ++i) {
             if (w->streams[i] != s) continue;
             w->streams.erase(w->streams.begin() + (std::ptrdiff_t)i);
@@ -1846,6 +1862,7 @@ EngResult engReadChanges(EngWorld* w, EngChangeStream s, EngChange* out, uint32_
         const uint32_t cap = *count;
         *count = 0;
         if (cap && !out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        s ^= w->mark;
         bool mine = false;
         for (changes::StreamId id : w->streams) mine = mine || id == s;
         if (!mine) return fail(ENG_ERROR_STALE_HANDLE, "not a live stream of this world");

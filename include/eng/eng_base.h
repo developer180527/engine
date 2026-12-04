@@ -52,6 +52,24 @@
 
 ENG_EXTERN_C_BEGIN
 
+/* ── Rules for every call ──
+ * Errors    A call that can fail returns an EngResult. One that returns a
+ *           value or a yes/no instead (engFindEntity, engHasComponent) gives
+ *           0 for "none" and for a bad argument alike; after a bad argument
+ *           engGetLastErrorMessage says what was wrong.
+ * Strings   UTF-8, NUL-terminated. The engine copies every string, array and
+ *           description it is given before the call returns, so yours may be
+ *           freed then. The exceptions, which the engine keeps pointing at:
+ *           an EngModuleDesc (until the engine is destroyed), and the
+ *           functions and `user` pointers you register. A string the engine
+ *           gives you is its own: the function says how long it lasts.
+ * Worlds    An EngEntity, EngComponent, EngQuery, EngSystem, EngChangeStream
+ *           or EngBlob is of the world that made it. Another
+ *           world's query, system, stream, component or blob is refused. An
+ *           entity CANNOT be told apart: its number may be alive in both, so
+ *           never carry one across (a kit: from one Play to the next). Carry
+ *           its stable id (engGetEntityStableId). */
+
 /* A 32-bit boolean: one size in every language, on every target. */
 typedef uint32_t EngBool;
 #define ENG_FALSE 0u

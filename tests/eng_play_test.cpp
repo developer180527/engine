@@ -39,7 +39,10 @@
 #include "core/transform.h"
 #include "render/primitive_library.h"
 #include "runtime/scripting/script_services.h"
+#include "components/skinned_mesh.h"
+#include "runtime/services/anim_service.h"
 #include "runtime/services/nav_service.h"
+#include "scene/unresolved_mesh.h"
 #include "runtime/services/asset_service.h"
 #include "render/asset_registry.h"
 #include "render/material_registry.h"
@@ -149,6 +152,8 @@ struct FakeAnim final : IAnimService {
     std::string clip;
     float fade = -1.0f, length = 0.0f;
     bool looping = false;
+    AnimState is = AnimState::Animated;
+    AnimState state(flecs::world&, flecs::entity_t) const override { return is; }
     bool play(flecs::world&, flecs::entity_t e, const char* c, float f) override {
         if (std::string(c) == "missing.fbx") return false;
         who = e; clip = c; fade = f; length = 2.5f;
@@ -535,16 +540,44 @@ int main() {
     {
         ScriptHost* host = rt->ctx().scriptHost;
         EngEntity zombie = 0;
+        float seconds = 9.0f;
         engCreateEntity(world, "zombie", &zombie);
-        CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND && engGetAnimationDuration(world, zombie) == 0.0f,
-              "no animator in this host: it cannot play, and the length is 0");
+        CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND &&
+                  engGetAnimationDuration(world, zombie, &seconds) == ENG_ERROR_NOT_FOUND && seconds == 0.0f,
+              "no animator in this host: NOT_FOUND, and the length is 0");
+        {   // BUG-0153: the real service, and what the loader says of the model
+            SkeletonRegistry skeletons;
+            AnimClipRegistry clips;
+            ClipLibrary lib;
+            AnimService real;
+            real.init(&skeletons, &clips, &lib, nullptr);
+            host->setAnimService(&real);
+            flecs::entity z(*engInternalWorldFlecs(world), zombie);
+            CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND, "no model: NOT_FOUND (%s)", engGetLastErrorMessage());
+            z.set<SkinnedMesh>({});
+            z.set<UnresolvedMesh>({"{}", "importing", true});
+            CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_NOT_READY && engSetAnimationLooping(world, zombie, ENG_TRUE) == ENG_NOT_READY &&
+                      engGetAnimationDuration(world, zombie, &seconds) == ENG_NOT_READY,
+                  "its model still loading: NOT_READY (%s)", engGetLastErrorMessage());
+            z.get_mut<UnresolvedMesh>().pending = false;
+            CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND, "it failed to load: NOT_FOUND (%s)", engGetLastErrorMessage());
+            Skeleton sk;
+            sk.bones.emplace_back();
+            SkinnedMesh sm;
+            sm.skeleton = skeletons.add(std::move(sk));
+            z.set<SkinnedMesh>(sm);
+            z.remove<UnresolvedMesh>();
+            CHECK(engSetAnimationLooping(world, zombie, ENG_TRUE) == ENG_ERROR_NOT_FOUND && engGetAnimationDuration(world, zombie, &seconds) == ENG_ERROR_NOT_FOUND,
+                  "loaded, with no clip: nothing to loop or measure");
+            CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.0f) == ENG_ERROR_NOT_FOUND && std::strstr(engGetLastErrorMessage(), "walk.fbx"), "a clip that does not load: NOT_FOUND, naming it");
+        }
         FakeAnim anim;
         host->setAnimService(&anim);
         CHECK(engPlayAnimation(world, zombie, "walk.fbx", 0.2f) == ENG_OK && anim.who == zombie && anim.clip == "walk.fbx" &&
                   anim.fade == 0.2f,
               "with one: the clip plays on the entity, with its fade");
         CHECK(engSetAnimationLooping(world, zombie, ENG_TRUE) == ENG_OK && anim.looping, "looping");
-        CHECK(engGetAnimationDuration(world, zombie) == 2.5f, "and its length (%g)", engGetAnimationDuration(world, zombie));
+        CHECK(engGetAnimationDuration(world, zombie, &seconds) == ENG_OK && seconds == 2.5f, "and its length (%g)", seconds);
         CHECK(engPlayAnimation(world, zombie, "missing.fbx", 0.0f) == ENG_ERROR_NOT_FOUND && std::strstr(engGetLastErrorMessage(), "missing.fbx"),
               "a clip that does not play: NOT_FOUND, naming it");
         CHECK(engPlayAnimation(world, zombie, "walk.fbx", -1.0f) == ENG_ERROR_INVALID_ARGUMENT, "a negative fade is refused");

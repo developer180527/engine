@@ -205,10 +205,13 @@ typedef struct EngQueryIter EngQueryIter;
  * error in the log. An iteration that has ended is refused. */
 ENG_API EngResult engQueryBegin(EngWorld* world, EngQuery query, EngQueryIter** out);
 ENG_API EngBool engQueryNext(EngQueryIter* iter, EngQueryBatch* out);
-ENG_API void engQueryEnd(EngQueryIter* iter);
+/* ENG_ERROR_STALE_HANDLE for one that has ended; ENG_ERROR_REFUSED for a
+ * system's own, which the engine ends. */
+ENG_API EngResult engQueryEnd(EngQueryIter* iter);
 /* For an ENG_ACCESS_WRITE_MARKED term, rows [first, first + count) of the
- * current batch changed. Rows not marked are not reported. */
-ENG_API void engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count);
+ * current batch changed. Rows not marked are not reported. Refused, with
+ * nothing marked: another kind of term, or rows outside the batch. */
+ENG_API EngResult engMarkChanged(EngQueryIter* iter, uint32_t term, uint32_t first, uint32_t count);
 
 /* ── Blobs: the bytes behind an ENG_FIELD_BLOB field ──
  * A blob field holds an EngBlob, or 0 for no bytes. The component stays plain
@@ -280,8 +283,10 @@ typedef struct EngSystemDesc {
     EngBool parallel;      /* not in this version: ENG_TRUE is refused by name */
     EngSystemFn fn;
     void* user;
-    /* Names of systems in the same phase that must run first. A name not
-     * created yet counts once it is. A cycle, or a name in another phase, is
+    /* Names of systems in the same phase that must run first. A name
+     * nobody has created is not an error: once a system has that name, the
+     * order holds from the next time the phase runs. So a mistyped name does
+     * nothing, and nothing says so. A cycle, or a name in another phase, is
      * refused by name, whichever system comes second. */
     const char* const* run_after;
     uint32_t run_after_count;

@@ -41,7 +41,6 @@ static EngQueryBatch g_static = ENG_INIT_STATIC(EngQueryBatch);
 int main(void) {
     const char* missing = "unset";
     EngWindowDesc d = ENG_INIT(EngWindowDesc);
-    float f;
 
     printf("-- before a load\n");
     check(engSetEntityName(NULL, 1, "x") == ENG_ERROR_UNSUPPORTED, "a call is refused, not a crash");
@@ -58,10 +57,9 @@ int main(void) {
     engPlaySound(NULL, "x", NULL);
     check(g_logs == 1, "once, not at every call");
     check(engPlaySoundAt(NULL, "x", (EngVec3){0, 0, 0}, NULL) == ENG_ERROR_UNSUPPORTED && g_logs == 2, "once for each function");
-    f = engGetAnimationDuration(NULL, 0);
-    check(f == 0.0f && engFindEntity(NULL, "x") == 0 && engGetProc("x") == NULL, "one that gives a value gives zero");
+    check(engGetAnimationDuration(NULL, 0, NULL) == ENG_ERROR_UNSUPPORTED && engFindEntity(NULL, "x") == 0 && engGetProc("x") == NULL, "one that gives a value gives zero");
     check(engGetLastErrorMessage() != NULL, "the error message is never NULL");
-    engQueryEnd(NULL);   /* returns nothing: does nothing */
+    check(engQueryEnd(NULL) == ENG_ERROR_UNSUPPORTED, "so is ending an iteration");
 
     printf("-- not an engine\n");
     missing = NULL;

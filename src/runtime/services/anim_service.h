@@ -22,6 +22,7 @@
 #include "components/skinned_mesh.h"
 #include "project/project_context.h"
 #include "runtime/scripting/script_services.h"
+#include "scene/unresolved_mesh.h"
 
 class AnimService final : public IAnimService {
 public:
@@ -29,6 +30,18 @@ public:
               ClipLibrary* lib, const ProjectContext* project) {
         m_skelReg = skels; m_clipReg = clips;
         m_clipLib = lib;   m_projectCtx = project;
+    }
+
+    // UnresolvedMesh is where the loader says a mesh is still coming, or why
+    // it never will.
+    AnimState state(flecs::world& w, flecs::entity_t eId) const override {
+        flecs::entity e = w.entity(eId);
+        if (!e.is_alive()) return AnimState::None;
+        const SkinnedMesh* sm = e.try_get<SkinnedMesh>();
+        if (sm && m_skelReg && m_skelReg->get(sm->skeleton))
+            return e.has<Animator>() ? AnimState::Animated : AnimState::Idle;
+        const UnresolvedMesh* u = e.try_get<UnresolvedMesh>();
+        return u && u->pending ? AnimState::Loading : AnimState::None;
     }
 
     // Resolve the (world, id) pair back into a flecs::entity for component

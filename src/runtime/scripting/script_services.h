@@ -26,8 +26,16 @@ struct RaycastHit {
 // entity happened to be wrapped against, and matches the C API, which already
 // trades in EngineEntity ids. A backend calls world.entity(e) only where it
 // needs component access. (Audio takes no entity — its interface is unchanged.)
+// What an entity can play now.
+enum class AnimState {
+    None,      // no animated model, and none coming
+    Loading,   // its model has not loaded yet
+    Idle,      // loaded, with no clip ever given to it
+    Animated
+};
 struct IAnimService {
     virtual ~IAnimService() = default;
+    virtual AnimState state(flecs::world& w, flecs::entity_t e) const = 0;
     virtual bool  play(flecs::world& w, flecs::entity_t e, const char* clipPath, float fade) = 0;
     virtual void  setSpeed(flecs::world& w, flecs::entity_t e, float s)        = 0;
     virtual void  setLooping(flecs::world& w, flecs::entity_t e, bool loop)    = 0;

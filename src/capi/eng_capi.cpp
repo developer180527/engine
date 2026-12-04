@@ -501,8 +501,12 @@ EngBool engIsRunning(const EngEngine* e) {
     });
 }
 
-void engRequestQuit(EngEngine* e) {
-    guard<int>(0, [&] { if (checkEngine(e) == ENG_OK) e->quit = true; return 0; });
+EngResult engRequestQuit(EngEngine* e) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        e->quit = true;
+        return ENG_OK;
+    });
 }
 
 EngResult engPumpEvents(EngEngine* e) {
@@ -630,9 +634,11 @@ EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
 
 // ── Monitors ───────────────────────────────────────────────────────────────
 
-void engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
-    guard<int>(0, [&] {
-        if (!out || checkEngine(e) != ENG_OK || badOut(out)) return 0;
+EngResult engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
         EngWindowCapabilities c{};
         const bool display = e->plat && e->plat->windowControl() && !e->plat->monitors().empty() &&
                              !(e->started && e->headless);
@@ -644,7 +650,7 @@ void engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
         c.can_list_monitors = display;
         c.can_capture_cursor = ENG_FALSE;    // no cursor call in this version
         writeOut(out, c);
-        return 0;
+        return ENG_OK;
     });
 }
 

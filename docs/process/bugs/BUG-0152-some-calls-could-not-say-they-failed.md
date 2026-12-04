@@ -1,0 +1,11 @@
+## BUG-0152 — Some calls could not say they had failed
+- found:     2026-12-04
+- status:    fixed
+- class:     logic
+- where:     src/capi/eng_world.cpp, src/capi/eng_capi.cpp, src/capi/eng_play.cpp
+- symptom:   Marking rows outside a batch, or ending an iteration twice, did nothing and looked like success.
+- cause:     Five calls returned nothing, or only a number.
+- fix:       engQueryEnd, engMarkChanged, engRequestQuit, engGetWindowCapabilities and engGetAnimationDuration return an EngResult. eng.hpp's each reports a failed end.
+- pinned-by: tests/eng_two_worlds_test.cpp, tests/eng_play_test.cpp
+- lane:      unit
+- proof:     The test could not be written before: there was no result to check.

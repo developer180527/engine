@@ -55,20 +55,27 @@ A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
 - The renderer owns everything it uploads. It holds an asset's bytes from
   `acquire_asset` until `release_asset`, and releases all of them by
   `destroy` (the suite checks).
-- Arrays in a packet are valid during that `extract` only.
+- A packet and its arrays are valid during that `extract` only, and `create`'s
+  desc and strings during `create` only. The header lists how long every
+  pointer lasts.
+- An asset's bytes stay as they were until every acquire of it is released,
+  even when it is reloaded or deleted. A missing asset never fails a frame.
 - A surface's value is never reused while the renderer lives.
 - `destroy` frees every surface still alive.
 
 ## Threading
 Every call is on the frame thread, the thread that called `create`; any other
-thread gets `ENG_ERROR_WRONG_THREAD`. A renderer may run its own threads or
+thread gets `ENG_ERROR_WRONG_THREAD` and changes nothing, `last_error`'s text
+and `destroy` included. A renderer may run its own threads or
 the engine's jobs, but never blocks the frame thread past `extract`. It may
 call into the world only during `extract`, on the frame thread.
 
 ## Timing
 Once a frame: `extract` after the frame's simulation steps, then `present`.
 Exactly one present follows each extract; anything else is
-`ENG_ERROR_REFUSED`, and a refused or failed call does not advance the order.
+`ENG_ERROR_REFUSED`, and a refused call does not advance the order. A failed
+`extract` is no frame; a `present` that fails for any other reason than a bad
+argument, the order or the thread drops its frame.
 `acquire_asset` never blocks: `ENG_NOT_READY` means ask again next frame.
 Picking may answer a frame late (`ENG_NOT_READY`).
 
@@ -78,7 +85,7 @@ Picking may answer a frame late (`ENG_NOT_READY`).
   `ENG_ERROR_INVALID_ARGUMENT`; a destroyed surface is
   `ENG_ERROR_STALE_HANDLE`; a surface kind the caps lack is
   `ENG_ERROR_UNSUPPORTED`.
-- Each failure leaves a reason, by name, in `last_error`. A failed `create`
+- Each failure (but WRONG_THREAD) leaves a reason, by name, in `last_error`. A failed `create`
   writes its reason into the buffer it was given, and leaves no object.
 - A `contract_version` the renderer was not built for is
   `ENG_ERROR_ABI_MISMATCH`, naming both versions.

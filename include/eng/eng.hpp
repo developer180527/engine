@@ -752,13 +752,15 @@ public:
         // destroyed.
         struct End {
             EngQueryIter* it;
-            ~End() { engQueryEnd(it); }
+            ~End() { if (it) (void)engQueryEnd(it); }
         } end{it};
         EngQueryBatch b = ENG_INIT(EngQueryBatch);
         while (engQueryNext(it, &b)) {
             Batch<Terms...> batch(w, b, it);
             fn(batch);
         }
+        end.it = nullptr;
+        if (const EngResult done = engQueryEnd(it); done != ENG_OK) return lastError(done);
         return {};
     }
 

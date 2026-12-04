@@ -83,7 +83,7 @@ ENG_API EngResult engDestroyEngine(EngEngine* engine);
 
 /* False once engRequestQuit was called or the last automatic window closed. */
 ENG_API EngBool engIsRunning(const EngEngine* engine);
-ENG_API void engRequestQuit(EngEngine* engine);
+ENG_API EngResult engRequestQuit(EngEngine* engine);
 
 /* OS events: gather them explicitly. Neither call exists on a platform whose
  * OS delivers events itself; there they return ENG_ERROR_UNSUPPORTED.

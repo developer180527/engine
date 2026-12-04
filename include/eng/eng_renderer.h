@@ -37,16 +37,47 @@
  * Exactly one present follows each extract. Two extracts in a row, or a
  * present with no extract before it, is ENG_ERROR_REFUSED.
  *
+ * ── A frame that fails ──
+ *   extract fails   there is no frame: no present follows. The next extract is
+ *                   a new frame, and its packet names again the assets that
+ *                   this one said were reloaded.
+ *   present fails   INVALID_ARGUMENT, REFUSED and WRONG_THREAD did nothing: the
+ *                   extracted frame still waits. Any other failure dropped it,
+ *                   and the next call is extract.
+ * Destroying or resizing a surface between extract and present is allowed: the
+ * frame presents, without that surface's views (destroyed) or in either size.
+ *
+ * ── How long a pointer lasts ──
+ *   create's desc, cache_dir, config_json    that call: copy what you keep
+ *   its world and host, and their contents   until destroy returns
+ *   extract's packet and its arrays          that call: present must not read them
+ *   create_surface's desc                    that call
+ *   its native window and display            until destroy_surface returns
+ *   an asset's bytes, profile and name       until every acquire of that asset
+ *                                            has been released, whatever happens
+ *                                            to the asset meanwhile
+ *   what the renderer gives: the table, optional parts    forever (static)
+ *
+ * ── Assets that change or go ──
+ * A reloaded or deleted asset is named once in a packet's reloaded_assets.
+ * Acquire it again: ENG_OK with a new revision, or ENG_ERROR_NOT_FOUND when it
+ * is gone. Bytes already held stay as they were until released. A missing
+ * asset never fails a frame: draw without it, or with a stand-in.
+ *
  * ── Rules for every function in a table here ──
  *   - Called on the frame thread: the thread that called create. Any other
- *     thread gets ENG_ERROR_WRONG_THREAD. The renderer may run its own
+ *     thread gets ENG_ERROR_WRONG_THREAD and changes nothing, last_error's
+ *     reason included (two threads may not write it); query_interface gives
+ *     it NULL, last_error gives it "", and destroy and destroy_surface do
+ *     nothing. The host's functions are called on the frame thread too. The
+ *     renderer may run its own
  *     threads, or use the engine's jobs, but must not block the frame thread
  *     past extract.
  *   - A struct with struct_size smaller than this version's, a reserved field
  *     that is not zero, or an unknown flag bit is ENG_ERROR_INVALID_ARGUMENT.
  *   - A surface that was destroyed is ENG_ERROR_STALE_HANDLE, and a new one
  *     never has its value while the renderer lives. Zero is never a surface.
- *   - Any failure leaves a reason, by name, that last_error returns.
+ *   - Any other failure leaves a reason, by name, that last_error returns.
  *   - ENG_ERROR_DEVICE_LOST from any call means the renderer cannot go on:
  *     every later call but destroy returns it too. The engine then destroys
  *     it and decides, and says which: fall back to the null renderer, or stop.
@@ -149,7 +180,7 @@ typedef struct EngFramePacket {
     double time_seconds;     /* the simulation's clock */
     const EngRenderView* views;
     const EngDebugLine* debug_lines;   /* drawn only with CAP_DEBUG_DRAW */
-    const EngAsset* reloaded_assets;   /* changed on disk since the last packet: acquire them again */
+    const EngAsset* reloaded_assets;   /* changed or deleted since the last packet: acquire them again */
     uint32_t debug_line_count;
     uint32_t reloaded_asset_count;
     float interpolation_alpha;         /* 0 to 1, between the last two fixed steps */
@@ -175,7 +206,7 @@ typedef struct EngAssetBytes {
     uint32_t struct_size;    /* set by the renderer */
     EngAssetKind kind;
     uint64_t size;
-    const void* bytes;       /* valid until release_asset */
+    const void* bytes;       /* until every acquire of the asset is released */
     uint32_t revision;       /* bumps each time the asset is reloaded */
     uint32_t reserved;
     const char* profile;     /* the cook profile they were made for: one the renderer declared */
@@ -191,7 +222,7 @@ typedef struct EngRendererHost {
      * ENG_ERROR_NOT_FOUND for no such asset. ENG_OK: hold the bytes, and each
      * acquire needs its release. */
     EngResult (*acquire_asset)(void* user, EngAsset asset, EngAssetBytes* out);
-    void (*release_asset)(void* user, EngAsset asset);
+    void (*release_asset)(void* user, EngAsset asset);   /* undoes one acquire */
 } EngRendererHost;
 
 typedef struct EngRendererCreateDesc {

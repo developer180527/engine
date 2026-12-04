@@ -19,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <set>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -52,17 +53,19 @@ struct FakeHost {
     EngRendererHost host{};
     int outstanding = 0;     // acquired and not yet released
     int acquires = 0;
+    uint32_t revision = 1;
+    bool deleted = false;
     std::vector<unsigned char> mesh = std::vector<unsigned char>(64, 0x5a);
 };
 EngResult acquireAsset(void* user, EngAsset a, EngAssetBytes* out) {
     auto* h = static_cast<FakeHost*>(user);
     if (!out || out->struct_size < sizeof(EngAssetBytes)) return ENG_ERROR_INVALID_ARGUMENT;
     if (a == 2) return ENG_NOT_READY;   // still loading, every time
-    if (a != 1) return ENG_ERROR_NOT_FOUND;
+    if (a != 1 || h->deleted) return ENG_ERROR_NOT_FOUND;
     out->kind = ENG_ASSET_KIND_MESH;
     out->size = h->mesh.size();
     out->bytes = h->mesh.data();
-    out->revision = 1;
+    out->revision = h->revision;
     out->profile = P->cook_profile_count ? P->cook_profiles[0] : "";
     out->name = "conformance/triangle.mesh";
     ++h->outstanding;
@@ -308,7 +311,16 @@ void* checkCreate(EngWorld* w, const EngRendererHost* host) {
     CHECK(P->create(&d, &self, nullptr, 0) != ENG_OK && self == nullptr, "a reason buffer may be NULL");
 
     d = goodDesc(w, host);
-    r = P->create(&d, &self, reason, sizeof reason);
+    {   // the desc and its strings last for the call only
+        std::string cache = ".", config = "{}";
+        EngRendererCreateDesc gone = d;
+        gone.cache_dir = cache.c_str();
+        gone.config_json = config.c_str();
+        r = P->create(&gone, &self, reason, sizeof reason);
+        std::memset(&gone, 0xee, sizeof gone);
+        cache.assign(cache.size(), '#');
+        config.assign(config.size(), '#');
+    }
     CHECK(r == ENG_OK && self != nullptr, "a good desc: OK (%s)", r == ENG_OK ? "made" : reason);
     if (self) CHECK(lastError(self).empty(), "and no error yet");
     return r == ENG_OK ? self : nullptr;
@@ -329,7 +341,27 @@ void checkThreads(void* self) {
     t.join();
     CHECK(a == ENG_ERROR_WRONG_THREAD && b == ENG_ERROR_WRONG_THREAD && c == ENG_ERROR_WRONG_THREAD,
           "create_surface, extract and present off the frame thread: WRONG_THREAD (%d %d %d)", a, b, c);
-    CHECK(!lastError(self).empty(), "and why (%s)", lastError(self).c_str());
+    CHECK(lastError(self).empty(), "and it wrote no reason the frame thread could be reading ('%s')", lastError(self).c_str());
+    P->present(self, nullptr);   // REFUSED: a reason
+    const std::string reason = lastError(self);
+    uint32_t n = 9;
+    const void* part = self;
+    EngSurfaceDesc sd = offscreen();
+    EngSurface s = 0;
+    P->create_surface(self, &sd, &s);
+    std::thread other([&] {
+        char buf[8] = "x";
+        n = P->last_error(self, buf, sizeof buf);
+        if (buf[0]) n = 9;
+        part = P->query_interface(self, ENG_RENDERER_STATS, 1);
+        P->destroy_surface(self, s);
+        P->destroy(self);
+    });
+    other.join();
+    CHECK(n == 0 && part == nullptr, "off it, last_error is empty and query_interface NULL");
+    CHECK(!reason.empty() && lastError(self) == reason && P->resize_surface(self, s, 8, 8) == ENG_OK,
+          "and destroy and destroy_surface did nothing");
+    P->destroy_surface(self, s);
     EngFramePacket f = packetOf(nullptr, 0, 1);
     CHECK(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK,
           "the refused extract did not count: the frame thread extracts and presents");
@@ -498,6 +530,66 @@ void checkFrame(void* self, EngSurface s, EngEntity camera) {
     CHECK(P->extract(self, &tf) == ENG_OK && P->present(self, nullptr) == ENG_OK, "two views into one surface, one a corner");
 }
 
+// ── 6b. What lasts only for the call, and surfaces that go in the middle ──
+void checkLifetimes(void* self, EngEntity camera) {
+    std::printf("6b. lifetimes\n");
+    EngSurfaceDesc d = offscreen();
+    EngSurface a = 0, b = 0;
+    P->create_surface(self, &d, &a);
+    P->create_surface(self, &d, &b);
+    std::memset(&d, 0xee, sizeof d);
+    {
+        auto views = std::make_unique<EngRenderView[]>(2);
+        views[0] = viewOf(a, camera);
+        views[1] = viewOf(b, camera);
+        auto line = std::make_unique<EngDebugLine>(EngDebugLine{{0, 0, 0}, {1, 2, 3}, {0, 1, 0}, 0});
+        auto reloaded = std::make_unique<EngAsset>(1);
+        auto f = std::make_unique<EngFramePacket>(packetOf(views.get(), 2, 7));
+        f->debug_lines = line.get();
+        f->debug_line_count = 1;
+        f->reloaded_assets = reloaded.get();
+        f->reloaded_asset_count = 1;
+        CHECK(P->extract(self, f.get()) == ENG_OK, "extract");
+        std::memset(static_cast<void*>(views.get()), 0xee, 2 * sizeof(EngRenderView));
+        std::memset(static_cast<void*>(line.get()), 0xee, sizeof *line);
+        std::memset(static_cast<void*>(f.get()), 0xee, sizeof *f);
+    }
+    CHECK(P->present(self, nullptr) == ENG_OK, "present, with the packet and its arrays overwritten and freed");
+    EngRenderView two[2] = {viewOf(a, camera), viewOf(b, camera)};
+    EngFramePacket f = packetOf(two, 2, 8);
+    CHECK(P->extract(self, &f) == ENG_OK && P->resize_surface(self, a, 16, 16) == ENG_OK, "a surface resized after extract");
+    P->destroy_surface(self, b);
+    CHECK(P->present(self, nullptr) == ENG_OK, "and the other destroyed: the frame still presents");
+    P->destroy_surface(self, a);
+}
+
+// ── 6c. An asset reloaded, then deleted ──
+void checkAssets(FakeHost& h, void* self, EngSurface s, EngEntity camera) {
+    std::printf("6c. assets that change and go\n");
+    const EngAsset one[] = {1};
+    bool ok = true;
+    uint64_t frame = 50;
+    auto run = [&](bool named) {
+        EngRenderView v = viewOf(s, camera);
+        EngFramePacket f = packetOf(&v, 1, frame++);
+        if (named) { f.reloaded_assets = one; f.reloaded_asset_count = 1; }
+        ok = ok && P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK;
+    };
+    run(false);
+    h.revision = 2;
+    run(true);
+    run(false);
+    CHECK(ok, "an asset reloaded: frames go on");
+    h.deleted = true;
+    run(true);
+    run(false);
+    CHECK(ok, "and deleted: frames go on without it");
+    h.deleted = false;
+    run(true);
+    CHECK(ok, "and back");
+    CHECK(h.outstanding >= 0, "never released more than it acquired (%d)", h.outstanding);
+}
+
 // ── 7. Read-only, with 10's assets in the packets ──
 void checkReadOnly(const RendererConformance& c, void* self, EngSurface s, const Content& k) {
     std::printf("7. read-only\n");
@@ -607,6 +699,8 @@ int runRendererConformance(const RendererConformance& c) {
     checkThreads(self);
     const EngSurface s = checkSurfaces(c, self);
     checkFrame(self, s, content.camera);
+    checkLifetimes(self, content.camera);
+    checkAssets(fake, self, s, content.camera);
     checkReadOnly(c, self, s, content);
     checkOptional(self, s);
     checkErrors(self);

@@ -1756,3 +1756,10 @@ target_link_libraries(eng_growth_test PRIVATE engine_capi)
 set_target_properties(eng_growth_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME eng_growth_test COMMAND eng_growth_test)
 set_tests_properties(eng_growth_test PROPERTIES LABELS unit TIMEOUT 120)
+
+# BUG-0151, 0152
+add_executable(eng_two_worlds_test eng_two_worlds_test.cpp)
+target_link_libraries(eng_two_worlds_test PRIVATE engine_capi)
+set_target_properties(eng_two_worlds_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME eng_two_worlds_test COMMAND eng_two_worlds_test)
+set_tests_properties(eng_two_worlds_test PROPERTIES LABELS unit TIMEOUT 120)

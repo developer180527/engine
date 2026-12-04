@@ -399,11 +399,23 @@ EngResult engNavProject(EngWorld* w, EngVec3 p, EngVec3* out) {
 
 // ── Animation ────────────────────────────────────────────────────────────────
 namespace {
-// An entity to animate, in a running simulation.
+// An entity whose model can be animated, in a running simulation.
 EngResult animated(EngWorld* w, EngEntity e, ScriptHost** out) {
     if (EngResult r = engInternalCheckOwnEntity(w, e); r != ENG_OK) return r;
     *out = hostOf(w);
     if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+    switch ((*out)->animState(flecs::entity(*engInternalWorldFlecs(w), e))) {
+    case AnimState::None:
+        return fail(ENG_ERROR_NOT_FOUND, "entity " + std::to_string(e) + " has no animated model (or its model failed to load: see the log)");
+    case AnimState::Loading: return fail(ENG_NOT_READY, "the model of entity " + std::to_string(e) + " is still loading");
+    default: return ENG_OK;
+    }
+}
+// And with a clip.
+EngResult playing(EngWorld* w, EngEntity e, ScriptHost** out) {
+    if (EngResult r = animated(w, e, out); r != ENG_OK) return r;
+    if ((*out)->animState(flecs::entity(*engInternalWorldFlecs(w), e)) != AnimState::Animated)
+        return fail(ENG_ERROR_NOT_FOUND, "entity " + std::to_string(e) + " plays no clip");
     return ENG_OK;
 }
 } // namespace
@@ -416,7 +428,7 @@ EngResult engPlayAnimation(EngWorld* w, EngEntity e, const char* clip, float fad
         if (EngResult r = animated(w, e, &h); r != ENG_OK) return r;
         if (!h->animPlay(flecs::entity(*engInternalWorldFlecs(w), e), clip, fade))
             return fail(ENG_ERROR_NOT_FOUND, std::string("'") + clip + "' does not play on entity " + std::to_string(e) +
-                                                 " now (no animator, the clip does not load, or the skeleton has not loaded yet)");
+                                                 ": no such clip, or it does not fit the skeleton (see the log)");
         return ENG_OK;
     });
 }
@@ -424,17 +436,22 @@ EngResult engPlayAnimation(EngWorld* w, EngEntity e, const char* clip, float fad
 EngResult engSetAnimationLooping(EngWorld* w, EngEntity e, EngBool looping) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         ScriptHost* h = nullptr;
-        if (EngResult r = animated(w, e, &h); r != ENG_OK) return r;
+        if (EngResult r = playing(w, e, &h); r != ENG_OK) return r;
         h->animSetLooping(flecs::entity(*engInternalWorldFlecs(w), e), looping != ENG_FALSE);
         return ENG_OK;
     });
 }
 
-float engGetAnimationDuration(EngWorld* w, EngEntity e) {
-    return guard<float>(0.0f, [&]() -> float {
+EngResult engGetAnimationDuration(EngWorld* w, EngEntity e, float* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0.0f;
         ScriptHost* h = nullptr;
-        if (animated(w, e, &h) != ENG_OK) return 0.0f;
-        return h->animDuration(flecs::entity(*engInternalWorldFlecs(w), e));
+        if (EngResult r = playing(w, e, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_seconds is NULL");
+        const float seconds = h->animDuration(flecs::entity(*engInternalWorldFlecs(w), e));
+        if (seconds <= 0.0f) return fail(ENG_ERROR_NOT_FOUND, "entity " + std::to_string(e) + " plays no clip");
+        *out = seconds;
+        return ENG_OK;
     });
 }
 

@@ -470,6 +470,7 @@ public:
     void   setTimeLimit(double seconds) { m_timeLimit = seconds; }
     double timeLimit() const { return m_timeLimit; }
 
+    AnimState animState(flecs::entity e) const { return live(e) && m_anim ? m_anim->state(*m_world, e.id()) : AnimState::None; }
     bool animPlay(flecs::entity e, const char* clipPath, float fade) {
         return live(e) && m_anim && m_anim->play(*m_world, e.id(), clipPath, fade);
     }

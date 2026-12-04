@@ -12,7 +12,7 @@ implementations:
   - stub: src/runtime/scripting/script_host.h#m_warnedPhysics
 covers:
   - src/runtime/scripting/script_services.h
-verified: 2026-09-27
+verified: 2026-12-04
 ---
 
 # script-services — what scripts may call, before the backend exists
@@ -28,6 +28,9 @@ Until a backend registers, the script host holds null and each call no-ops,
 warning once (`m_warnedPhysics` / `m_warnedAudio`) — a stub that says so, not
 silence. `teleport` returns false when the entity has no body this backend
 owns; character-controller calls default to no-ops for backends without one.
+
+`IAnimService::state` says whether an entity's model is missing, still loading,
+or ready, so a caller knows whether to ask again.
 
 ## Ownership
 Services take an explicit `(world&, entity_t)` rather than a `flecs::entity`,

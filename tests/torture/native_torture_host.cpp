@@ -95,7 +95,7 @@ CASE(args_null_everything) {
     said("read", engReadChanges(nullptr, 0, nullptr, nullptr)); engGetProc(nullptr); engLog(99, nullptr, nullptr);
     said("sound", engPlaySound(nullptr, nullptr, nullptr)); said("soundat", engPlaySoundAt(nullptr, nullptr, {0, 0, 0}, nullptr));
     said("stop", engStopSound(nullptr, 0)); said("anim", engPlayAnimation(nullptr, 0, nullptr, 0));
-    said("loop", engSetAnimationLooping(nullptr, 0, 1)); engGetAnimationDuration(nullptr, 0); engNavReady(nullptr);
+    said("loop", engSetAnimationLooping(nullptr, 0, 1)); engGetAnimationDuration(nullptr, 0, nullptr); engNavReady(nullptr);
     said("path", engNavFindPath(nullptr, {}, {}, nullptr, 9, nullptr)); said("project", engNavProject(nullptr, {}, nullptr));
     said("ray", engRaycast(nullptr, nullptr, 9, nullptr)); said("contacts", engGetContacts(nullptr, nullptr, nullptr));
     said("econtacts", engGetEntityContacts(nullptr, 0, nullptr, nullptr)); said("move", engMoveCharacter(nullptr, 0, 0, 0));

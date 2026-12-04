@@ -1,0 +1,11 @@
+## BUG-0154 — A renderer call on the wrong thread touched the renderer
+- found:     2026-12-04
+- status:    fixed
+- class:     threading
+- where:     src/render/null_renderer_provider.cpp
+- symptom:   A refused call from another thread wrote the error text the frame thread could be reading, and destroy from another thread freed the renderer under it.
+- cause:     The rules asked for a reason on every failure, and said nothing about destroy and last_error.
+- fix:       A call on the wrong thread changes nothing. The rules say so, and the conformance suite checks.
+- pinned-by: tests/renderer_conformance/renderer_conformance.cpp
+- lane:      unit
+- proof:     With the old renderer the suite crashes; it passes now.

@@ -9,8 +9,7 @@
  * embedding and the clipboard are in the draft
  * (docs/plans/engine-api-draft/eng/eng_window.h) and not declared here.
  *
- * A game may have any number of windows where the platform allows it, and asks
- * first (engGetWindowCapabilities). A platform that cannot do something says so
+ * Ask what the platform can do first (engGetWindowCapabilities). A platform that cannot do something says so
  * with ENG_ERROR_UNSUPPORTED. It never pretends.
  *
  * Sizes and positions are logical units unless the name says pixels. */
@@ -23,7 +22,7 @@ ENG_EXTERN_C_BEGIN
 /* ── What this platform can do ── */
 typedef struct EngWindowCapabilities {
     uint32_t struct_size;   /* set by the caller */
-    uint32_t max_windows;   /* 0 headless, 1 web and phones, large on desktop */
+    uint32_t max_windows;   /* this version: 1 with a display, 0 without */
     EngBool can_exclusive_fullscreen;
     EngBool can_borderless_fullscreen;
     EngBool can_resize;
@@ -31,8 +30,8 @@ typedef struct EngWindowCapabilities {
     EngBool can_list_monitors;
     EngBool can_capture_cursor;
 } EngWindowCapabilities;
-ENG_API void engGetWindowCapabilities(EngEngine* engine,
-                                      EngWindowCapabilities* out);
+ENG_API EngResult engGetWindowCapabilities(EngEngine* engine,
+                                           EngWindowCapabilities* out);
 
 /* ── Monitors ── */
 typedef struct EngDisplayMode {

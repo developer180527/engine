@@ -55,11 +55,10 @@ EngResult fail(NullRenderer* r, EngResult code, const char* fmt, ...) {
     return code;
 }
 
-// Every call starts here: the right object, on the frame thread.
-EngResult enter(NullRenderer* r, const char* fn) {
-    if (std::this_thread::get_id() != r->frameThread)
-        return fail(r, ENG_ERROR_WRONG_THREAD, "%s: called off the frame thread (the thread that created the renderer)", fn);
-    return ENG_OK;
+// Every call starts here: on the frame thread.
+EngResult enter(const NullRenderer* r) {
+    // No reason written: the frame thread may be reading or writing it (BUG-0154).
+    return std::this_thread::get_id() != r->frameThread ? ENG_ERROR_WRONG_THREAD : ENG_OK;
 }
 
 const char* kindName(EngSurfaceKind k) {
@@ -106,10 +105,15 @@ EngResult create(const EngRendererCreateDesc* d, void** out, char* reason, uint3
     return ENG_OK;
 }
 
-void destroy(void* p) { delete self(p); }
+void destroy(void* p) {
+    if (p && enter(self(p)) == ENG_OK) delete self(p);
+}
 
 uint32_t lastError(void* p, char* buf, uint32_t cap) {
-    if (!p) return 0;
+    if (!p || enter(self(p)) != ENG_OK) {
+        copyReason("", buf, cap);
+        return 0;
+    }
     copyReason(self(p)->error.c_str(), buf, cap);
     return (uint32_t)self(p)->error.size();
 }
@@ -126,7 +130,7 @@ bool supports(EngSurfaceKind k) {
 EngResult createSurface(void* p, const EngSurfaceDesc* d, EngSurface* out) {
     if (!p) return ENG_ERROR_INVALID_ARGUMENT;
     NullRenderer* r = self(p);
-    if (EngResult e = enter(r, "create_surface")) return e;
+    if (EngResult e = enter(r)) return e;
     if (out) *out = 0;
     if (!out || !d || d->struct_size < sizeof(EngSurfaceDesc))
         return fail(r, ENG_ERROR_INVALID_ARGUMENT, "create_surface: desc or out is NULL, or struct_size is too small");
@@ -153,7 +157,7 @@ EngResult createSurface(void* p, const EngSurfaceDesc* d, EngSurface* out) {
 EngResult resizeSurface(void* p, EngSurface s, uint32_t w, uint32_t h) {
     if (!p) return ENG_ERROR_INVALID_ARGUMENT;
     NullRenderer* r = self(p);
-    if (EngResult e = enter(r, "resize_surface")) return e;
+    if (EngResult e = enter(r)) return e;
     auto it = r->surfaces.find(s);
     if (it == r->surfaces.end())
         return fail(r, s && s < r->nextSurface ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT,
@@ -165,7 +169,7 @@ EngResult resizeSurface(void* p, EngSurface s, uint32_t w, uint32_t h) {
 }
 
 void destroySurface(void* p, EngSurface s) {
-    if (!p || enter(self(p), "destroy_surface") != ENG_OK) return;
+    if (!p || enter(self(p)) != ENG_OK) return;
     self(p)->surfaces.erase(s);
 }
 
@@ -194,7 +198,7 @@ EngResult checkView(NullRenderer* r, uint32_t i, const EngRenderView& v) {
 EngResult extract(void* p, const EngFramePacket* f) {
     if (!p) return ENG_ERROR_INVALID_ARGUMENT;
     NullRenderer* r = self(p);
-    if (EngResult e = enter(r, "extract")) return e;
+    if (EngResult e = enter(r)) return e;
     if (r->extracted) return fail(r, ENG_ERROR_REFUSED, "extract: the last extract has not been presented");
     if (!f || f->struct_size < sizeof(EngFramePacket))
         return fail(r, ENG_ERROR_INVALID_ARGUMENT, "extract: packet is NULL or its struct_size is too small");
@@ -213,7 +217,7 @@ EngResult extract(void* p, const EngFramePacket* f) {
 EngResult present(void* p, EngPresentInfo* out) {
     if (!p) return ENG_ERROR_INVALID_ARGUMENT;
     NullRenderer* r = self(p);
-    if (EngResult e = enter(r, "present")) return e;
+    if (EngResult e = enter(r)) return e;
     if (!r->extracted) return fail(r, ENG_ERROR_REFUSED, "present: nothing was extracted since the last present");
     if (out && out->struct_size < sizeof(EngPresentInfo))
         return fail(r, ENG_ERROR_INVALID_ARGUMENT, "present: out's struct_size is too small");
@@ -229,7 +233,7 @@ EngResult present(void* p, EngPresentInfo* out) {
 EngResult stats(void* p, EngRendererFrameStats* out) {
     if (!p) return ENG_ERROR_INVALID_ARGUMENT;
     NullRenderer* r = self(p);
-    if (EngResult e = enter(r, "stats.get")) return e;
+    if (EngResult e = enter(r)) return e;
     if (!out || out->struct_size < sizeof(EngRendererFrameStats))
         return fail(r, ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
     out->draws = 0;
@@ -240,7 +244,7 @@ EngResult stats(void* p, EngRendererFrameStats* out) {
 const EngRendererStats kStats = {(uint32_t)sizeof(EngRendererStats), 1u, stats};
 
 const void* queryInterface(void* p, const char* name, uint32_t version) {
-    if (!p || !name || enter(self(p), "query_interface") != ENG_OK) return nullptr;
+    if (!p || !name || enter(self(p)) != ENG_OK) return nullptr;
     if (std::strcmp(name, ENG_RENDERER_STATS) == 0 && version == 1) return &kStats;
     return nullptr;   // no picking, no capture, no shaders to reload
 }
