@@ -437,7 +437,10 @@ CookResult cookImportedScene(const imp::ImportedScene& s, const CookContext& ctx
     asset.header.vertexFlags  = anySkinned ? kSkinnedFlags : kStaticFlags;
     asset.header.vertexStride = anySkinned ? sizeof(SkinnedVertex) : sizeof(StaticVertex);
     asset.header.boneCount    = anySkinned ? (uint32_t)s.skeleton->bones.size() : 0;
-    std::memcpy(asset.header.uuid, ctx.uuid.bytes.data(), 16);
+    // header.uuid stays zero. It held ctx.uuid, which an in-process cook has
+    // and a worker's never did: one file cooked to two sets of bytes by how it
+    // was cooked, and to a different set in every project (WO-118). Nothing
+    // reads it; an asset's identity is the registry's.
     asset.header.vertexCount  = e.vertexCount;
     asset.header.indexCount   = (uint32_t)e.indices.size();
     asset.header.submeshCount = (uint32_t)e.submeshes.size();

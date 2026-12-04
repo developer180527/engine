@@ -280,7 +280,10 @@ int main() {
         auto cookUnder = [&](const char* id, std::map<std::string, std::string>& files) {
             const fs::path dir = fs::temp_directory_path() / (std::string("real_gltf_test_id_") + id);
             fs::remove_all(dir); fs::create_directories(dir);
+            // The id given, as an in-process cook gives it: a worker's never
+            // had it, so it hid that the cooker wrote it into the header.
             assetlib::CookContext c; c.sourcePath = kFile; c.outputPath = dir / (std::string(id) + ".cooking");
+            c.uuid = assetlib::UUID::fromString(id);
             const bool ok = MeshCooker{}.cook(c).success;
             for (const auto& e : fs::directory_iterator(dir)) {
                 std::ifstream f(e.path(), std::ios::binary);

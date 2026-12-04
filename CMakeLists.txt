@@ -426,6 +426,19 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         target_compile_options(assimp PRIVATE
             $<$<NOT:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>>:-O2>)
     endif()
+    # And one meaning for `sqrt(x)` on a float (WO-118). Assimp calls the maths
+    # functions unqualified with <cmath> included. libc++ and Microsoft's
+    # library declare the float overloads in the global namespace; libstdc++'s
+    # <cmath> does not, so on Linux `sqrt(float)` was C's double sqrt and the
+    # expression around it ran in double: an FBX Phong material's roughness
+    # cooked one ulp from macOS. libstdc++'s <math.h> adds the overloads, so
+    # assimp's C++ gets it first: then every library resolves the same call.
+    # Harmless where the overloads are already there. Assimp only: the engine's
+    # own code says std::, and in C++20 <math.h> also puts names like lerp in
+    # the global namespace.
+    if(NOT MSVC)
+        target_compile_options(assimp PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include math.h>")
+    endif()
     # Assimp 6.0.6 turns Clang's -Wunsafe-buffer-usage on for its own sources:
     # about 4 200 warnings a build, every one inside assimp, which would bury
     # any warning of the engine's in the log. Its own diagnostics are upstream's

@@ -333,6 +333,26 @@ int main() {
         CHECK(exact == 3, "an OBJ's coordinates are the correctly rounded floats: %d of 3 vertices exact", exact);
     }
 
+    // ── 2d. Assimp's float maths is float on every standard library ─────────
+    // FBXConverter.cpp computes a Phong material's roughness as
+    // `1.0f - (sqrt(ShininessExponent) / 10.0f)`, an unqualified sqrt of a
+    // float. libc++ and Microsoft's library declare the float overload in the
+    // global namespace, libstdc++'s <cmath> does not: on Linux it was C's
+    // double sqrt, the expression ran in double, and Linux cooked this box's
+    // roughness one ulp from macOS (0x3f5bcbcf against 0x3f5bcbd0, WO-118's
+    // cook digest). The build gives assimp <math.h> first (CMakeLists.txt);
+    // without it this fails on the Linux legs.
+    {
+        const fs::path box = fs::path(__FILE__).parent_path().parent_path() /
+                             "third_party/assimp/test/models/FBX/embedded_ascii/box_embedded_texture_fragmented.fbx";
+        const ImportResult t = fe.importScene(box, {});
+        volatile float shininess = 2.0f;                    // the file's ShininessExponent
+        const float x = shininess;
+        const float inFloat = 1.0f - (std::sqrt(x) / 10.0f);
+        const float got = t && !t.scene().materials.empty() ? t.scene().materials[0].roughness : -1.0f;
+        CHECK(got == inFloat, "an FBX Phong material's roughness is computed in float: %a (want %a)", got, inFloat);
+    }
+
     // ── 3. Texture paths: as written, else the basename beside the source ───
     // FBX files routinely carry an absolute path from the author's machine
     // (Medieval Village's props name C:\Users\...\Textures\*.png). The one

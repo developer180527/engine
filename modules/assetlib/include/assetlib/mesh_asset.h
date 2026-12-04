@@ -20,7 +20,7 @@ enum VertexFlags : uint32_t {
 struct MeshHeader {
     uint32_t magic         = 0x4D455348;
     uint32_t version       = 2;            // bumped: added material section
-    uint8_t  uuid[16]      = {};
+    uint8_t  uuid[16]      = {};           // always zero: identity is the registry's (WO-118)
     uint32_t vertexFlags   = 0;
     uint32_t vertexStride  = 0;
     uint32_t vertexCount   = 0;
