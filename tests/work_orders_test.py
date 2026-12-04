@@ -404,6 +404,10 @@ check(r[0] == 0, f"an order may depend on a line of DONE.md:\n{r[1]}")
 rejects("a line and a file", with_("DONE.md", DONE_PAGE + "| WO-001 | Order | 2026-09-01 |\n"), "still exists")
 files["DONE.md"] += "| WO-001 | Order | 2026-09-01 |\n"
 rejects("listed twice", files, "listed twice")
+# A date that is not YYYY-MM-DD: the line used to be dropped without a word,
+# and the order left the ledger (BUG-0155).
+rejects("a DONE.md line it cannot read", with_("DONE.md", DONE_PAGE + "| WO-009 | Gone | 2026-12-4 |\n"),
+        "not on the ledger")
 # A record whose page was removed says so, and is not an error.
 rc, out, _ = run_dr({"DR-0001-a.md": record(source="archive:docs/plans/gone.md")}, GOOD_DOC)
 check(rc == 0, f"`source: archive:` passes:\n{out}")
@@ -427,6 +431,11 @@ with tempfile.TemporaryDirectory() as td:
     check("archived: WO-001" in out and not done_file.exists()
           and "| WO-001 | Order WO-001 | 2026-09-01 |" in (root / "docs/work/DONE.md").read_text(),
           f"a committed one becomes a line:\n{out}")
+
+# ...and a done order with such a date is refused by check, and not archived.
+bad_date = base()["WO-001-a.md"].replace("done: 2026-09-01", "done: 2026-9-1")
+check(bad_date != base()["WO-001-a.md"], "the fixture has a done: line to change")
+rejects("done: 2026-9-1", with_("WO-001-a.md", bad_date), "done: YYYY-MM-DD")
 
 if failures:
     print(f"\n{len(failures)} failure(s)")

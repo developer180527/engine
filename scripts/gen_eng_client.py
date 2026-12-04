@@ -116,6 +116,43 @@ ENG_EXTERN_C_END
 """
 
 
+# A call the engine lacks fails in the client, so the engine's last error is
+# still an earlier call's. The client keeps its own, and says it until the
+# engine's changes (a later call failed there): no other stub need clear it. A
+# later failure with the very same text is the one case it cannot tell apart.
+ABSENT_STATE = """#if defined(__cplusplus)
+#  define ENG_CLIENT_TLS thread_local
+#elif defined(_MSC_VER)
+#  define ENG_CLIENT_TLS __declspec(thread)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define ENG_CLIENT_TLS _Thread_local
+#else
+#  define ENG_CLIENT_TLS __thread
+#endif
+static ENG_CLIENT_TLS const char* eng_client_absent_message; /* a literal, or NULL */
+static ENG_CLIENT_TLS uint64_t eng_client_absent_seen;       /* the engine's message then */
+static uint64_t eng_client_hash(const char* s) {
+    uint64_t h = 1469598103934665603ull;
+    for (; *s; ++s) h = (h ^ (unsigned char)*s) * 1099511628211ull;
+    return h;
+}
+static const char* eng_client_engine_message(void) {
+    const char* m = eng_client_procs.engGetLastErrorMessage ? eng_client_procs.engGetLastErrorMessage() : NULL;
+    return m ? m : "";
+}
+"""
+
+LAST_ERROR = """ENG_API const char* engGetLastErrorMessage(void) {
+    const char* engine = eng_client_engine_message();
+    if (eng_client_absent_message) {
+        if (eng_client_hash(engine) == eng_client_absent_seen) return eng_client_absent_message;
+        eng_client_absent_message = NULL;
+    }
+    return engine;
+}
+"""
+
+
 def client(decls) -> str:
     lines = [HEAD]
     for ret, name, params in decls:
@@ -125,8 +162,12 @@ def client(decls) -> str:
         lines.append(f"    EngClientFn_{name} {name};\n")
     lines.append("} eng_client_procs;\n\n")
     lines.append("static EngGetProcFn eng_client_get_proc;\n")
-    lines.append("/* The engine lacks it: said once for each function. */\n")
+    lines.append(ABSENT_STATE)
+    lines.append("/* The engine lacks it: said once for each function, and kept as this thread's\n"
+                 " * last error, which the engine cannot know (BUG-0163). */\n")
     lines.append("static EngResult eng_client_absent(const char* message, int* said) {\n")
+    lines.append("    eng_client_absent_message = message;\n")
+    lines.append("    eng_client_absent_seen = eng_client_hash(eng_client_engine_message());\n")
     lines.append("    if (!*said && eng_client_procs.engLog) {\n")
     lines.append("        *said = 1;\n")
     lines.append("        eng_client_procs.engLog(ENG_LOG_ERROR, \"Kit\", message);\n")
@@ -138,6 +179,9 @@ def client(decls) -> str:
     lines.append("        (void)absent; \\\n")
     lines.append("        return value; \\\n    }\n\n")
     for ret, name, params in decls:
+        if name == "engGetLastErrorMessage":
+            lines.append(LAST_ERROR)
+            continue
         call = f"eng_client_procs.{name}({arg_names(params)})"
         body = f"{call};" if ret == "void" else f"return {call};"
         absent = {"void": "", "EngResult": "absent", "const char*": '""'}.get(ret, "0")
@@ -147,6 +191,7 @@ def client(decls) -> str:
     lines.append("    if (missing_or_null) *missing_or_null = NULL;\n")
     lines.append("    if (!get_proc) return ENG_ERROR_INVALID_ARGUMENT;\n")
     lines.append("    eng_client_get_proc = get_proc(\"engGetApiVersion\") ? get_proc : NULL;\n")
+    lines.append("    eng_client_absent_message = NULL;\n")
     lines.append("#define ENG_CLIENT_LOAD(n) \\\n")
     lines.append("    eng_client_procs.n = eng_client_get_proc ? (EngClientFn_##n)get_proc(#n) : NULL; \\\n")
     lines.append("    if (!eng_client_procs.n && missing_or_null && !*missing_or_null) *missing_or_null = #n;\n")

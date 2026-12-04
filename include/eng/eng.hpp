@@ -864,6 +864,16 @@ public:
                 });
             }
         };
+        // A Query that was refused, reset or never built has no query: a
+        // system over it would be run with no batch (BUG-0160).
+        // Refused, with the query's own reason when it has one.
+        if (!q.m_q || !q.m_q->q) {
+            System s;
+            s.m_error = q.m_error.code != ENG_OK
+                            ? Error{q.m_error.code, "the query was not made: " + q.m_error.message}
+                            : Error{ENG_ERROR_INVALID_ARGUMENT, "the query was not made (refused, reset or never built)"};
+            return s;
+        }
         return make(w, q.m_q, o, std::shared_ptr<Named>(new Holder(std::move(fn)),
                                                          [](Named* p) { delete static_cast<Holder*>(p); }),
                     &Holder::run);

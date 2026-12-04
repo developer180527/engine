@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-03
+verified: 2026-12-04
 covers:
   - src/plugins/
 tests:
@@ -10,6 +10,7 @@ tests:
   - tests/script_time_limit_test.cpp  # a call that runs too long is stopped
   - tests/determinism_gate_test.cpp   # the physics tier pins the contact sort
   - tests/collision_events_test.cpp   # contacts reach scripts; no archetype churn
+  - tests/script_physics_scope_test.cpp  # raycast length; parents set between script scopes
   - tests/physics_authority_test.cpp  # kinematic movability, character rotation, teleport
   - tests/physics_capacity_test.cpp   # nothing until content; grows; events survive a rebuild
 ---
@@ -67,6 +68,13 @@ Both run through the same `PluginRegistry` broadcasts.
   is no content: the Lua plugin runs no autorun scripts then. Its empty roots
   used to make `scripts/autorun` a relative path, so any program started from a
   folder holding one ran it (WO-070; `eng_step_test` §2b).
+- Lua scripts load as text only: Lua does not check bytecode (BUG-0164; WO-068
+  will let the shipped game load its own cooked chunks). A call the time limit
+  stopped stops its script even if the script caught the stop (BUG-0165). Weak
+  keys alone are strong in our Lua (BUG-0166, `third_party/lua/ENGINE_CHANGES.md`).
+- Each script scope ends with `ScriptHost::endScriptScope`, which drops the
+  parents the scripts queued: kept, they went stale when anything else
+  reparented, and a cycle check trusted them (BUG-0167).
 
 ## Who may move a physics entity (2026-09-09)
 

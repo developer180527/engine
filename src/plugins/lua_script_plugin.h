@@ -110,7 +110,7 @@ public:
 
         gw.defer_begin();
         for (auto& i : toInit) instantiate(i.e, i.path);
-        gw.defer_end();
+        endScope(gw);
         LOG_INFO("Script", "Play: %zu script instance(s) (%zu autorun)",
                  m_instances.size(), m_autorunEntities.size());
     }
@@ -148,7 +148,7 @@ public:
             if (!gw.entity(inst.id).is_alive()) continue;
             dispatch(inst, "onUpdate", true, dt);
         }
-        gw.defer_end();
+        endScope(gw);
     }
 
     // Post-physics: deliver this step's contacts to scripts as
@@ -168,7 +168,7 @@ public:
             if (!inst || inst->errored) continue;
             dispatchEntity(*inst, r.kind == ENG_CONTACT_BEGAN ? "onCollisionEnter" : "onCollisionExit", r.other);
         }
-        gw.defer_end();
+        endScope(gw);
     }
 
     // ── Stats (UI-free — the editor's Plugins panel reads these) ────────
@@ -199,6 +199,12 @@ private:
     void stopModule(int moduleRef) {
         for (auto& inst : m_instances) if (inst.moduleRef == moduleRef) inst.errored = true;
         for (auto& kv : m_moduleRefs)  if (kv.second == moduleRef) m_stoppedPaths.insert(kv.first);
+    }
+
+    // Ends a script scope's deferral (ScriptHost::endScriptScope).
+    void endScope(flecs::world& gw) {
+        if (m_host) m_host->endScriptScope(gw);
+        else gw.defer_end();
     }
 
     // setmetatable without finalizers. Lua runs them whenever it collects, in
@@ -257,13 +263,20 @@ private:
         if (it != m_moduleRefs.end()) return it->second;
         std::filesystem::path full;
         if (!validateScriptPath(path, full)) return LUA_NOREF;
-        if (luaL_loadfile(m_L, full.string().c_str()) != LUA_OK) {
+        // Text only: Lua does not check bytecode, and a crafted binary chunk
+        // crashed the game (BUG-0164). load() is stripped already.
+        if (luaL_loadfilex(m_L, full.string().c_str(), "t") != LUA_OK) {
             LOG_ERROR("Script", "load %s: %s", path.c_str(), lua_tostring(m_L, -1));
             lua_pop(m_L, 1); return LUA_NOREF;
         }
         if (protectedCall(0, 1) != LUA_OK) {
             LOG_ERROR("Script", "run %s: %s", path.c_str(), errorText(m_L));
             if (m_watchdog.stopped()) m_stoppedPaths.insert(path);
+            lua_pop(m_L, 1); return LUA_NOREF;
+        }
+        if (m_watchdog.stopped()) {   // it swallowed the stop: see finishDispatch
+            LOG_ERROR("Script", "run %s: stopped: it ran longer than %.1f s", path.c_str(), timeLimit());
+            m_stoppedPaths.insert(path);
             lua_pop(m_L, 1); return LUA_NOREF;
         }
         if (!lua_istable(m_L, -1)) {
@@ -335,12 +348,19 @@ private:
         lua_remove(m_L, base);
         return r;
     }
+    // Stopped whatever the call returned: `return pcall(loop)` is a tail call
+    // that catches the stop and returns through no check of the flag, so the
+    // call ended "OK" and ran the whole limit every frame (BUG-0165).
     void finishDispatch(Instance& inst, const char* method, int nargs) {
         if (protectedCall(nargs, 0) != LUA_OK) {
             LOG_ERROR("Script", "%s: %s", method, errorText(m_L));
             lua_pop(m_L, 1);
             inst.errored = true;   // stop re-running a broken script
             if (m_watchdog.stopped()) stopModule(inst.moduleRef);
+        } else if (m_watchdog.stopped()) {
+            LOG_ERROR("Script", "%s: stopped: it ran longer than %.1f s", method, timeLimit());
+            inst.errored = true;
+            stopModule(inst.moduleRef);
         }
     }
 
@@ -455,7 +475,7 @@ private:
             });
         gw.defer_begin();
         for (auto& i : toInit) instantiate(i.e, i.path);
-        gw.defer_end();
+        endScope(gw);
         LOG_SUCCESS("Script", "Reloaded %zu script instance(s)", m_instances.size());
     }
 

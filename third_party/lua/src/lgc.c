@@ -552,7 +552,11 @@ static lu_mem traversetable (global_State *g, Table *h) {
     if (!weakkey)  /* strong keys? */
       traverseweakvalue(g, h);
     else if (!weakvalue)  /* strong values? */
-      traverseephemeron(g, h, 0);
+      /* ENGINE CHANGE (WO-108): weak keys alone are strong. An ephemeron chain
+         made 'convergeephemerons' quadratic, in the atomic step no interrupt
+         reaches: a script froze the game past its time limit and an innocent
+         one was stopped for it (BUG-0166). */
+      traversestrongtable(g, h);
     else {  /* all weak */
       if (g->gcstate == GCSpropagate)
         linkgclist(h, g->grayagain);  /* must visit again its metatable */

@@ -14,6 +14,18 @@
 
 static void ms(int n) { std::this_thread::sleep_for(std::chrono::milliseconds(n)); }
 static std::atomic<bool>  s_in{false};
+// main_in_for: the body entered again on main after exit() began. Calling exit()
+// a second time from there would end the process with code 0 on macOS, so the
+// exit code alone cannot see the re-entry; it is counted instead (BUG-0158:
+// with the InJob guard removed this mode still passed).
+static std::atomic<bool>  s_exiting{false};
+static std::atomic<int>   s_reentered{0};
+static void failIfReentered() {
+    if (s_reentered.load()) {
+        std::printf("FAIL the parallelFor body ran %d more time(s) on main after exit()\n", s_reentered.load());
+        std::_Exit(4);
+    }
+}
 static jobs::JobHandle    s_a;
 
 int main(int argc, char** argv) {
@@ -23,6 +35,8 @@ int main(int argc, char** argv) {
     auto is = [&](const char* s) { return std::strcmp(m, s) == 0; };
     const auto mainId = std::this_thread::get_id();
     auto onMain = [&] { return std::this_thread::get_id() == mainId; };
+    // Before jobs::init, so it runs after the pool's own exit handler.
+    if (is("main_in_for")) std::atexit(failIfReentered);
     jobs::init(3, -1);
 
     if (is("main")) std::exit(0);
@@ -37,7 +51,13 @@ int main(int argc, char** argv) {
     // The main thread calls exit() inside a parallelFor body, with tickets of
     // the same parallelFor still queued: joining re-entered the body.
     if (is("main_in_for"))
-        jobs::parallelFor("p", 1000, 1, [&](uint32_t, uint32_t) { if (onMain()) std::exit(0); ms(1); });
+        jobs::parallelFor("p", 1000, 1, [&](uint32_t, uint32_t) {
+            if (onMain()) {
+                if (s_exiting.exchange(true)) { ++s_reentered; return; }
+                std::exit(0);
+            }
+            ms(1);
+        });
     // The main thread, helping, runs job A, which exits; workers wait on A.
     if (is("main_in_job")) {
         for (int i = 0; i < 3; ++i) jobs::run("waits on A", [] { while (!s_in) ms(1); ms(5); jobs::wait(s_a); });

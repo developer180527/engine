@@ -34,6 +34,7 @@ A shipped game should only load and use data. All building, converting and compi
 - [ ] scripts: `engine_build` ships Lua as precompiled bytecode, the shipped runtime loads binary chunks only (`mode "b"`), and refuses source. Two limits written into the asset-system doc with it:
   - **only the game's own cooked scripts load as bytecode.** Malformed bytecode can crash or subvert the Lua VM (Lua's manual warns against loading untrusted binary chunks), so mods and downloaded scripts are source only, in a sandbox, or not allowed; the shipped runtime refuses bytecode from anywhere but the game's package
   - **bytecode is per Lua version and per platform** (word size, endianness), so it is cooked per target by `engine_build`, never shared between targets
+  - today every script loads as text (`luaL_loadfilex(..., "t")`, BUG-0164): this item is what lets the shipped runtime take its own package's chunks
 - [ ] audio: the shipped game loads only the cooked engine audio format from WO-069, and does no format conversion or resampling at runtime
 - [ ] navigation: the navmesh is baked at cook time into a cooked asset, the runtime loads it, and Recast's builder is absent from the shipped player
 - [ ] shaders: no runtime shader compiler in the shipped player (no `shaderc`, no Slang, no source in `dist/`); pipelines are created at load; a pipeline created during a frame is logged with its name

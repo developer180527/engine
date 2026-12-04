@@ -23,6 +23,9 @@
  * Neither is saved, hashed or replayed: what the game depends on belongs in
  * components. Never keep a world's handles in `state` (eng_base.h, Worlds). A
  * failing on_world_start frees what it made itself: no on_world_stop follows.
+ * The systems and queries a module creates in these callbacks are its own: the
+ * engine destroys them after on_world_stop, or after a failing on_world_start,
+ * even in a world that goes on because the project's kits hold it (BUG-0159).
  *
  * The engine: on_load is given it, and any code with a world has it through
  * engGetWorldEngine (eng_engine.h says what a kit may do with it).

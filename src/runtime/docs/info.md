@@ -45,8 +45,11 @@ The runtime owns the loop skeleton; apps supply the body:
 ```
 engine.run([&](float dt) { ...; engine.tick(dt, view, proj); ... });
 ```
-`frameBegin(dt)`: poll events → minimize-wait → resize → clamped dt (≤50ms)
-→ drain async GPU uploads. `frameEnd()`: `bgfx::frame()`. `tick()`: gameplay
+`frameBegin(dt)`: pace (a wait on events while unseen) → poll events → resize →
+clamped dt (≤50ms) → drain async GPU uploads. The frame still runs while the
+window is unseen, so the simulation keeps its rate; `canPresent()` says whether
+to draw, and `frameEnd(present)` presents (`bgfx::frame()`) only when it can.
+`run()` does exactly that. `tick()`: gameplay
 systems → animation → `flecs::world::progress()` → scene render.
 
 **Pacing (WO-061, DR-0040).** `paceFrame()` limits the frame rate: to about the

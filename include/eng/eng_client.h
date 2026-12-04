@@ -239,8 +239,31 @@ static struct {
 } eng_client_procs;
 
 static EngGetProcFn eng_client_get_proc;
-/* The engine lacks it: said once for each function. */
+#if defined(__cplusplus)
+#  define ENG_CLIENT_TLS thread_local
+#elif defined(_MSC_VER)
+#  define ENG_CLIENT_TLS __declspec(thread)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#  define ENG_CLIENT_TLS _Thread_local
+#else
+#  define ENG_CLIENT_TLS __thread
+#endif
+static ENG_CLIENT_TLS const char* eng_client_absent_message; /* a literal, or NULL */
+static ENG_CLIENT_TLS uint64_t eng_client_absent_seen;       /* the engine's message then */
+static uint64_t eng_client_hash(const char* s) {
+    uint64_t h = 1469598103934665603ull;
+    for (; *s; ++s) h = (h ^ (unsigned char)*s) * 1099511628211ull;
+    return h;
+}
+static const char* eng_client_engine_message(void) {
+    const char* m = eng_client_procs.engGetLastErrorMessage ? eng_client_procs.engGetLastErrorMessage() : NULL;
+    return m ? m : "";
+}
+/* The engine lacks it: said once for each function, and kept as this thread's
+ * last error, which the engine cannot know (BUG-0163). */
 static EngResult eng_client_absent(const char* message, int* said) {
+    eng_client_absent_message = message;
+    eng_client_absent_seen = eng_client_hash(eng_client_engine_message());
     if (!*said && eng_client_procs.engLog) {
         *said = 1;
         eng_client_procs.engLog(ENG_LOG_ERROR, "Kit", message);
@@ -261,7 +284,14 @@ ENG_API EngResult engGetAnimationDuration(EngWorld* world, EngEntity entity, flo
 ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySound, absent) return eng_client_procs.engPlaySound(world, path, out_or_null); }
 ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySoundAt, absent) return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
 ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { ENG_CLIENT_ABSENT(engStopSound, absent) return eng_client_procs.engStopSound(world, sound); }
-ENG_API const char* engGetLastErrorMessage(void) { ENG_CLIENT_ABSENT(engGetLastErrorMessage, "") return eng_client_procs.engGetLastErrorMessage(); }
+ENG_API const char* engGetLastErrorMessage(void) {
+    const char* engine = eng_client_engine_message();
+    if (eng_client_absent_message) {
+        if (eng_client_hash(engine) == eng_client_absent_seen) return eng_client_absent_message;
+        eng_client_absent_message = NULL;
+    }
+    return engine;
+}
 ENG_API uint32_t engGetApiVersion(void) { ENG_CLIENT_ABSENT(engGetApiVersion, 0) return eng_client_procs.engGetApiVersion(); }
 ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { ENG_CLIENT_ABSENT(engGetPrimitiveMesh, absent) return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
 ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material) { ENG_CLIENT_ABSENT(engLoadMaterial, absent) return eng_client_procs.engLoadMaterial(world, name, out_material); }
@@ -358,6 +388,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     if (missing_or_null) *missing_or_null = NULL;
     if (!get_proc) return ENG_ERROR_INVALID_ARGUMENT;
     eng_client_get_proc = get_proc("engGetApiVersion") ? get_proc : NULL;
+    eng_client_absent_message = NULL;
 #define ENG_CLIENT_LOAD(n) \
     eng_client_procs.n = eng_client_get_proc ? (EngClientFn_##n)get_proc(#n) : NULL; \
     if (!eng_client_procs.n && missing_or_null && !*missing_or_null) *missing_or_null = #n;

@@ -190,11 +190,19 @@ public:
     // begin/end) call the building blocks directly:
     //
     //   float dt;
-    //   while (engine.frameBegin(dt)) { ...body...; engine.frameEnd(); }
+    //   while (engine.frameBegin(dt)) {
+    //       const bool present = engine.canPresent();   // false while unseen
+    //       ...body (skip drawing when !present)...;
+    //       engine.frameEnd(present);
+    //   }
     //
-    // frameBegin: polls platform events, computes clamped dt, handles window
-    // resize, drains async asset uploads. Returns false when the platform
-    // requests close. frameEnd: flips the frame (bgfx::frame).
+    // frameBegin: paces (waiting on events while the window is unseen), polls
+    // platform events, computes clamped dt, handles window resize, drains async
+    // asset uploads. Returns false when the platform requests close. It does
+    // not stop the frame while the window is unseen: the simulation keeps its
+    // rate (DR-0040), so the host asks canPresent(). frameEnd(): presents
+    // (bgfx::frame); frameEnd(false) ends the frame without presenting. run()
+    // does all of this.
     //
     // `poll = false` is for a frame drawn from IPlatform's live-resize hook:
     // that hook runs INSIDE pollEvents (the OS's modal resize loop), so the
@@ -225,15 +233,16 @@ public:
     double frameRate() const { return m_pacer.rate(); }   // the rate in use
     void frameEnd();
     void run(const std::function<void(float dt)>& frame);
+    uint64_t framesPresented() const { return m_framesPresented; }   // frameEnd(true) calls
 
     // ── The step primitives (WO-070, the C API's engStep) ────────────────────
-    // frameBegin() = pump events + wait while minimised + resize + dt + THIS.
+    // frameBegin() = pace + pump events + resize + dt + THIS.
     // engStep must not pump or wait (DR-0030: the host owns the loop), so it
     // calls the housekeeping on its own: profiler frame, frame arena, debug
     // draw reset, async uploads, residency sweep. It also applies a resize.
     void frameHousekeeping();
-    // Whether the main window can show a frame now: false while minimised
-    // (zero-size framebuffer). Headless: true (nothing to present, nothing
+    // Whether the main window can show a frame now: false while it is unseen
+    // (minimised, hidden or covered) or has a zero-size framebuffer. Headless: true (nothing to present, nothing
     // skipped). Applies a pending resize when it can.
     bool canPresent();
     // Ends the frame. present=false: the frame's lists are reset and the
@@ -486,6 +495,7 @@ private:
     double     m_capFps = 0, m_unfocusedCapFps = 0;
     bool       m_pacedFocused = true;
     int64_t    m_refreshReadNs = 0;     // when the display's rate was last read
+    uint64_t   m_framesPresented = 0;   // frameEnd(true) calls, for tests
     int  m_residencyTick = 0;   // frames since the last eviction sweep
 
     // Content systems — stable addresses, declared before m_ctx and m_renderer.

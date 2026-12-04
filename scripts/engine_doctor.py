@@ -631,11 +631,26 @@ GENERATED_PAGES = ("docs/work/BOARD.md", "docs/process/decisions/README.md", "EN
 _LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
 
 
+def size_checked_docs() -> list[str]:
+    """The pages the size limit counts: what git tracks or, outside a checkout
+    (an exported tree), every *.md that is not build output or vendored. It was
+    `TRACKED_DOCS or ()`, so outside git it counted nothing and passed."""
+    if TRACKED_DOCS is not None:
+        return sorted(TRACKED_DOCS)
+    out = []
+    for p in REPO.rglob("*.md"):
+        parts = p.relative_to(REPO).parts
+        if parts[0] in EXCLUDE_ROOTS or parts[0].startswith("build") or any(x in EXCLUDE_DIRS for x in parts):
+            continue
+        out.append(p.relative_to(REPO).as_posix())
+    return sorted(out)
+
+
 def check_size_and_links() -> list[Finding]:
     f: list[Finding] = []
     total = 0
     subs = submodule_paths()
-    for rel in sorted(TRACKED_DOCS or ()):
+    for rel in size_checked_docs():
         p = REPO / rel
         if not p.exists() or "third_party" in Path(rel).parts or any(rel.startswith(s + "/") for s in subs):
             continue

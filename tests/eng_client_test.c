@@ -19,7 +19,15 @@ static void check(int ok, const char* what) {
 static uint32_t fakeVersion(void) { return ENG_API_VERSION; }
 static int g_calls = 0, g_logs = 0;
 static char g_log[256];
-static EngResult fakeSetName(EngWorld* w, EngEntity e, const char* n) { (void)w; (void)e; (void)n; ++g_calls; return ENG_OK; }
+/* The engine's last error: kept until a later call fails, as the engine's is. */
+static const char* g_engineError = "no error";
+static int g_fail = 0;
+static const char* fakeLastError(void) { return g_engineError; }
+static EngResult fakeSetName(EngWorld* w, EngEntity e, const char* n) {
+    (void)w; (void)e; (void)n; ++g_calls;
+    if (g_fail) { g_engineError = "the engine refused the name"; return ENG_ERROR_REFUSED; }
+    return ENG_OK;
+}
 static void fakeLog(EngLogLevel l, const char* c, const char* m) {
     (void)l; (void)c; ++g_logs;
     strncpy(g_log, m, sizeof g_log - 1);
@@ -31,6 +39,7 @@ static EngProc getProc(const char* name) {
     if (!strcmp(name, "engGetApiVersion")) return g_mode == 1 ? NULL : (EngProc)fakeVersion;
     if (!strcmp(name, "engSetEntityName")) return (EngProc)fakeSetName;
     if (!strcmp(name, "engLog")) return (EngProc)fakeLog;
+    if (!strcmp(name, "engGetLastErrorMessage")) return (EngProc)fakeLastError;
     return NULL;
 }
 
@@ -40,11 +49,13 @@ static EngQueryBatch g_static = ENG_INIT_STATIC(EngQueryBatch);
 
 int main(void) {
     const char* missing = "unset";
+    int calls = 0;
     EngWindowDesc d = ENG_INIT(EngWindowDesc);
 
     printf("-- before a load\n");
     check(engSetEntityName(NULL, 1, "x") == ENG_ERROR_UNSUPPORTED, "a call is refused, not a crash");
     check(engClientHas("engSetEntityName") == ENG_FALSE, "nothing is there");
+    check(strstr(engGetLastErrorMessage(), "engSetEntityName") != NULL, "and the last error says which call");
 
     printf("-- an engine with some of the functions\n");
     check(engClientLoad(getProc, &missing) == ENG_OK, "the kit loads");
@@ -61,11 +72,26 @@ int main(void) {
     check(engGetLastErrorMessage() != NULL, "the error message is never NULL");
     check(engQueryEnd(NULL) == ENG_ERROR_UNSUPPORTED, "so is ending an iteration");
 
+    /* The engine cannot know of a call it lacks, so its last error was an
+     * earlier call's, unrelated (BUG-0163). */
+    printf("-- the last error after a call the engine lacks\n");
+    g_engineError = "entity 12345678 has been destroyed";
+    check(engPlaySound(NULL, "x", NULL) == ENG_ERROR_UNSUPPORTED, "a missing call fails");
+    check(strstr(engGetLastErrorMessage(), "engPlaySound") != NULL, "and the last error names it, not an earlier failure");
+    check(strstr(engGetLastErrorMessage(), "engPlaySound") != NULL, "asked again, the same");
+    check(engSetEntityName(NULL, 1, "x") == ENG_OK && strstr(engGetLastErrorMessage(), "engPlaySound") != NULL,
+          "a call that works leaves it, as the engine leaves its own");
+    g_fail = 1;
+    check(engSetEntityName(NULL, 1, "x") == ENG_ERROR_REFUSED, "a later call the engine refuses");
+    check(!strcmp(engGetLastErrorMessage(), "the engine refused the name"), "is the last error then");
+    g_fail = 0;
+
     printf("-- not an engine\n");
     missing = NULL;
     g_mode = 1;
+    calls = g_calls;
     check(engClientLoad(getProc, &missing) == ENG_ERROR_ABI_MISMATCH, "no version: the load fails");
-    check(engSetEntityName(NULL, 1, "x") == ENG_ERROR_UNSUPPORTED && g_calls == 1, "and nothing from before is called");
+    check(engSetEntityName(NULL, 1, "x") == ENG_ERROR_UNSUPPORTED && g_calls == calls, "and nothing from before is called");
     g_mode = 2;
     check(engClientLoad(getProc, NULL) == ENG_ERROR_ABI_MISMATCH, "no functions at all: the load fails");
     check(engClientLoad(NULL, &missing) == ENG_ERROR_INVALID_ARGUMENT, "no get_proc: the load fails");

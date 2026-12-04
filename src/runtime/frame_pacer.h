@@ -22,7 +22,7 @@ public:
 
     // refreshMilliHz 0 or less: unknown, so 60 Hz. capFps 0 or less: no cap.
     // A cap below the refresh is rounded DOWN to the refresh divided by a whole
-    // number, because any other rate shows frames for uneven times (a 50 fps
+    // number (a cap within kSameRate below such a rate is that rate), because any other rate shows frames for uneven times (a 50 fps
     // cap on 120 Hz is 40). With vsync off any cap is allowed, and the cap
     // alone decides, and with no cap there is no limit. Returns the rate in use,
     // in fps; 0: no limit.

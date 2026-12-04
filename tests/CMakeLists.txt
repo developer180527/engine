@@ -510,6 +510,12 @@ target_compile_options(cpp_module_engine PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>
 set_target_properties(cpp_module_engine PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON PREFIX ""
                       CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
                       LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/c_modules)
+# A program's module stops completely in a world the project's kits still
+# hold: its systems go with on_world_stop (review of WO-111).
+engine_test(eng_module_shared_world_test LIB engine_capi)
+target_include_directories(eng_module_shared_world_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(eng_module_shared_world_test PRIVATE C_KIT_COUNTER="$<TARGET_FILE:c_module_counter>")
+add_dependencies(eng_module_shared_world_test c_module_counter)
 engine_test(eng_kit_engine_test LIB engine_capi)
 target_include_directories(eng_kit_engine_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(eng_kit_engine_test PRIVATE CPP_KIT_ENGINE="$<TARGET_FILE:cpp_module_engine>")
@@ -840,6 +846,10 @@ engine_test(sim_clock_test)
 # makes no archetype change per tick.
 engine_test(collision_events_test)
 engine_test(script_time_limit_test)
+# Scripts against physics and the hierarchy: a raycast's length is finite, and
+# a script's cycle check sees a parent set outside the scripts between two of
+# their scopes in one tick (BUG-0167, BUG-0168).
+engine_test(script_physics_scope_test)
 # The physics verbs executed from the command record, in a fixed phase order,
 # and the script surface submitting them rather than calling the backend.
 engine_test(sim_command_exec_test)
@@ -1215,6 +1225,10 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE}
                      ${CMAKE_SOURCE_DIR}/scripts/engine_doctor.py check)
     set_tests_properties(docs_contract PROPERTIES LABELS docs TIMEOUT 120)
+    # The size limit counts the tree's pages outside a git checkout too.
+    add_test(NAME doc_size_limit_test
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/doc_size_limit_test.py)
+    set_tests_properties(doc_size_limit_test PROPERTIES LABELS docs TIMEOUT 60)
 
     # ENGINE_STATUS.md is generated; treat it like a formatter's output so it
     # can never silently disagree with the tree.

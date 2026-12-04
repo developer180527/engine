@@ -991,12 +991,18 @@ EngResult engInternalStartModules(EngEngine* e, EngWorld* w) {
             EngResult r = ENG_ERROR_INTERNAL;
             const size_t open = engInternalOpenIterations(w);
             m.worldState = nullptr;
+            // What it creates is its own, as a project kit's is, and goes when
+            // it stops: the world may outlive the program's handle while the
+            // project's kits hold it (BUG-0159).
+            const void* was = engInternalSetOwner(w, &m);
             const std::string threw = engInternalThrown([&] { r = m.d.on_world_start(w, m.state, &m.worldState); });
+            engInternalSetOwner(w, was);
             e->inModuleCall = false;
             engInternalCloseIterations(w, open);
             if (!threw.empty()) { r = ENG_ERROR_INTERNAL; t_lastError = "it threw " + threw; }
             if (r != ENG_OK) {
                 const std::string why = t_lastError;
+                engInternalDropOwned(w, &m);   // made before it failed; it gets no on_world_stop
                 engInternalStopModules(e, w);
                 return fail(r, "module '" + m.name + "': on_world_start failed" + (why.empty() ? "" : ": " + why));
             }
@@ -1010,13 +1016,19 @@ void engInternalStopModules(EngEngine* e, EngWorld* w) {
     for (auto it = e->modules.rbegin(); it != e->modules.rend(); ++it) {
         if (!it->worldStarted) continue;
         it->worldStarted = false;
-        if (!it->d.on_world_stop) continue;
-        e->inModuleCall = true;
-        const size_t open = engInternalOpenIterations(w);
-        const std::string threw = engInternalThrown([&] { it->d.on_world_stop(w, it->state, it->worldState); });
-        e->inModuleCall = false;
-        engInternalCloseIterations(w, open);
-        if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", it->name.c_str(), threw.c_str());
+        if (it->d.on_world_stop) {
+            e->inModuleCall = true;
+            const size_t open = engInternalOpenIterations(w);
+            const void* was = engInternalSetOwner(w, &*it);
+            const std::string threw = engInternalThrown([&] { it->d.on_world_stop(w, it->state, it->worldState); });
+            engInternalSetOwner(w, was);
+            e->inModuleCall = false;
+            engInternalCloseIterations(w, open);
+            if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", it->name.c_str(), threw.c_str());
+        }
+        // Its systems and queries end with it, even in a world that goes on
+        // (shared with the project's kits): none runs with a world_state it let go.
+        engInternalDropOwned(w, &*it);
     }
 }
 

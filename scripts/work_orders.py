@@ -151,7 +151,10 @@ def load(root: Path) -> tuple[list[Order], list[str]]:
         else:
             orders.append(o)
     live = {o.id for o in orders}
-    for o in archived_orders(root):
+    archived, bad_rows = archived_orders(root)
+    errs += [f"{DONE}: {r!r} is not `| WO-NNN | title | YYYY-MM-DD |`, so the order is not on the ledger"
+             for r in bad_rows]
+    for o in archived:
         if o.id in live:
             errs.append(f"{DONE}: {o.id} is listed as finished, but its order file still exists")
         else:
@@ -160,15 +163,25 @@ def load(root: Path) -> tuple[list[Order], list[str]]:
 
 
 DONE_ROW_RE = re.compile(r"^\| (WO-\d{3}) \| (.+) \| (\d{4}-\d{2}-\d{2}) \|$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def archived_orders(root: Path) -> list[Order]:
+def archived_orders(root: Path) -> tuple[list[Order], list[str]]:
+    """The orders DONE.md lists, and the `| WO-` lines it could not read. A line
+    that does not match was dropped without a word, and its order left the
+    ledger (`done: 2026-12-4` was archived and then gone)."""
     p = root / WORK_DIR / DONE
     if not p.exists():
-        return []
-    rows = [DONE_ROW_RE.match(l) for l in p.read_text(encoding="utf-8").splitlines()]
-    return [Order(p, {"id": m[1], "title": m[2], "done": m[3], "state": "done",
-                      "archived": True}, "") for m in rows if m]
+        return [], []
+    orders, bad = [], []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        m = DONE_ROW_RE.match(line)
+        if m:
+            orders.append(Order(p, {"id": m[1], "title": m[2], "done": m[3], "state": "done",
+                                    "archived": True}, ""))
+        elif line.startswith("| WO-"):
+            bad.append(line)
+    return orders, bad
 
 
 def archive(root: Path, orders: list[Order]) -> list[str]:
@@ -178,6 +191,9 @@ def archive(root: Path, orders: list[Order]) -> list[str]:
     p = root / WORK_DIR / DONE
     for o in orders:
         if o.state != "done" or o.meta.get("archived"):
+            continue
+        if not DATE_RE.match(str(o.meta.get("done", ""))):
+            print(f"{o.id}: `done:` is not YYYY-MM-DD; not archived")
             continue
         rel = f"{WORK_DIR}/{o.path.name}"
         if not git(root, "ls-files", rel) or git(root, "status", "--porcelain", "--", rel):
@@ -276,7 +292,7 @@ def check(root: Path, orders: list[Order]) -> list[str]:
         if o.state == "done":
             if done != total:
                 e(f"state done but {total - done} `Done when` item(s) unticked")
-            if not o.meta.get("done"):
+            if not DATE_RE.match(str(o.meta.get("done", ""))):
                 e("state done needs `done: YYYY-MM-DD`")
             if not o.meta.get("evidence"):
                 e("state done needs `evidence:` (commit, test, or measurement)")

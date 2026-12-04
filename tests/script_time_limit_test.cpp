@@ -7,6 +7,10 @@
 //    runtime's watchdog asking for an interrupt at the same time.
 // 5. The watchdog alone: many short calls around its deadline leave no request
 //    behind, and its thread goes to sleep and wakes again.
+// 6. BUG-0164..0166: a call that catches its own stop with a tail call
+//    (`return pcall(loop)`) is stopped all the same; a script file that is a
+//    binary chunk is refused; a chain of weak-keyed tables does not freeze the
+//    collector where no limit reaches.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -68,6 +72,37 @@ static double play(const fs::path& root, const std::string& limit, const std::st
 
 static std::atomic<int> g_flag{0};
 
+static int dumpTo(lua_State*, const void* p, size_t n, void* out) {
+    static_cast<std::string*>(out)->append(static_cast<const char*>(p), n);
+    return 0;
+}
+// Our Lua's full collection of a chain of `n` weak-keyed tables, each key
+// reachable only through the table before it, laid out in zigzag order (the
+// quadratic case of settling ephemerons). Seconds; *kept gets how many entries
+// survive, and *weakValuesGone whether a weak-valued table still lets go.
+static double collectChain(int n, long* kept, bool* weakValuesGone) {
+    lua_State* L = luaL_newstate();
+    luaL_openlibs(L);
+    const std::string src =
+        "local N = " + std::to_string(n) + "\n"
+        "local mt = {__mode = 'k'}\n"
+        "local keys = {} for i = 1, N + 1 do keys[i] = {} end\n"
+        "local tabs, lo, hi = {}, 1, N\n"
+        "for k = 1, N do local t = setmetatable({}, mt) t[keys[k]] = keys[k + 1]\n"
+        "  if k % 2 == 1 then tabs[lo] = t lo = lo + 1 else tabs[hi] = t hi = hi - 1 end end\n"
+        "TABS, ROOT = tabs, keys[1]\n"
+        "WV = setmetatable({}, {__mode = 'v'}) WV[1] = {}\n";
+    luaL_dostring(L, src.c_str());
+    const auto t = Clock::now();
+    lua_gc(L, LUA_GCCOLLECT);
+    const double secs = since(t);
+    luaL_dostring(L, "local c = 0 for _, t in ipairs(TABS) do for _ in pairs(t) do c = c + 1 end end return c, WV[1] == nil");
+    *kept = (long)lua_tointeger(L, -2);
+    *weakValuesGone = lua_toboolean(L, -1);
+    lua_close(L);
+    return secs;
+}
+
 int main() {
     const fs::path root = fs::temp_directory_path() / ("script_time_limit_" + std::to_string(Clock::now().time_since_epoch().count()));
     const auto limitOf = [&](const char* json) {
@@ -107,6 +142,30 @@ int main() {
       play(root / "d", ",\"scripting\":{\"timeLimitSeconds\":600}", slowFor(n / 8), 1, 3, &done);
       quit = true; other.join(); lua_requestinterrupt(0);
       CHECK(done, "another runtime's request does not stop this one's script"); }
+
+    // `return pcall(loop)`: the tail call returns through no check of the flag,
+    // and the call ended "OK", costing the whole limit every frame.
+    { const std::string tail = "local M = {}\nfunction M:onUpdate()\n"
+          "  return pcall(function() while true do end end)\nend\nreturn M\n";
+      const double t = play(root / "e", ",\"scripting\":{\"timeLimitSeconds\":0.2}", tail, 1, 10, nullptr);
+      CHECK(t < 1.0, "a call that catches its stop in a tail call is stopped once, not every frame (10 frames: %.2f s)", t); }
+
+    // Bytecode: Lua does not check it, so a crafted chunk crashed the game.
+    { std::string chunk;
+      lua_State* L = luaL_newstate();
+      luaL_loadstring(L, "local M = {}\nfunction M:onStart() World.create('Done') end\nreturn M\n");
+      lua_dump(L, dumpTo, &chunk, 1);
+      lua_close(L);
+      play(root / "f", "", chunk, 1, 3, &done);
+      CHECK(chunk.size() > 4 && chunk[0] == '\x1b' && !done, "a script that is a binary chunk is not loaded"); }
+
+    // Weak keys alone are strong: the ephemeron chain settled in quadratic time
+    // in the collector's atomic step, which no limit stops.
+    { long kept = 0; bool weakValuesGone = false;
+      const double t = collectChain(40000, &kept, &weakValuesGone);
+      CHECK(t < 1.5, "a chain of 40 000 weak-keyed tables is collected in %.2f s", t);
+      CHECK(kept == 40000, "and their entries are kept, as a strong table's are (%ld)", kept);
+      CHECK(weakValuesGone, "while a weak-valued table still lets its values go"); }
 
     { ScriptWatchdog w([](int on) { g_flag = on; });
       for (int i = 0; i < 2000; ++i) {

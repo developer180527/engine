@@ -264,7 +264,9 @@ inline int phys_raycast(lua_State* L) {
     int o = lua_absindex(L,1), d = lua_absindex(L,2);
     float ox=fieldNum(L,o,"x",0), oy=fieldNum(L,o,"y",0), oz=fieldNum(L,o,"z",0);
     float dx=fieldNum(L,d,"x",0), dy=fieldNum(L,d,"y",0), dz=fieldNum(L,d,"z",0);
-    float maxDist = lua_isnoneornil(L,3) ? 1000.0f : (float)luaL_checknumber(L,3);
+    // Finite, as the origin and direction are (BUG-0128): an infinite or NaN
+    // length reached Jolt and missed without a word (BUG-0168).
+    float maxDist = lua_isnoneornil(L,3) ? 1000.0f : checkFinite(L,3);
     RaycastHit r = h->raycast(ox,oy,oz,dx,dy,dz,maxDist);
     lua_createtable(L, 0, 5);
     lua_pushboolean(L, r.hit); lua_setfield(L, -2, "hit");

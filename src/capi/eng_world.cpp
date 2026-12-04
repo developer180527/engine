@@ -5,7 +5,9 @@
 //
 //   EngWorld      the engine's simulation world (one in this version)
 //   EngEntity     the flecs id itself: it carries a generation, so a stale one
-//                 is refused (ecs_is_alive) and never aliases a new entity
+//                 is refused (ecs_is_alive); flecs' is 16 bits, so it aliases
+//                 a new entity only after 65 536 reuses of its id ("never",
+//                 as it said, was not so; eng_world.h says it)
 //   EngComponent  an index into the world's component table, which lives in a
 //                 world singleton (CapiComponents) so it, and the sim hash
 //                 context it hands out, last exactly as long as the world
@@ -940,15 +942,21 @@ void stopSystem(EngWorld* w, uint32_t idx) {
 // One call of a system. What it leaves behind cannot break the next: an
 // exception stops that system (it would leave the engine's frame half done),
 // and an iteration it did not end is ended (BUG-0133, BUG-0135).
+// It may end itself and make another in its slot while it runs: what follows
+// is about it only while the slot is still its own (generation and all), so a
+// successor is never stopped for it (BUG-0162).
 void runSystem(EngWorld* w, uint32_t idx, EngSystemFn fn, const EngSystemContext* ctx, const EngQueryBatch* b) {
     const size_t open = w->open.size();
+    const uint16_t gen = w->systems[idx].gen;
+    const std::string name = w->systems[idx].name;
     const std::string threw = engInternalThrown([&] { fn(ctx, b); });
+    const bool same = idx < w->systems.size() && w->systems[idx].live && w->systems[idx].gen == gen;
     if (!threw.empty()) {
-        LOG_ERROR("EngWorld", "system '%s' threw %s: it is stopped", w->systems[idx].name.c_str(), threw.c_str());
-        stopSystem(w, idx);
+        LOG_ERROR("EngWorld", "system '%s' threw %s: it is stopped", name.c_str(), threw.c_str());
+        if (same) stopSystem(w, idx);
     }
     if (engInternalCloseIterations(w, open) && threw.empty())
-        LOG_ERROR("EngWorld", "system '%s' left a query iteration open (engQueryEnd it)", w->systems[idx].name.c_str());
+        LOG_ERROR("EngWorld", "system '%s' left a query iteration open (engQueryEnd it)", name.c_str());
 }
 void runPhase(EngWorld* w, EngPhase phase, double dt) {
     if (w->orderDirty[phase]) {
@@ -1614,11 +1622,13 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
         // only on the new-slot path, so a kit's second Play left its queries
         // behind (review, 2026-11-28; eng_world_scene_test).
         qe.owner = w->owner;
-        // Reuse a free slot, with its generation bumped, so a stale handle is refused.
+        // Reuse a free slot, with its generation bumped, so a stale handle is
+        // refused. A slot at the last generation is retired, as a system's is:
+        // wrapping to 1 gave a handle destroyed 65 535 uses ago the new query
+        // (BUG-0161).
         for (size_t i = 0; i < w->queries.size(); ++i) {
-            if (w->queries[i].q) continue;
+            if (w->queries[i].q || w->queries[i].gen == 0xFFFF) continue;
             qe.gen = (uint16_t)(w->queries[i].gen + 1);
-            if (!qe.gen) qe.gen = 1;
             w->queries[i] = std::move(qe);
             *out = (((EngQuery)w->queries[i].gen << 16) | (EngQuery)(i + 1)) ^ w->mark;
             return ENG_OK;

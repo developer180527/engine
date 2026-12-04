@@ -69,7 +69,7 @@ This makes an engine with no window, runs one second, and stops.
 int main(void) {
     EngEngineDesc desc = ENG_INIT(EngEngineDesc);
     EngEngine* engine = NULL;
-    int i;
+    int i, status = 0;
     desc.api_version = ENG_API_VERSION;
     desc.app_name = "first";
     if (engCreateEngine(&desc, &engine) != ENG_OK) {
@@ -80,11 +80,12 @@ int main(void) {
         EngStepInfo info = ENG_INIT(EngStepInfo);
         if (engStepWithDelta(engine, 1.0 / 60.0, &info) != ENG_OK) {
             printf("step failed: %s\n", engGetLastErrorMessage());
+            status = 1;
             break;
         }
     }
     engDestroyEngine(engine);
-    return 0;
+    return status;
 }
 ```
 

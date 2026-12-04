@@ -222,6 +222,47 @@ int main() {
         CHECK(engCreateEntity(w, "late", &late) == ENG_OK && engCloneEntity(w, late, nullptr, &late) == ENG_OK, "the world is not left iterating");
         engDestroyEngine(e);
     }
+    {   // A destroyed query's handle never names a later query: a slot at the
+        // last generation is retired, not wrapped (BUG-0161).
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        EngQueryTerm term{}; term.component = engFindComponent(w, "core.Transform");
+        term.access = ENG_ACCESS_READ; term.size = sizeof(EngTransform);
+        EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = &term;
+        EngQuery stale = 0;
+        CHECK(engCreateQuery(w, &d, &stale) == ENG_OK && engDestroyQuery(w, stale) == ENG_OK, "a query, destroyed");
+        EngQuery q = 0;
+        int aliased = 0, made = 0;
+        for (int i = 0; i < 70000; ++i) {
+            if (engCreateQuery(w, &d, &q) != ENG_OK) break;
+            ++made;
+            if (q == stale) ++aliased;
+            engDestroyQuery(w, q);
+        }
+        CHECK(made == 70000 && aliased == 0, "70 000 queries made after it, none with its handle (%d made, %d did)", made, aliased);
+        CHECK(engDestroyQuery(w, stale) == ENG_ERROR_STALE_HANDLE, "and it is still stale");
+        engDestroyEngine(e);
+    }
+    {   // A system that ends itself, makes a successor in its slot, then throws:
+        // it is the one stopped, not the successor (BUG-0162).
+        static EngSystem self = 0, next = 0;
+        static int nextCalls = 0;
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        EngSystemDesc sd = ENG_INIT(EngSystemDesc);
+        sd.name = "misuse.first"; sd.phase = ENG_PHASE_UPDATE;
+        sd.fn = [](const EngSystemContext* c, const EngQueryBatch*) {
+            engDestroySystem(c->world, self);
+            EngSystemDesc n = ENG_INIT(EngSystemDesc);
+            n.name = "misuse.next"; n.phase = ENG_PHASE_UPDATE;
+            n.fn = [](const EngSystemContext*, const EngQueryBatch*) { ++nextCalls; };
+            engCreateSystem(c->world, &n, &next);
+            throw std::runtime_error("after making its successor");
+        };
+        CHECK(engCreateSystem(w, &sd, &self) == ENG_OK, "a system that hands over, then throws");
+        for (int i = 0; i < 3; ++i) engStepWithDelta(e, 0.02, nullptr);
+        CHECK(nextCalls == 2, "its successor runs in each later step (%d of 2)", nextCalls);
+        CHECK(engDestroySystem(w, next) == ENG_OK, "and is still there to destroy");
+        engDestroyEngine(e);
+    }
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
     return g_bad ? 1 : 0;
 }

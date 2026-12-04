@@ -224,6 +224,29 @@ int main() {
         CHECK(eng::check(ENG_ERROR_NOT_FOUND).failed() && !eng::check(ENG_ERROR_NOT_FOUND).pending(), "an error is failed");
         CHECK(!eng::check(ENG_OK).pending() && !eng::check(ENG_OK).failed(), "and success is neither");
     }
+    {
+        std::printf("-- 6. a system over a query that was not made\n");
+        // It was made with no query and run with no batch: a crash on the
+        // first step (BUG-0160).
+        Setup s;
+        int calls = 0;
+        eng::SystemOptions o; o.name = "life.noquery";
+        eng::Query<eng::Write<Score>> none;
+        eng::System a = eng::System::over(s.w, none, o, [&](const eng::Step&, eng::Batch<eng::Write<Score>>&) { ++calls; });
+        CHECK(!a && a.error().code != ENG_OK && !a.error().message.empty(), "over a Query never built is refused: %s",
+              a.error().message.c_str());
+        eng::Query<eng::Write<Score>> gone(s.w, s.score);
+        CHECK(gone && gone.reset().ok(), "a Query, reset");
+        eng::System b = eng::System::over(s.w, gone, o, [&](const eng::Step&, eng::Batch<eng::Write<Score>>&) { ++calls; });
+        CHECK(!b, "over a reset Query is refused: %s", b.error().message.c_str());
+        eng::Component<Score> wrong;   // a handle that names no component
+        eng::Query<eng::Write<Score>> refused(s.w, wrong);
+        eng::System c = eng::System::over(s.w, refused, o, [&](const eng::Step&, eng::Batch<eng::Write<Score>>&) { ++calls; });
+        CHECK(!refused && !c && c.error().message.find(refused.error().message) != std::string::npos,
+              "over a refused Query is refused with its reason: %s", c.error().message.c_str());
+        s.step(); s.step();
+        CHECK(calls == 0, "and nothing runs (%d)", calls);
+    }
     std::printf(g_failures ? "FAILED: %d\n" : "all passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

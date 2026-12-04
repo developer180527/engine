@@ -206,6 +206,7 @@ void EngineRuntime::frameEnd(bool present) {
         prof::Profiler::get().endFrame();
         return;
     }
+    ++m_framesPresented;
     { ENGINE_PROFILE_SCOPE("Renderer.frame");
       // UNCONDITIONAL, and that is the whole point.
       //
@@ -225,8 +226,13 @@ void EngineRuntime::frameEnd(bool present) {
 void EngineRuntime::run(const std::function<void(float)>& frame) {
     float dt = 0.0f;
     while (frameBegin(dt)) {
+        // frameBegin no longer waits while the window is unseen (DR-0040: the
+        // simulation keeps its rate), so the frame runs and is not presented.
+        // It used to call frameEnd() and present ten times a second while
+        // minimised or covered (BUG-0157).
+        const bool present = canPresent();
         frame(dt);
-        frameEnd();
+        frameEnd(present);
     }
 }
 

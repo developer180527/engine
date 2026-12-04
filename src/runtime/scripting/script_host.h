@@ -122,6 +122,17 @@ public:
     void setStartScripts(std::function<void(flecs::world&)> fn) { m_startScripts = std::move(fn); }
     void startScripts(flecs::world& w) { if (m_startScripts) m_startScripts(w); }
 
+    // A script scope's deferral ends (onUpdate, onPostPhysics, the start and a
+    // reload): what its scripts queued is in flecs now. Their queued parents go
+    // too, once nothing is deferred: kept, they went stale as soon as anything
+    // else reparented (a kit, the scene), and a later scope in the same tick
+    // checked cycles against them, letting C:setParent(A) close a loop that
+    // flecs aborts on (BUG-0167).
+    void endScriptScope(flecs::world& w) {
+        w.defer_end();
+        if (!w.is_deferred()) m_pendingParents.clear();
+    }
+
     // Backend sets per-frame state before dispatching onUpdate.
     void setFrame(float dt, double elapsed, uint64_t frame) {
         m_dt = dt; m_elapsed = elapsed; m_frame = frame;

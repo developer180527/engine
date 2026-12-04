@@ -235,6 +235,16 @@ int main() {
         CHECK(ticks >= 50 && ticks <= 62, "simulating while minimised: %d steps in 1 s", ticks);
         CHECK(loops - (g_events - ev1) <= 90, "in %d wake-ups, %d OS event(s)", loops, g_events - ev1);
         rt.stopSimulation();
+
+        // run(), the loop the runtime offers, presents nothing while unseen;
+        // its frames still run. It presented every frame (BUG-0157).
+        // Last: requestClose ends run(), and the window with it.
+        const uint64_t shown0 = rt.framesPresented();
+        int frames = 0;
+        const double r0 = wall();
+        rt.run([&](float) { if (++frames >= 5 || wall() - r0 > 3.0) plat->requestClose(); });
+        CHECK(frames >= 5 && rt.framesPresented() == shown0,
+              "minimised, run() runs %d frame(s) and presents %d", frames, (int)(rt.framesPresented() - shown0));
     }
 #endif
     rt.shutdown();

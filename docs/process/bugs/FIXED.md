@@ -159,3 +159,17 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0152 | logic | Some calls could not say they had failed | tests/eng_two_worlds_test.cpp, tests/eng_play_test.cpp |
 | BUG-0153 | logic | A model still loading looked like one that is missing | tests/eng_play_test.cpp |
 | BUG-0154 | threading | A renderer call on the wrong thread touched the renderer | tests/renderer_conformance/renderer_conformance.cpp |
+| BUG-0155 | logic | A DONE.md row work_orders.py could not read took its order off the ledger without a word | tests/work_orders_test.py |
+| BUG-0156 | coverage | The docs' page limit counted no pages outside a git checkout | tests/doc_size_limit_test.py |
+| BUG-0157 | logic | run() presented every frame while the window was minimised | tests/frame_pacing_window_test.cpp |
+| BUG-0158 | coverage | jobs_exit_test passed with BUG-0119's guard removed | tests/jobs_exit_test.cpp |
+| BUG-0159 | memory | A program's module ran on after its on_world_stop in a world the project's kits held | tests/eng_module_shared_world_test.cpp |
+| BUG-0160 | memory | eng::System::over a Query that was not made ran with no batch, and crashed | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0161 | logic | A destroyed query's handle named a new query after 65 535 reuses of its slot | tests/eng_api_misuse_test.cpp |
+| BUG-0162 | logic | A system that threw after making its successor got its successor stopped | tests/eng_api_misuse_test.cpp |
+| BUG-0163 | logic | A kit calling a function its engine lacks was told an earlier call's error | tests/eng_client_test.c |
+| BUG-0164 | parse | A script file that was a binary chunk was run; a crafted one crashed the game | tests/script_time_limit_test.cpp |
+| BUG-0165 | logic | A script that caught its stop with `return pcall(...)` ran the whole time limit every frame | tests/script_time_limit_test.cpp |
+| BUG-0166 | perf | A chain of weak-keyed tables froze the game where the time limit does not reach | tests/script_time_limit_test.cpp |
+| BUG-0167 | logic | A script's cycle check used parents set earlier in the tick, and flecs aborted on the loop | tests/script_physics_scope_test.cpp |
+| BUG-0168 | logic | Physics.raycast took an infinite or NaN length and missed without a word | tests/script_physics_scope_test.cpp |

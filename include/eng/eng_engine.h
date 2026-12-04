@@ -124,7 +124,8 @@ typedef struct EngStepInfo {
 /* Caps the frame rate, from now on, instead of the project's graphics.maxFps
  * and unfocusedMaxFps. 0: no cap (unfocused_fps 0: the same as fps). With
  * vsync a cap is rounded down to the display's refresh divided by a whole
- * number: EngStepInfo.frame_rate says which. Callable at any time, before the
+ * number, except that a cap within 0.2 % below such a rate is that rate (59.94
+ * on 60 Hz is 60): EngStepInfo.frame_rate says which. Callable at any time, before the
  * first step too. NaN, infinite and negative are ENG_ERROR_INVALID_ARGUMENT. */
 ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps);
 
