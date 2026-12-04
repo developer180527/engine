@@ -186,3 +186,5 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0179 | logic | Entity::setParent took a parent from another world, and parented to whatever had its id here | tests/eng_cpp_lifetime_test.cpp |
 | BUG-0180 | memory | eng::module kept its caller's strings, and a second name for one Kit overwrote the first | tests/eng_cpp_lifetime_test.cpp |
 | BUG-0181 | threading | The C client's "said once" flag for a missing function was a data race | tests/eng_client_absent_race_test.c |
+| BUG-0182 | logic | core.CharacterState and core.CollisionEvents, which only physics writes, took WRITE queries, add, set and remove through the C API | tests/eng_api_misuse_test.cpp |
+| BUG-0183 | logic | A run_after name no system had did nothing, and nothing said so | tests/eng_api_misuse_test.cpp |

@@ -178,6 +178,9 @@ struct CompEntry {
     flecs::entity_t id = 0;
     uint32_t size = 0, align = 0, revision = 0, flags = 0;
     bool engine = false;
+    // Who writes it, when only the engine does ("physics"): the C API reads
+    // it and refuses every write, add and remove (WO-113). Null: anyone.
+    const char* writtenBy = nullptr;
     // The sizes an engine component had in earlier versions. A field is only
     // ever appended, so an older size is the first bytes of today's: an older
     // kit reads and writes those, and never the rest.
@@ -418,6 +421,7 @@ struct SystemEntry {
     uint64_t seq = 0;      // creation order
     uint16_t gen = 0;
     bool live = false;
+    bool afterChecked = false;     // its run_after names looked at, once, at its first run
     const void* owner = nullptr;   // the C kit whose callback made it, or null
 };
 constexpr uint32_t kPhases = 4;
@@ -604,11 +608,13 @@ CapiComponents* tableOf(flecs::world& w) {
         // physics; engGetEntityContacts checks it against the stream, so a
         // kit that writes it gets fewer records, never a bad pointer.
         comps.push_back(engineEntry<CollisionEvents>(w, "core.CollisionEvents", nullptr));
+        comps.back().writtenBy = "physics";
         comps.push_back(engineEntry<CharacterState>(w, "core.CharacterState", [](uint8_t* b) -> std::string {
             auto* c = reinterpret_cast<EngCharacterState*>(b);
             c->grounded = c->grounded ? 1 : 0;
             return {};
         }));
+        comps.back().writtenBy = "physics";
         // One that grows: append the field to both structs, and here
         //   comps.back().olderSizes.push_back(<its size before>);
     }
@@ -980,8 +986,20 @@ void runPhase(EngWorld* w, EngPhase phase, double dt) {
         ~Running() { --w->running; }
     } running(w);
     for (uint32_t idx : order) {
+        if (!w->systems[idx].live) continue;
+        // A run_after name no system has, at the system's first run: said once,
+        // as a mistyped name would otherwise do nothing in silence (WO-113).
+        if (!w->systems[idx].afterChecked) {
+            w->systems[idx].afterChecked = true;
+            for (const std::string& a : w->systems[idx].after) {
+                bool known = false;
+                for (const SystemEntry& o : w->systems) known = known || (o.live && o.name == a);
+                if (!known)
+                    LOG_WARN("EngWorld", "system '%s': its run_after names '%s', and no system has that name (yet)",
+                             w->systems[idx].name.c_str(), a.c_str());
+            }
+        }
         const SystemEntry& s = w->systems[idx];
-        if (!s.live) continue;
         const uint16_t gen = s.gen;
         auto stillLive = [&] { return w->systems[idx].live && w->systems[idx].gen == gen; };
         EngSystemContext ctx{};
@@ -1503,11 +1521,19 @@ EngResult engCheckComponentSize(EngWorld* w, EngComponent c, uint32_t size) {
     });
 }
 
+// Refused when only the engine writes it (WO-113).
+EngResult checkWritable(const CompEntry& ce, const char* what) {
+    if (!ce.writtenBy) return ENG_OK;
+    return fail(ENG_ERROR_REFUSED, std::string(what) + ": " + ce.name + " is written by " + ce.writtenBy +
+                                   "; read it, do not write it");
+}
+
 EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* initial, uint32_t size) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (EngResult r = checkWritable(*ce, "engAddComponent"); r != ENG_OK) return r;
         if (initial)
             if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
         if (ecs_has_id(raw(w), e, ce->id)) return fail(ENG_ERROR_REFUSED, "entity already has " + ce->name);
@@ -1524,6 +1550,7 @@ EngResult engRemoveComponent(EngWorld* w, EngEntity e, EngComponent c) {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (EngResult r = checkWritable(*ce, "engRemoveComponent"); r != ENG_OK) return r;
         ecs_remove_id(raw(w), e, ce->id);
         return ENG_OK;
     });
@@ -1556,6 +1583,7 @@ EngResult engSetComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         if (EngResult r = checkEntity(w, e); r != ENG_OK) return r;
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (EngResult r = checkWritable(*ce, "engSetComponent"); r != ENG_OK) return r;
         if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
         // One of the engine's own never has a component of the table's, so an
         // entity that has this one needs no second look (it costs 40 ns).
@@ -1598,6 +1626,8 @@ EngResult engCreateQuery(EngWorld* w, const EngQueryDesc* in, EngQuery* out) {
             if (EngResult r = checkComp(w, t.component, &ce); r != ENG_OK) return r;
             if (t.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + ": reserved must be zero");
             if (t.access > ENG_ACCESS_WRITE_MARKED) return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + ": unknown access " + std::to_string(t.access));
+            if (t.access == ENG_ACCESS_WRITE || t.access == ENG_ACCESS_WRITE_MARKED)
+                if (EngResult r = checkWritable(*ce, ("engCreateQuery: term " + std::to_string(i)).c_str()); r != ENG_OK) return r;
             const bool column = t.access != ENG_ACCESS_WITH && t.access != ENG_ACCESS_WITHOUT;
             if (column && !t.size)
                 return fail(ENG_ERROR_INVALID_ARGUMENT, "term " + std::to_string(i) + " (" + ce->name + "): size is 0; set it to sizeof your struct (ENG_TERM)");

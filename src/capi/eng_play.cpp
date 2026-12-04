@@ -262,9 +262,9 @@ EngResult engGetEntityContacts(EngWorld* w, EngEntity e, const EngContact** out,
         const CollisionEvents* ce = flecs::entity(fw, e).try_get<CollisionEvents>();
         const ContactStream* s = fw.try_get<ContactStream>();
         if (!ce || !s || ce->tick != s->tick) return ENG_OK;   // nothing this step
-        // core.CollisionEvents is bytes a kit can write: trust it only as far
-        // as the stream agrees, so a bad write is fewer records, never a bad
-        // pointer.
+        // The C API refuses writes to core.CollisionEvents (WO-113), but C++
+        // with the flecs world still can: trust it only as far as the stream
+        // agrees, so a bad write is fewer records, never a bad pointer.
         const uint64_t first = ce->first, n = (uint64_t)ce->entered + ce->exited;
         if (!n || first + n > s->records.size()) return ENG_OK;
         const EngContact* r = s->records.data() + first;

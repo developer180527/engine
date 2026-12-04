@@ -287,8 +287,9 @@ typedef struct EngSystemDesc {
     void* user;
     /* Names of systems in the same phase that must run first. A name
      * nobody has created is not an error: once a system has that name, the
-     * order holds from the next time the phase runs. So a mistyped name does
-     * nothing, and nothing says so. A cycle, or a name in another phase, is
+     * order holds from the next time the phase runs. A name still unknown
+     * at this system's first run is logged once, as a warning naming both,
+     * so a mistyped one is seen. A cycle, or a name in another phase, is
      * refused by name, whichever system comes second. */
     const char* const* run_after;
     uint32_t run_after_count;

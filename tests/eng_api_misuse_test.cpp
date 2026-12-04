@@ -19,10 +19,15 @@
 #include <eng/engine.h>
 #include <eng/eng_world.h>
 
+#include "core/logger.h"
+#include <eng/eng_components.h>
+
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 static int g_bad = 0;
@@ -261,6 +266,76 @@ int main() {
         for (int i = 0; i < 3; ++i) engStepWithDelta(e, 0.02, nullptr);
         CHECK(nextCalls == 2, "its successor runs in each later step (%d of 2)", nextCalls);
         CHECK(engDestroySystem(w, next) == ENG_OK, "and is still there to destroy");
+        engDestroyEngine(e);
+    }
+    {   // What physics writes is read-only through the C API (WO-113): the
+        // header said "read it, do not write it", and every write was taken.
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        EngEntity en = 0;
+        engCreateEntity(w, "mover", &en);
+        const char* names[] = {"core.CharacterState", "core.CollisionEvents"};
+        const uint32_t sizes[] = {sizeof(EngCharacterState), sizeof(EngCollisionEvents)};
+        for (int i = 0; i < 2; ++i) {
+            const EngComponent c = engFindComponent(w, names[i]);
+            unsigned char bytes[32] = {1};
+            for (EngAccess a : {ENG_ACCESS_WRITE, ENG_ACCESS_WRITE_MARKED}) {
+                EngQueryTerm t{}; t.component = c; t.access = a; t.size = sizes[i];
+                EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = &t;
+                EngQuery q = 0;
+                const EngResult r = engCreateQuery(w, &d, &q);
+                const std::string why = engGetLastErrorMessage();
+                CHECK(r == ENG_ERROR_REFUSED && !q && why.find(names[i]) != std::string::npos && why.find("physics") != std::string::npos,
+                      "%s: a %s query is refused: %s", names[i], a == ENG_ACCESS_WRITE ? "WRITE" : "WRITE_MARKED", why.c_str());
+            }
+            CHECK(engAddComponent(w, en, c, bytes, sizes[i]) == ENG_ERROR_REFUSED, "%s: add is refused", names[i]);
+            CHECK(engSetComponent(w, en, c, bytes, sizes[i]) == ENG_ERROR_REFUSED, "%s: set is refused", names[i]);
+            CHECK(engRemoveComponent(w, en, c) == ENG_ERROR_REFUSED, "%s: remove is refused", names[i]);
+            EngQueryTerm t{}; t.component = c; t.access = ENG_ACCESS_READ; t.size = sizes[i];
+            EngQueryDesc d = ENG_INIT(EngQueryDesc); d.term_count = 1; d.terms = &t;
+            EngQuery q = 0;
+            CHECK(engCreateQuery(w, &d, &q) == ENG_OK, "%s: a READ query is taken", names[i]);
+        }
+        engDestroyEngine(e);
+    }
+    {   // A run_after name no system has is said once, when the phase first
+        // runs; not when a system of that name exists (WO-113).
+        // The engine's log ring, from a point on: its run_after lines.
+        std::string said;
+        auto runAfterLines = [&](uint64_t from) {
+            int n = 0;
+            elog::Entry en;
+            for (uint64_t q = from; q < elog::written(); ++q)
+                if (elog::read(q, en) && std::strstr(en.msg, "run_after") && std::strstr(en.msg, "no system")) { ++n; said = en.msg; }
+            return n;
+        };
+        EngEngine* e = mkEngine(); EngWorld* w = mkWorld(e);
+        const uint64_t start = elog::written();
+        const char* after[] = {"misuse.typo"};
+        EngSystemDesc sd = ENG_INIT(EngSystemDesc);
+        sd.name = "misuse.waits"; sd.phase = ENG_PHASE_UPDATE;
+        sd.fn = [](const EngSystemContext*, const EngQueryBatch*) {};
+        sd.run_after = after; sd.run_after_count = 1;
+        EngSystem s = 0;
+        CHECK(engCreateSystem(w, &sd, &s) == ENG_OK, "a system that runs after a name nobody has");
+        for (int i = 0; i < 3; ++i) engStepWithDelta(e, 0.02, nullptr);
+        const int logged = runAfterLines(start);
+        CHECK(logged == 1 && said.find("misuse.waits") != std::string::npos && said.find("misuse.typo") != std::string::npos,
+              "said once, naming both: %s (%d)", said.c_str(), logged);
+        EngSystemDesc other = ENG_INIT(EngSystemDesc);
+        other.name = "misuse.named"; other.phase = ENG_PHASE_UPDATE;
+        other.fn = [](const EngSystemContext*, const EngQueryBatch*) {};
+        const char* known[] = {"misuse.later"};
+        other.run_after = known; other.run_after_count = 1;
+        EngSystem o = 0, later = 0;
+        EngSystemDesc ld = ENG_INIT(EngSystemDesc);
+        ld.name = "misuse.later"; ld.phase = ENG_PHASE_UPDATE;
+        ld.fn = [](const EngSystemContext*, const EngQueryBatch*) {};
+        CHECK(engCreateSystem(w, &other, &o) == ENG_OK && engCreateSystem(w, &ld, &later) == ENG_OK,
+              "one that names a system made after it, before a step");
+        const uint64_t again = elog::written();
+        for (int i = 0; i < 3; ++i) engStepWithDelta(e, 0.02, nullptr);
+        const int second = runAfterLines(again);
+        CHECK(second == 0, "is not said (%d)", second);
         engDestroyEngine(e);
     }
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);

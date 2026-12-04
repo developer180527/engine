@@ -62,8 +62,10 @@ typedef struct EngCharacterController {
 } EngCharacterController;
 
 /* ── core.CharacterState ── what the last physics step found about a
- * character. Physics adds it at a character's first step. Never saved. Read
- * it, do not write it. 4 bytes. */
+ * character. Physics adds it at a character's first step. Never saved.
+ * Read-only: a WRITE or WRITE_MARKED query term, engAddComponent,
+ * engSetComponent and engRemoveComponent on it are ENG_ERROR_REFUSED.
+ * 4 bytes. */
 typedef struct EngCharacterState {
     uint8_t grounded;         /* it stands on something */
     uint8_t reserved[3];
@@ -72,8 +74,8 @@ typedef struct EngCharacterState {
 /* ── core.CollisionEvents ── which of the last physics step's contacts are
  * this entity's (eng_physics.h): records first .. first + entered + exited of
  * engGetContacts. Physics adds it at an entity's first contact and keeps it,
- * zeroing the counts on a step with none. Never saved. Read it, do not
- * write it. 24 bytes. */
+ * zeroing the counts on a step with none. Never saved. Read-only, as
+ * core.CharacterState: every write is ENG_ERROR_REFUSED. 24 bytes. */
 typedef struct EngCollisionEvents {
     uint64_t tick;      /* the simulation step the counts are from */
     uint32_t first;     /* meaningless when both counts are zero */

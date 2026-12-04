@@ -31,6 +31,7 @@
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
+#include "components/collision_events.h"
 #include "components/entity_id_util.h"
 #include "components/mesh_renderer.h"
 #include "components/rigid_body.h"
@@ -317,6 +318,7 @@ int main() {
         engGetContacts(world, &all, &n);
         CHECK(landed && n > 0, "dropped again: a step with records (%u in the stream)", n);
         const EngCollisionEvents real = ev;
+        const flecs::entity_t cwEventsId = engInternalWorldFlecs(world)->id<CollisionEvents>();
         uint64_t rng = 0x9e3779b97f4a7c15ull;
         auto next = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; };
         int escaped = 0, wrongSelf = 0, kept = 0;
@@ -329,14 +331,16 @@ int main() {
             default: std::memcpy(&bad, &rng, sizeof rng); bad.first = (uint32_t)next(); bad.exited = (uint32_t)next(); break;
             }
             if (next() % 2) bad.tick = real.tick;
-            engSetComponent(world, ball, cw.events, &bad, sizeof bad);
+            // Through the engine's C++, as a C++ kit could: the C API refuses
+            // to write core.CollisionEvents (WO-113), so it is scribbled here.
+            ecs_set_id(engInternalWorldFlecs(world)->c_ptr(), ball, cwEventsId, sizeof bad, &bad);
             if (engGetEntityContacts(world, ball, &out, &count) != ENG_OK) { ++escaped; continue; }
             if (!count) continue;
             ++kept;
             if (out < all || out + count > all + n) ++escaped;
             for (uint32_t k = 0; k < count && out >= all && out + count <= all + n; ++k) wrongSelf += out[k].self != ball;
         }
-        engSetComponent(world, ball, cw.events, &real, sizeof real);
+        ecs_set_id(engInternalWorldFlecs(world)->c_ptr(), ball, cwEventsId, sizeof real, &real);
         CHECK(escaped == 0 && wrongSelf == 0, "20 000 scribbled views: never a record outside the stream or another "
               "entity's (%d outside, %d another's; %d gave records)", escaped, wrongSelf, kept);
         CHECK(engGetEntityContacts(world, ball, &out, &count) == ENG_OK && count == real.entered + real.exited,

@@ -17,15 +17,14 @@ Nothing. Start the first order under **Next up**.
 
 ## Next up
 
-1. [WO-113](WO-113-the-c-api-enforces-its-headers.md) **The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said** · P1 · size S — `eng_components.h` says of `core.CharacterState` and `core.CollisionEvents`: "Read it, do not write it." Nothing enforces that. Reproduced on 2026-12-04: a WRITE query, `engAddComponent` and `engSetComponent` on both are all accepted. The harm is bounded. Physics rewrites both every step, and `engGetContacts` already checks `CollisionEvents` against its own stream (`eng_play.cpp`), so a bad write gives fewer records, never a bad pointer. But a kit that writes `grounded` misleads every other kit until the next step, and a header that is not enforced will be broken by someone.
-2. [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** · P1 · size S — The new job scheduler (WO-078) was measured on one Mac. Its numbers and its fuzz proof have to hold on every platform the engine ships to, and the measurement has to run without anyone remembering to.
-3. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
+1. [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** · P1 · size S — The new job scheduler (WO-078) was measured on one Mac. Its numbers and its fuzz proof have to hold on every platform the engine ships to, and the measurement has to run without anyone remembering to.
+2. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
+3. [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** · P1 · size M — `renderer-contract.md` §5 step 3 proves the bgfx renderer's move behind `EngRendererProvider` by "the same pixels (the existing golden images…)". There are none: no test reads pixels back, and nothing in the tree calls a GPU readback. Without them the move (WO-099) can only be checked by looking.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-113](WO-113-the-c-api-enforces-its-headers.md) | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | Process & context | S | **ready** | — |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
@@ -90,10 +89,10 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-70 older finished orders are listed in [DONE.md](DONE.md).
+71 older finished orders are listed in [DONE.md](DONE.md).
 
 ## Done
 
 | order | title | done | evidence |
 |---|---|---|---|
-| [WO-112](WO-112-the-cpp-wrapper-keeps-the-apis-rules.md) | The C++ wrapper and the C client keep the API's rules — ownership, world identity, kit descriptors, once-only logging | 2026-12-04 | tests/eng_cpp_lifetime_test.cpp sections 7-9, tests/eng_client_absent_race_test.c (fails under TSan with the old header) |
+| [WO-113](WO-113-the-c-api-enforces-its-headers.md) | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | 2026-12-04 | tests/eng_api_misuse_test.cpp (12 refusal checks and the run_after warning, all failing before the fix: FAILED (11)); BUG-0182, BUG-0183 |

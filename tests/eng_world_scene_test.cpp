@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "capi/eng_internal.h"
+#include "components/character_state.h"
 #include "components/entity_id_util.h"
 #include "components/name.h"
 #include "components/prev_transform.h"
@@ -266,9 +267,12 @@ int main() {
         EngCharacterController set{};
         set.radius = 0.4f; set.height = 2.0f; set.foot_offset = 0.9f;
         engAddComponent(world, pc, cc, &set, sizeof set);
+        // Physics writes core.CharacterState through the engine's C++; the C
+        // API refuses it (WO-113), so it is written here the same way.
         EngCharacterState found{};
         found.grounded = 1;
-        CHECK(engAddComponent(world, pc, cs, &found, sizeof found) == ENG_OK, "a character with a foot offset, standing");
+        ecs_set_id(w.c_ptr(), pc, w.id<CharacterState>(), sizeof found, &found);
+        CHECK(engHasComponent(world, pc, cs), "a character with a foot offset, standing");
         SerdeContext cx;
         cx.mode = SerdeMode::Disk;
         json sv = saveEntity(flecs::entity(w, pc), cx);
