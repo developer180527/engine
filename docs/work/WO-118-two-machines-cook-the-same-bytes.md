@@ -30,5 +30,8 @@ A shared cook cache (the DDC) is safe only if two machines cook the same source 
   - **Uuid sibling names** (BUG-0195): a mesh's textures were `<uuid>_tN.ctex`, stored in the mesh. Now named by the texture's bytes; mesh cooker v25. `real_gltf_test` cooks CesiumMan as two assets and compares; it failed before.
   - **FMA** (BUG-0196, DR-0043): every cooked file changed with `-ffp-contract=off`, so arm64 and x86-64 were cooking different bytes. Off for every target; `fp_contract_test` fails at -O0 and -O2 without it.
   - **sincos** (BUG-0197): a no-build-type `build` still cooked walk.fbx differently. Optimized, Clang merges sin and cos into Apple's `__sincosf_stret` (differs in the last bit); assimp was -O0 there only. assimp is now optimized in every configuration. No flag stops the merge (`std::sin(float)` is `__builtin_sinf`).
-  - After: no build type, Debug and Release (all with the flag) cook all 13 files byte-identical.
-  - **Open**: sin/cos/pow are each platform's own libm. The first full CI run says whether walk.fbx or a texture differs between legs; then a correctly-rounded maths library in the cook, or those cookers key by platform.
+- 2026-12-04: CORE-MATH embedded, by decision (DR-0044), before the legs reported. Apple's libm against the correctly rounded answer: `sinf` off on 1.4% of inputs in [-10, 10], `atanf` 6%, `powf(x, 1/2.4)` 0.7%, `sin` 4%.
+  - 40 functions (19 × float/double + sincos) at commit 8cbfce9f, unmodified; `cr_libm.c` names them as the C library and the compilers do; linked whole (`-force_load`, `--whole-archive`, `/WHOLEARCHIVE`). Windows: clang-cl, required; `__imp_` pointers because the UCRT is a DLL. Compiled here for both Windows targets: no compiler-rt helpers needed.
+  - `cr_libm_test` (BUG-0199): 39 failures with the system's functions, none with the shim. engine_cook imports no maths function but fmod, ldexp, frexp (exact).
+  - walk.fbx cooks new bytes; no build type, Debug and Release agree on all 13 files. Not covered: DR-0044.
+  - Also: `eng_step_test` did not build on Linux since 04ff585 (a lambda with two return types), so the first full run had no Linux digests.

@@ -48,3 +48,4 @@ backfilled only when someone trips on them (WO-022).
 | [DR-0041](DR-0041-a-kit-built-against-1-0-works-forever.md) | A kit built against 1.0 works on every later release, major ones too | 2026-12-04 | decided |
 | [DR-0042](DR-0042-an-entity-id-at-its-last-generation-is-retired.md) | An entity id at its last generation is retired, by a patch to flecs; EngEntity stays the flecs id | 2026-12-04 | decided |
 | [DR-0043](DR-0043-the-build-does-not-fuse-multiply-add.md) | The build does not fuse a*b + c into one FMA, on any compiler, so a cook gives the same bytes on every machine | 2026-12-04 | decided |
+| [DR-0044](DR-0044-sin-and-pow-are-correctly-rounded.md) | sin, pow and the rest are CORE-MATH's, correctly rounded, in every program on every platform | 2026-12-04 | decided |

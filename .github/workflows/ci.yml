@@ -451,13 +451,22 @@ jobs:
         run: |
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/cook_digest.py cook --build build --label "${{ matrix.name }}" \
-            --out "cook-digest-${{ matrix.slug }}.json"
+            --out "cook-digest-${{ matrix.slug }}.json" --keep "cook-files-${{ matrix.slug }}"
       - name: Upload the cook digest
         if: needs.plan.outputs.full == '1'
         uses: actions/upload-artifact@v4
         with:
           name: cook-digest-${{ matrix.slug }}
           path: cook-digest-${{ matrix.slug }}.json
+          retention-days: 14
+      # The cooked files themselves (a few MB), so a difference can be diffed.
+      - name: Upload the cooked corpus
+        if: ${{ !cancelled() && needs.plan.outputs.full == '1' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cook-files-${{ matrix.slug }}
+          path: cook-files-${{ matrix.slug }}
+          if-no-files-found: ignore
           retention-days: 14
 
       # ── The shipped player (WO-088) ──────────────────────────────────────

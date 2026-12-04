@@ -173,8 +173,7 @@ Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`) and the
 | FMA fusing where the CPU has it (arm64) | `-ffp-contract=off` ([DR-0043](../process/decisions/DR-0043-the-build-does-not-fuse-multiply-add.md)) |
 | Optimized, `sin`+`cos` become Apple's `__sincosf_stret` (differs in the last bit); assimp at -O0 cooked FBX clips differently | assimp optimized in every configuration (no flag stops the merge) |
 
+| `sin`, `pow` and the rest come from each platform's libm, none correctly rounded (Apple's `sinf` is off on 1.4% of inputs) | CORE-MATH, correctly rounded, replaces them in every program ([DR-0044](../process/decisions/DR-0044-sin-and-pow-are-correctly-rounded.md)) |
+
 **Shaders** differ by platform on purpose: the key names the profiles the host
-compiles. The digest leaves them out. **Open**: `sin`, `cos`, `pow` are each
-platform's libm; if the legs differ on a clip or texture, either a
-correctly-rounded maths library goes into the cook or those cookers key by
-platform.
+compiles. The digest leaves them out.

@@ -143,27 +143,11 @@ So the first move is a spike, not a backend.
 
 ## 4. Phases
 
-### Phase ids, and why they are prefixed
+### Phase ids
 
-Three renderer documents run phase sequences, and until 2026-08-28 all three
-numbered from 1 with no prefix. **"Phase 4" meant three different things, one of
-them already finished:**
-
-| | | "Phase 4" was |
-|---|---|---|
-| **A** | `renderer-audit-and-plan.md` | submission efficiency — **done** |
-| **P** | this document | the render graph — not started |
-| **G** | `rhi-design.md` | porting the forward pipeline — not started |
-
-`roadmap.md` and `renderer-architecture.md` both cite the **A** sequence
-("done (A1)", "finish A5"), so a commit message saying "Phase 4" was ambiguous
-between finished work and two unstarted plans. Hence `A`/`P`/`G`.
-
-Two letters are deliberately NOT used. `R` is the audit's **finding** ids
-(`R1`–`R20`), which appear throughout these documents. And `D` — the obvious
-choice for a *design* document — was tried and rejected: `rhi-design.md` names
-**D3D12** fourteen times, so a phase called `D3` sits next to it and reads as a
-typo. `G` is for the GPU-driven substrate that document exists to specify.
+Prefixed, because three documents each had a "Phase 4": **A** is
+`renderer-audit-and-plan.md` (done), **P** this document, **G** `rhi-design.md`.
+`R` is taken by the audit's finding ids; `D` reads as D3D12.
 
 ### How P maps onto G
 

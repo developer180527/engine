@@ -241,6 +241,14 @@ engine_test(colour_grading_test)
 engine_test(logger_test    LIB engine_core)
 # WO-118: the build does not fuse a*b + c (cooked bytes match across machines).
 engine_test(fp_contract_test LIB engine_core)
+# sin, pow and the rest answer as CORE-MATH (WO-118, DR-0044). -O2 so the
+# compiler merges sin and cos and turns pow(10, x) into exp10, as shipped code does.
+if(TARGET engine_crmath)
+    engine_test(cr_libm_test LIB engine_core)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU")
+        set_source_files_properties(cr_libm_test.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    endif()
+endif()
 # WO-117: assetlib's messages reach the engine's log and its level filter.
 engine_test(assetlib_log_test LIB engine_core)
 # A scene must outlive the kit that authored it. reflected_serde stashes unknown

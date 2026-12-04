@@ -80,11 +80,6 @@ Each phase must be independently defensible — no phase justified only by the n
 **G7 and G8 are optional tiers, not baseline.** Neither reaches the stated minimum
 spec — see `open-decisions.md` decision 3.
 
-> **G2's backend list was corrected on 2026-09-04** from "D3D12 + Vulkan" to
-> "Metal 4 + Vulkan", to match `design-axioms.md` axiom 6.
-> The original line predated the axiom's second rewrite and had been left behind
-> — exactly the kind of internal disagreement this split is meant to make visible.
-
 ## 9. Effort, honestly
 
 Estimates, explicitly labelled as such, for one engineer working with AI at the

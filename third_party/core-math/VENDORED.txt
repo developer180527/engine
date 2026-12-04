@@ -1,0 +1,14 @@
+CORE-MATH, correctly rounded mathematical functions (MIT, see LICENSE).
+https://gitlab.inria.fr/core-math/core-math
+Commit 8cbfce9f943cb6a8431e54c80475d76eb43eecf0 (2026-12-04), unmodified.
+
+Only the implementation file of each function below and the headers they
+include; upstream's tests, Makefiles and MPFR references are left out.
+  binary32: sin cos tan sincos asin acos atan atan2 exp exp2 exp10 log log2
+            log10 pow cbrt hypot sinh cosh tanh
+  binary64: the same
+
+Why the engine has it, and how it replaces the platform's functions:
+src/core/math/cr_libm.c and docs/process/decisions/DR-0044-sin-and-pow-are-correctly-rounded.md.
+To update: fetch the same files at a newer commit, replace them, rerun
+cr_libm_test and scripts/cook_digest.py.

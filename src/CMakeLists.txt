@@ -138,6 +138,59 @@ if(DEFINED ENGINE_JOBS_BACKEND AND NOT ENGINE_JOBS_BACKEND STREQUAL "native")
                         "delete the cache entry (cmake -U ENGINE_JOBS_BACKEND)")
 endif()
 
+# ── engine_crmath — one answer for sin, pow and the rest, on every machine ───
+# CORE-MATH (third_party/core-math) is correctly rounded, so every platform
+# gets the same bits; cr_libm.c puts the C library's names on it, and the
+# library is linked WHOLE into everything that links engine_core, so those
+# names win over the system's in every call, vendored code's included
+# (WO-118, DR-0044). It needs GCC or Clang: unsigned __int128 and GCC builtins.
+file(GLOB _crmath_src CONFIGURE_DEPENDS
+     ${CMAKE_SOURCE_DIR}/third_party/core-math/src/binary32/*/*.c
+     ${CMAKE_SOURCE_DIR}/third_party/core-math/src/binary64/*/*.c)
+if(MSVC)
+    # MSVC cannot compile it, so clang-cl (Visual Studio's "C++ Clang tools"
+    # component) builds it into plain objects that MSVC's linker takes.
+    # Required: without it a Windows cook gets the UCRT's answers and differs
+    # from every other machine sharing the cache.
+    get_filename_component(_vctools "${CMAKE_CXX_COMPILER}/../../../../../.." ABSOLUTE)  # VC/Tools
+    if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "ARM64")
+        set(_crm_target aarch64-pc-windows-msvc)
+        set(_crm_llvm "${_vctools}/Llvm/ARM64/bin")
+    else()
+        set(_crm_target x86_64-pc-windows-msvc)
+        set(_crm_llvm "${_vctools}/Llvm/x64/bin")
+    endif()
+    find_program(ENGINE_CLANG_CL clang-cl HINTS "${_crm_llvm}" "${_vctools}/Llvm/bin"
+                 "$ENV{ProgramFiles}/LLVM/bin" REQUIRED)
+    set(_crm_objs)
+    foreach(_s IN LISTS _crmath_src ITEMS ${CMAKE_CURRENT_SOURCE_DIR}/core/math/cr_libm.c)
+        get_filename_component(_n "${_s}" NAME_WE)
+        set(_o "${CMAKE_CURRENT_BINARY_DIR}/crmath/${_n}.obj")
+        # /Zl: no default-library directive, so the CRT is whatever the
+        # engine's targets pick (/MD or /MDd).
+        add_custom_command(OUTPUT "${_o}"
+            COMMAND "${ENGINE_CLANG_CL}" --target=${_crm_target} /nologo /c /O2 /Zl /w
+                    /clang:-ffp-contract=off /clang:-std=gnu11 "/Fo${_o}" "${_s}"
+            DEPENDS "${_s}" VERBATIM)
+        list(APPEND _crm_objs "${_o}")
+    endforeach()
+    add_library(engine_crmath STATIC ${_crm_objs})
+    set_target_properties(engine_crmath PROPERTIES LINKER_LANGUAGE C)
+    set(_crmath_whole "LINKER:/WHOLEARCHIVE:$<TARGET_FILE:engine_crmath>")
+else()
+    add_library(engine_crmath STATIC ${_crmath_src} core/math/cr_libm.c)
+    set_target_properties(engine_crmath PROPERTIES
+        C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+    # Optimized in every configuration (a correctly rounded answer does not
+    # depend on it); vendored, so its warnings are not ours.
+    target_compile_options(engine_crmath PRIVATE -O2 -w)
+    if(APPLE)
+        set(_crmath_whole "LINKER:-force_load,$<TARGET_FILE:engine_crmath>")
+    else()
+        set(_crmath_whole "LINKER:--whole-archive,$<TARGET_FILE:engine_crmath>,--no-whole-archive")
+    endif()
+endif()
+
 add_library(engine_core STATIC
     # NO cook stack here (WO-017): the cookers, import front ends and encoders
     # are the engine_cooking library below, and engine_core links none of them.
@@ -192,6 +245,10 @@ target_link_libraries(engine_core PUBLIC
     Threads::Threads                      # the job system's workers
     ozz_animation ozz_animation_offline   # skinned-mesh cooker (skeleton/clip archives)
 )
+if(TARGET engine_crmath)
+    target_link_libraries(engine_core PUBLIC engine_crmath)
+    target_link_options(engine_core INTERFACE "${_crmath_whole}")
+endif()
 # Same policy for the single-header decode/parse TUs: stb decodes 4K PNGs,
 # cgltf parses GLB buffers — both byte-at-a-time loops that crawl at -O0,
 # both vendored code with no engine symbols to debug.

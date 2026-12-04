@@ -120,7 +120,11 @@ def cook(args):
             # A primary is named by its asset's uuid: report it by its source.
             # Everything else (a mesh's sibling textures, a cooked scene) has a
             # name every machine gives it.
-            cooked[by_cooked.get(rel, rel)] = sha256(p)
+            name = by_cooked.get(rel, rel)
+            cooked[name] = sha256(p)
+            if args.keep:                         # the bytes, to diff a difference
+                Path(args.keep).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, Path(args.keep) / name.replace("/", "__"))
         out = {"label": args.label, "sources": sources, "cooked": cooked,
                "failed": sorted(failed), "per_platform": sorted(skipped)}
         Path(args.out).write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
@@ -174,6 +178,7 @@ def main():
     c.add_argument("--build", required=True, help="the build directory holding engine_cook")
     c.add_argument("--label", required=True, help="this machine's name in the comparison")
     c.add_argument("--out", required=True, help="where to write the digest (JSON)")
+    c.add_argument("--keep", help="also copy every cooked file here, named by its source")
     m = sub.add_parser("compare", help="compare digests from several machines")
     m.add_argument("digests", nargs="+")
     args = ap.parse_args()
