@@ -31,6 +31,9 @@ Nothing. Start the first order under **Next up**.
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
+| [WO-112](WO-112-the-cpp-wrapper-keeps-the-apis-rules.md) | The C++ wrapper and the C client keep the API's rules — ownership, world identity, kit descriptors, once-only logging | Process & context | S | **ready** | — |
+| [WO-113](WO-113-the-c-api-enforces-its-headers.md) | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | Process & context | S | **ready** | — |
+| [WO-114](WO-114-a-stale-entity-handle-is-refused-for-ever.md) | A stale entity handle is refused for ever, and names one world | Process & context | M | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -57,6 +60,11 @@ Nothing. Start the first order under **Next up**.
 | [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
+| [WO-115](WO-115-render-id-limits-refused-where-ids-are-made.md) | The draw key's id limits are refused where ids are made, not truncated in release builds | Renderer & RHI | S | **ready** | — |
+| [WO-116](WO-116-fuzz-the-audio-decoders.md) | Fuzz the audio decoders — malformed WAV, MP3, FLAC and Vorbis through createSound | Providers & modules | S | **ready** | — |
+| [WO-117](WO-117-the-cooker-says-what-went-wrong.md) | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | Asset import & cooking | M | **ready** | — |
+| [WO-118](WO-118-two-machines-cook-the-same-bytes.md) | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | Asset import & cooking | M | **ready** | — |
+| [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -68,6 +76,8 @@ Nothing. Start the first order under **Next up**.
 | [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
 | [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | blocked by WO-104 | game-ui (new) |
+| [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
+| [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
 
 ## Parked — on purpose, with what would unpark it
 
@@ -81,11 +91,4 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-68 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-108](WO-108-hostile-scripts-cannot-take-the-game-down.md) | A hostile or broken script cannot take the game down | 2026-12-04 | script_sandbox_test, script_time_limit_test; script_torture.py 158 cases, none pending |
-| [WO-101](WO-101-third-party-bug-fix-updates.md) | Take the upstream bug fixes our third-party pins are missing, in risk order | 2026-12-02 | commits 3c0a63b, e4ddc82, 357cbbe; BUG-0104..0106, BUG-0112 |
+70 older finished orders are listed in [DONE.md](DONE.md).
