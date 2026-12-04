@@ -248,6 +248,19 @@ static EngGetProcFn eng_client_get_proc;
 #else
 #  define ENG_CLIENT_TLS __thread
 #endif
+/* True for the first caller only, from any thread at once (WO-112: a plain flag
+ * was a data race, seen by TSan). */
+#if defined(_MSC_VER) && !defined(__clang__)
+/* The intrinsic, declared as <intrin.h> would, without including it. */
+#  ifdef __cplusplus
+extern "C"
+#  endif
+long _InterlockedExchange(long volatile* target, long value);
+#  pragma intrinsic(_InterlockedExchange)
+#  define ENG_CLIENT_FIRST(flag) (_InterlockedExchange((flag), 1) == 0)
+#else
+#  define ENG_CLIENT_FIRST(flag) (__atomic_exchange_n((flag), 1L, __ATOMIC_RELAXED) == 0)
+#endif
 static ENG_CLIENT_TLS const char* eng_client_absent_message; /* a literal, or NULL */
 static ENG_CLIENT_TLS uint64_t eng_client_absent_seen;       /* the engine's message then */
 static uint64_t eng_client_hash(const char* s) {
@@ -261,18 +274,16 @@ static const char* eng_client_engine_message(void) {
 }
 /* The engine lacks it: said once for each function, and kept as this thread's
  * last error, which the engine cannot know (BUG-0163). */
-static EngResult eng_client_absent(const char* message, int* said) {
+static EngResult eng_client_absent(const char* message, volatile long* said) {
     eng_client_absent_message = message;
     eng_client_absent_seen = eng_client_hash(eng_client_engine_message());
-    if (!*said && eng_client_procs.engLog) {
-        *said = 1;
+    if (eng_client_procs.engLog && ENG_CLIENT_FIRST(said))
         eng_client_procs.engLog(ENG_LOG_ERROR, "Kit", message);
-    }
     return ENG_ERROR_UNSUPPORTED;
 }
 #define ENG_CLIENT_ABSENT(n, value) \
     if (!eng_client_procs.n) { \
-        static int said = 0; \
+        static volatile long said = 0; \
         const EngResult absent = eng_client_absent(#n " was called, and this engine does not have it", &said); \
         (void)absent; \
         return value; \

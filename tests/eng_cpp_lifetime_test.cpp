@@ -8,6 +8,12 @@
 //   4. A field stated as a type its C++ member does not hold: the engine wrote
 //      over the fields beside it.
 //   5. ENG_NOT_READY came back as a failure, with the message "no error".
+//   7. Move-assignment over a handle the engine will not end: it dropped the
+//      handle, though reset() keeps it (WO-112). Now the source keeps it.
+//   8. setParent with a parent from another world: two worlds give out the
+//      same ids, and the child was parented to an unrelated entity (WO-112).
+//   9. eng::module<Kit>() kept its caller's strings; a second name for the
+//      same Kit overwrote the first (WO-112).
 #include <eng/eng.hpp>
 
 #include <cstdio>
@@ -47,6 +53,8 @@ ENG_COMPONENT(Right, "life.Right", eng::field("target", &Right::target, ENG_FIEL
               eng::field("on", &Right::on, ENG_FIELD_BOOL32), eng::field("p", &Right::p, ENG_FIELD_VEC3),
               eng::field("path", &Right::path, ENG_FIELD_VEC3), eng::field("label", &Right::label, ENG_FIELD_FIXED_STRING),
               eng::field("pad", &Right::pad, ENG_FIELD_U8))
+
+struct ModKit { eng::Result<void> start(eng::World) { return {}; } void stop(eng::World) {} };
 
 struct Setup {
     eng::Result<eng::Engine> engine = eng::Engine::create("eng_cpp_lifetime_test");
@@ -246,6 +254,65 @@ int main() {
               "over a refused Query is refused with its reason: %s", c.error().message.c_str());
         s.step(); s.step();
         CHECK(calls == 0, "and nothing runs (%d)", calls);
+    }
+    {
+        std::printf("-- 7. move-assignment over a handle the engine will not end\n");
+        Setup s;
+        eng::Query<eng::Read<Score>> q(s.w, s.score);
+        EngQueryIter* it = nullptr;
+        engQueryBegin(s.w.get(), q.get(), &it);
+        // The engine: refused while an iteration is open.
+        EngEngine* const oldEngine = s.engine->get();
+        eng::Engine fresh = std::move(*eng::Engine::create("eng_cpp_lifetime_test fresh"));
+        EngEngine* const freshRaw = fresh.get();
+        *s.engine = std::move(fresh);
+        CHECK(s.engine->get() == freshRaw && fresh.get() == oldEngine,
+              "an Engine: it takes the new engine, and the source keeps the one it could not end");
+        eng::OwnedWorld spare;
+        EngWorld* const oldWorld = (*s.owned)->get();
+        *s.owned = std::move(spare);
+        CHECK(!(*s.owned)->get() && spare->get() == oldWorld, "an OwnedWorld: the same");
+        engQueryEnd(it);
+        CHECK(q.reset() && spare.reset() && fresh.reset() && !fresh, "the iteration over, the sources end them");
+
+        // Another thread: a ChangeStream and a System are refused there.
+        Setup t;
+        int n = 0;
+        eng::ChangeStream cs(t.w, t.score), emptyStream;
+        eng::System sys = eng::System::every(t.w, [] { eng::SystemOptions p; p.name = "life.moved"; return p; }(),
+                                             [&](const eng::Step&) { ++n; }), emptySystem;
+        std::thread([&] { cs = std::move(emptyStream); sys = std::move(emptySystem); }).join();
+        CHECK(!cs && emptyStream && !sys && emptySystem, "on another thread: a ChangeStream and a System go to the source");
+        t.step();
+        CHECK(n == 1, "the System still runs, held by the source");
+        CHECK(emptyStream.reset() && emptySystem.reset() && !emptySystem, "and the source ends both on their thread");
+        t.step();
+        CHECK(n == 1, "then it no longer runs");
+    }
+    {
+        std::printf("-- 8. a parent from another world\n");
+        Setup a, b;
+        auto filler = a.w.createEntity("filler");   // so A's next id lands on B's second entity
+        eng::Entity parentInA = *a.w.createEntity("parent in A");
+        eng::Entity child = *b.w.createEntity("child in B");
+        eng::Entity innocent = *b.w.createEntity("innocent in B");
+        eng::Result<void> r = child.setParent(parentInA);
+        CHECK(!r && r.code() == ENG_ERROR_INVALID_ARGUMENT && !child.parent(),
+              "refused, and the child has no parent: %s", r.ok() ? "accepted" : r.error().message.c_str());
+        CHECK(child.setParent(innocent) && child.parent().id() == innocent.id(), "a parent from its own world is taken");
+        CHECK(child.setParent(eng::Entity()) && !child.parent(), "and no parent clears it");
+        (void)filler;
+    }
+    {
+        std::printf("-- 9. a kit's description\n");
+        std::string name = "life.kit", version = "1.2";
+        const EngModuleDesc* d = eng::module<ModKit>(name.c_str(), version.c_str());
+        name.assign(40, 'z'); version.assign(40, 'z');   // the caller's strings change, or go
+        CHECK(d && std::strcmp(d->name, "life.kit") == 0 && std::strcmp(d->version, "1.2") == 0,
+              "it keeps its own copy of the strings (%s %s)", d ? d->name : "-", d ? d->version : "-");
+        CHECK(eng::module<ModKit>("life.kit", "1.2") == d, "asked again the same, it is the same description");
+        CHECK(eng::module<ModKit>("life.other", "1.0") == nullptr && std::strcmp(d->name, "life.kit") == 0,
+              "a second name for the same Kit is refused, and the first is unchanged");
     }
     std::printf(g_failures ? "FAILED: %d\n" : "all passed\n", g_failures);
     return g_failures ? 1 : 0;

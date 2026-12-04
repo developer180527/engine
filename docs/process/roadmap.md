@@ -94,6 +94,10 @@ pieces depend on each other in one direction, so they are ranked on the board
 6. **The renderer contract**, proven by the null renderer, before the librhi
    renderer is built on it.
 
+Before any of it, the rules the API already promises are kept: what an outside
+review reproduced in the wrapper and the C API (WO-112, then WO-113) goes first,
+because every later step is built on those calls.
+
 Asset and shipping work (engine-owned formats, nothing built at runtime, a
 shipping build without dev machinery) does not depend on this path and fills
 the second active slot. Game UI waits until a game needs a HUD.

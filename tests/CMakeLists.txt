@@ -467,6 +467,17 @@ target_compile_options(eng_cpp_exceptions_test PRIVATE $<$<NOT:$<CXX_COMPILER_ID
 set_target_properties(eng_cpp_exceptions_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 add_test(NAME eng_cpp_exceptions_test COMMAND eng_cpp_exceptions_test)
 set_tests_properties(eng_cpp_exceptions_test PROPERTIES LABELS unit TIMEOUT 120)
+# WO-112: an absent function from two threads, logged once and race-free.
+if(NOT WIN32)
+    add_executable(eng_client_absent_race_test eng_client_absent_race_test.c)
+    target_include_directories(eng_client_absent_race_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+    find_package(Threads REQUIRED)
+    target_link_libraries(eng_client_absent_race_test PRIVATE Threads::Threads)
+    set_target_properties(eng_client_absent_race_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+                          C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    add_test(NAME eng_client_absent_race_test COMMAND eng_client_absent_race_test)
+    set_tests_properties(eng_client_absent_race_test PROPERTIES LABELS unit TIMEOUT 60)
+endif()
 add_executable(eng_cpp_lifetime_test eng_cpp_lifetime_test.cpp)
 target_link_libraries(eng_cpp_lifetime_test PRIVATE engine_capi)
 target_compile_options(eng_cpp_lifetime_test PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions -fno-rtti -Wall -Wextra>)

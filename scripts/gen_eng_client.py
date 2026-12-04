@@ -129,6 +129,19 @@ ABSENT_STATE = """#if defined(__cplusplus)
 #else
 #  define ENG_CLIENT_TLS __thread
 #endif
+/* True for the first caller only, from any thread at once (WO-112: a plain flag
+ * was a data race, seen by TSan). */
+#if defined(_MSC_VER) && !defined(__clang__)
+/* The intrinsic, declared as <intrin.h> would, without including it. */
+#  ifdef __cplusplus
+extern "C"
+#  endif
+long _InterlockedExchange(long volatile* target, long value);
+#  pragma intrinsic(_InterlockedExchange)
+#  define ENG_CLIENT_FIRST(flag) (_InterlockedExchange((flag), 1) == 0)
+#else
+#  define ENG_CLIENT_FIRST(flag) (__atomic_exchange_n((flag), 1L, __ATOMIC_RELAXED) == 0)
+#endif
 static ENG_CLIENT_TLS const char* eng_client_absent_message; /* a literal, or NULL */
 static ENG_CLIENT_TLS uint64_t eng_client_absent_seen;       /* the engine's message then */
 static uint64_t eng_client_hash(const char* s) {
@@ -165,16 +178,15 @@ def client(decls) -> str:
     lines.append(ABSENT_STATE)
     lines.append("/* The engine lacks it: said once for each function, and kept as this thread's\n"
                  " * last error, which the engine cannot know (BUG-0163). */\n")
-    lines.append("static EngResult eng_client_absent(const char* message, int* said) {\n")
+    lines.append("static EngResult eng_client_absent(const char* message, volatile long* said) {\n")
     lines.append("    eng_client_absent_message = message;\n")
     lines.append("    eng_client_absent_seen = eng_client_hash(eng_client_engine_message());\n")
-    lines.append("    if (!*said && eng_client_procs.engLog) {\n")
-    lines.append("        *said = 1;\n")
+    lines.append("    if (eng_client_procs.engLog && ENG_CLIENT_FIRST(said))\n")
     lines.append("        eng_client_procs.engLog(ENG_LOG_ERROR, \"Kit\", message);\n")
-    lines.append("    }\n    return ENG_ERROR_UNSUPPORTED;\n}\n")
+    lines.append("    return ENG_ERROR_UNSUPPORTED;\n}\n")
     lines.append("#define ENG_CLIENT_ABSENT(n, value) \\\n")
     lines.append("    if (!eng_client_procs.n) { \\\n")
-    lines.append("        static int said = 0; \\\n")
+    lines.append("        static volatile long said = 0; \\\n")
     lines.append("        const EngResult absent = eng_client_absent(#n \" was called, and this engine does not have it\", &said); \\\n")
     lines.append("        (void)absent; \\\n")
     lines.append("        return value; \\\n    }\n\n")

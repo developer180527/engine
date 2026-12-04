@@ -182,3 +182,7 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0175 | perf | Each system call copied the system's name: an allocation per system per step for a long name | tests/eng_step_test.cpp |
 | BUG-0176 | perf | Every write to a script's own global took three lookups under the lock: 5.6 times as long | tests/script_sandbox_test.cpp |
 | BUG-0177 | logic | A project whose kit did not load ran without it; the player said "no errors" and exited 0 | tests/eng_kit_engine_test.cpp, scripts/guide_kit_check.py |
+| BUG-0178 | memory | Move-assigning over an Engine, OwnedWorld, System or ChangeStream the engine refused to end left it with no owner | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0179 | logic | Entity::setParent took a parent from another world, and parented to whatever had its id here | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0180 | memory | eng::module kept its caller's strings, and a second name for one Kit overwrote the first | tests/eng_cpp_lifetime_test.cpp |
+| BUG-0181 | threading | The C client's "said once" flag for a missing function was a data race | tests/eng_client_absent_race_test.c |

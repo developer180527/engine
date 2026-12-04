@@ -364,7 +364,13 @@ public:
     // This handle keeps its id, which is then stale: ask alive().
     Result<void> destroy() { return check(engDestroyEntity(m_w, m_id)); }
 
-    Result<void> setParent(Entity parent) { return check(engSetEntityParent(m_w, m_id, parent.m_id)); }
+    // A parent from another world is refused: two worlds give out the same ids,
+    // so the C API would parent to whatever this world has there (WO-112).
+    Result<void> setParent(Entity parent) {
+        if (parent.m_id && parent.m_w != m_w)
+            return Error{ENG_ERROR_INVALID_ARGUMENT, "setParent: the parent is an entity of another world"};
+        return check(engSetEntityParent(m_w, m_id, parent.m_id));
+    }
     Entity parent() const { return Entity(m_w, engGetEntityParent(m_w, m_id)); }
 
     // The name the editor shows and scenes save; "" when it has none.
@@ -512,6 +518,9 @@ private:
 // reset() ends the object. If the engine refuses (say, from inside a system) the
 // handle is kept and the error says why: call it again later. A destructor that
 // is refused can only log it. Already gone is not an error.
+// Move-assignment ends what the target held first. If the engine refuses, the
+// target still takes the new handle and the source is given the old one, to end
+// later: nothing is left without an owner (WO-112).
 class Engine {
 public:
     Engine() = default;
@@ -528,7 +537,11 @@ public:
     Engine& operator=(const Engine&) = delete;
     Engine(Engine&& o) noexcept : m_e(o.m_e) { o.m_e = nullptr; }
     Engine& operator=(Engine&& o) noexcept {
-        if (this != &o) { end(); m_e = o.m_e; o.m_e = nullptr; }
+        if (this != &o) {
+            EngEngine* const old = m_e;
+            m_e = o.m_e;
+            o.m_e = detail::refused(engDestroyEngine(old)) ? old : nullptr;
+        }
         return *this;
     }
     ~Engine() { end(); }
@@ -569,7 +582,11 @@ public:
     OwnedWorld& operator=(const OwnedWorld&) = delete;
     OwnedWorld(OwnedWorld&& o) noexcept : m_w(o.m_w) { o.m_w = World(); }
     OwnedWorld& operator=(OwnedWorld&& o) noexcept {
-        if (this != &o) { end(); m_w = o.m_w; o.m_w = World(); }
+        if (this != &o) {
+            const World old = m_w;
+            m_w = o.m_w;
+            o.m_w = detail::refused(engDestroyWorld(old.get())) ? old : World();
+        }
         return *this;
     }
     ~OwnedWorld() { end(); }
@@ -828,8 +845,19 @@ public:
     System(const System&) = delete;
     System& operator=(const System&) = delete;
     System(System&& o) noexcept : m_w(o.m_w), m_s(o.m_s), m_fn(std::move(o.m_fn)), m_error(std::move(o.m_error)) { o.m_s = 0; }
+    // Refused (another thread): the source is given the old system, and its
+    // function with it, to end on the system's own thread (WO-112).
     System& operator=(System&& o) noexcept {
-        if (this != &o) { end(); m_w = o.m_w; m_s = o.m_s; m_fn = std::move(o.m_fn); m_error = std::move(o.m_error); o.m_s = 0; }
+        if (this != &o) {
+            EngWorld* const oldW = m_w;
+            const EngSystem oldS = m_s;
+            std::shared_ptr<Named> oldFn = std::move(m_fn);
+            m_w = o.m_w; m_s = o.m_s; m_fn = std::move(o.m_fn); m_error = std::move(o.m_error);
+            o.m_s = 0;
+            if (oldS && detail::refused(engDestroySystem(oldW, oldS))) {
+                o.m_w = oldW; o.m_s = oldS; o.m_fn = std::move(oldFn);
+            }
+        }
         return *this;
     }
     ~System() { end(); }
@@ -952,8 +980,15 @@ public:
     ChangeStream(const ChangeStream&) = delete;
     ChangeStream& operator=(const ChangeStream&) = delete;
     ChangeStream(ChangeStream&& o) noexcept : m_w(o.m_w), m_s(o.m_s), m_error(std::move(o.m_error)) { o.m_s = 0; }
+    // Refused (another thread): the source is given the old stream (WO-112).
     ChangeStream& operator=(ChangeStream&& o) noexcept {
-        if (this != &o) { end(); m_w = o.m_w; m_s = o.m_s; m_error = std::move(o.m_error); o.m_s = 0; }
+        if (this != &o) {
+            EngWorld* const oldW = m_w;
+            const EngChangeStream oldS = m_s;
+            m_w = o.m_w; m_s = o.m_s; m_error = std::move(o.m_error);
+            o.m_s = 0;
+            if (oldS && detail::refused(engUnsubscribeChanges(oldW, oldS))) { o.m_w = oldW; o.m_s = oldS; }
+        }
         return *this;
     }
     ~ChangeStream() { end(); }
@@ -1004,6 +1039,10 @@ private:
 // World::engine() is the engine: quit, monitors, the window. In the module's engModuleEntry:
 //   if (engClientLoad(get_proc, NULL) != ENG_OK) return NULL;
 //   return eng::module<MyKit>("mykit", "1.0");
+// One description per Kit type, which keeps its own copy of the name and the
+// version, so any strings will do. Asked again with the same name, it is the
+// same description; with another name it is NULL, and the error is logged: one
+// Kit type is one module (WO-112).
 namespace detail {
 template <class Kit, class = void> struct HasPerWorld : std::false_type {};
 template <class Kit> struct HasPerWorld<Kit, std::void_t<typename Kit::PerWorld>> : std::true_type {};
@@ -1060,9 +1099,19 @@ const EngModuleDesc* module(const char* name, const char* version = nullptr) {
         m.on_world_stop = &Glue::stop;
         return m;
     }();
-    Glue::label() = name ? name : "";
-    d.name = name;
-    d.version = version;
+    static std::string ownName, ownVersion;
+    const std::string asked = name ? name : "";
+    if (d.name && ownName != asked) {
+        const std::string text = "eng::module: this Kit is already the module '" + ownName + "'; '" + asked +
+                                 "' is refused (one Kit type is one module)";
+        engLog(ENG_LOG_ERROR, "eng.hpp", text.c_str());
+        return nullptr;
+    }
+    ownName = asked;
+    ownVersion = version ? version : "";
+    Glue::label() = ownName.c_str();
+    d.name = name ? ownName.c_str() : nullptr;
+    d.version = version ? ownVersion.c_str() : nullptr;
     return &d;
 }
 
