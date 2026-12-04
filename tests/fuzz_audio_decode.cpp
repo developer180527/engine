@@ -1,9 +1,8 @@
 // ── fuzz_audio_decode — a game's sound files are untrusted input ────────────
 //
-// createSound hands the bytes of a WAV, MP3 or FLAC file to miniaudio's
-// decoders (dr_wav, dr_mp3, dr_flac), from a path a game runs at load time.
-// Vorbis is not among them: miniaudio decodes it only when stb_vorbis is
-// compiled in, and the provider does not compile it in.
+// createSound hands the bytes of a WAV, MP3, FLAC or Ogg Vorbis file to
+// miniaudio's decoders (dr_wav, dr_mp3, dr_flac, and stb_vorbis, compiled in
+// by src/plugins/audio_impl.cpp), from a path a game runs at load time.
 //
 // Each case takes one small valid file of each kind (tests/fuzz/audio/),
 // mutates it, and gives it to the SHIPPING provider module, dlopened as the
@@ -38,11 +37,13 @@
 
 namespace {
 
-constexpr uint32_t kGeneratorVersion = 1;
+// 2: Vorbis added (stb_vorbis, BUG-0188). A version-1 seed makes the same case
+// as before unless its own "audio_format_v2" draw picks Vorbis (1 in 4).
+constexpr uint32_t kGeneratorVersion = 2;
 constexpr uint64_t kCap = 256ull << 20;   // the largest one allocation may be
 
 struct Base { const char* file; std::vector<uint8_t> bytes; };
-Base g_bases[] = { {"tone.wav", {}}, {"tone.mp3", {}}, {"tone.flac", {}} };
+Base g_bases[] = { {"tone.wav", {}}, {"tone.mp3", {}}, {"tone.flac", {}}, {"tone.ogg", {}} };
 
 const EngineAudioProviderV1* g_p = nullptr;
 void* g_self = nullptr;
@@ -130,7 +131,8 @@ void oneCase(uint64_t masterSeed, fuzz::Report& rep) {
     key.target           = "audio_decode";
     fuzz::Rng r(fuzz::deriveSeed(masterSeed, "audio_mutation"));
 
-    const size_t kind = r.below(3);
+    size_t kind = r.below(3);
+    if (fuzz::Rng(fuzz::deriveSeed(masterSeed, "audio_format_v2")).chance(25)) kind = 3;
     const Base& base = g_bases[kind];
     std::vector<uint8_t> m = base.bytes;
     mutate(m, kind, r);
@@ -172,6 +174,25 @@ int main(int argc, char** argv) {
             }
             g_p->destroySound(g_self, id);
         }
+    // 1b. Opening a Vorbis stream builds stb_vorbis's tables (codebooks,
+    // windows): about 176 KB here. They must come from the host, as every provider
+    // allocation must (audio_impl.cpp); before, stb took them from libc.
+    {
+        const Base& ogg = g_bases[3];
+        uint64_t before;
+        { std::lock_guard<std::mutex> lk(g_counters.m); before = g_counters.bytes; }
+        EngineSoundId id = 0;
+        g_p->createSound(g_self, ogg.bytes.data(), ogg.bytes.size(), ENGINE_AUDIO_F_STREAM, "ogg", &id);
+        uint64_t after;
+        { std::lock_guard<std::mutex> lk(g_counters.m); after = g_counters.bytes; }
+        if (id) g_p->destroySound(g_self, id);
+        std::printf("  [vorbis] opening tone.ogg took %llu bytes from the host\n", (unsigned long long)(after - before));
+        if (after - before < 100 * 1024) {   // ~176 KB of tables at this size; miniaudio alone takes ~34 KB
+            std::printf("  FAIL  stb_vorbis's tables did not come from the host (%llu bytes)\n",
+                        (unsigned long long)(after - before));
+            return 1;
+        }
+    }
     const int rc = fuzz::run("audio_decode", argc, argv, oneCase);
     g_p->destroy(g_self);
     if (g_counters.live != 0 || g_counters.badFrees != 0) {

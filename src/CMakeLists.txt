@@ -542,7 +542,7 @@ engine_provider(MANIFEST plugins/scripting-none.provider.json)
 # module for the conformance suite (engine_audio_miniaudio_module, below).
 engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
     SOURCES plugins/audio_impl.cpp audio/miniaudio_provider.cpp
-    INCLUDES ${CMAKE_SOURCE_DIR}/third_party/miniaudio)
+    INCLUDES ${CMAKE_SOURCE_DIR}/third_party/miniaudio ${CMAKE_SOURCE_DIR}/third_party/stb)   # stb_vorbis
 engine_provider(MANIFEST plugins/audio-none.provider.json)
 engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
 engine_provider(MANIFEST runtime/renderer-none.provider.json
@@ -933,6 +933,7 @@ add_library(engine_audio_miniaudio_module MODULE
 target_include_directories(engine_audio_miniaudio_module PRIVATE
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_SOURCE_DIR}/third_party/miniaudio
+    ${CMAKE_SOURCE_DIR}/third_party/stb          # stb_vorbis, compiled into audio_impl.cpp
 )
 set_target_properties(engine_audio_miniaudio_module PROPERTIES
     CXX_VISIBILITY_PRESET hidden      # only engineAudioProviderV1 escapes

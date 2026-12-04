@@ -52,6 +52,12 @@
 #include <new>        // placement new for the single host-allocated block
 #include <string.h>
 
+// The provider's own implementation unit (src/plugins/audio_impl.cpp), not an
+// engine symbol: where stb_vorbis's malloc and free go. `expected` non-null:
+// cleared only if it is still that one.
+extern "C" void engine_stbvorbis_set_host(const ma_allocation_callbacks* cb,
+                                          const ma_allocation_callbacks* expected);
+
 namespace {
 
 // Committed up front. A real title tunes these; what matters for the contract
@@ -554,6 +560,7 @@ static EngineAudioResult maCreate(const EngineAudioDeviceDesc* desc,
         return ENGINE_AUDIO_E_NO_DEVICE;
     }
 
+    engine_stbvorbis_set_host(&pv->maAlloc, nullptr);   // stb_vorbis allocates through us (audio_impl.cpp)
     *outSelf = pv;
     return ENGINE_AUDIO_OK;
 }
@@ -573,6 +580,7 @@ static void maDestroy(void* p) {
         pv->engineInit.store(false, std::memory_order_release);
     }
     if (pv->deviceInit) { ma_device_uninit(&pv->device); pv->deviceInit = false; }
+    engine_stbvorbis_set_host(nullptr, &pv->maAlloc);   // if still ours: every stb block is freed by now
     EngineAudioHostServices host = pv->host;   // copy: pv dies below
     pv->~Provider();
     host.free(host.userData, p);

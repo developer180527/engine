@@ -83,3 +83,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-113 | The C API enforces what its headers promise — engine-written components are read-only, an unknown run_after is said | 2026-12-04 |
 | WO-114 | A stale entity handle is refused for ever, and names one world | 2026-12-04 |
 | WO-115 | The draw key's id limits are refused where ids are made, not truncated in release builds | 2026-12-04 |
+| WO-116 | Fuzz the audio decoders — malformed WAV, MP3 and FLAC through createSound | 2026-12-04 |

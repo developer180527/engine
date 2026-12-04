@@ -80,7 +80,8 @@ if(TARGET engine_audio_miniaudio_module)
     target_include_directories(audio_provider_asan_test PRIVATE
         ${CMAKE_SOURCE_DIR}/include)
     target_compile_definitions(audio_provider_asan_test PRIVATE
-        ENGINE_AUDIO_MODULE_PATH="$<TARGET_FILE:engine_audio_miniaudio_module>")
+        ENGINE_AUDIO_MODULE_PATH="$<TARGET_FILE:engine_audio_miniaudio_module>"
+        ENGINE_FUZZ_AUDIO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio")
     add_dependencies(audio_provider_asan_test engine_audio_miniaudio_module)
     set_target_properties(audio_provider_asan_test PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

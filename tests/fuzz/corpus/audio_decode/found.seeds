@@ -2,3 +2,10 @@
 # A WAV whose sample-rate field became 3 Hz: resampled to 48 kHz it asked for 268 MB
 # from 9 KB, and when that was refused miniaudio leaked its decoder (WO-116).
 5128594013486330378
+# Generator version 2 (Vorbis). Mutated tone.ogg headers made stb_vorbis size its
+# setup tables at 256 MB and 640 MB from 1.5-4.4 KB of input: refused above 8 MB
+# per block in src/plugins/audio_impl.cpp (BUG-0189).
+4937349742106473400
+12163006037440159810
+11249960914054330626
+9187740455689678194

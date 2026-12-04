@@ -86,10 +86,4 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-74 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-116](WO-116-fuzz-the-audio-decoders.md) | Fuzz the audio decoders — malformed WAV, MP3 and FLAC through createSound | 2026-12-04 | tests/fuzz_audio_decode.cpp (corpus tests/fuzz/corpus/audio_decode/, 201 seeds, in both sanitizer jobs); tests/audio_provider_asan_test.cpp (the E_OOM leak check); BUG-0186, BUG-0187; src/audio/info.md at hardened |
+75 older finished orders are listed in [DONE.md](DONE.md).

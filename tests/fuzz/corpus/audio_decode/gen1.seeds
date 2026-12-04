@@ -1,5 +1,5 @@
-# audio_decode, generator version 1. Seeds, not blobs: each picks tone.wav, tone.mp3 or
-# tone.flac (tests/fuzz/audio/) and mutates it. A spread, so the gate is not one case:
+# audio_decode, found under generator version 1 (replays unchanged under 2 unless its
+# own draw picks Vorbis). Each picks a file in tests/fuzz/audio/ and mutates it. A spread:
 1
 2
 3

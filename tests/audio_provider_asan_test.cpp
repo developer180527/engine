@@ -35,6 +35,8 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <chrono>
+#include <thread>
 #include <vector>
 
 #include <engine/engine_audio_provider.h>
@@ -184,6 +186,58 @@ int main() {
         CHECK(liveAfter == liveBefore, "and it gives back everything it took (%lld bytes kept)",
               (long long)(liveAfter - liveBefore));
     }
+    // ── A looping Vorbis stream, wrapping on the device thread (BUG-0188) ────
+    // miniaudio seeks a Vorbis stream back by closing and reopening
+    // stb_vorbis, so each wrap of a looping .ogg allocates stb's tables again
+    // on the audio thread. They go through the host (audio_impl.cpp), and
+    // every block must come back to the allocator that made it.
+#if defined(ENGINE_FUZZ_AUDIO_DIR)
+    {
+        std::vector<uint8_t> ogg;
+        if (FILE* f = std::fopen(ENGINE_FUZZ_AUDIO_DIR "/tone.ogg", "rb")) {
+            uint8_t buf[4096];
+            for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) ogg.insert(ogg.end(), buf, buf + n);
+            std::fclose(f);
+        }
+        uint64_t liveBefore, allocsBefore;
+        { std::lock_guard<std::mutex> lk(counters.m); liveBefore = counters.live; allocsBefore = counters.allocs; }
+        EngineSoundId music = 0;
+        const EngineAudioResult rm = p->createSound(self, ogg.data(), (uint64_t)ogg.size(),
+                                                    ENGINE_AUDIO_F_STREAM, "loop.ogg", &music);
+        CHECK(!ogg.empty() && rm == ENGINE_AUDIO_OK && music != 0, "tone.ogg opens as a stream (rc %d)", rm);
+        EngineAudioPlayDesc pd{};
+        pd.structSize = (uint32_t)sizeof pd;
+        pd.sound = music;
+        pd.volume = 0.0f;
+        pd.pitch = 1.0f;
+        pd.flags = ENGINE_AUDIO_F_LOOP;
+        const EngineVoiceId v = music ? p->play(self, &pd) : 0;
+        EngineAudioStats st{};
+        st.structSize = (uint32_t)sizeof st;
+        p->getStats(self, &st);
+        const uint64_t start = st.samplesPlayed, want = (uint64_t)st.sampleRate;   // one second: three wraps of 0.3 s
+        for (int i = 0; i < 300 && st.samplesPlayed - start < want; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            p->getStats(self, &st);
+        }
+        uint64_t allocsDuring;
+        { std::lock_guard<std::mutex> lk(counters.m); allocsDuring = counters.allocs - allocsBefore; }
+        if (st.samplesPlayed - start < want) {
+            std::printf("  SKIP  the device did not run (%llu samples): the wrap was NOT exercised\n",
+                        (unsigned long long)(st.samplesPlayed - start));
+        } else {
+            CHECK(v != 0, "it plays, looping, for a second (%llu samples, %llu host allocations)",
+                  (unsigned long long)(st.samplesPlayed - start), (unsigned long long)allocsDuring);
+        }
+        if (v) p->stop(self, v, 0);
+        if (music) p->destroySound(self, music);
+        uint64_t liveAfter;
+        { std::lock_guard<std::mutex> lk(counters.m); liveAfter = counters.live; }
+        CHECK(counters.badFrees == 0 && liveAfter == liveBefore,
+              "every block stb_vorbis took came back to the host (%lld bytes kept, %llu foreign frees)",
+              (long long)(liveAfter - liveBefore), (unsigned long long)counters.badFrees);
+    }
+#endif
     p->destroy(self);
 
     CHECK(counters.badFrees == 0,

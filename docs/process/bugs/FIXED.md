@@ -192,3 +192,5 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0185 | logic | A release build masked the 65,536th live material's id to 16 bits in the draw key, so it batched with material 0 and drew with the wrong one bound | tests/render_registry_test.cpp |
 | BUG-0186 | memory | A WAV whose sample rate said 3 Hz was resampled to the device rate, and 9 KB asked for 268 MB | tests/fuzz/corpus/audio_decode/found.seeds |
 | BUG-0187 | memory | A full decode whose buffer could not grow leaked miniaudio's decoder (ma_decode_memory never ended it) | tests/audio_provider_asan_test.cpp |
+| BUG-0188 | logic | .ogg files shipped with a game, but the audio provider had no Vorbis decoder: every .ogg was E_BAD_DATA | tests/fuzz_audio_decode.cpp, tests/audio_provider_asan_test.cpp |
+| BUG-0189 | memory | stb_vorbis sized its setup tables from the file's header: a 1.5 KB .ogg asked for 640 MB | tests/fuzz/corpus/audio_decode/found.seeds |
