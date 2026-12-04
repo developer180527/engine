@@ -420,6 +420,13 @@ public:
     explicit World(EngWorld* w) : m_w(w) {}
     EngWorld* get() const { return m_w; }
     explicit operator bool() const { return m_w != nullptr; }
+    // The engine this world is in (eng_engine.h says what a kit may do with it).
+    Result<EngEngine*> engine() const {
+        EngEngine* e = nullptr;
+        const EngResult r = engGetWorldEngine(m_w, &e);
+        if (r != ENG_OK) return lastError(r);
+        return e;
+    }
 
     Result<Entity> createEntity(const char* name = nullptr) {
         EngEntity e = 0;
@@ -979,9 +986,18 @@ private:
 // Kit is default-constructible, with
 //   Result<void> start(World)   at each world start (on_world_start)
 //   void         stop(World)    at each world stop (on_world_stop)
-// One Kit object lives from load to unload. In the module's engModuleEntry:
+// One Kit object lives from load to unload. What it keeps for one world goes in
+// a nested type named PerWorld, made new for each world and destroyed after its
+// stop; start and stop are then given it:
+//   struct PerWorld { eng::System system; int score = 0; };
+//   Result<void> start(World, PerWorld&);   void stop(World, PerWorld&);
+// World::engine() is the engine: quit, monitors, the window. In the module's engModuleEntry:
 //   if (engClientLoad(get_proc, NULL) != ENG_OK) return NULL;
 //   return eng::module<MyKit>("mykit", "1.0");
+namespace detail {
+template <class Kit, class = void> struct HasPerWorld : std::false_type {};
+template <class Kit> struct HasPerWorld<Kit, std::void_t<typename Kit::PerWorld>> : std::true_type {};
+}  // namespace detail
 template <class Kit>
 const EngModuleDesc* module(const char* name, const char* version = nullptr) {
     struct Glue {
@@ -994,16 +1010,34 @@ const EngModuleDesc* module(const char* name, const char* version = nullptr) {
             return ENG_OK;
         }
         static void unload(EngEngine*, void* state) noexcept { delete static_cast<Kit*>(state); }
-        static EngResult start(EngWorld* w, void* state) noexcept {
+        static EngResult start(EngWorld* w, void* state, void** worldState) noexcept {
             EngResult out = ENG_ERROR_INTERNAL;
             detail::contained("kit", label(), [&] {
-                Result<void> r = static_cast<Kit*>(state)->start(World(w));
-                out = r ? ENG_OK : r.code();
+                if constexpr (detail::HasPerWorld<Kit>::value) {
+                    using Data = typename Kit::PerWorld;
+                    std::unique_ptr<Data> data(new (std::nothrow) Data());
+                    if (!data) { out = ENG_ERROR_OUT_OF_MEMORY; return; }
+                    Result<void> r = static_cast<Kit*>(state)->start(World(w), *data);
+                    out = r ? ENG_OK : r.code();
+                    if (r) *worldState = data.release();
+                } else {
+                    (void)worldState;
+                    Result<void> r = static_cast<Kit*>(state)->start(World(w));
+                    out = r ? ENG_OK : r.code();
+                }
             });
             return out;
         }
-        static void stop(EngWorld* w, void* state) noexcept {
-            detail::contained("kit", label(), [&] { static_cast<Kit*>(state)->stop(World(w)); });
+        static void stop(EngWorld* w, void* state, void* worldState) noexcept {
+            if constexpr (detail::HasPerWorld<Kit>::value) {
+                auto* data = static_cast<typename Kit::PerWorld*>(worldState);
+                if (!data) return;
+                detail::contained("kit", label(), [&] { static_cast<Kit*>(state)->stop(World(w), *data); });
+                detail::contained("kit", label(), [&] { delete data; });
+            } else {
+                (void)worldState;
+                detail::contained("kit", label(), [&] { static_cast<Kit*>(state)->stop(World(w)); });
+            }
         }
     };
     static EngModuleDesc d = [] {

@@ -90,6 +90,10 @@ int main(void) {
     r = engCreateWindow(e, &wd, &w);
     CHECK(r == ENG_OK && w != 0, "a hidden window with limits and flags (%s)", r ? engGetLastErrorMessage() : "ok");
     if (r != ENG_OK) { engDestroyEngine(e); return 1; }
+    {
+        EngWindow main_window = 0;
+        CHECK(engGetPrimaryWindow(e, &main_window) == ENG_OK && main_window == w, "the primary window, for code that did not create it");
+    }
     EngWindow w2 = 0;
     CHECK(engCreateWindow(e, &wd, &w2) == ENG_ERROR_UNSUPPORTED && w2 == 0, "a second window is refused by name: %s",
           engGetLastErrorMessage());

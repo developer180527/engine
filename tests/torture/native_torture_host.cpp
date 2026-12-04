@@ -402,7 +402,7 @@ CASE(module_callbacks_misbehave) {
     static EngModuleDesc m{}; m.struct_size = sizeof m; m.api_version = ENG_API_VERSION; m.name = "bad";
     m.on_load = [](EngEngine* e, void** s) -> EngResult { *s = junkPtr<void>(0x1234); engDestroyEngine(e); engStepWithDelta(e, 1, nullptr); return 12345; };
     m.on_unload = [](EngEngine* e, void*) { engDestroyEngine(e); engStep(e, nullptr); };
-    m.on_world_start = [](EngWorld* w, void*) -> EngResult { engDestroyWorld(w); return ENG_OK; }; m.on_world_stop = [](EngWorld* w, void*) { engDestroyWorld(w); EngEntity e; engCreateEntity(w, "late", &e); };
+    m.on_world_start = [](EngWorld* w, void*, void**) -> EngResult { engDestroyWorld(w); return ENG_OK; }; m.on_world_stop = [](EngWorld* w, void*, void*) { engDestroyWorld(w); EngEntity e; engCreateEntity(w, "late", &e); };
     static const EngModuleDesc* list[] = {&m}; EngEngineDesc d = ENG_INIT(EngEngineDesc); d.api_version = ENG_API_VERSION; d.modules = list; d.module_count = 1; EngEngine* e = nullptr;
     said("positive result", engCreateEngine(&d, &e)); if (e) engDestroyEngine(e);
     m.on_load = nullptr; e = nullptr; said("engine", engCreateEngine(&d, &e)); if (e) { EngWorldDesc wd = ENG_INIT(EngWorldDesc); EngWorld* w = nullptr; said("world", engCreateWorld(e, &wd, &w)); engDestroyEngine(e); }

@@ -427,6 +427,7 @@ struct EngWorld : englive::Quarantined {
     // a project loaded (kitHolders). One world per simulation world, gone
     // when the last lets go.
     EngEngine*      engine = nullptr;
+    EngEngine*      host = nullptr;     // the engine the kits here were given
     EngineRuntime*  rt = nullptr;
     uint32_t        kitHolders = 0;
     // Kits that saw this world and are still loaded (engInternalRetainKitWorld):
@@ -1115,6 +1116,8 @@ bool engInternalCloseIterations(EngWorld* w, size_t keep) {
     return true;
 }
 
+void engInternalSetWorldHost(EngWorld* w, EngEngine* host) { if (w) w->host = host; }
+
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& fw) {
     auto it = worlds().find(fw.c_ptr());
     EngWorld* w = it != worlds().end() ? it->second : makeWorld(rt, fw);
@@ -1176,6 +1179,7 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
                 return fail(ENG_ERROR_UNSUPPORTED, "this version runs one fixed step, 1/60 s; fixed_step_seconds was " +
                                                    std::to_string(d.fixed_step_seconds));
         }
+        if (EngResult r = engInternalFrameIsYours(engine, "engCreateWorld"); r != ENG_OK) return r;
         if (engInternalInModuleCall(engine))
             return fail(ENG_ERROR_REFUSED, "engCreateWorld refused: called from a module's callback");
         EngWorld*& slot = engInternalWorldSlot(engine);
@@ -1218,10 +1222,23 @@ EngResult engDestroyWorld(EngWorld* w) {
         if (engInternalInModuleCall(w->engine)) {
             return fail(ENG_ERROR_REFUSED, "engDestroyWorld refused: called from a module's callback");
         }
+        if (EngResult r = engInternalFrameIsYours(w->engine, "engDestroyWorld"); r != ENG_OK) return r;
         // The modules stop first, in reverse, while the world still works.
         engInternalStopModules(w->engine, w);
         engInternalWorldSlot(w->engine) = nullptr;
         engInternalDestroyWorld(w);
+        return ENG_OK;
+    });
+}
+
+EngResult engGetWorldEngine(EngWorld* w, EngEngine** out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = nullptr;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        EngEngine* e = w->engine ? w->engine : w->host;
+        if (!e) return fail(ENG_ERROR_NOT_FOUND, "this world has no engine handle");
+        *out = e;
         return ENG_OK;
     });
 }

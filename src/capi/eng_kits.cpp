@@ -23,6 +23,7 @@
 #include "runtime/runtime.h"
 #include "runtime/runtime_context.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,8 +32,8 @@ namespace {
 
 class CModulePlugin final : public IEnginePlugin {
 public:
-    CModulePlugin(EngineRuntime* rt, const EngModuleDesc& d, void* state)
-        : m_rt(rt), m_d(d), m_name(d.name), m_version(d.version ? d.version : "?"), m_state(state) {}
+    CModulePlugin(EngineRuntime* rt, std::shared_ptr<EngEngine> engine, const EngModuleDesc& d, void* state)
+        : m_rt(rt), m_engine(std::move(engine)), m_d(d), m_name(d.name), m_version(d.version ? d.version : "?"), m_state(state) {}
 
     const char* name() const override { return m_name.c_str(); }
     const char* version() const override { return m_version.c_str(); }
@@ -42,7 +43,7 @@ public:
         if (!m_loaded) return;
         m_loaded = false;
         if (m_d.on_unload) {
-            const std::string threw = engInternalThrown([&] { m_d.on_unload(nullptr, m_state); });
+            const std::string threw = engInternalThrown([&] { m_d.on_unload(m_engine.get(), m_state); });
             if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_unload threw %s", m_name.c_str(), threw.c_str());
         }
         // Only now: on_unload (a C++ kit's destructor) may end handles into
@@ -54,6 +55,9 @@ public:
     void onSimulationStart(flecs::world& w) override {
         if (m_world) return;
         m_world = engInternalAcquireKitWorld(m_rt, w);
+        engInternalSetWorldHost(m_world, m_engine.get());
+        engInternalHostPlays(m_engine.get());
+        m_worldState = nullptr;
         engInternalRetainKitWorld(m_world);
         m_seen.push_back(m_world);
         if (!m_d.on_world_start) return;
@@ -61,7 +65,7 @@ public:
         const void* was = engInternalSetOwner(m_world, this);
         EngResult r = ENG_ERROR_INTERNAL;
         const size_t open = engInternalOpenIterations(m_world);
-        const std::string threw = engInternalThrown([&] { r = m_d.on_world_start(m_world, m_state); });
+        const std::string threw = engInternalThrown([&] { r = m_d.on_world_start(m_world, m_state, &m_worldState); });
         engInternalSetOwner(m_world, was);
         engInternalCloseIterations(m_world, open);
         if (!threw.empty()) { r = ENG_ERROR_INTERNAL; engInternalSetError("it threw " + threw); }
@@ -85,7 +89,7 @@ public:
         if (m_d.on_world_stop) {
             const void* was = engInternalSetOwner(m_world, this);
             const size_t open = engInternalOpenIterations(m_world);
-            const std::string threw = engInternalThrown([&] { m_d.on_world_stop(m_world, m_state); });
+            const std::string threw = engInternalThrown([&] { m_d.on_world_stop(m_world, m_state, m_worldState); });
             engInternalSetOwner(m_world, was);
             engInternalCloseIterations(m_world, open);
             if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", m_name.c_str(), threw.c_str());
@@ -99,12 +103,15 @@ private:
         engInternalDropOwned(m_world, this);
         engInternalReleaseKitWorld(m_world);
         m_world = nullptr;
+        m_worldState = nullptr;
     }
 
     EngineRuntime* m_rt;
+    std::shared_ptr<EngEngine> m_engine;   // the stand-in, or the program's (not owned)
     EngModuleDesc m_d;
     std::string m_name, m_version;
     void* m_state;
+    void* m_worldState = nullptr;
     EngWorld* m_world = nullptr;
     std::vector<EngWorld*> m_seen;   // retained until on_unload has run
     bool m_loaded = true;
@@ -112,9 +119,11 @@ private:
 
 } // namespace
 
-void engInternalHostCModules(EngineRuntime* rt) {
+void engInternalHostCModules(EngineRuntime* rt, EngEngine* program, std::function<void()> onQuit) {
     if (!rt) return;
-    rt->kits().setCModuleFactory([rt](void* entry, std::string& why) -> std::shared_ptr<IEnginePlugin> {
+    std::shared_ptr<EngEngine> engine = program ? std::shared_ptr<EngEngine>(program, [](EngEngine*) {})
+                                                : engInternalMakeHostEngine(rt, std::move(onQuit));
+    rt->kits().setCModuleFactory([rt, engine](void* entry, std::string& why) -> std::shared_ptr<IEnginePlugin> {
         const auto fn = reinterpret_cast<EngModuleEntryFn>(entry);
         const EngModuleDesc* desc = nullptr;
         if (const std::string threw = engInternalThrown([&] { desc = fn(&engGetProc); }); !threw.empty()) {
@@ -131,7 +140,7 @@ void engInternalHostCModules(EngineRuntime* rt) {
         if (d.on_load) {
             engInternalSetError("");
             EngResult r = ENG_ERROR_INTERNAL;
-            const std::string threw = engInternalThrown([&] { r = d.on_load(nullptr, &state); });
+            const std::string threw = engInternalThrown([&] { r = d.on_load(engine.get(), &state); });
             if (!threw.empty()) { r = ENG_ERROR_INTERNAL; engInternalSetError("it threw " + threw); }
             if (r != ENG_OK) {
                 why = "module '" + std::string(d.name) + "': on_load failed (" + std::to_string((int)r) +
@@ -139,6 +148,6 @@ void engInternalHostCModules(EngineRuntime* rt) {
                 return nullptr;
             }
         }
-        return std::make_shared<CModulePlugin>(rt, d, state);
+        return std::make_shared<CModulePlugin>(rt, engine, d, state);
     });
 }

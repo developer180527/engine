@@ -1,3 +1,4 @@
+#include <utility>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -160,7 +161,7 @@ public:
         m_rt.attachPlugins();
         // The project's C kits (eng_module.h) load at Play beside its C++
         // ones, through the C API (WO-094).
-        engInternalHostCModules(&m_rt);
+        engInternalHostCModules(&m_rt, nullptr, [this] { m_kitQuit = true; });
 
         // ── Engine detail becomes demand-driven from here on ─────────────────
         // Armed AFTER init, not before: boot is the one stretch of the session
@@ -387,7 +388,10 @@ private:
     bool   m_vsync = false;   // as last set; the first frame sets it
     double m_cap = -1.0, m_unfocusedCap = -1.0;   // as last set
 
+    bool   m_kitQuit = false;   // a kit asked to quit: its Play stops between frames
+
     void frame(float dt) {
+            if (std::exchange(m_kitQuit, false)) onStop();
             updateFrameCap();
             // ---- Events (platform polled by runtime in frameBegin) ----
             InputSystem::get().processEvents(); // drain queue → update double-buffer

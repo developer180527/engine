@@ -502,6 +502,18 @@ target_compile_definitions(cpp_kit_host_test PRIVATE
     C_KIT_COMBAT="$<TARGET_FILE:combat_c_module>" CPP_KIT_REGEN="$<TARGET_FILE:cpp_module_regen>"
     CPP_KIT_FAILS="$<TARGET_FILE:cpp_module_fails>")
 add_dependencies(cpp_kit_host_test combat_c_module cpp_module_regen cpp_module_fails)
+# A kit uses the engine, and keeps data for one world (WO-111 step 6).
+add_library(cpp_module_engine MODULE fixtures/cpp_module_engine.cpp)
+target_include_directories(cpp_module_engine PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(cpp_module_engine PRIVATE ENG_CLIENT)
+target_compile_options(cpp_module_engine PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions -fno-rtti -Wall -Wextra>)
+set_target_properties(cpp_module_engine PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON PREFIX ""
+                      CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/c_modules)
+engine_test(eng_kit_engine_test LIB engine_capi)
+target_include_directories(eng_kit_engine_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(eng_kit_engine_test PRIVATE CPP_KIT_ENGINE="$<TARGET_FILE:cpp_module_engine>")
+add_dependencies(eng_kit_engine_test cpp_module_engine)
 # And what C cannot see: a C API component saved and loaded with scenes (an
 # entity field linked again), and classified and hashed by the sim hash.
 engine_test(eng_world_scene_test LIB engine_capi)

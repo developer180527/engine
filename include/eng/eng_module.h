@@ -10,10 +10,22 @@
  *   on_load         at engCreateEngine, in list order. Write *state; the
  *                   engine only passes it back.
  *   on_world_start  at engCreateWorld, in list order, once the world exists.
- *                   Register components and create systems here.
+ *                   Register components and create systems here. Write
+ *                   *world_state: what the module keeps for THIS world, given
+ *                   back to on_world_stop, and to a system as its `user`.
  *   on_world_stop   at engDestroyWorld (and engDestroyEngine, if a world is
  *                   still held), in reverse order, while the world still works.
  *   on_unload       at engDestroyEngine, in reverse order, last.
+ *
+ * Two kinds of state, so nothing of one world reaches the next:
+ *   state        from on_load to on_unload: one, shared by every world
+ *   world_state  from on_world_start to on_world_stop: one for each world
+ * Neither is saved, hashed or replayed: what the game depends on belongs in
+ * components. Never keep a world's handles in `state` (eng_base.h, Worlds). A
+ * failing on_world_start frees what it made itself: no on_world_stop follows.
+ *
+ * The engine: on_load is given it, and any code with a world has it through
+ * engGetWorldEngine (eng_engine.h says what a kit may do with it).
  *
  * All four are optional. A failing on_load or on_world_start fails the call
  * that ran it: the modules already started are stopped (or unloaded) in
@@ -27,8 +39,7 @@
  *                engModuleEntry, and reaches the engine only through the
  *                get_proc it is given: build it with ENG_CLIENT defined and
  *                eng_client.h implemented once, so it links nothing of the
- *                engine's. on_load gets engine NULL there (the host owns the
- *                frame), and the world is the simulation's, started at each
+ *                engine's. The world is the simulation's, started at each
  *                Play and stopped at each Stop.
  *
  * Not in this version, and refused by name: services (requires_service_count
@@ -51,8 +62,9 @@ struct EngModuleDesc {
     uint32_t reserved;        /* must be zero */
     EngResult (*on_load)(EngEngine* engine, void** state);
     void (*on_unload)(EngEngine* engine, void* state);
-    EngResult (*on_world_start)(EngWorld* world, void* state);
-    void (*on_world_stop)(EngWorld* world, void* state);
+    /* *world_state is NULL on the way in. */
+    EngResult (*on_world_start)(EngWorld* world, void* state, void** world_state);
+    void (*on_world_stop)(EngWorld* world, void* state, void* world_state);
 };
 
 /* ── Functions by name ──

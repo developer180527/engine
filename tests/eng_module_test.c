@@ -37,6 +37,7 @@ static void logc(char c) { size_t n = strlen(g_log); if (n + 1 < sizeof g_log) {
 static void logClear(void) { g_log[0] = 0; }
 
 static int g_tokenA = 1, g_tokenB = 2;
+static int g_worldTokens[8], g_worlds = 0;   /* one for each world a was started in */
 static EngBool g_stateOk = ENG_TRUE;
 static EngBool g_failLoadB = ENG_FALSE, g_failStartB = ENG_FALSE, g_tryWorldCalls = ENG_FALSE;
 static EngResult g_createInside = ENG_OK;
@@ -52,7 +53,9 @@ static EngResult loadB(EngEngine* e, void** state) {
 }
 static void unloadA(EngEngine* e, void* state) { (void)e; if (state != &g_tokenA) g_stateOk = ENG_FALSE; logc('U'); }
 static void unloadB(EngEngine* e, void* state) { (void)e; if (state != &g_tokenB) g_stateOk = ENG_FALSE; logc('u'); }
-static EngResult startA(EngWorld* w, void* state) {
+static EngResult startA(EngWorld* w, void* state, void** world_state) {
+    if (*world_state) g_stateOk = ENG_FALSE;
+    *world_state = &g_worldTokens[g_worlds++ % 8];
     if (state != &g_tokenA) g_stateOk = ENG_FALSE;
     g_startedWith = w;
     logc('S');
@@ -63,8 +66,8 @@ static EngResult startA(EngWorld* w, void* state) {
     return ENG_OK;
 }
 static EngEngine* g_engineForInside = NULL;
-static EngResult startB(EngWorld* w, void* state) {
-    (void)w;
+static EngResult startB(EngWorld* w, void* state, void** world_state) {
+    (void)w; (void)world_state;
     if (state != &g_tokenB) g_stateOk = ENG_FALSE;
     logc('s');
     if (g_tryWorldCalls && g_engineForInside) {
@@ -77,8 +80,8 @@ static EngResult startB(EngWorld* w, void* state) {
     }
     return ENG_OK;
 }
-static void stopA(EngWorld* w, void* state) { (void)w; if (state != &g_tokenA) g_stateOk = ENG_FALSE; logc('T'); }
-static void stopB(EngWorld* w, void* state) { (void)w; if (state != &g_tokenB) g_stateOk = ENG_FALSE; logc('t'); }
+static void stopA(EngWorld* w, void* state, void* world_state) { (void)w; if (world_state != &g_worldTokens[(g_worlds - 1) % 8]) g_stateOk = ENG_FALSE; if (state != &g_tokenA) g_stateOk = ENG_FALSE; logc('T'); }
+static void stopB(EngWorld* w, void* state, void* world_state) { (void)w; if (world_state) g_stateOk = ENG_FALSE; if (state != &g_tokenB) g_stateOk = ENG_FALSE; logc('t'); }
 
 static const EngModuleDesc g_modA = { sizeof(EngModuleDesc), ENG_API_VERSION, "a", "1.0", NULL, 0, 0,
                                       loadA, unloadA, startA, stopA };
@@ -103,7 +106,8 @@ static void turretFire(const EngSystemContext* ctx, const EngQueryBatch* b) {
     if (g_turretShots <= 0 || !g_turretTarget) return;
     if (combatDealDamage(ctx->world, g_turretTarget, 10.0f) == ENG_OK) --g_turretShots;
 }
-static EngResult turretStart(EngWorld* w, void* state) {
+static EngResult turretStart(EngWorld* w, void* state, void** world_state) {
+    (void)world_state;
     EngSystemDesc sd = ENG_INIT(EngSystemDesc);
     EngSystem s = 0;
     (void)state;

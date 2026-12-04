@@ -56,6 +56,7 @@ typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, Eng
 typedef void (*EngClientFn_engLog)(EngLogLevel level, const char* category, const char* message);
 typedef EngResult (*EngClientFn_engCreateEngine)(const EngEngineDesc* desc, EngEngine** out);
 typedef EngResult (*EngClientFn_engDestroyEngine)(EngEngine* engine);
+typedef EngResult (*EngClientFn_engGetWorldEngine)(EngWorld* world, EngEngine** out);
 typedef EngBool (*EngClientFn_engIsRunning)(const EngEngine* engine);
 typedef EngResult (*EngClientFn_engRequestQuit)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engPumpEvents)(EngEngine* engine);
@@ -87,6 +88,7 @@ typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor
 typedef EngResult (*EngClientFn_engGetMonitorModes)(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engCreateWindow)(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out);
 typedef EngResult (*EngClientFn_engDestroyWindow)(EngEngine* engine, EngWindow window);
+typedef EngResult (*EngClientFn_engGetPrimaryWindow)(EngEngine* engine, EngWindow* out);
 typedef EngResult (*EngClientFn_engSetPrimaryWindow)(EngEngine* engine, EngWindow window);
 typedef EngResult (*EngClientFn_engGetWindowInfo)(EngEngine* engine, EngWindow window, EngWindowInfo* out);
 typedef EngResult (*EngClientFn_engSetWindowMode)(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null);
@@ -153,6 +155,7 @@ static struct {
     EngClientFn_engLog engLog;
     EngClientFn_engCreateEngine engCreateEngine;
     EngClientFn_engDestroyEngine engDestroyEngine;
+    EngClientFn_engGetWorldEngine engGetWorldEngine;
     EngClientFn_engIsRunning engIsRunning;
     EngClientFn_engRequestQuit engRequestQuit;
     EngClientFn_engPumpEvents engPumpEvents;
@@ -184,6 +187,7 @@ static struct {
     EngClientFn_engGetMonitorModes engGetMonitorModes;
     EngClientFn_engCreateWindow engCreateWindow;
     EngClientFn_engDestroyWindow engDestroyWindow;
+    EngClientFn_engGetPrimaryWindow engGetPrimaryWindow;
     EngClientFn_engSetPrimaryWindow engSetPrimaryWindow;
     EngClientFn_engGetWindowInfo engGetWindowInfo;
     EngClientFn_engSetWindowMode engSetWindowMode;
@@ -267,6 +271,7 @@ ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_exten
 ENG_API void engLog(EngLogLevel level, const char* category, const char* message) { ENG_CLIENT_ABSENT(engLog, ) eng_client_procs.engLog(level, category, message); }
 ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out) { ENG_CLIENT_ABSENT(engCreateEngine, absent) return eng_client_procs.engCreateEngine(desc, out); }
 ENG_API EngResult engDestroyEngine(EngEngine* engine) { ENG_CLIENT_ABSENT(engDestroyEngine, absent) return eng_client_procs.engDestroyEngine(engine); }
+ENG_API EngResult engGetWorldEngine(EngWorld* world, EngEngine** out) { ENG_CLIENT_ABSENT(engGetWorldEngine, absent) return eng_client_procs.engGetWorldEngine(world, out); }
 ENG_API EngBool engIsRunning(const EngEngine* engine) { ENG_CLIENT_ABSENT(engIsRunning, 0) return eng_client_procs.engIsRunning(engine); }
 ENG_API EngResult engRequestQuit(EngEngine* engine) { ENG_CLIENT_ABSENT(engRequestQuit, absent) return eng_client_procs.engRequestQuit(engine); }
 ENG_API EngResult engPumpEvents(EngEngine* engine) { ENG_CLIENT_ABSENT(engPumpEvents, absent) return eng_client_procs.engPumpEvents(engine); }
@@ -298,6 +303,7 @@ ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMo
 ENG_API EngResult engGetMonitorModes(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitorModes, absent) return eng_client_procs.engGetMonitorModes(engine, monitor, out, count); }
 ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out) { ENG_CLIENT_ABSENT(engCreateWindow, absent) return eng_client_procs.engCreateWindow(engine, desc, out); }
 ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engDestroyWindow, absent) return eng_client_procs.engDestroyWindow(engine, window); }
+ENG_API EngResult engGetPrimaryWindow(EngEngine* engine, EngWindow* out) { ENG_CLIENT_ABSENT(engGetPrimaryWindow, absent) return eng_client_procs.engGetPrimaryWindow(engine, out); }
 ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engSetPrimaryWindow, absent) return eng_client_procs.engSetPrimaryWindow(engine, window); }
 ENG_API EngResult engGetWindowInfo(EngEngine* engine, EngWindow window, EngWindowInfo* out) { ENG_CLIENT_ABSENT(engGetWindowInfo, absent) return eng_client_procs.engGetWindowInfo(engine, window, out); }
 ENG_API EngResult engSetWindowMode(EngEngine* engine, EngWindow window, EngWindowMode mode, EngMonitor monitor, const EngDisplayMode* exclusive_mode_or_null) { ENG_CLIENT_ABSENT(engSetWindowMode, absent) return eng_client_procs.engSetWindowMode(engine, window, mode, monitor, exclusive_mode_or_null); }
@@ -371,6 +377,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engLog)
     ENG_CLIENT_LOAD(engCreateEngine)
     ENG_CLIENT_LOAD(engDestroyEngine)
+    ENG_CLIENT_LOAD(engGetWorldEngine)
     ENG_CLIENT_LOAD(engIsRunning)
     ENG_CLIENT_LOAD(engRequestQuit)
     ENG_CLIENT_LOAD(engPumpEvents)
@@ -402,6 +409,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetMonitorModes)
     ENG_CLIENT_LOAD(engCreateWindow)
     ENG_CLIENT_LOAD(engDestroyWindow)
+    ENG_CLIENT_LOAD(engGetPrimaryWindow)
     ENG_CLIENT_LOAD(engSetPrimaryWindow)
     ENG_CLIENT_LOAD(engGetWindowInfo)
     ENG_CLIENT_LOAD(engSetWindowMode)

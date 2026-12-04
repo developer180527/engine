@@ -77,7 +77,8 @@ static void onUnload(EngEngine* engine, void* state) {
     free(state);
 }
 
-static EngResult onWorldStart(EngWorld* w, void* state) {
+static EngResult onWorldStart(EngWorld* w, void* state, void** world_state) {
+    (void)world_state;
     static const EngFieldDesc healthFields[] = {
         { "current", ENG_FIELD_F32, offsetof(CombatHealth, current), 1, 0 },
         { "max", ENG_FIELD_F32, offsetof(CombatHealth, max), 1, 0 },
@@ -121,7 +122,8 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
     return engCreateSystem(w, &sd, &s->apply);
 }
 
-static void onWorldStop(EngWorld* w, void* state) {
+static void onWorldStop(EngWorld* w, void* state, void* world_state) {
+    (void)world_state;
     CombatState* s = (CombatState*)state;
     engDestroySystem(w, s->apply);
     engDestroyQuery(w, s->inboxes);

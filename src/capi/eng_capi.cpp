@@ -29,6 +29,7 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <new>
 #include <string>
@@ -135,12 +136,18 @@ struct EngEngine : englive::Quarantined {
         EngModuleDesc d{};
         std::string name;
         void* state = nullptr;
+        void* worldState = nullptr;
         bool loaded = false, worldStarted = false;
     };
     std::vector<Module> modules;
     bool inModuleCall = false;   // a callback is running: no world created or destroyed under it
     bool   capSet = false;       // engSetFrameCap, kept for a start that has not happened yet
     double capFps = 0, unfocusedCapFps = 0;
+    // The stand-in a host gives its project's kits (engInternalMakeHostEngine):
+    // the runtime is the host's, and so are the frame and the window.
+    EngineRuntime* host = nullptr;
+    std::function<void()> onQuit;
+    uint32_t busy = 0;           // inside a start, a frame or the end: a kit's code may be running
     bool inRun = false;          // engRun is looping: engDestroyEngine would free it under the loop
 
     EngWindow windowHandle() const { return windowAlive ? ((windowGeneration << 8) | 1u) : 0; }
@@ -172,6 +179,17 @@ EngResult checkEngine(const EngEngine* e) {
     }
     return fail(ENG_ERROR_STALE_HANDLE, "not a live engine (it has been destroyed)");
 }
+// For what only a program does, and only between frames.
+EngResult frameIsYours(const EngEngine* e, const char* call) {
+    if (e->host) return fail(ENG_ERROR_REFUSED, std::string(call) + " refused: the frame and the window are the host's (the editor), not the kit's");
+    if (e->busy) return fail(ENG_ERROR_REFUSED, std::string(call) + " refused: called from inside a frame, or while the engine starts or ends");
+    return ENG_OK;
+}
+struct Busy {
+    EngEngine* e;
+    explicit Busy(EngEngine* engine) : e(engine) { ++e->busy; }
+    ~Busy() { --e->busy; }
+};
 EngResult checkWindow(EngEngine* e, EngWindow w) {
     if (EngResult r = checkEngine(e); r != ENG_OK) return r;
     if (w == 0) return fail(ENG_ERROR_INVALID_ARGUMENT, "window is 0 (none)");
@@ -184,6 +202,8 @@ EngResult checkWindow(EngEngine* e, EngWindow w) {
 // in place (a C API engine never hot-reloads, DR-0032), the project's cooked
 // scene loaded, simulation started.
 EngResult start(EngEngine* e, const EngWindowDesc* wd) {
+    if (EngResult r = frameIsYours(e, "starting the engine"); r != ENG_OK) return r;
+    Busy busy(e);
     EngineConfig cfg;
     // No title given: a project's name (the runtime's own default), else the app.
     cfg.title = (wd && wd->title) ? wd->title : (e->projectPath.empty() ? e->appName : std::string());
@@ -209,7 +229,10 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     auto abandon = [&](EngResult code, std::string why) {
         rt->shutdown();
         rt.reset();
-        if (wd) { e->platform = makeDefaultPlatform(); e->plat = e->platform.get(); }
+        e->windowAlive = false;
+        e->headless = false;
+        if (wd) e->platform = makeDefaultPlatform();
+        e->plat = e->platform.get();
         return fail(code, std::move(why));
     };
     cfg.providerOverrides = e->providerChoices;
@@ -220,6 +243,14 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         }
         return abandon(ENG_ERROR_UNSUPPORTED, wd ? "the window could not be created on this platform"
                                                  : "the engine could not start headless");
+    }
+    // Before any kit starts: one may ask for the window.
+    e->plat = plat;
+    e->headless = (wd == nullptr);
+    if (wd) {
+        e->windowAlive = true;
+        ++e->windowGeneration;
+        e->windowHdr = cfg.hdrOutput;
     }
     if (!e->projectPath.empty() && !rt->hasProject())
         return abandon(ENG_ERROR_NOT_FOUND, "no project.json at " + e->projectPath);
@@ -234,7 +265,7 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     }
     rt->attachPlugins();
     rt->kits().setReloadPolicy(modload::ModuleLibrary::Reload::Never);
-    engInternalHostCModules(rt.get());   // a project's C kits load beside its C++ ones
+    engInternalHostCModules(rt.get(), e);   // a project's C kits load beside its C++ ones
 
     if (rt->hasProject()) {
         const std::string stem = fs::path(rt->project().lastScene).stem().string();
@@ -249,10 +280,8 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
                        ? std::string("the simulation did not start") : rt->simulationError());
 
     if (e->capSet) rt->setFrameCap(e->capFps, e->unfocusedCapFps);
-    e->plat = plat;
     e->rt = std::move(rt);
     e->started = true;
-    e->headless = (wd == nullptr);
     return ENG_OK;
 }
 
@@ -478,6 +507,8 @@ EngResult engDestroyEngine(EngEngine* e) {
         if (e->world && engInternalWorldBusy(e->world)) {   // BUG-0116: flecs aborts on a deferred world
             return fail(ENG_ERROR_REFUSED, "engDestroyEngine refused: a system is running or a query iteration is open");
         }
+        if (EngResult r = frameIsYours(e, "engDestroyEngine"); r != ENG_OK) return r;
+        ++e->busy;   // to the end: a kit stopping now must not step or destroy it again
         if (e->world) {
             engInternalStopModules(e, e->world);
             engInternalDestroyWorld(e->world);
@@ -505,6 +536,7 @@ EngResult engRequestQuit(EngEngine* e) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         e->quit = true;
+        if (e->onQuit) e->onQuit();
         return ENG_OK;
     });
 }
@@ -512,6 +544,7 @@ EngResult engRequestQuit(EngEngine* e) {
 EngResult engPumpEvents(EngEngine* e) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (EngResult r = frameIsYours(e, "engPumpEvents"); r != ENG_OK) return r;
         if (e->started && e->plat) e->plat->pollEvents();
         gather(e);
         return ENG_OK;
@@ -521,6 +554,7 @@ EngResult engPumpEvents(EngEngine* e) {
 EngResult engWaitEvents(EngEngine* e, double timeout) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (EngResult r = frameIsYours(e, "engWaitEvents"); r != ENG_OK) return r;
         if (std::isnan(timeout)) return fail(ENG_ERROR_INVALID_ARGUMENT, "timeout is NaN");
         if (e->started && !e->headless && e->plat) {
             e->plat->waitEvents(timeout);
@@ -537,6 +571,8 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
         if (!(dt >= 0.0) || !std::isfinite(dt))
             return fail(ENG_ERROR_INVALID_ARGUMENT, "delta_seconds must be zero or positive, and finite");
         if (out && badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
+        if (EngResult r = frameIsYours(e, "a step"); r != ENG_OK) return r;
+        if (e->inModuleCall) return fail(ENG_ERROR_REFUSED, "a step was asked for from a module's callback");
         if (e->quit) return fail(ENG_ERROR_REFUSED, "the engine has quit (engRequestQuit)");
         // BUG-0116: from inside a system it recursed without end; with an
         // iteration open flecs aborts (the world is deferred).
@@ -545,6 +581,7 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
         if (!e->started) {
             if (EngResult r = start(e, nullptr); r != ENG_OK) return r;
         }
+        Busy busy(e);
         EngineRuntime& rt = *e->rt;
         const uint64_t before = rt.simulationTicks();
         // No pump and no wait here (DR-0030). A minimised window still ticks
@@ -606,6 +643,7 @@ EngResult engSetFrameCap(EngEngine* e, double fps, double unfocused) {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         if (!std::isfinite(fps) || fps < 0 || !std::isfinite(unfocused) || unfocused < 0)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "a frame cap must be zero or positive, and finite");
+        if (e->host) return fail(ENG_ERROR_REFUSED, "engSetFrameCap refused: the frame is the host's (the editor), not the kit's");
         e->capSet = true;
         e->capFps = fps;
         e->unfocusedCapFps = unfocused;
@@ -617,6 +655,7 @@ EngResult engSetFrameCap(EngEngine* e, double fps, double unfocused) {
 EngResult engRun(EngEngine* e, EngFrameFn frame_fn, void* user) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (EngResult r = frameIsYours(e, "engRun"); r != ENG_OK) return r;
         if (e->inRun) return fail(ENG_ERROR_REFUSED, "engRun is already running");
         e->inRun = true;
         struct Clear { EngEngine* e; ~Clear() { e->inRun = false; } } clear{e};
@@ -641,12 +680,13 @@ EngResult engGetWindowCapabilities(EngEngine* e, EngWindowCapabilities* out) {
         if (badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
         EngWindowCapabilities c{};
         const bool display = e->plat && e->plat->windowControl() && !e->plat->monitors().empty() &&
-                             !(e->started && e->headless);
-        c.max_windows = display ? 1u : 0u;   // this version: one window
-        c.can_exclusive_fullscreen = display && e->plat->canExclusiveFullscreen();
-        c.can_borderless_fullscreen = display;
-        c.can_resize = display;
-        c.can_position = display && e->plat->canPositionWindow();
+                             !((e->started || e->busy) && e->headless);
+        const bool window = display && !e->host;   // the editor's is not the game's
+        c.max_windows = window ? 1u : 0u;   // this version: one window
+        c.can_exclusive_fullscreen = window && e->plat->canExclusiveFullscreen();
+        c.can_borderless_fullscreen = window;
+        c.can_resize = window;
+        c.can_position = window && e->plat->canPositionWindow();
         c.can_list_monitors = display;
         c.can_capture_cursor = ENG_FALSE;    // no cursor call in this version
         writeOut(out, c);
@@ -720,6 +760,7 @@ EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out)
         *out = 0;
         EngWindowDesc d;
         if (!readIn(in, d)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size");
+        if (EngResult r = frameIsYours(e, "engCreateWindow"); r != ENG_OK) return r;
         if (d.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, "reserved must be zero");
         if (e->windowAlive || (e->started && !e->headless))
             return fail(ENG_ERROR_UNSUPPORTED, "this version has one window, and it exists (max_windows = 1)");
@@ -738,9 +779,6 @@ EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out)
             return fail(ENG_ERROR_UNSUPPORTED, "this platform does not let a window choose its position");
 
         if (EngResult r = start(e, &d); r != ENG_OK) return r;
-        e->windowAlive = true;
-        ++e->windowGeneration;
-        e->windowHdr = (d.flags & ENG_WINDOW_HDR_IF_AVAILABLE) != 0;
         // Everything the platform applies after creation. A refusal tears the
         // window down again, so a failed create leaves no half-made window.
         EngResult r = ENG_OK;
@@ -778,6 +816,18 @@ EngResult engDestroyWindow(EngEngine* e, EngWindow w) {
         e->windowAlive = false;
         e->quit = true;
         if (e->plat) e->plat->showWindow(false);
+        return ENG_OK;
+    });
+}
+
+EngResult engGetPrimaryWindow(EngEngine* e, EngWindow* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (!e->windowAlive)
+            return fail(ENG_ERROR_NOT_FOUND, e->host ? "the window is the host's (the editor), not the game's" : "there is no window");
+        *out = e->windowHandle();
         return ENG_OK;
     });
 }
@@ -940,7 +990,8 @@ EngResult engInternalStartModules(EngEngine* e, EngWorld* w) {
             e->inModuleCall = true;
             EngResult r = ENG_ERROR_INTERNAL;
             const size_t open = engInternalOpenIterations(w);
-            const std::string threw = engInternalThrown([&] { r = m.d.on_world_start(w, m.state); });
+            m.worldState = nullptr;
+            const std::string threw = engInternalThrown([&] { r = m.d.on_world_start(w, m.state, &m.worldState); });
             e->inModuleCall = false;
             engInternalCloseIterations(w, open);
             if (!threw.empty()) { r = ENG_ERROR_INTERNAL; t_lastError = "it threw " + threw; }
@@ -962,15 +1013,29 @@ void engInternalStopModules(EngEngine* e, EngWorld* w) {
         if (!it->d.on_world_stop) continue;
         e->inModuleCall = true;
         const size_t open = engInternalOpenIterations(w);
-        const std::string threw = engInternalThrown([&] { it->d.on_world_stop(w, it->state); });
+        const std::string threw = engInternalThrown([&] { it->d.on_world_stop(w, it->state, it->worldState); });
         e->inModuleCall = false;
         engInternalCloseIterations(w, open);
         if (!threw.empty()) LOG_ERROR("Kit", "module '%s': on_world_stop threw %s", it->name.c_str(), threw.c_str());
     }
 }
 
+EngResult engInternalFrameIsYours(const EngEngine* e, const char* call) { return e ? frameIsYours(e, call) : ENG_OK; }
+
+std::shared_ptr<EngEngine> engInternalMakeHostEngine(EngineRuntime* rt, std::function<void()> onQuit) {
+    std::shared_ptr<EngEngine> e(new EngEngine());   // new, so its address is quarantined
+    if (!e->registered) LOG_ERROR("Kit", "%u engines are in use: a kit's calls on its engine will be refused", englive::Registry::kMax);
+    e->host = rt;
+    e->plat = &rt->platform();
+    e->onQuit = std::move(onQuit);
+    e->headless = !e->plat->supportsRendering();
+    return e;
+}
+void engInternalHostPlays(EngEngine* e) { if (e && e->host) e->quit = false; }
+
 EngineRuntime* engInternalRuntime(EngEngine* e) {
     if (!e) return nullptr;
+    if (e->host) return e->host;
     if (!e->started && start(e, nullptr) != ENG_OK) return nullptr;
     return e->rt.get();
 }

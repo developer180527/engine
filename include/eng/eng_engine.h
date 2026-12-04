@@ -81,6 +81,19 @@ ENG_API EngResult engCreateEngine(const EngEngineDesc* desc, EngEngine** out);
  * inside a system, or with a query iteration open. */
 ENG_API EngResult engDestroyEngine(EngEngine* engine);
 
+/* ── The engine, from a kit ──
+ * The engine a world is in, for code that was given only the world (a system).
+ * A program's kits get the program's engine; the editor's get a stand-in for
+ * it, which owns no window and whose engRequestQuit stops Play.
+ *   A kit may ask about monitors and windows, change the window
+ *   (engGetPrimaryWindow), cap the frame rate and request quit.
+ *   The frame is the program's: from inside a frame, and always in the editor,
+ *   engPumpEvents, engWaitEvents, engStep, engRun, engCreateWindow,
+ *   engDestroyEngine, engCreateWorld and engDestroyWorld are
+ *   ENG_ERROR_REFUSED. engNextEvent is the program's too: what a kit takes,
+ *   the program never sees. The editor also refuses engSetFrameCap. */
+ENG_API EngResult engGetWorldEngine(EngWorld* world, EngEngine** out);
+
 /* False once engRequestQuit was called or the last automatic window closed. */
 ENG_API EngBool engIsRunning(const EngEngine* engine);
 ENG_API EngResult engRequestQuit(EngEngine* engine);

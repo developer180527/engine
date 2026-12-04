@@ -117,6 +117,10 @@ ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window);
 /* The window whose display sets the frame rhythm. The others present without
  * blocking, each up to its own limit. Default: the first window created.
  * This version has one window, which is always the primary one. */
+/* It, for code that did not create it: a kit's settings menu.
+ * ENG_ERROR_NOT_FOUND without one: headless, or in the editor, whose window
+ * is not the game's. */
+ENG_API EngResult engGetPrimaryWindow(EngEngine* engine, EngWindow* out);
 ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window);
 
 typedef struct EngWindowInfo {

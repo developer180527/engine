@@ -33,7 +33,7 @@ static void tick(const EngSystemContext* ctx, const EngQueryBatch* b) {
     bump(ctx->world, 0);
 }
 
-static EngResult onWorldStart(EngWorld* w, void* state) {
+static EngResult onWorldStart(EngWorld* w, void* state, void** world_state) {
     static const EngFieldDesc fields[] = {
         { "steps", ENG_FIELD_U32, 0, 1, 0 }, { "starts", ENG_FIELD_U32, 4, 1, 0 },
         { "stops", ENG_FIELD_U32, 8, 1, 0 }, { "pad", ENG_FIELD_U32, 12, 1, 0 },
@@ -42,7 +42,7 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
     EngSystemDesc sd = ENG_INIT(EngSystemDesc);
     EngSystem s = 0;
     EngResult r;
-    (void)state;
+    (void)state; (void)world_state;
     d.name = "counter.Count";
     d.size = sizeof(Count);
     d.align = 4;
@@ -56,8 +56,8 @@ static EngResult onWorldStart(EngWorld* w, void* state) {
     return engCreateSystem(w, &sd, &s);
 }
 
-static void onWorldStop(EngWorld* w, void* state) {
-    (void)state;
+static void onWorldStop(EngWorld* w, void* state, void* world_state) {
+    (void)state; (void)world_state;
     bump(w, 2);   /* and its system is left for the host to destroy */
 }
 

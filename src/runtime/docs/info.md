@@ -1036,7 +1036,9 @@ the plugin's `onSimulationStart`, `on_world_stop` at its `onSimulationStop`,
 and then every system and query the module made is destroyed, so a reload, a
 mid-play load or the next Play never finds the old code's systems still
 running. `c_kit_host_test` loads the C combat kit and a counter fixture this
-way. When nobody runs in a C world any more it ENDS: what it held in the
+way. Its kits reach the engine (`engGetWorldEngine`): the program's, or in the
+editor a stand-in that owns no frame and no window (`eng_kit_engine_test`).
+When nobody runs in a C world any more it ENDS: what it held in the
 flecs world goes, and every call on it is refused by name. The `EngWorld`
 itself is freed only once every kit that saw it has unloaded, because a kit's
 handles (a C++ kit's `eng::Query` member, say) are ended by its destructor at

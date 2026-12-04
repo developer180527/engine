@@ -4,6 +4,8 @@
 // through engine internals, because the C world API (WO-073) does not exist
 // yet. Delete each use once eng_world.h can do the same.
 #include <exception>
+#include <functional>
+#include <memory>
 #include <eng/engine.h>
 
 class EngineRuntime;
@@ -84,7 +86,16 @@ const void* engInternalSetOwner(EngWorld* world, const void* owner);
 // returns how many.
 uint32_t engInternalDropOwned(EngWorld* world, const void* owner);
 // C modules from a project's manifest: installs the loader on rt's kit host.
-void engInternalHostCModules(EngineRuntime* rt);
+// Its kits are given `engine`, which outlives rt. Null (the editor, a test): a
+// stand-in that owns no frame and no window, whose engRequestQuit calls onQuit
+// (from inside a frame: only note it) and is forgotten at the next Play.
+void engInternalHostCModules(EngineRuntime* rt, EngEngine* engine = nullptr, std::function<void()> onQuit = {});
+std::shared_ptr<EngEngine> engInternalMakeHostEngine(EngineRuntime* rt, std::function<void()> onQuit);
+void engInternalHostPlays(EngEngine* engine);   // a Play starts
+void engInternalSetWorldHost(EngWorld* world, EngEngine* engine);
+// REFUSED, naming call, when a frame (or a start, or the end) of it is running,
+// or when a host owns its frame. For what only a program does, between frames.
+EngResult engInternalFrameIsYours(const EngEngine* engine, const char* call);
 
 // ── C components in the editor (WO-096 part 2) ───────────────────────────────
 // A C kit runs in the simulation world only; the editor edits another. After a
