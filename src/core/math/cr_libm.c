@@ -45,7 +45,14 @@ void   cr_sincos(double, double*, double*);
 CRM_F1(sin)  CRM_F1(cos)  CRM_F1(tan)
 CRM_F1(asin) CRM_F1(acos) CRM_F1(atan) CRM_F2(atan2)
 CRM_F1(exp)  CRM_F1(exp2) CRM_F1(log)  CRM_F1(log2) CRM_F1(log10)
-CRM_F2(pow)  CRM_F1(cbrt) CRM_F2(hypot)
+CRM_F2(pow)  CRM_F1(cbrt)
+/* The UCRT's hypotf is an inline function of its header (calling _hypotf,
+ * below), and an inline one a C++ file emits beside this definition is two
+ * definitions to MSVC's linker (LNK2005). Every other C library has it. */
+#if !defined(_WIN32)
+CRM_EXPORT float hypotf(float y, float x) { return cr_hypotf(y, x); }
+#endif
+CRM_EXPORT double hypot(double y, double x) { return cr_hypot(y, x); }
 CRM_F1(sinh) CRM_F1(cosh) CRM_F1(tanh)
 
 #if defined(__APPLE__)
@@ -69,9 +76,10 @@ CRM_EXPORT double __exp10(double x)  { return cr_exp10(x); }
 CRM_IMP1(sin)  CRM_IMP1(cos)  CRM_IMP1(tan)
 CRM_IMP1(asin) CRM_IMP1(acos) CRM_IMP1(atan) CRM_IMP2(atan2)
 CRM_IMP1(exp)  CRM_IMP1(exp2) CRM_IMP1(log)  CRM_IMP1(log2) CRM_IMP1(log10)
-CRM_IMP2(pow)  CRM_IMP1(cbrt) CRM_IMP2(hypot)
+CRM_IMP2(pow)  CRM_IMP1(cbrt)
+double (*__imp_hypot)(double, double) = hypot;   /* hypotf: inline, see above */
 CRM_IMP1(sinh) CRM_IMP1(cosh) CRM_IMP1(tanh)
-/* The UCRT's hypot and hypotf are inline, calling _hypot and _hypotf. */
+/* hypotf is the UCRT header's inline call of _hypotf; _hypot is its other name for hypot. */
 float  _hypotf(float y, float x)   { return cr_hypotf(y, x); }
 double _hypot(double y, double x)  { return cr_hypot(y, x); }
 float  (*__imp__hypotf)(float, float)   = _hypotf;
