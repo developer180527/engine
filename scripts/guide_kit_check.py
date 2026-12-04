@@ -16,7 +16,8 @@ and then:
   1. the module project.json names exists, relative to the project;
   2. the folder two above it holds the CMakeLists.txt, which is where
      engine_build rebuilds a kit from (src/tools/engine_build.cpp, step 3);
-  3. engine_player plays it headless (cooked by engine_cook) with no kit error.
+  3. engine_player plays it headless (cooked by engine_cook) with no kit error,
+     and refuses, by name and with exit 3, when the kit's file is not there.
 
 Run: python3 scripts/guide_kit_check.py --build <dev build dir> --work <dir>
 """
@@ -117,6 +118,19 @@ def main() -> int:
         bad += 1
     else:
         print("ok    the player plays the project with the kit, no kit error")
+
+    # And without it: the player refuses, by name, exit 3 (BUG-0177: it played
+    # on, printed "no errors" and exited 0).
+    missing = json.loads(pj.read_text(encoding="utf-8"))
+    missing["kits"][0]["module"] = "kits/mygame/build/nothere.so"
+    pj.write_text(json.dumps(missing, indent=2), encoding="utf-8")
+    r = subprocess.run([tool("engine_player"), str(project), "--headless", "--frames", "3",
+                        "--fixed-step"], capture_output=True, text=True, timeout=120)
+    if r.returncode == 3 and "kit 'mygame' did not load" in r.stderr:
+        print("ok    a kit that is not there: the player refuses by name, exit 3")
+    else:
+        print(f"FAIL  a kit that is not there: exit {r.returncode}, {(r.stdout + r.stderr)[-600:]}")
+        bad += 1
 
     print("PASSED" if not bad else f"FAILED ({bad})")
     return 1 if bad else 0

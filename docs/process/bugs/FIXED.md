@@ -181,3 +181,4 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0174 | logic | `engine_doctor bugs` read the open records only, and called 168 bugs "1 bug" | tests/CMakeLists.txt::docs_bugs_lists_fixed |
 | BUG-0175 | perf | Each system call copied the system's name: an allocation per system per step for a long name | tests/eng_step_test.cpp |
 | BUG-0176 | perf | Every write to a script's own global took three lookups under the lock: 5.6 times as long | tests/script_sandbox_test.cpp |
+| BUG-0177 | logic | A project whose kit did not load ran without it; the player said "no errors" and exited 0 | tests/eng_kit_engine_test.cpp, scripts/guide_kit_check.py |

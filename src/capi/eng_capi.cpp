@@ -278,6 +278,18 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     if (!rt->startSimulation())
         return abandon(ENG_ERROR_REFUSED, rt->simulationError().empty()
                        ? std::string("the simulation did not start") : rt->simulationError());
+    // A kit project.json names that did not load: the game would run without
+    // its code, and a player said "no errors" and exited 0 (BUG-0177).
+    if (rt->kits().anyFailed()) {
+        std::string why;
+        for (const KitHost::KitStatus& s : rt->kits().status()) {
+            if (s.state != KitHost::KitStatus::State::FileNotFound &&
+                s.state != KitHost::KitStatus::State::LoadFailed) continue;
+            why += (why.empty() ? "" : "; ") + ("kit '" + s.name + "' did not load: " + s.message +
+                                               " (" + s.resolvedPath.string() + ")");
+        }
+        return abandon(ENG_ERROR_NOT_FOUND, std::move(why));
+    }
 
     if (e->capSet) rt->setFrameCap(e->capFps, e->unfocusedCapFps);
     e->rt = std::move(rt);

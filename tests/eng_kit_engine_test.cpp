@@ -114,6 +114,26 @@ int main() {
         }
         rt.shutdown();
     }
+    // A kit project.json names that is not there: the engine does not start
+    // without it, and says which (BUG-0177: it ran on, and a player said
+    // "no errors").
+    std::printf("-- a kit that is not there --\n");
+    {
+        std::ofstream(root / "project.json") << "{\"name\":\"probe\",\"assetRoot\":\"assets\",\"lastScene\":\"scenes/main.scene\","
+                                             << "\"kits\":[{\"name\":\"probe\",\"module\":\"kits/nothere.so\"}]}";
+        const std::string path = root.string();
+        EngEngineDesc d = ENG_INIT(EngEngineDesc);
+        d.api_version = ENG_API_VERSION;
+        d.project_path = path.c_str();
+        EngEngine* e = nullptr;
+        CHECK(engCreateEngine(&d, &e) == ENG_OK, "an engine with that project");
+        const EngResult r = engStepWithDelta(e, 1.0 / 60.0, nullptr);
+        const std::string why = engGetLastErrorMessage();
+        CHECK(r == ENG_ERROR_NOT_FOUND && why.find("kit 'probe' did not load") != std::string::npos &&
+              why.find("nothere") != std::string::npos, "the first step refuses, naming the kit and its file: %s", why.c_str());
+        CHECK(engDestroyEngine(e) == ENG_OK, "and the engine still ends cleanly");
+    }
+
     std::printf(g_failures ? "eng_kit_engine_test: %d FAILED\n" : "eng_kit_engine_test: passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

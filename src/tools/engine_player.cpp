@@ -203,7 +203,9 @@ static int toolMain(int argc, char** argv) {
             if (stepped != ENG_OK) {
                 std::fprintf(stderr, "engine_player: %s\n", engGetLastErrorMessage());
                 engDestroyEngine(engine);
-                return 1;
+                // The first step starts the engine: what it lacks (a kit,
+                // BUG-0177) is the project not starting, as with the window.
+                return frame == 0 && stepped == ENG_ERROR_NOT_FOUND ? 3 : 1;
             }
             ++frame;
         }
