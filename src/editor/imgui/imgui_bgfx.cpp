@@ -275,9 +275,14 @@ void imguiInit(void* window, float fontSize) {
     ImGui_ImplGlfw_InitForOther((GLFWwindow*)window, true);
 #endif
     bgfx::RendererType::Enum type = bgfx::getRendererType();
-    g_program = bgfx::createProgram(
-        bgfx::createEmbeddedShader(kShaders, type, "vs_ocornut_imgui"),
-        bgfx::createEmbeddedShader(kShaders, type, "fs_ocornut_imgui"), true);
+    // No DXIL on Windows on ARM: D3D12 runs D3D11's DXBC (BUG-0246).
+    auto shader = [type](const char* name) {
+        bgfx::ShaderHandle h = bgfx::createEmbeddedShader(kShaders, type, name);
+        if (!bgfx::isValid(h) && type == bgfx::RendererType::Direct3D12)
+            h = bgfx::createEmbeddedShader(kShaders, bgfx::RendererType::Direct3D11, name);
+        return h;
+    };
+    g_program = bgfx::createProgram(shader("vs_ocornut_imgui"), shader("fs_ocornut_imgui"), true);
     // Said out loud: an invalid program draws nothing and reports nothing, which
     // is how shaders bgfx refused went unnoticed (BUG-0107).
     if (!bgfx::isValid(g_program))

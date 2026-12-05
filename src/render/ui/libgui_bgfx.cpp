@@ -89,9 +89,17 @@ bool LibguiBgfx::init(std::string& error) {
     m_layout.end();
 
     const bgfx::RendererType::Enum type = bgfx::getRendererType();
-    m_program = bgfx::createProgram(
-        bgfx::createEmbeddedShader(kLibguiShaders, type, "vs_libgui"),
-        bgfx::createEmbeddedShader(kLibguiShaders, type, "fs_libgui"), true);
+    // Direct3D 12 takes DXIL, and Windows on ARM has none (shaderc cannot
+    // make it there): D3D12 runs D3D11's DXBC too, as the engine's own
+    // compiled-in program does (pipeline/shader_blobs.h). Without this, game
+    // UI was not drawn on Windows on ARM (BUG-0246).
+    auto shader = [type](const char* name) {
+        bgfx::ShaderHandle h = bgfx::createEmbeddedShader(kLibguiShaders, type, name);
+        if (!bgfx::isValid(h) && type == bgfx::RendererType::Direct3D12)
+            h = bgfx::createEmbeddedShader(kLibguiShaders, bgfx::RendererType::Direct3D11, name);
+        return h;
+    };
+    m_program = bgfx::createProgram(shader("vs_libgui"), shader("fs_libgui"), true);
     if (!bgfx::isValid(m_program)) {
         error = std::string("libgui shader program failed to create for renderer ") +
                 bgfx::getRendererName(type);

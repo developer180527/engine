@@ -12,26 +12,21 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** — 2/3 done. Still open:
-  - a few small scenes rendered offscreen and compared with committed images within a stated tolerance, on the CI machines that have a GPU; skipped by name on those without one
-- [WO-067](WO-067-game-ui-on-libgui.md) **Game UI (HUD, menus, cockpit panels) on libgui, never on editor code** — 5/8 done. Still open:
+- [WO-067](WO-067-game-ui-on-libgui.md) **Game UI (HUD, menus, cockpit panels) on libgui, never on editor code** — 7/8 done. Still open:
   - libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
-  - a game theme (image-skinned widgets, the game's fonts) is either built here or recorded as a libgui work order, with the reason
-  - **Rust on every platform a game ships to:** libgui is Rust, so game UI makes every port need a Rust toolchain for that target. Desktop, iOS, Android and wasm are covered; consoles are not public (Rust for them exists only under the platform holders' agreements, and lags). This order records which console targets are wanted and whether Rust is confirmed there; where it is not, game UI on that platform has a named fallback (a C/C++ implementation of `engine.ui.v1`), so the contract never depends on the language
 
 ## Next up
 
 1. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
-2. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
-3. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
+2. [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** · P1 · size L — DR-0039 decided the contract, and only the null renderer implements it. The runtime still drives the bgfx renderer through `IRenderer`, which hands it the engine's bgfx-handle registries and asks for `homogeneousDepth`.
+3. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
-| [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **active** 2/3 | renderer-provider |
-| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
+| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | **ready** | renderer-provider, renderer |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
@@ -72,7 +67,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | M | **ready** | render-pipeline |
 | [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
-| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **active** 5/8 | game-ui |
+| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **active** 7/8 | game-ui |
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
 
@@ -90,3 +85,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 78 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | 2026-12-05 | CI run 47533963086 (e76aa1c), render_golden_test Passed, not Skipped, on every leg |

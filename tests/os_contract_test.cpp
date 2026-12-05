@@ -10,6 +10,7 @@
 #include "core/thread_qos.h"
 #include "core/thread_stack.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -67,11 +68,15 @@ static int child(int argc, char** argv) {
     return 99;
 }
 
+// A child's output, lines ending in "\n": on Windows the child's stdio is in
+// text mode and writes "\r\n", which is the child's choice, not runProcess's.
 static std::string slurp(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     std::stringstream ss;
     ss << f.rdbuf();
-    return ss.str();
+    std::string s = ss.str();
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
 }
 
 // ── Memory ───────────────────────────────────────────────────────────────────

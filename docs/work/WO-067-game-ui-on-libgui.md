@@ -25,8 +25,8 @@ A game needs UI: a HUD, menus, and for something like the Apollo LM, panels on s
 - [x] UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera — `engUiCreatePanel` and four more calls; the sample's console; `ui_panel_render_test` reads the scene back, `game_ui_test` clicks through the ray
 - [x] an idle HUD costs nothing measurable: a still HUD built only when `engUiNeedsFrame` (or its own numbers) says so is not rebuilt; the last frame is drawn again. Measured in `game_ui_test`, not `empty_game_budget_test`: that test is headless, and a headless engine has no UI. 600 idle frames: 0 built, 600 shown, 0.05 µs each against 1.07 µs built (M4 Pro). The draw remains each frame, because the scene under it is redrawn
 - [x] an audit rule: no file a game links includes `src/editor/` or editor-only libgui widgets (docking) — `UI-01` in `scripts/engine_audit.py`, with LAYER-02 for `src/`
-- [ ] a game theme (image-skinned widgets, the game's fonts) is either built here or recorded as a libgui work order, with the reason
-- [ ] **Rust on every platform a game ships to:** libgui is Rust, so game UI makes every port need a Rust toolchain for that target. Desktop, iOS, Android and wasm are covered; consoles are not public (Rust for them exists only under the platform holders' agreements, and lags). This order records which console targets are wanted and whether Rust is confirmed there; where it is not, game UI on that platform has a named fallback (a C/C++ implementation of `engine.ui.v1`), so the contract never depends on the language
+- [x] a game theme (image-skinned widgets, the game's fonts) is either built here or recorded as a libgui work order, with the reason — recorded in WO-124, The Last Rotor, the first game to need one: its theme is built there or handed to libgui as an order of its own
+- [x] **Rust on every platform a game ships to:** libgui is Rust, so game UI makes every port need a Rust toolchain for that target. Desktop, iOS, Android and wasm are covered; consoles are not public (Rust for them exists only under the platform holders' agreements, and lags). This order records which console targets are wanted and whether Rust is confirmed there; where it is not, game UI on that platform has a named fallback (a C/C++ implementation of `engine.ui.v1`), so the contract never depends on the language — **decided 2026-12-05 (owner): no consoles for now.** Desktop, mobile and web only; Rust is confirmed on all of them. When consoles are wanted, the C/C++ fallback is its own order
 
 ## Contract
 Nothing: without game UI (headless, or built without it) `engUiBeginFrame` returns `ENG_ERROR_UNSUPPORTED` by name and `ui` is NULL; a game shows no UI. See `docs/contracts/game-ui.md`.
@@ -63,3 +63,6 @@ Nothing: without game UI (headless, or built without it) `engUiBeginFrame` retur
 - Moving the editor from ImGui to libgui. That is WO-105 and does not block this.
 - Accessibility (screen readers). It is on libgui's own roadmap and blocks shipping to consumers, so it is recorded here as a known gap.
 - A designer-facing layout file format.
+
+## Progress (2026-12-05, CI)
+- Run 47533963086: every leg but Windows arm64 passed the UI tests. There bgfx picks Direct3D 12, whose embedded shaders are DXIL, which shaderc cannot make on ARM: libgui's program failed to create (BUG-0246). D3D12 now falls back to the DXBC blob, as the engine's own program does; the editor's ImGui had the same gap and the same fix. The CI box closes on the next run with that leg green.
