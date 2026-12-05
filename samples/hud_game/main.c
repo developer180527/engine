@@ -8,7 +8,12 @@
  * works as anywhere. Quit ends the program.
  *
  * The HUD itself is hud.c: libgui's own C API on the LibguiUi that
- * engUiBeginFrame hands over. What this file adds is the engine around it. */
+ * engUiBeginFrame hands over. What this file adds is the engine around it,
+ * and the rule that keeps a still HUD free: the last frame built stays on
+ * screen, so it is built again only when engUiNeedsFrame says libgui must
+ * (input, an animation, a resize) or a number it shows changed. The health
+ * bar moves in whole points, so the HUD is built a few times a second, not
+ * every frame; paused, not at all. */
 #include <eng/engine.h>
 
 #include "hud.h"
@@ -21,6 +26,9 @@ typedef struct Game {
     EngWorld* world;
     HudState hud;
     int ui_missing;    /* engUiBeginFrame said UNSUPPORTED: said so once */
+    int shown_health;  /* what the last frame built shows; -1: none built */
+    int shown_paused;
+    unsigned long long frames, built;
 } Game;
 
 static EngEntity spawn(EngWorld* w, const char* name, EngTransform t) {
@@ -66,6 +74,13 @@ static void frame(void* user, EngEngine* engine) {
         if (g->hud.health <= 0.0f) g->hud.health = 100.0f;
     }
 
+    /* Build only when something on it would change. */
+    ++g->frames;
+    const int health = (int)(g->hud.health + 0.5f);
+    EngBool needed = ENG_FALSE;
+    const EngResult nr = engUiNeedsFrame(g->world, &needed);
+    if (nr == ENG_OK && !needed && health == g->shown_health && g->hud.paused == g->shown_paused) return;
+
     EngUiFrame f = ENG_INIT(EngUiFrame);
     const EngResult r = engUiBeginFrame(g->world, &f);
     if (r != ENG_OK) {
@@ -81,6 +96,9 @@ static void frame(void* user, EngEngine* engine) {
     }
     hud_frame(f.ui, &g->hud, f.width, f.height);
     engUiEndFrame(g->world);
+    g->shown_health = health;
+    g->shown_paused = g->hud.paused;
+    ++g->built;
     if (g->hud.quit) engRequestQuit(engine);
 }
 
@@ -104,6 +122,7 @@ int main(void) {
     Game g;
     memset(&g, 0, sizeof g);
     g.hud.health = 100.0f;
+    g.shown_health = -1;
     if (engCreateWorld(engine, NULL, &g.world) != ENG_OK) {
         printf("%s\n", engGetLastErrorMessage());
         engDestroyEngine(engine);
@@ -112,6 +131,7 @@ int main(void) {
     build_scene(g.world);
 
     const EngResult r = engRun(engine, frame, &g);
+    printf("hud_game: the HUD was built in %llu of %llu frames\n", g.built, g.frames);
     engDestroyWorld(g.world);
     engDestroyEngine(engine);
     return r == ENG_OK ? 0 : 1;

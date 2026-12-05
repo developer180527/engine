@@ -104,20 +104,53 @@ GameUi::~GameUi() {
     libgui_ui_free(m_ui);
 }
 
+// The window's UI events, kept for the next frame built. A game that stops
+// building with input waiting would keep them forever: past this many the
+// rest are dropped, and it is said once.
+constexpr size_t kMaxPendingEvents = 4096;
+
+void GameUi::collectInput() {
+    if (!m_platform) return;
+    m_platform->takeUiEvents(m_scratch);
+    for (uiin::Event& e : m_scratch) {
+        if (m_pending.size() >= kMaxPendingEvents) {
+            if (!m_droppedSaid) {
+                LOG_WARN("UI", "UI input is waiting and no UI frame is built to take it: events dropped "
+                               "(build a frame when engUiNeedsFrame says so)");
+                m_droppedSaid = true;
+            }
+            break;
+        }
+        m_pending.push_back(std::move(e));
+    }
+    m_scratch.clear();
+}
+
+bool GameUi::needsFrame(float width, float height, float scale) {
+    if (!m_ui || m_inFrame) return false;
+    collectInput();
+    if (!m_frames || !m_pending.empty()) return true;
+    if (std::max(width, 1.0f) != m_lastW || std::max(height, 1.0f) != m_lastH ||
+        (scale > 0.0f ? scale : 1.0f) != m_lastScale)
+        return true;
+    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_last).count();
+    return libgui_needs_frame(m_ui, elapsed) != 0;   // pushNav's keys, or a repaint asked for
+}
+
 LibguiUi* GameUi::beginFrame(float width, float height, float scale) {
     if (!m_ui || m_inFrame) return nullptr;
-    if (m_platform) {
-        m_platform->takeUiEvents(m_scratch);
-        pushEvents(m_scratch);
-    }
+    collectInput();
+    pushEvents(m_pending);
     const auto now = std::chrono::steady_clock::now();
     // The first frame, and one after a long gap (a hidden menu, a debugger
     // stop), animate as one 60 Hz step rather than jump.
     float dt = 1.0f / 60.0f;
     if (m_frames) dt = std::clamp(std::chrono::duration<float>(now - m_last).count(), 0.0f, 0.25f);
     m_last = now;
-    libgui_begin_frame(m_ui, std::max(width, 1.0f), std::max(height, 1.0f),
-                       scale > 0.0f ? scale : 1.0f, dt);
+    m_lastW = std::max(width, 1.0f);
+    m_lastH = std::max(height, 1.0f);
+    m_lastScale = scale > 0.0f ? scale : 1.0f;
+    libgui_begin_frame(m_ui, m_lastW, m_lastH, m_lastScale, dt);
     m_inFrame = true;
     m_begunThisFrame = true;
     return m_ui;
@@ -138,6 +171,7 @@ bool GameUi::endFrame() {
         m_platform->setUiCursor(toUiCursor(out.cursor));
         m_cursor = out.cursor;
     }
+    ++m_shown;
     if (m_drawn) m_renderer->submitUi(m_ui);
     return true;
 }
@@ -151,9 +185,13 @@ void GameUi::frameDone() {
         }
         endFrame();
     }
-    if (!m_begunThisFrame && m_platform) {
-        m_platform->takeUiEvents(m_scratch);   // nothing showed to take them
-        m_scratch.clear();
+    if (!m_begunThisFrame) {
+        collectInput();   // kept for the next frame built
+        // The last frame again: its mesh is libgui's until the next begin.
+        if (m_frames) {
+            ++m_shown;
+            if (m_drawn) m_renderer->submitUi(m_ui);
+        }
     }
     m_begunThisFrame = false;
 }

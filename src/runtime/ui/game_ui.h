@@ -10,6 +10,10 @@
 //           has no keyboard, as the keys libgui's keymap already binds
 //   clock   each frame's dt, from the last frame begun
 //   output  the finished frame to the renderer, the cursor shape to the window
+//   idle    the last frame built is shown until the next one: a game builds
+//           only when needsFrame() says libgui must (input waits, an animation
+//           is due, the size changed) or its own numbers changed, so a still
+//           HUD does no UI work at all (WO-067 step 4)
 //
 // Keyboard focus follows the PC convention on every OS: Tab visits every
 // control, Space and Enter press the focused one. macOS's convention visits
@@ -56,9 +60,17 @@ public:
     bool endFrame();
     bool inFrame() const { return m_inFrame; }
 
-    // The runtime calls this after each frame is presented. A frame begun and
-    // not ended is ended here (and said so, once); with no frame this frame,
-    // the window's UI events are dropped, since nothing showed to take them.
+    // True when a frame must be built at this size for the UI to be right:
+    // none built yet, the size or scale changed, input is waiting for it, or
+    // libgui asked to be woken (an animation, a caret's blink). False also
+    // while a frame is open. A game builds when this or its own state says so.
+    bool needsFrame(float width, float height, float scale);
+
+    // The runtime calls this at the end of each engine frame. A frame begun
+    // and not ended is ended here (and said so, once). With none built this
+    // frame, the last one is shown again: libgui keeps its mesh until the
+    // next begin, so nothing is rebuilt. The window's UI events wait for the
+    // next frame.
     void frameDone();
 
     // Input, applied at the next beginFrame. pushEvents empties `events`.
@@ -72,6 +84,9 @@ public:
     // The renderer draws this UI (prepareUi said yes).
     bool drawn() const { return m_drawn; }
     uint64_t framesBuilt() const { return m_frames; }
+    // Engine frames the UI was on screen in: each frame built, and each one
+    // after it that showed it again (with a renderer, each was submitted).
+    uint64_t framesShown() const { return m_shown; }
 
     LibguiUi* ui() const { return m_ui; }
 
@@ -88,6 +103,12 @@ private:
     uint8_t     m_mods = 0;        // the keyboard's modifiers (shift 1, ctrl 2, alt 4, super 8), restored after a nav move
     uint32_t    m_cursor = 0;      // libgui's cursor number last set on the window
     uint64_t    m_frames = 0;
+    uint64_t    m_shown = 0;
+    float       m_lastW = 0, m_lastH = 0, m_lastScale = 0;   // the last frame built
+    bool        m_droppedSaid = false;
     std::chrono::steady_clock::time_point m_last{};
     std::vector<uiin::Event> m_scratch;
+    std::vector<uiin::Event> m_pending;   // the window's events since the last frame built
+
+    void collectInput();
 };

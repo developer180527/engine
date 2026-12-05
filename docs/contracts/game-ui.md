@@ -25,14 +25,16 @@ frame, it builds widgets with libgui's own C API (`libgui.h`), and
 `engUiEndFrame` hands the frame back. The engine routes the window's pointer,
 keys and text into it, draws it over everything the game drew, and sets the
 window's cursor from it. `engUiPushNav` feeds a gamepad's (or anything
-else's) menu navigation. The sample is `samples/hud_game/`.
+else's) menu navigation. `engUiNeedsFrame` says when libgui needs a frame
+built; the last frame built stays on screen until then, so a still HUD costs
+libgui nothing. The sample is `samples/hud_game/`.
 
 The plan named a service, `engFindService("engine.ui.v1")`. The C API has no
-service lookup, so the contract is three functions in the `eng` set instead;
+service lookup, so the contract is four functions in the `eng` set instead;
 "not found" is `ENG_ERROR_UNSUPPORTED`, by name.
 
 ## Nothing
-`ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from all three
+`ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from all four
 calls when the engine is headless (a server, a test with no window), or was
 built without game UI (`-DENGINE_WITH_GAME_UI=OFF`, or `ENGINE_WITH_RUST=OFF`),
 or could not make its UI (bad font, logged). `out->ui` is then NULL. A game
@@ -52,16 +54,21 @@ The main thread only: the frame callback or a system, never a job. Off it,
 thread-safe and is never touched by the engine from another thread.
 
 ## Timing
-Per engine frame, synchronous. Begin, build, end, then the engine frame
-(`engStep` / `engRun`) draws it in the renderer's UI view, after the scene and
-capture views. A frame left open is ended at the engine frame's end, with one
-warning. Input that arrived before begin is in that frame; `engUiPushNav` takes
-effect at the next begin. A frame with no begin shows no UI, and the platform's
-UI events of that frame are dropped. The UI's clock is its own: frame-to-frame
-time, clamped to 0–0.25 s.
+Synchronous, and built only when needed. Begin, build, end, then the engine
+frame (`engStep` / `engRun`) draws it in the renderer's UI view, after the
+scene and capture views. A frame left open is ended at the engine frame's end,
+with one warning. An engine frame with none built draws the last one again
+from libgui's kept mesh (nothing is rebuilt; the draw itself remains, since the
+scene under it is redrawn). `engUiNeedsFrame` is true until a first frame, and
+when the window's size or scale changed, input is waiting, or libgui asked to
+be woken (an animation, a caret); a game builds when it or its own numbers say
+so. To show no UI, build an empty frame. Window input waits for the next frame
+built (at most 4096 events, then dropped with one warning); `engUiPushNav`
+takes effect at the next begin. The UI's clock is its own: time since the last
+frame built, clamped to 0–0.25 s.
 
 ## Errors
-`ENG_ERROR_INVALID_ARGUMENT`: NULL `out`, unset `struct_size`, a nav value
+`ENG_ERROR_INVALID_ARGUMENT`: NULL `out` or `out_needed`, unset `struct_size`, a nav value
 that is not `ENG_UI_NAV_*`. `ENG_ERROR_REFUSED`: a second begin with a frame
 open, or an end with none. `ENG_ERROR_INTERNAL`: an exception reached the
 boundary. On any failure `out->ui` is NULL and nothing is drawn. Known gaps,

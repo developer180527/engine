@@ -7,6 +7,9 @@
  *      and presented through engStep, the sample HUD on them
  *   3. a gamepad's navigation through engUiPushNav reaches the HUD's menu:
  *      Back opens it, Next and Accept press Quit
+ *   4. idle: once built, a still HUD needs no frame, and engine frames with
+ *      none built show the last one again (on the real renderer); a gamepad's
+ *      move asks for one
  *
  * Part 2 and 3 need a display: without one the test stops after part 1 and
  * exits 77 (skipped), like eng_window_test. */
@@ -71,6 +74,10 @@ int main(void) {
               engGetLastErrorMessage());
         CHECK(engUiEndFrame(w) == ENG_ERROR_UNSUPPORTED, "and no frame to end");
         CHECK(engUiPushNav(w, ENG_UI_NAV_ACCEPT, ENG_TRUE) == ENG_ERROR_UNSUPPORTED, "and no menu to steer");
+        EngBool needed = ENG_TRUE;
+        CHECK(engUiNeedsFrame(w, &needed) == ENG_ERROR_UNSUPPORTED && needed == ENG_FALSE,
+              "and no frame needed");
+        CHECK(engUiNeedsFrame(w, NULL) == ENG_ERROR_INVALID_ARGUMENT, "a NULL out_needed is refused");
         CHECK(engUiPushNav(w, 9, ENG_TRUE) == ENG_ERROR_INVALID_ARGUMENT, "a nav that is not one is refused by name: %s",
               engGetLastErrorMessage());
         CHECK(engUiBeginFrame(w, NULL) == ENG_ERROR_INVALID_ARGUMENT, "NULL out is refused");
@@ -137,6 +144,31 @@ int main(void) {
     nav(e, w, &hud, ENG_UI_NAV_ACCEPT);
     hud_step(e, w, &hud);
     CHECK(hud.quit == 1, "Next and Accept press Quit");
+
+    /* 4. Idle */
+    {
+        HudState still;
+        memset(&still, 0, sizeof still);
+        still.health = 40.0f;
+        EngBool needed = ENG_FALSE;
+        int built = 0, i;
+        for (i = 0; i < 60; ++i) {   /* as a game would: build only when needed */
+            engUiNeedsFrame(w, &needed);
+            if (needed || i == 0) { hud_step(e, w, &still); ++built; }
+            else { engPumpEvents(e); engStep(e, NULL); }
+        }
+        engUiNeedsFrame(w, &needed);
+        CHECK(!needed, "a still HUD needs no frame once built (%d built in 60)", built);
+        ok = 1;
+        for (i = 0; i < 30; ++i) { engPumpEvents(e); ok &= engStep(e, NULL) == ENG_OK; }
+        CHECK(ok, "30 engine frames with none built: the last one is drawn again");
+        engUiPushNav(w, ENG_UI_NAV_NEXT, ENG_TRUE);
+        engUiNeedsFrame(w, &needed);
+        CHECK(needed, "a gamepad's move asks for a frame");
+        hud_step(e, w, &still);
+        engUiPushNav(w, ENG_UI_NAV_NEXT, ENG_FALSE);
+        hud_step(e, w, &still);
+    }
 
     /* A frame left open ends with the engine frame, and the next begins. */
     EngUiFrame open = ENG_INIT(EngUiFrame);

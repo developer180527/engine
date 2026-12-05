@@ -8,8 +8,10 @@
  * LibguiUi the frame hands you. The engine does what libgui leaves to its
  * host: the window's pointer, keys and text go in before each frame, the frame
  * is drawn over everything the game drew, and its cursor shape reaches the
- * window. Build one frame per engine frame you want the UI shown in; a frame
- * with none shows no UI.
+ * window. The last frame built is shown until the next one, so a HUD that
+ * did not change need not be built again: build when engUiNeedsFrame says
+ * libgui must, or when the game's own numbers changed. To show no UI, build
+ * an empty frame.
  *
  *     EngUiFrame f = ENG_INIT(EngUiFrame);
  *     if (engUiBeginFrame(world, &f) == ENG_OK) {
@@ -51,6 +53,13 @@ ENG_API EngResult engUiBeginFrame(EngWorld* world, EngUiFrame* out);
  * left open is ended there too, with a warning. ENG_ERROR_REFUSED with no
  * frame begun. */
 ENG_API EngResult engUiEndFrame(EngWorld* world);
+
+/* Whether a frame must be built for the UI to be right: none built yet, the
+ * window's size or scale changed, input is waiting for the UI, or libgui asked
+ * to be woken (an animation, a caret's blink). Not whether the game's own
+ * numbers changed: a game builds when either says so. *out_needed is false
+ * while a frame is open, and on any error. ENG_ERROR_UNSUPPORTED as above. */
+ENG_API EngResult engUiNeedsFrame(EngWorld* world, EngBool* out_needed);
 
 /* What a gamepad sends a menu, for a game that reads its own pad (the engine
  * has no gamepad input yet) or anything else with no keyboard. Takes effect at

@@ -14,6 +14,9 @@
 //      Back closes it — every control is a focus stop on every OS
 //   5. the frame: one begun and not ended is ended at the frame's end;
 //      a second begin is refused
+//   6. idle: a still HUD, built only when needsFrame says so, is not built at
+//      all; input, a resize or a gamepad move asks for one frame, and the cost
+//      of an idle frame is a small part of a built one (WO-067 step 4)
 #include "runtime/ui/game_ui.h"
 #include "runtime/platform/ui_input.h"
 
@@ -21,6 +24,7 @@
 
 #include <libgui.h>
 
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -76,6 +80,20 @@ struct Rig {
             ui.pushEvents(b);
             frame();
         }
+    }
+    // One engine frame as a game that keeps its HUD still would run it: built
+    // only when libgui needs it (the HUD's numbers do not change here).
+    bool idleFrame() {
+        const bool build = ui.needsFrame(kW, kH, 1.0f);
+        if (build) frame();
+        else ui.frameDone();
+        return build;
+    }
+    // Idle frames until libgui needs none (a hover or focus may want one more).
+    int settle() {
+        int built = 0;
+        for (int i = 0; i < 30; ++i) built += idleFrame() ? 1 : 0;
+        return built;
     }
     void nav(UiNav n) {
         ui.pushNav(n, true);
@@ -189,6 +207,55 @@ int main() {
     ui.frameDone();   // the game forgot engUiEndFrame
     CHECK(!ui.inFrame() && ui.framesBuilt() == built + 1, "the frame's end ends a frame left open");
     CHECK(!ui.endFrame(), "ending with none open is refused");
+
+    // 6. Idle
+    {
+        GameUi idle(nullptr, nullptr, font.data(), font.size());
+        Rig r{idle};
+        r.hud.health = 75.0f;
+        CHECK(idle.needsFrame(kW, kH, 1.0f), "before any frame, one is needed");
+        r.settle();
+        CHECK(!idle.needsFrame(kW, kH, 1.0f), "a still HUD needs no frame once built");
+        const uint64_t before = idle.framesBuilt();
+        const uint64_t shownBefore = idle.framesShown();
+        using clock = std::chrono::steady_clock;
+        const auto t0 = clock::now();
+        int built = 0;
+        for (int i = 0; i < 600; ++i) built += r.idleFrame() ? 1 : 0;
+        const double idleUs = std::chrono::duration<double, std::micro>(clock::now() - t0).count() / 600.0;
+        CHECK(built == 0 && idle.framesBuilt() == before,
+              "600 idle frames: the HUD is built in none (%d)", built);
+        CHECK(idle.framesShown() == shownBefore + 600, "and shown in all 600: the last frame built, again");
+        const uint64_t b0 = idle.framesBuilt();
+        const auto t1 = clock::now();
+        r.frames(600);
+        const double builtUs = std::chrono::duration<double, std::micro>(clock::now() - t1).count() / 600.0;
+        std::printf("        an idle frame %.2f us, a built one %.2f us (%llu built)\n", idleUs, builtUs,
+                    (unsigned long long)(idle.framesBuilt() - b0));
+        // Measured 0.05 us against 1.07 (M4 Pro); a quarter leaves room for a
+        // slow or sanitized machine without letting a rebuild hide.
+        CHECK(idleUs * 4.0 < builtUs, "an idle frame costs under a quarter of a built one");
+        r.settle();
+
+        std::vector<uiin::Event> ev(1);
+        ev[0].kind = uiin::EventKind::PointerMoved;
+        ev[0].x = 20.0f; ev[0].y = 20.0f;
+        idle.pushEvents(ev);
+        CHECK(idle.needsFrame(kW, kH, 1.0f), "the pointer moving asks for a frame");
+        r.settle();
+        CHECK(idle.needsFrame(kW * 0.5f, kH, 1.0f), "a resize asks for a frame");
+        CHECK(idle.needsFrame(kW, kH, 2.0f), "a new scale asks for a frame");
+        CHECK(!idle.needsFrame(kW, kH, 1.0f), "and the size it was built at does not");
+        idle.pushNav(UiNav::Back, true);
+        CHECK(idle.needsFrame(kW, kH, 1.0f), "a gamepad's move asks for a frame");
+        r.frame();
+        idle.pushNav(UiNav::Back, false);
+        r.settle();
+        CHECK(r.hud.paused, "and the menu it opened is up, built by the frames asked for");
+        CHECK(idle.beginFrame(kW, kH, 1.0f) && !idle.needsFrame(kW, kH, 1.0f),
+              "inside an open frame no frame is needed");
+        idle.endFrame();
+    }
 
     if (g_failures) {
         std::printf("\ngame_ui_test: %d FAILURE(S)\n", g_failures);

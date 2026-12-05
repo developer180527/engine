@@ -58,6 +58,20 @@ EngResult uiOf(EngWorld* w, void**) {
 }
 #endif
 
+#if ENGINE_WITH_GAME_UI
+// The window in libgui's logical units, and its pixels per unit.
+void windowMetrics(EngineRuntime* rt, float& w, float& h, float& scale) {
+    int ww = 0, wh = 0, fw = 0, fh = 0;
+    rt->platform().windowSize(ww, wh);
+    rt->platform().framebufferSize(fw, fh);
+    if (ww <= 0 || wh <= 0) { ww = fw; wh = fh; }   // no logical size: one unit per pixel
+    const float sc = ww > 0 ? (float)fw / (float)ww : 1.0f;
+    w = (float)std::max(ww, 1);
+    h = (float)std::max(wh, 1);
+    scale = sc > 0.0f ? sc : 1.0f;
+}
+#endif
+
 }  // namespace
 
 EngResult engUiBeginFrame(EngWorld* w, EngUiFrame* out) {
@@ -71,21 +85,13 @@ EngResult engUiBeginFrame(EngWorld* w, EngUiFrame* out) {
         GameUi* ui = nullptr;
         if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
         if (ui->inFrame()) return fail(ENG_ERROR_REFUSED, "a UI frame is already begun: engUiEndFrame it first");
-        EngineRuntime* rt = engInternalWorldRuntime(w);
-        int ww = 0, wh = 0, fw = 0, fh = 0;
-        rt->platform().windowSize(ww, wh);
-        rt->platform().framebufferSize(fw, fh);
-        if (ww <= 0 || wh <= 0) { ww = fw; wh = fh; }   // no logical size: one unit per pixel
-        const float scale = ww > 0 ? (float)fw / (float)ww : 1.0f;
         EngUiFrame f{};
+        windowMetrics(engInternalWorldRuntime(w), f.width, f.height, f.scale);
         f.struct_size = out->struct_size;
         f.libgui_abi_version = libgui_abi_version();
         f.wants_pointer = ui->wantsPointer() ? ENG_TRUE : ENG_FALSE;
         f.wants_keyboard = ui->wantsKeyboard() ? ENG_TRUE : ENG_FALSE;
         f.drawn = ui->drawn() ? ENG_TRUE : ENG_FALSE;
-        f.width = (float)std::max(ww, 1);
-        f.height = (float)std::max(wh, 1);
-        f.scale = scale > 0.0f ? scale : 1.0f;
         f.ui = ui->beginFrame(f.width, f.height, f.scale);
         if (!f.ui) return fail(ENG_ERROR_INTERNAL, "the UI frame did not begin");
         std::memcpy(out, &f, std::min<size_t>(out->struct_size, sizeof f));
@@ -102,6 +108,23 @@ EngResult engUiEndFrame(EngWorld* w) {
         GameUi* ui = nullptr;
         if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
         if (!ui->endFrame()) return fail(ENG_ERROR_REFUSED, "no UI frame is begun");
+        return ENG_OK;
+#else
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiNeedsFrame(EngWorld* w, EngBool* out) {
+    return guard([&]() -> EngResult {
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_needed is NULL");
+        *out = ENG_FALSE;
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        float fw = 0, fh = 0, sc = 1;
+        windowMetrics(engInternalWorldRuntime(w), fw, fh, sc);
+        *out = ui->needsFrame(fw, fh, sc) ? ENG_TRUE : ENG_FALSE;
         return ENG_OK;
 #else
         return uiOf(w, nullptr);

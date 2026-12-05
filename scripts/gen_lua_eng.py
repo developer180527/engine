@@ -52,6 +52,7 @@ EXCLUDED = {
     "engUiBeginFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiEndFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiPushNav": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
+    "engUiNeedsFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engDestroyEngine": "a program's lifecycle",
     "engRun": "a program's loop; a script runs inside a frame",
     "engStep": "a program's loop; from inside a frame it is refused",

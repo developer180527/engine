@@ -215,6 +215,37 @@ def rule_editor_isolation() -> Rule:
     return r
 
 
+# What a game links: the engine (src/ but the editor and the tools), its public
+# headers, the modules and the samples. libgui itself is one library, docking
+# included; what a game's code may CALL of it is the rule.
+GAME_ROOTS = ("src/", "include/", "modules/", "samples/")
+GAME_EXCLUDED = ("src/editor/", "src/tools/")
+_LIBGUI_DOCK = re.compile(r'\b(libgui_dock_\w+|LibguiDock\w*)\b')
+
+
+def rule_game_ui_is_not_the_editors() -> Rule:
+    r = Rule("UI-01", "a game's UI reaches no editor code and no editor-only libgui widget",
+             "docs/contracts/game-ui.md; docs/work/WO-067.",
+             "game UI and the editor share libgui and its renderer. A game that "
+             "includes the editor, or docks panels the way the editor does, "
+             "ties a shipped game to the editor's layout and its rewrite (WO-105).")
+    for rel in tracked(*GAME_ROOTS):
+        if not rel.endswith(SRC_EXT) or rel.startswith(GAME_EXCLUDED):
+            continue
+        q, _ = includes(rel)
+        if not rel.startswith("src/"):   # src/ is LAYER-02's
+            for inc in q:
+                target = resolve(inc) or inc
+                if "src/editor/" in target or target.startswith("editor/"):
+                    r.findings.append(Finding(r.id, f"{rel}:{inc}",
+                                              f"{rel} includes the editor ({inc})"))
+        text = _STRIP.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), read(rel))
+        for name in sorted(set(_LIBGUI_DOCK.findall(text))):
+            r.findings.append(Finding(r.id, f"{rel}:{name}",
+                                      f"{rel} uses libgui's docking ({name}), which is the editor's"))
+    return r
+
+
 def rule_render_world_purity() -> Rule:
     r = Rule("LAYER-04", "src/render/world is GPU-free and runtime-free",
              "src/render/world/info.md — \"Being GPU-free *and* runtime-free is "
@@ -1137,7 +1168,7 @@ def rule_rhi_stands_alone() -> Rule:
     return r
 
 
-RULES = (rule_core_purity, rule_editor_isolation, rule_declared_edges,
+RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,

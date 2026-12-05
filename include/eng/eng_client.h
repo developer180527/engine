@@ -107,6 +107,7 @@ typedef EngResult (*EngClientFn_engApplyImpulse)(EngWorld* world, EngEntity enti
 typedef EngResult (*EngClientFn_engTeleport)(EngWorld* world, EngEntity entity, EngVec3 position);
 typedef EngResult (*EngClientFn_engUiBeginFrame)(EngWorld* world, EngUiFrame* out);
 typedef EngResult (*EngClientFn_engUiEndFrame)(EngWorld* world);
+typedef EngResult (*EngClientFn_engUiNeedsFrame)(EngWorld* world, EngBool* out_needed);
 typedef EngResult (*EngClientFn_engUiPushNav)(EngWorld* world, EngUiNav nav, EngBool pressed);
 typedef EngResult (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
 typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* out, uint32_t* count);
@@ -233,6 +234,7 @@ static struct {
     EngClientFn_engTeleport engTeleport;
     EngClientFn_engUiBeginFrame engUiBeginFrame;
     EngClientFn_engUiEndFrame engUiEndFrame;
+    EngClientFn_engUiNeedsFrame engUiNeedsFrame;
     EngClientFn_engUiPushNav engUiPushNav;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
     EngClientFn_engGetMonitors engGetMonitors;
@@ -417,6 +419,7 @@ ENG_API EngResult engApplyImpulse(EngWorld* world, EngEntity entity, EngVec3 imp
 ENG_API EngResult engTeleport(EngWorld* world, EngEntity entity, EngVec3 position) { ENG_CLIENT_ABSENT(engTeleport, absent) return eng_client_procs.engTeleport(world, entity, position); }
 ENG_API EngResult engUiBeginFrame(EngWorld* world, EngUiFrame* out) { ENG_CLIENT_ABSENT(engUiBeginFrame, absent) return eng_client_procs.engUiBeginFrame(world, out); }
 ENG_API EngResult engUiEndFrame(EngWorld* world) { ENG_CLIENT_ABSENT(engUiEndFrame, absent) return eng_client_procs.engUiEndFrame(world); }
+ENG_API EngResult engUiNeedsFrame(EngWorld* world, EngBool* out_needed) { ENG_CLIENT_ABSENT(engUiNeedsFrame, absent) return eng_client_procs.engUiNeedsFrame(world, out_needed); }
 ENG_API EngResult engUiPushNav(EngWorld* world, EngUiNav nav, EngBool pressed) { ENG_CLIENT_ABSENT(engUiPushNav, absent) return eng_client_procs.engUiPushNav(world, nav, pressed); }
 ENG_API EngResult engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { ENG_CLIENT_ABSENT(engGetWindowCapabilities, absent) return eng_client_procs.engGetWindowCapabilities(engine, out); }
 ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitors, absent) return eng_client_procs.engGetMonitors(engine, out, count); }
@@ -551,6 +554,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engTeleport)
     ENG_CLIENT_LOAD(engUiBeginFrame)
     ENG_CLIENT_LOAD(engUiEndFrame)
+    ENG_CLIENT_LOAD(engUiNeedsFrame)
     ENG_CLIENT_LOAD(engUiPushNav)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)
     ENG_CLIENT_LOAD(engGetMonitors)
