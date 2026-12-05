@@ -58,6 +58,37 @@ add_custom_target(editor_imgui_shaders
             ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
             ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
 
+# libgui's renderer (WO-104): libgui's frames drawn with bgfx, for the editor
+# moving to libgui (WO-105). A library of its own so its test links it without
+# the editor. The shaders are a port of libgui's ui.wgsl at one contract
+# version (libgui_bgfx.h), compiled for the same profiles as the ImGui ones.
+set(EDITOR_LIBGUI_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/libgui/shaders)
+foreach(_kind VERTEX FRAGMENT)
+    if(_kind STREQUAL "VERTEX")
+        set(_src ${EDITOR_LIBGUI_SHADER_DIR}/vs_libgui.sc)
+    else()
+        set(_src ${EDITOR_LIBGUI_SHADER_DIR}/fs_libgui.sc)
+    endif()
+    bgfx_compile_shaders(
+        TYPE ${_kind}
+        SHADERS ${_src}
+        VARYING_DEF ${EDITOR_LIBGUI_SHADER_DIR}/varying.def.sc
+        OUTPUT_DIR ${SHADER_OUTPUT_DIR}
+        INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
+        AS_HEADERS
+        OUT_FILES_VAR _libgui_${_kind}_outputs)
+endforeach()
+add_custom_target(editor_libgui_shaders
+    DEPENDS ${_libgui_VERTEX_outputs} ${_libgui_FRAGMENT_outputs}
+    SOURCES ${EDITOR_LIBGUI_SHADER_DIR}/vs_libgui.sc
+            ${EDITOR_LIBGUI_SHADER_DIR}/fs_libgui.sc
+            ${EDITOR_LIBGUI_SHADER_DIR}/varying.def.sc)
+add_library(editor_libgui STATIC libgui/libgui_bgfx.cpp)
+add_dependencies(editor_libgui editor_libgui_shaders)
+target_include_directories(editor_libgui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+                                         PRIVATE ${SHADER_OUTPUT_DIR})
+target_link_libraries(editor_libgui PUBLIC bgfx bx engine::libgui)
+
 add_executable(editor
     main.cpp
     imgui/imgui_bgfx.cpp

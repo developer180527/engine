@@ -85,3 +85,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-115 | The draw key's id limits are refused where ids are made, not truncated in release builds | 2026-12-04 |
 | WO-116 | Fuzz the audio decoders — malformed WAV, MP3 and FLAC through createSound | 2026-12-04 |
 | WO-117 | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | 2026-12-04 |
+| WO-118 | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | 2026-12-04 |

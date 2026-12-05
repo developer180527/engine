@@ -881,6 +881,7 @@ set_target_properties(engine_cook_worker PROPERTIES
 
 add_subdirectory(editor/core)   # GUI-free; also used by tests and the libgui experiment
 if(ENGINE_BUILD_EDITOR)
+    include(${CMAKE_SOURCE_DIR}/cmake/EngineLibgui.cmake)   # engine::libgui (WO-104)
     add_subdirectory(editor)
     # Spawners locate the worker next to their own binary at runtime — make
     # sure it exists whenever they build.

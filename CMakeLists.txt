@@ -248,7 +248,7 @@ add_subdirectory(modules/hid)       # raw-input module (devices + timestamped ev
 # Rust is a genuine new dependency for contributors and CI, so the tree must
 # still configure without it. modules/net skips itself when cargo is missing,
 # so this is safe to leave ON.
-option(ENGINE_WITH_RUST "Build the Rust modules (engine_net) — needs cargo" ON)
+option(ENGINE_WITH_RUST "Build the Rust modules (engine_net; libgui for the editor) — needs cargo" ON)
 if(ENGINE_WITH_RUST)
     add_subdirectory(modules/net)   # networking core behind a C ABI
 endif()
@@ -568,13 +568,16 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 add_subdirectory(src)
 
 # ── Experiment: libgui front end (off by default) ────────────────────────────
-# A sandbox drawing editor panels with libgui over the same models the ImGui
-# editor uses. Nothing else depends on it, and it is only configured when
-# asked for, in its own build directory:
-#   cmake -B build-libgui -DENGINE_EXPERIMENT_LIBGUI=ON -DENGINE_BUILD_TOOLS=OFF \
-#         -DENGINE_BUILD_SAMPLES=OFF -DBUILD_TESTING=OFF
+# The owner's sandbox (experiments/libgui_sandbox, untracked) drawing editor
+# panels with libgui. It builds libgui through libgui's own CMake package from
+# LIBGUI_DIR, which here is the pinned copy the editor uses (WO-104), so there
+# is one libgui source in the build.
 option(ENGINE_EXPERIMENT_LIBGUI "Build experiments/libgui_sandbox (needs cargo)" OFF)
 if(ENGINE_EXPERIMENT_LIBGUI)
+    if(NOT ENGINE_LIBGUI_DIR)
+        set(ENGINE_LIBGUI_DIR "${CMAKE_SOURCE_DIR}/third_party/libgui")
+    endif()
+    set(LIBGUI_DIR "${ENGINE_LIBGUI_DIR}" CACHE PATH "libgui checkout (the pinned one)")
     add_subdirectory(experiments/libgui_sandbox)
 endif()
 

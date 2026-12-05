@@ -4,7 +4,7 @@ id: DR-0044
 title: sin, pow and the rest are CORE-MATH's, correctly rounded, in every program on every platform
 date: 2026-12-04
 source:
-  - docs/work/WO-118-two-machines-cook-the-same-bytes.md
+  - archive:docs/work/WO-118-two-machines-cook-the-same-bytes.md
 ---
 
 ## Decided

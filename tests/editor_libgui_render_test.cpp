@@ -1,0 +1,90 @@
+// ── editor_libgui_render_test — libgui's bgfx renderer agrees with libgui ─────
+//
+// The editor draws libgui with bgfx (src/editor/libgui, WO-104). Its shaders
+// are a port of libgui's ui.wgsl at one render contract version, and read one
+// vertex layout. This test, with no GPU (bgfx's Noop renderer):
+//   - the linked libgui passes the renderer's own checks (ABI, contract,
+//     vertex layout), so a libgui update that changes any of them fails here;
+//   - a different contract version is refused, by name;
+//   - every compiled libgui shader blob loads in this bgfx;
+//   - a frame of the mesh form fits the chunk limits the renderer sets.
+#include "editor/libgui/libgui_shader_blobs.h"   // first: it configures embedded_shader.h
+#include "editor/libgui/libgui_bgfx.h"
+#include <bgfx/bgfx.h>
+
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "gpu_test_device.h"
+
+static int g_failures = 0;
+#define CHECK(c, ...) do { if (c) { std::printf("  ok    "); std::printf(__VA_ARGS__); std::printf("\n"); } \
+    else { std::printf("  FAIL  "); std::printf(__VA_ARGS__); std::printf("\n"); ++g_failures; } } while (0)
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("editor_libgui_render_test: libgui's bgfx renderer matches the linked libgui\n");
+
+    std::string error;
+    const bool ok = LibguiBgfx::checkLibrary(error);
+    CHECK(ok, "linked libgui (ABI %u, contract %u) passes the renderer's checks%s%s",
+          libgui_abi_version(), libgui_contract_version(), ok ? "" : ": ", error.c_str());
+
+    error.clear();
+    const uint32_t other = LibguiBgfx::kShaderContract + 1;
+    CHECK(!LibguiBgfx::checkContract(other, error) &&
+          error.find("contract " + std::to_string(other)) != std::string::npos &&
+          error.find("src/editor/libgui/shaders") != std::string::npos,
+          "contract %u is refused by name: %s", other, error.c_str());
+
+    if (!initTestDevice()) return 1;
+    for (const bgfx::EmbeddedShader* es = kLibguiShaders; es->name != nullptr; ++es) {
+        int blobs = 0;
+        for (const bgfx::EmbeddedShader::Data* d = es->data;
+             d->type != bgfx::RendererType::Count; ++d) {
+            if (d->type == bgfx::RendererType::Noop) continue;
+            ++blobs;
+            const bgfx::ShaderHandle h = bgfx::createShader(bgfx::makeRef(d->data, d->size));
+            CHECK(bgfx::isValid(h), "%s for %s loads", es->name, bgfx::getRendererName(d->type));
+            if (bgfx::isValid(h)) bgfx::destroy(h);
+        }
+        CHECK(blobs >= 3, "%s carries a blob per profile built here (%d)", es->name, blobs);
+    }
+    bgfx::frame();
+    shutdownTestDevice();
+
+    // A busy frame in the mesh form: every chunk within the renderer's limits.
+    std::ifstream f(LIBGUI_FONT_PATH, std::ios::binary);
+    std::vector<uint8_t> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(!font.empty(), "font %s read (%zu bytes)", LIBGUI_FONT_PATH, font.size());
+    LibguiUi* ui = font.empty() ? nullptr : libgui_ui_new(font.data(), font.size());
+    CHECK(ui != nullptr, "libgui_ui_new");
+    if (ui) {
+        LibguiBgfx renderer;   // prepareUi needs no device: no texture exists yet
+        renderer.prepareUi(ui);
+        libgui_begin_frame(ui, 1280.0f, 800.0f, 2.0f, 1.0f / 60.0f);
+        for (int i = 0; i < 400; ++i)
+            libgui_button(ui, ("button " + std::to_string(i)).c_str());
+        libgui_end_frame(ui);
+        uint64_t chunks = 0, verts = 0;
+        const LibguiMeshChunk* ch = libgui_mesh_chunks(ui, &chunks);
+        libgui_mesh_vertices(ui, &verts);
+        bool within = ch != nullptr && chunks > 0;
+        for (uint64_t i = 0; within && i < chunks; ++i)
+            within = ch[i].vertex_count <= 16384 && ch[i].index_count > 0;
+        CHECK(within, "%llu vertices in %llu chunk(s), each within 16384",
+              (unsigned long long)verts, (unsigned long long)chunks);
+        renderer.releaseUi(ui);
+        libgui_ui_free(ui);
+    }
+
+    if (g_failures) {
+        std::printf("\neditor_libgui_render_test: %d FAILURE(S)\n", g_failures);
+        return 1;
+    }
+    std::printf("\neditor_libgui_render_test: ALL PASS\n");
+    return 0;
+}

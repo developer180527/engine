@@ -31,6 +31,9 @@ ALLOWED_PREFIXES = (
     # next to the editor; it draws with bgfx by nature. It is not the asset
     # path, and porting it is the editor rewrite's problem, not G1's.
     "src/editor/imgui/",
+    # libgui's renderer is the same kind of backend, for the editor moving to
+    # libgui (WO-104/105); it leaves bgfx when the editor does (WO-090).
+    "src/editor/libgui/",
     "src/editor/panels/game_view_panel.h",
     # Test fixtures that stand up a Noop device on purpose. They go through
     # tests/gpu_test_device.h, which is itself listed here.

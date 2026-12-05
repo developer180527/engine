@@ -12,8 +12,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-Nothing. Start the first order under **Next up**.
-
+- [WO-104](WO-104-libgui-in-the-engine-build.md) **libgui in the engine build — pinned, built by cargo through CMake, on every CI leg** — 4/6 done. Still open:
+  - every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
+  - a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
 
 ## Next up
 
@@ -54,7 +55,7 @@ Nothing. Start the first order under **Next up**.
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
-| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **ready** | — |
+| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **active** 4/6 | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
@@ -84,10 +85,4 @@ Nothing. Start the first order under **Next up**.
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-76 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-118](WO-118-two-machines-cook-the-same-bytes.md) | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | 2026-12-04 | CI run 47373316857 (d9353b4), cook-compare: 13 cooked files byte for byte the same on 6 machines (Linux x64 GCC/Clang, Linux arm64 GCC, macOS arm64, Windows x64/arm64 MSVC); scripts/cook_digest.py; tests/real_gltf_test.cpp; tests/frontend_assimp_test.cpp (2d); BUG-0195..0203; DR-0043, DR-0044 |
+77 older finished orders are listed in [DONE.md](DONE.md).

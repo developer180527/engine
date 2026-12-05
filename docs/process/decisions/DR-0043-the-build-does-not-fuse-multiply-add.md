@@ -4,7 +4,7 @@ id: DR-0043
 title: The build does not fuse a*b + c into one FMA, on any compiler, so a cook gives the same bytes on every machine
 date: 2026-12-04
 source:
-  - docs/work/WO-118-two-machines-cook-the-same-bytes.md
+  - archive:docs/work/WO-118-two-machines-cook-the-same-bytes.md
 ---
 
 ## Decided

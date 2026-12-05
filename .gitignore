@@ -21,6 +21,9 @@ build-tsan/
 build-perf/
 build-corebench/
 build-android-*/
+# Release and Debug trees of the libgui editor work (WO-104)
+build-fpc/
+build-fpcd/
 .buildlog/
 
 # Linux container build tree + ccache (docker/linux-build.Dockerfile)

@@ -55,8 +55,9 @@ assets. Never the cooker or the editor (`player_has_no_cook_stack` checks it).
 
 ## Build
 
-Needs CMake, Ninja and a C++20 compiler; Rust (cargo) for the networking module,
-or `-DENGINE_WITH_RUST=OFF`.
+Needs CMake, Ninja and a C++20 compiler, and Rust (cargo) for the editor's UI
+library (libgui) and the networking module. Without cargo, configure with
+`-DENGINE_BUILD_EDITOR=OFF -DENGINE_WITH_RUST=OFF`.
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -L unit

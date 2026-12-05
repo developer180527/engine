@@ -249,6 +249,17 @@ if(TARGET engine_crmath)
         set_source_files_properties(cr_libm_test.cpp PROPERTIES COMPILE_OPTIONS "-O2")
     endif()
 endif()
+# WO-104: libgui's C ABI from C, linked as the editor links it (engine_core's
+# CORE-MATH included). Only where the editor builds: elsewhere there is no cargo.
+if(TARGET engine::libgui)
+    add_executable(libgui_abi_test libgui_abi_test.c)
+    target_link_libraries(libgui_abi_test PRIVATE engine::libgui engine_core)
+    target_compile_definitions(libgui_abi_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    set_target_properties(libgui_abi_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+        C_STANDARD 99 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+    add_test(NAME libgui_abi_test COMMAND libgui_abi_test)
+    set_tests_properties(libgui_abi_test PROPERTIES LABELS unit TIMEOUT 60)
+endif()
 # WO-117: assetlib's messages reach the engine's log and its level filter.
 engine_test(assetlib_log_test LIB engine_core)
 # A scene must outlive the kit that authored it. reflected_serde stashes unknown
@@ -671,6 +682,20 @@ if(TARGET editor_imgui_shaders)
     engine_test(editor_imgui_shaders_test)
     add_dependencies(editor_imgui_shaders_test editor_imgui_shaders)
     target_include_directories(editor_imgui_shaders_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
+# libgui's bgfx renderer agrees with the linked libgui: ABI, render contract,
+# vertex layout; its shader blobs load (WO-104).
+if(TARGET editor_libgui)
+    engine_test(editor_libgui_render_test)
+    target_link_libraries(editor_libgui_render_test PRIVATE editor_libgui)
+    target_include_directories(editor_libgui_render_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(editor_libgui_render_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    # The same renderer on this machine's GPU against libgui's CPU reference,
+    # scene by scene. `local`: CI runners have no GPU.
+    engine_test(editor_libgui_conformance_test LABEL local TIMEOUT 120)
+    target_link_libraries(editor_libgui_conformance_test PRIVATE editor_libgui)
+    target_include_directories(editor_libgui_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(editor_libgui_conformance_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
 endif()
 # The editor end to end — open, Play, Stop, a detached Scene View, quit — on the
 # backend this build uses (WO-102; scripts/editor_smoke.py). Needs a display and

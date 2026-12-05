@@ -17,6 +17,12 @@ name: CI
 # flip it to false the moment a platform first goes green, so it cannot regress
 # back to broken while still looking amber.
 
+# The Rust toolchain every leg builds with: modules/net and libgui (the
+# editor's UI library, WO-104). Pinned, so a new stable cannot change a build
+# that nothing else changed; raise it on purpose, in its own commit.
+env:
+  RUST_TOOLCHAIN: "1.99.1"
+
 on:
   push:
     branches: [main]
@@ -329,8 +335,9 @@ jobs:
       # the image, because modules/net SKIPS ITSELF when cargo is missing and
       # the build would still go green having quietly tested nothing.
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.rust_target || '' }}
 
       # NO `shell: bash` here, and that is the fix rather than a style choice.
@@ -684,6 +691,7 @@ jobs:
           cmake -B build-ship -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DENGINE_WITH_SOURCE_IMPORTERS=OFF \
+            -DENGINE_BUILD_EDITOR=OFF \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -1033,7 +1041,9 @@ jobs:
           evict-old-files: job
 
       - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: Configure (ENGINE_WINDOW_BACKEND=glfw)
         shell: bash
