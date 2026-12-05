@@ -12,21 +12,26 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
+- [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** — 0/4 done. Still open:
+  - `perf.yml` green on all five desktop legs: both backends fuzzed, `mem_test` passing, five interleaved benchmark runs per backend uploaded
+  - the Android leg green (arm64-v8a built, x86_64 run on the emulator), then its `continue-on-error` removed
+  - the first run's summary table copied into `src/core/jobs/info.md` beside the macOS numbers, with the core counts of each runner
+  - anything the first run finds on a platform fixed, or recorded here with the reason it waits
 - [WO-104](WO-104-libgui-in-the-engine-build.md) **libgui in the engine build — pinned, built by cargo through CMake, on every CI leg** — 4/6 done. Still open:
   - every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
   - a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
 
 ## Next up
 
-1. [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** · P1 · size S — The new job scheduler (WO-078) was measured on one Mac. Its numbers and its fuzz proof have to hold on every platform the engine ships to, and the measurement has to run without anyone remembering to.
-2. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
-3. [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** · P1 · size M — `renderer-contract.md` §5 step 3 proves the bgfx renderer's move behind `EngRendererProvider` by "the same pixels (the existing golden images…)". There are none: no test reads pixels back, and nothing in the tree calls a GPU readback. Without them the move (WO-099) can only be checked by looking.
+1. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
+2. [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** · P1 · size M — `renderer-contract.md` §5 step 3 proves the bgfx renderer's move behind `EngRendererProvider` by "the same pixels (the existing golden images…)". There are none: no test reads pixels back, and nothing in the tree calls a GPU readback. Without them the move (WO-099) can only be checked by looking.
+3. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **ready** | — |
+| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **active** 0/4 | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |

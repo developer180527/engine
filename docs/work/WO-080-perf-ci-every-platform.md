@@ -5,13 +5,14 @@ title: The core measured and fuzzed in CI on six platforms — Windows and Linux
 program: process
 priority: P1
 size: S
-state: todo
+state: active
 depends: []
 touches:
   - .github/workflows/perf.yml
   - tests/corebench/CMakeLists.txt
   - tests/corebench/summarise.py
   - tests/jobs_bench.cpp
+  - tests/corebench/android_run.sh
 source: owner 2026-11-14; docs/plans/farm-and-perf-ci.md §2
 ---
 ## Why
@@ -28,3 +29,6 @@ Nothing: a new workflow and a standalone project; the engine build is untouched.
 
 ## Not in scope
 Engine-level benchmarks and absolute baselines: the home server's job (WO-081 to WO-084), because shared runners are too noisy for them.
+
+## Log
+- 2026-12-05: `perf.yml` has been green on all six legs since 2026-12-03 (run 47264891486, 4cfc8b4). The Android greens proved nothing: the emulator action runs each `script:` line as `sh -c` without pipefail, so `adb shell jobs_fuzz_test | tail -n 3` passed whatever the test did (a program printing PASS then exiting 139 piped that way exits 0). `tests/corebench/android_run.sh` runs the tests, reads each exit code back from the device, and fails on a crash, a failure or a lost device (all three tried with an adb stand-in). The desktop legs were sound: `shell: bash` is pipefail. The week of greens for dropping `continue-on-error` starts at the first run with the script.

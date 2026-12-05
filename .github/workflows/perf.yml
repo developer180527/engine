@@ -153,7 +153,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # A rung on the ladder, as ci.yml's `experimental` legs are: flip to false
-    # once it has been green for a week.
+    # once it has been green for a week. Greens before android_run.sh (WO-080)
+    # do not count: `adb shell test | tail` passed whatever the test did.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -190,14 +191,9 @@ jobs:
           target: default
           cores: 4
           disable-animations: true
-          script: |
-            adb push build-android-x86_64/jobs_bench build-android-x86_64/jobs_fuzz_test build-android-x86_64/jobs_torture_test build-android-x86_64/mem_test /data/local/tmp/
-            adb shell chmod 755 /data/local/tmp/jobs_bench /data/local/tmp/jobs_fuzz_test /data/local/tmp/jobs_torture_test /data/local/tmp/mem_test
-            adb shell /data/local/tmp/jobs_fuzz_test 60 1 | tail -n 3
-            adb shell /data/local/tmp/jobs_torture_test quick | tail -n 14
-            adb shell /data/local/tmp/mem_test | tail -n 2
-            mkdir -p perf-out
-            for i in 1 2 3; do adb shell /data/local/tmp/jobs_bench --quick --json /data/local/tmp/android-x64-$i.json > /dev/null; adb pull /data/local/tmp/android-x64-$i.json perf-out/; done
+          # One line: the action runs each line of `script` as `sh -c`, with
+          # no pipefail, so exit codes are checked inside the script (WO-080).
+          script: sh tests/corebench/android_run.sh build-android-x86_64 perf-out
 
       - uses: actions/upload-artifact@v4
         if: always()
