@@ -116,8 +116,9 @@ struct ScopedTag {
 // freed was not allocated".
 //
 // While one of these is alive on a thread, global new on THAT thread uses the
-// system allocator. Everything else stays in the engine's heaps. Use it through
-// engine::threads::start (core/thread_start.h), not directly.
+// system allocator. Everything else stays in the engine's heaps. The engine's
+// own threads no longer use std::thread (core/thread_start.h starts them
+// through src/core/os); only code that must, the hid module, holds one.
 //
 // 2026-12-02: this covered ONE case of a general fault. A Release libeng
 // aborted the same way inside std::string, which libc++ grows out of line, so

@@ -123,6 +123,7 @@ void engInternalHostCModules(EngineRuntime* rt, EngEngine* program, std::functio
     if (!rt) return;
     std::shared_ptr<EngEngine> engine = program ? std::shared_ptr<EngEngine>(program, [](EngEngine*) {})
                                                 : engInternalMakeHostEngine(rt, std::move(onQuit));
+    engInternalLuaEngine(rt, engine.get());   // scripts' eng window calls go to the same one
     rt->kits().setCModuleFactory([rt, engine](void* entry, std::string& why) -> std::shared_ptr<IEnginePlugin> {
         const auto fn = reinterpret_cast<EngModuleEntryFn>(entry);
         const EngModuleDesc* desc = nullptr;

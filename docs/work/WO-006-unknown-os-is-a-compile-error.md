@@ -10,7 +10,7 @@ parked-until: WO-038 turns the Linux and Windows CI legs green; the one open ite
 touches:
   - src/core/memory/mem.cpp
   - src/core/frame_arena.h
-  - src/core/thread_qos.cpp
+  - src/core/os/apple.cpp
   - src/runtime/module_loader.h
   - scripts/engine_audit.py
 source: review 2026-09-29 P2

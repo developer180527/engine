@@ -14,7 +14,7 @@ tests:
   - tests/input_test.cpp
 covers:
   - src/runtime/input/input_sources.h
-verified: 2026-11-11
+verified: 2026-12-05
 ---
 
 # input-source — where raw input events come from

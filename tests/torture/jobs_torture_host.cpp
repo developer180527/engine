@@ -29,9 +29,9 @@
 
 namespace {
 
-// A worker's stack is the platform's default (512 KB on macOS; WO-079), and a
-// sanitizer's frames are several times larger: recursion inside a job is cut
-// by this much in a sanitized build, or it overflows there and nowhere else.
+// A worker's stack is 8 MB on every OS (core/thread_start.h), as the main
+// thread's is, and a sanitizer's frames are several times larger: deep
+// recursion inside a job is cut by this much in a sanitized build.
 #if defined(__has_feature)
 #  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 #    define TORTURE_SANITIZED 1
@@ -207,9 +207,8 @@ CASE(run_self_resubmit_1m) {
 }},
 CASE(run_wait_chain) {
     // Job i waits for job i+1 from inside itself, each wait on the stack of
-    // whichever thread helps. A worker's stack is the platform's default (512 KB
-    // on macOS, 8 MB on Linux; WO-079): 2000 levels hold everywhere but under
-    // a sanitizer on macOS, whose frames are several times larger (kStackScale).
+    // whichever thread helps: 8 MB, a worker's or the main thread's. Under a
+    // sanitizer frames are several times larger (kStackScale).
     constexpr int kDepth = 2000 / kStackScale;
     std::function<int(int)> chain = [&](int d) -> int {
         if (d == kDepth) return 0;
@@ -218,6 +217,26 @@ CASE(run_wait_chain) {
         return got.load();
     };
     expect("nested run+wait, a job waiting inside each", chain(0) == kDepth);
+}},
+CASE(worker_stack_2mb) {
+    // Two megabytes of stack in a job that can only run on a worker: the main
+    // thread spins without helping. A worker's stack is the engine's own (8 MB
+    // reserved, core/thread_start.h), not the OS default: 512 KB on macOS and
+    // 1 MB on Windows overflowed here, 8 MB on Linux did not. Not scaled for a
+    // sanitizer: the fixed size is the point.
+    struct Deep {
+        static int dive(int d) {
+            volatile char frame[1024];
+            frame[0] = (char)d;
+            frame[1023] = (char)d;
+            return d == 0 ? 0 : dive(d - 1) + (frame[1023] == (char)d) - (frame[0] != (char)d);
+        }
+    };
+    std::atomic<int> got{-1};
+    std::atomic<bool> onMain{false};
+    (void)jobs::run("deep", [&] { onMain = jobs::isMainThread(); got = Deep::dive(2000); });
+    while (got.load() < 0) std::this_thread::yield();
+    expect("2 MB of recursion on a worker", got == 2000 && !onMain);
 }},
 CASE(run_huge_captures) {
     g_count = 0;

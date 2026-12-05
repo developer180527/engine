@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-02
+verified: 2026-12-05
 covers:
   - src/core/memory/
 tests:
@@ -29,7 +29,8 @@ std::free/std::realloc.
 ## Allocators
 - **TLSF** (third_party/tlsf, vendored) per tag heap — O(1) malloc/free,
   bounded fragmentation; grows 2MB at a time; blocks recycle, never unmap.
-- **Large path** (>= 1MB): dedicated aligned mapping, munmap'd on free.
+- **Large path** (>= 1MB): dedicated aligned mapping, unmapped on free. Every
+  mapping is `engine::os::mapAligned` (`src/core/os/`): mmap, or VirtualAlloc.
 - **FrameArena** (core/frame_arena.h) stays the per-frame linear allocator.
 
 ## Routing — who lands where

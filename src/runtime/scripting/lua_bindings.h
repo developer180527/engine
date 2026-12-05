@@ -239,11 +239,18 @@ inline int world_create(lua_State* L) {
 // scheme, and no "..". /dev/stdin blocked the game for ever (BUG-0130).
 // A file the script may make the engine open: inside the project, an
 // ordinary file, never a device (script_paths.h, WO-108).
+// The reason is pushed, and its std::string gone, before luaL_argerror jumps:
+// a std::string alive across it was never freed, one per refusal (BUG-0232).
+inline bool refusedPath(lua_State* L, ScriptHost::FileKind kind, std::string_view p) {
+    const std::string why = host(L)->refuseFile(kind, p);
+    if (why.empty()) return false;
+    lua_pushlstring(L, why.data(), why.size());
+    return true;
+}
 inline const char* checkPath(lua_State* L, int arg, ScriptHost::FileKind kind) {
     size_t n = 0;
     const char* p = luaL_checklstring(L, arg, &n);
-    const std::string why = host(L)->refuseFile(kind, std::string_view(p, n));
-    if (!why.empty()) luaL_argerror(L, arg, why.c_str());
+    if (refusedPath(L, kind, std::string_view(p, n))) luaL_argerror(L, arg, lua_tostring(L, -1));
     return p;
 }
 

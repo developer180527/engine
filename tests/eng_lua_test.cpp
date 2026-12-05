@@ -1,0 +1,221 @@
+// eng_lua_test — the C API in game scripts, as `eng` (DR-0028).
+//
+// A script reaches the engine through the eng* functions every language uses,
+// named the same (engCreateEntity is eng.createEntity). This plays scripts
+// that call them and checks, from C++, what they did:
+//   1. entities, names and parents; a failed call returns nil, the reason, the code
+//   2. components as tables: the engine's (core.Transform) and one a script registers
+//   3. queries, blobs, and the change stream
+//   4. the sandbox: paths stay in the project, `eng` cannot be replaced, this
+//      host gives scripts no engine, and what a Play took is let go at its stop
+//   5. a refused path costs nothing that stays: the reason was a std::string
+//      alive across Lua's longjmp, and every refusal leaked it (BUG-0232)
+#include "capi/eng_internal.h"
+#include "components/name.h"
+#include "components/script_component.h"
+#include "core/mem_counters.h"
+#include "core/os/os_system.h"
+#include "core/transform.h"
+#include "plugins/lua_script_plugin.h"
+#include "runtime/platform/headless_platform.h"
+#include "runtime/runtime.h"
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <set>
+#include <string>
+
+namespace fs = std::filesystem;
+static int g_failures = 0;
+#define CHECK(c, ...) do { const bool ok_ = (c); std::printf(ok_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
+                           std::printf("\n"); if (!ok_) ++g_failures; } while (0)
+
+static void write(const fs::path& p, const std::string& s) {
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << s;
+}
+
+static std::set<std::string> names(EngineRuntime& e) {
+    std::set<std::string> out;
+    e.simWorld().each([&](const Name& n) { out.insert(n.value); });
+    return out;
+}
+
+// What every check script starts with: ok(label, cond) names an entity
+// "ok:label" or "FAIL:label", and C++ reads the names.
+static const char* kPrelude =
+    "local function ok(label, cond) World.create((cond and 'ok:' or 'FAIL:') .. label) end\n";
+
+static void check(const std::set<std::string>& made, const char* label) {
+    const std::string l(label);
+    CHECK(made.count("ok:" + l) && !made.count("FAIL:" + l), "%s", label);
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("eng_lua_test\n");
+    const fs::path root = fs::temp_directory_path() /
+        ("eng_lua_" + std::to_string(engine::os::processId()) + "_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root);
+    write(root / "project.json", "{\"name\":\"t\"}");
+
+    // Structural changes a script makes wait for the end of its callback, as
+    // a C kit system's do: onStart makes, onUpdate (the next scope) reads.
+    write(root / "assets/scripts/api.lua", std::string(kPrelude) +
+        "local M = {}\n"
+        "local a, b, d, hp, blob\n"
+        "function M:onStart()\n"
+        "  ok('eng is there', type(eng) == 'table' and eng.getApiVersion() > 0)\n"
+        "  a = eng.createEntity('Alpha')\n"
+        "  ok('createEntity gives a handle', math.type(a) == 'integer' and a ~= 0)\n"
+        "  b = eng.createEntity()\n"
+        "  ok('setEntityParent', eng.setEntityParent(b, a) == true)\n"
+        "  ok('self.entity is an entity', eng.handle(self.entity) == eng.findEntity('Host'))\n"
+        "  ok('eng.entity gives a script entity', eng.entity(a):isAlive())\n"
+        "  local r, why, code = eng.destroyEntity(987654321)\n"
+        "  ok('a failed call is nil, why, code', r == nil and type(why) == 'string' and #why > 0\n"
+        "     and math.type(code) == 'integer' and code ~= eng.OK)\n"
+        "  d = eng.createEntity('Doomed')\n"
+        "  ok('destroyEntity', eng.destroyEntity(d) == true)\n"
+        "  local t = eng.getComponent(self.entity, 'core.Transform')\n"
+        "  ok('a transform is a table', t and t.position and t.scale.x == 1)\n"
+        "  ok('setComponent', eng.setComponent(self.entity, 'core.Transform', {position = {x = 4, y = 5, z = 6}}))\n"
+        "  ok('fields not given keep theirs', eng.getComponent(self.entity, 'core.Transform').scale.y == 1)\n"
+        "  ok('addComponent core.Camera', eng.addComponent(a, 'core.Camera', {clear_color = {0.25, 0.5}}))\n"
+        "  hp = eng.registerComponent{name = 'test.Health', fields = {\n"
+        "      {name = 'hp', type = eng.FIELD_I32}, {name = 'regen', type = eng.FIELD_F32},\n"
+        "      {name = 'at', type = eng.FIELD_VEC3}}}\n"
+        "  ok('registerComponent', math.type(hp) == 'integer' and hp ~= 0)\n"
+        "  ok('addComponent with values', eng.addComponent(a, 'test.Health', {hp = 75, regen = 0.5}))\n"
+        "  ok('an unknown component raises', not pcall(eng.getComponent, a, 'no.Such'))\n"
+        "  blob = eng.createBlob('a\\0b')\n"
+        "  ok('blobs are bytes', eng.getBlob(blob) == 'a\\0b' and eng.setBlob(blob, 'xyz') and eng.getBlob(blob) == 'xyz')\n"
+        "  ok('a path out of the project raises', not pcall(eng.playSound, '../outside.wav'))\n"
+        "  ok('eng cannot be replaced', not pcall(function() eng.createEntity = nil end)\n"
+        "     and type(eng.createEntity) == 'function')\n"
+        "  local okw, err = pcall(eng.getPrimaryWindow)\n"
+        "  ok('no engine here: window calls raise', not okw and tostring(err):find('no engine') ~= nil)\n"
+        "  ok('no lifecycle: no engDestroyWorld', eng.destroyWorld == nil and eng.createEngine == nil)\n"
+        "end\n"
+        "function M:onUpdate(dt)\n"
+        "  if self.done then return end\n"
+        "  self.done = true\n"
+        "  ok('getEntityName', eng.getEntityName(a) == 'Alpha')\n"
+        "  ok('findEntity', eng.findEntity('Alpha') == a)\n"
+        "  ok('getEntityParent', eng.getEntityParent(b) == a)\n"
+        "  ok('destroyed is not alive', not eng.isEntityAlive(d))\n"
+        "  local c = eng.getComponent(a, 'core.Camera')\n"
+        "  ok('a camera, with its colour a list', c and c.clear_color[1] == 0.25 and c.clear_color[2] == 0.5)\n"
+        "  local h = eng.getComponent(a, hp)\n"
+        "  ok('getComponent by handle', h and h.hp == 75 and h.regen == 0.5)\n"
+        "  ok('hasComponent', eng.hasComponent(a, hp) and not eng.hasComponent(b, hp))\n"
+        "  local q = eng.createQuery{{'test.Health'}, {'core.Camera', eng.ACCESS_WITH}}\n"
+        "  local list = eng.queryEntities(q)\n"
+        "  ok('a query lists what matches', #list == 1 and list[1] == a)\n"
+        "  World.create('q:' .. q)\n"
+        "end\n"
+        "return M\n");
+
+    // The second Play: what the first took was let go.
+    write(root / "assets/scripts/again.lua", std::string(kPrelude) +
+        "local M = {}\n"
+        "function M:onStart()\n"
+        "  ok('a second Play takes the new world', eng.findEntity('Alpha') == 0 and eng.createEntity('Beta') ~= 0)\n"
+        "  ok('the first Play\\'s query was dropped', eng.destroyQuery(" "PREV_Q" ") == nil)\n"
+        "end\n"
+        "return M\n");
+
+    // 5. a refused path, many times, through Audio.play and eng.playSound.
+    write(root / "assets/scripts/refuse.lua",
+        "local M = {}\n"
+        "function M:onUpdate(dt)\n"
+        "  self.n = (self.n or 0) + 1\n"
+        "  if self.n < 3 then return end\n"
+        "  for i = 1, 2000 do pcall(Audio.play, '../outside/of/the/project/sound.wav')\n"
+        "                     pcall(eng.playSound, '../outside/of/the/project/sound.wav') end\n"
+        "end\n"
+        "return M\n");
+
+    EngineConfig cfg;
+    cfg.openAssetDatabase = false; cfg.autoDetectProject = false; cfg.defaultScene = false;
+    cfg.projectRoot = root;
+    EngineRuntime e;
+    if (!e.init(cfg, std::make_unique<HeadlessPlatform>())) { std::printf("  FAIL  init\n"); return 1; }
+    e.plugins().add(std::make_shared<LuaScriptPlugin>());
+    engInternalHostLua(&e);
+    e.attachPlugins();
+
+    std::printf("-- 1..4. what a script does through eng\n");
+    e.ctx().ecs.entity().set<Name>({"Host"}).set<Transform>({}).set<ScriptComponent>({"assets/scripts/api.lua"});
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+    e.tick(1.0f / 60.0f);
+    e.tick(1.0f / 60.0f);
+    std::set<std::string> made = names(e);
+    for (const char* l : {"eng is there", "createEntity gives a handle", "getEntityName", "findEntity",
+                          "setEntityParent", "getEntityParent", "self.entity is an entity",
+                          "eng.entity gives a script entity", "a failed call is nil, why, code", "destroyEntity",
+                          "destroyed is not alive", "a transform is a table", "setComponent",
+                          "fields not given keep theirs", "addComponent core.Camera", "a camera, with its colour a list",
+                          "registerComponent", "addComponent with values", "getComponent by handle", "hasComponent",
+                          "an unknown component raises", "a query lists what matches", "blobs are bytes",
+                          "a path out of the project raises", "eng cannot be replaced",
+                          "no engine here: window calls raise", "no lifecycle: no engDestroyWorld"})
+        check(made, l);
+    bool moved = false;
+    e.simWorld().each([&](const Name& n, const Transform& t) {
+        if (n.value == "Host") moved = t.position.x == 4.0f && t.position.y == 5.0f && t.position.z == 6.0f;
+    });
+    CHECK(moved, "the transform a script set is the engine's");
+    for (const auto& n : made)
+        if (n.rfind("FAIL:", 0) == 0) std::printf("        (%s)\n", n.c_str());
+    // The query handle, for the second Play to try.
+    long long q = 0;
+    for (const auto& n : made)
+        if (n.rfind("q:", 0) == 0) q = std::stoll(n.substr(2));
+    CHECK(q != 0, "the first Play made a query (%lld)", q);
+    e.stopSimulation();
+
+    std::printf("-- 4. a second Play\n");
+    {
+        std::ifstream in(root / "assets/scripts/again.lua");
+        std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        s.replace(s.find("PREV_Q"), 6, std::to_string(q));
+        write(root / "assets/scripts/again.lua", s);
+    }
+    e.ctx().ecs.each([](flecs::entity en, ScriptComponent& sc) { sc.scriptPath = "assets/scripts/again.lua"; (void)en; });
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+    e.tick(1.0f / 60.0f);
+    made = names(e);
+    check(made, "a second Play takes the new world");
+    check(made, "the first Play's query was dropped");
+    e.stopSimulation();
+
+    std::printf("-- 5. a refused path leaves nothing behind (BUG-0232)\n");
+    e.ctx().ecs.each([](flecs::entity en, ScriptComponent& sc) { sc.scriptPath = "assets/scripts/refuse.lua"; (void)en; });
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+#if ENGINE_MEM_COUNT
+    {
+        e.tick(1.0f / 60.0f);   // warm: the script loaded, its instance made
+        e.tick(1.0f / 60.0f);
+        auto live = [] { auto& c = prof::memCounters(); return (long long)c.allocCount.load() - (long long)c.freeCount.load(); };
+        const long long before = live();
+        e.tick(1.0f / 60.0f);   // its third update: the refusals
+        const long long grew = live() - before;
+        CHECK(grew < 400, "4000 refusals leave %lld allocations live (a leak leaves one each)", grew);
+    }
+#else
+    std::printf("  skip  (no allocation counters in this build)\n");
+#endif
+    e.stopSimulation();
+    e.shutdown();
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    if (g_failures) { std::printf("eng_lua_test: %d failure(s)\n", g_failures); return 1; }
+    std::printf("eng_lua_test: ok\n");
+    return 0;
+}

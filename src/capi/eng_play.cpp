@@ -16,6 +16,7 @@
 #include "components/entity_id_util.h"
 #include "components/collision_events.h"
 #include "core/debug_draw.h"
+#include "core/jobs/jobs.h"
 #include "core/logger.h"
 #include "components/contact_stream.h"
 #include "runtime/input/input_manager.h"
@@ -485,6 +486,31 @@ EngResult engGetPrimitiveMesh(EngWorld* w, EngPrimitive kind, uint32_t* out) {
                                 : MeshHandle{};
         if (!m.valid()) return fail(ENG_ERROR_UNSUPPORTED, "this host draws nothing: it has no meshes");
         *out = m.id;
+        return ENG_OK;
+    });
+}
+
+// ── Jobs: the pool, as the kit ABI's EngineApiJobsV1 gives it ───────────────
+uint32_t engGetWorkerCount(void) { return jobs::workerCount(); }
+
+EngResult engParallelFor(uint32_t count, uint32_t grain, EngParallelFn fn, void* user) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!fn) return fail(ENG_ERROR_INVALID_ARGUMENT, "engParallelFor: fn is NULL");
+        if (count == 0) return ENG_OK;
+        // With no pool it runs on the caller, still as a job (a scratch scope),
+        // as engineJobsParallelFor does (BUG-0229).
+        jobs::parallelFor("eng", count, grain, [fn, user](uint32_t b, uint32_t e) { fn(user, b, e); });
+        return ENG_OK;
+    });
+}
+
+EngResult engRunOnMain(EngMainFn fn, void* user) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!fn) return fail(ENG_ERROR_INVALID_ARGUMENT, "engRunOnMain: fn is NULL");
+        // As engineJobsOnMain: at once only on the main thread with no pool;
+        // from any other thread it waits for the pump (BUG-0206).
+        if (!jobs::initialized() && jobs::isMainThread()) { fn(user); return ENG_OK; }
+        jobs::onMain([fn, user] { fn(user); });
         return ENG_OK;
     });
 }

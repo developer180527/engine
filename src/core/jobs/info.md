@@ -52,7 +52,8 @@ its pump. `pumpMain()` is re-entrant and a throw replays nothing.
 
 ## Workers are classified for the OS scheduler
 
-Workers start through `engine::threads::start(qos::Class::Initiated)`, one step
+Workers start through `engine::threads::start(qos::Class::Initiated)` (8 MB of
+stack on every OS, BUG-0231), one step
 below the main thread's `USER_INTERACTIVE`: a dozen threads all at the top class
 is how a process starves its own main thread. `pthread_create` does not inherit
 the creating thread's class; it gives `QOS_CLASS_DEFAULT`, below the main

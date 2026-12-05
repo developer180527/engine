@@ -3,6 +3,7 @@
 #include <assetlib/cook_pipeline.h>
 #include "assets/cook_requests.h"
 #include "assets/cooked_scene.h"   // cooked_scene::Packer
+#include "core/thread_start.h"
 #include <filesystem>
 #include <thread>
 #include <atomic>
@@ -187,7 +188,7 @@ private:
     std::filesystem::path m_cacheRoot;
     cooked_scene::Packer  m_scenePacker;   // empty: scenes are written as CBOR
 
-    std::thread             m_thread;
+    engine::threads::Thread m_thread;
     std::atomic<bool>       m_running{true};
 
     // Lightweight atomic snapshot for UI polling (no lock needed for read)

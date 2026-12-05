@@ -97,6 +97,13 @@ void engInternalSetWorldHost(EngWorld* world, EngEngine* engine);
 // or when a host owns its frame. For what only a program does, between frames.
 EngResult engInternalFrameIsYours(const EngEngine* engine, const char* call);
 
+// ── The C API in game scripts: `eng` (src/capi/eng_lua.cpp, DR-0028) ─────────
+// Before plugins attach, so the scripting provider installs it in its Lua
+// state; engInternalHostCModules then gives it the engine scripts' window
+// calls go to (the program's, or the editor's stand-in).
+void engInternalHostLua(EngineRuntime* rt);
+void engInternalLuaEngine(EngineRuntime* rt, EngEngine* engine);
+
 // ── C components in the editor (WO-096 part 2) ───────────────────────────────
 // A C kit runs in the simulation world only; the editor edits another. After a
 // kit starts, its components are registered in the edited world too, as a C++

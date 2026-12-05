@@ -14,7 +14,7 @@ MemCounters& memCounters() {
 
 // ── mem::SystemNewScope (mem.h says why) ─────────────────────────────────────
 // The depth lives HERE, not beside the operators in global_new.cpp, so that
-// using a scope (engine::threads::start does, on every thread) never pulls the
+// using a scope (the hid module's thread start does) never pulls the
 // engine's operator new into an image that defines its own — libeng does
 // (capi/eng_global_new.cpp). constinit: no dynamic initialisation, so reading
 // it from another file is a plain TLS load, not a call through a TLS wrapper.

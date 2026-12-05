@@ -10,6 +10,7 @@
 // 3. What the lock costs a script's own global: a write to one is checked
 //    against the engine's names, once (BUG-0176: three lookups, 5.6 times as
 //    long on a loop of global writes; now about 2.2).
+#include "core/os/os_system.h"
 #include "components/name.h"
 #include "components/script_component.h"
 #include "core/transform.h"
@@ -102,7 +103,8 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("script_sandbox_test\n");
     const fs::path root = fs::temp_directory_path() /
-        ("script_sandbox_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("script_sandbox_" + std::to_string(engine::os::processId()) + "_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));   // two runs at once never share one
     const fs::path outside = root.string() + "_outside";
     fs::create_directories(root / ".cache");
     fs::create_directories(outside);

@@ -263,6 +263,7 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         std::string why = rt->bootError();
         return abandon(ENG_ERROR_NOT_FOUND, std::move(why));
     }
+    engInternalHostLua(rt.get());   // `eng` in scripts: before the scripting provider attaches
     rt->attachPlugins();
     rt->kits().setReloadPolicy(modload::ModuleLibrary::Reload::Never);
     engInternalHostCModules(rt.get(), e);   // a project's C kits load beside its C++ ones

@@ -125,7 +125,7 @@ private:
     bool   m_stopped = false;
     std::mutex m_mutex;              // below
     std::condition_variable m_cv;
-    std::thread m_thread;
+    engine::threads::Thread m_thread;
     bool m_quit = false;
     bool m_asked = false;
 };

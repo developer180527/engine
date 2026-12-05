@@ -205,8 +205,8 @@ std::atomic<std::thread::id> g_mainThread{};
 Slot*                    g_slots = nullptr;        // [0] main, [1..] workers
 uint32_t                 g_slotCount = 0;
 Ring*                    g_inject = nullptr;       // [kInjectStripes * kPriorities], for threads with no slot
-detail::Immortal<std::vector<std::thread>> g_threadsStore;
-std::vector<std::thread>& g_threads = g_threadsStore.v;
+detail::Immortal<std::vector<engine::threads::Thread>> g_threadsStore;
+std::vector<engine::threads::Thread>& g_threads = g_threadsStore.v;
 // Atomic because a waiter on any thread reads it (helpUntil), and init() can
 // set it while a thread with no slot is still waiting from the last pool.
 std::atomic<int>         g_spinMicros{kDefaultSpinMicros};
@@ -717,7 +717,7 @@ void stopWorkers() {
     g_stop.store(true, std::memory_order_release);
     { std::lock_guard<std::mutex> lk(g_sleepMu); }
     g_sleepCv.notify_all();
-    for (std::thread& t : g_threads) t.join();
+    for (engine::threads::Thread& t : g_threads) t.join();
     g_threads.clear();
 }
 } // namespace

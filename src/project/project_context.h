@@ -8,32 +8,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-#if defined(__APPLE__)
-    #include <mach-o/dyld.h>
-#elif defined(_WIN32)
-    // These two MUST precede windows.h, and this is a HEADER — so the macros
-    // it would otherwise leak land in every consumer TU, not just this file.
-    // NOMINMAX stops windows.h defining min/max as macros (which then break
-    // std::min/std::max at some unrelated call site, as a template error that
-    // names neither); WIN32_LEAN_AND_MEAN keeps the rest of the Win32 surface
-    // out of everyone's translation unit.
-// Guarded: the top-level CMakeLists already defines both for MSVC
-// (add_compile_definitions), and an unguarded #define here is
-// "warning C4005: macro redefinition" on every Windows TU that includes
-// this. Harmless individually, and collectively it buries the warnings
-// that mean something.
-    #ifndef WIN32_LEAN_AND_MEAN
-    #ifndef WIN32_LEAN_AND_MEAN
-    #  define WIN32_LEAN_AND_MEAN
-    #endif
-    #endif
-    #ifndef NOMINMAX
-    #ifndef NOMINMAX
-    #  define NOMINMAX
-    #endif
-    #endif
-    #include <windows.h>
-#endif
+#include "core/os/os_system.h"
 
 struct ProjectContext {
     // A reusable C++ gameplay kit this project plugs in (FPS controller, IK,
@@ -360,19 +335,12 @@ struct ProjectContext {
     }
 
 private:
+    // Never throws, unlike the fs::canonical it used to call itself.
     static std::filesystem::path getExeDir() {
         namespace fs = std::filesystem;
-#if defined(__APPLE__)
-        char buf[1024]; uint32_t sz = sizeof(buf);
-        if (_NSGetExecutablePath(buf, &sz) == 0)
-            return fs::canonical(buf).parent_path();
-#elif defined(__linux__)
-        return fs::canonical("/proc/self/exe").parent_path();
-#elif defined(_WIN32)
-        char buf[1024];
-        GetModuleFileNameA(nullptr, buf, sizeof(buf));
-        return fs::canonical(buf).parent_path();
-#endif
-        return fs::current_path();
+        const fs::path exe = engine::os::executablePath();
+        if (!exe.empty()) return exe.parent_path();
+        std::error_code ec;
+        return fs::current_path(ec);
     }
 };

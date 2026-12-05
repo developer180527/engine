@@ -712,11 +712,11 @@ THREAD_START = re.compile(r"std::(?:thread|jthread)\s*[({]|std::async\s*\(")
 
 def rule_threads_start_in_one_place() -> Rule:
     r = Rule("THREAD-01", "the engine starts threads in one place",
-             "src/core/thread_start.h; src/core/memory/mem.h (SystemNewScope).",
-             "std::thread's bookkeeping is freed by the system's C++ library. "
-             "Made outside engine::threads::start it comes from the engine's "
-             "heap, and a shared-library build aborts at that thread's exit "
-             "(eng_shared_test).")
+             "src/core/thread_start.h; src/core/os (os::startThread).",
+             "a thread started anywhere else gets the OS's default stack (512 KB "
+             "on a macOS secondary thread, 8 MB on Linux) and no scheduling class; "
+             "a std::thread's bookkeeping is also freed by the system's C++ "
+             "library, which a shared-library build aborts on (eng_shared_test).")
     for rel in tracked("src/*"):
         if not rel.endswith(SRC_EXT) or rel == "src/core/thread_start.h":
             continue
@@ -750,6 +750,56 @@ def rule_unknown_os_is_an_error() -> Rule:
     if read(PORTING_DOC) != render_porting():
         r.findings.append(Finding(r.id, PORTING_DOC,
             f"{PORTING_DOC} is out of date — run: python3 scripts/engine_audit.py --write-porting"))
+    return r
+
+
+# ── OS-02: only src/core/os talks to the operating system ───────────────────
+# The engine asks the OS through src/core/os (memory, the allocator's lock,
+# thread classes and stacks, shared libraries, the executable, child processes,
+# sleep), implemented once per family. Windows and input are the platform
+# backends' (src/runtime/platform, over SDL3 or GLFW). Anywhere else an OS
+# header is a direct OS call: the job system, the allocator or a tool that one
+# port has and the next does not (WO-021).
+OS_HEADER = re.compile(
+    r"^\s*#\s*(?:include|import)\s*<("
+    r"windows\.h|windowsx\.h|winsock2?\.h|ws2tcpip\.h|process\.h|io\.h|direct\.h|"
+    r"shlobj\.h|shellapi\.h|dwmapi\.h|avrt\.h|timeapi\.h|mmsystem\.h|"
+    r"unistd\.h|pthread\.h|pthread/[^>]+|sys/[^>]+|dlfcn\.h|fcntl\.h|spawn\.h|"
+    r"dirent\.h|termios\.h|poll\.h|netdb\.h|netinet/[^>]+|arpa/[^>]+|"
+    r"mach/[^>]+|mach-o/[^>]+|libproc\.h|os/[^>]+|dispatch/[^>]+|crt_externs\.h|"
+    r"CoreFoundation/[^>]+|Foundation/[^>]+|AppKit/[^>]+|Cocoa/[^>]+|IOKit/[^>]+|"
+    r"Carbon/[^>]+|QuartzCore/[^>]+|Metal/[^>]+|objc/[^>]+|"
+    r"X11/[^>]+|xcb/[^>]+|wayland-[^>]+|android/[^>]+|emscripten[^>]*"
+    r")>")
+# Where an OS header belongs, each with why. A path ending in "/" is a directory.
+OS_ALLOWED = {
+    "src/core/os/": "the OS layer itself",
+    "src/runtime/platform/": "the window and input backends (SDL3, GLFW, native "
+                             "title bar and HDR surface): the windowing layer itself",
+    "src/editor/imgui/imgui_impl_glfw.cpp": "Dear ImGui's GLFW backend, vendored unchanged",
+    "include/engine/addon_protocol.h": "compiled into addon processes, not the engine: "
+                                       "binary stdio on Windows (_setmode)",
+}
+
+
+def os_header_allowed(rel: str) -> bool:
+    return any(rel.startswith(p) if p.endswith("/") else rel == p for p in OS_ALLOWED)
+
+
+def rule_only_core_os_talks_to_the_os() -> Rule:
+    r = Rule("OS-02", "only src/core/os talks to the operating system",
+             "src/core/os/os_system.h, os_memory.h; docs/work/WO-021.",
+             "an OS header outside the OS layer is a direct OS call: code that "
+             "builds on the OSes it was written on and is a rewrite on the next. "
+             "modules/ are providers beside the engine, outside this rule.")
+    for rel in tracked("src/*", "include/*"):
+        if not rel.endswith(SRC_EXT) or os_header_allowed(rel):
+            continue
+        for n, line in enumerate(read(rel).splitlines(), 1):
+            m = OS_HEADER.match(line)
+            if m:
+                r.findings.append(Finding(r.id, f"{rel}:<{m.group(1)}>",
+                    f"{rel}:{n} includes <{m.group(1)}> — call src/core/os instead"))
     return r
 
 
@@ -1092,6 +1142,7 @@ RULES = (rule_core_purity, rule_editor_isolation, rule_declared_edges,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,
          rule_c_abi_header_purity, rule_bx_creep, rule_unknown_os_is_an_error,
+         rule_only_core_os_talks_to_the_os,
          rule_threads_start_in_one_place,
          rule_one_camera_convention, rule_assimp_only_in_front_end,
          rule_doc_coverage, rule_providers_apart, rule_providers_reach_no_internals,

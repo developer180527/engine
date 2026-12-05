@@ -4,31 +4,7 @@
 // fprintf (no std::string), state is constant-initialized statics (no static
 // init order hazard), locks are immortal OS primitives (no allocation).
 #include "core/memory/mem.h"
-#include "core/os_family.h"
-
-#if defined(_WIN32)
-// WIN32_LEAN_AND_MEAN trims the socket/RPC/OLE headers; NOMINMAX stops
-// windows.h from defining min/max as macros, which breaks <algorithm> and
-// any `std::numeric_limits<T>::max()` downstream.
-// Guarded: the top-level CMakeLists already defines both for MSVC
-// (add_compile_definitions), and an unguarded #define here is
-// "warning C4005: macro redefinition" on every Windows TU that includes
-// this. Harmless individually, and collectively it buries the warnings
-// that mean something.
-#ifndef WIN32_LEAN_AND_MEAN
-#  define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#  define NOMINMAX
-#endif
-#  include <windows.h>
-#elif ENGINE_OS_POSIX
-#  include <pthread.h>
-#  include <sys/mman.h>
-#  include <unistd.h>
-#else
-#  error "port: core/memory needs page mapping, a page-size query and a trivially destructible mutex"
-#endif
+#include "core/os/os_memory.h"
 
 #include <algorithm>
 #include <atomic>
@@ -88,7 +64,7 @@ constexpr const char* kTagNames[(size_t)Tag::Count] = {
 static_assert(kTagNames[(size_t)Tag::Count - 1] != nullptr,
               "every Tag needs an entry in kTagNames");
 
-// ── OS mapping (the ONLY syscalls in the manager) ───────────────────────────
+// ── OS mapping: the manager's only OS calls, through src/core/os ────────────
 std::atomic<uint64_t> g_mappedBytes{0};
 std::atomic<uint64_t> g_mapEvents{0};
 
@@ -101,104 +77,39 @@ std::atomic<size_t> g_pageSize{0};
 inline size_t pageSize() {
     size_t s = g_pageSize.load(std::memory_order_relaxed);
     if (s == 0) {
-#if defined(_WIN32)
-        SYSTEM_INFO si;
-        ::GetSystemInfo(&si);
-        s = (size_t)si.dwPageSize;
-#elif ENGINE_OS_POSIX
-        s = (size_t)::getpagesize();
-#else
-#  error "port: core/memory needs the OS page size"
-#endif
+        s = engine::os::pageSize();
         g_pageSize.store(s, std::memory_order_relaxed);
     }
     return s;
 }
 
 // A 2MB-aligned region. `base` is what the allocator uses; `raw` is what has
-// to be handed back to the OS.
-//
-// They differ on Windows. mmap can unmap a sub-range, so POSIX over-allocates
-// and trims the head/tail, leaving base == raw. VirtualFree(MEM_RELEASE) can
-// only release an entire reservation, never part of one, so the same trick is
-// impossible: Windows instead RESERVES the oversized span, COMMITS only the
-// aligned window inside it, and remembers the reservation base for release.
-// The untouched head/tail cost address space but no physical memory — a
-// non-issue in a 64-bit address space.
-struct Mapping {
-    void* base;
-    void* raw;
-};
+// to be handed back to the OS (they differ on Windows; see os_memory.h).
+using Mapping = engine::os::Region;
 
 // size must be page-aligned. Returns {nullptr, nullptr} on failure.
 Mapping mapAligned(size_t size) {
-    const size_t over = size + kBlockSize;
-
-#if defined(_WIN32)
-    void* raw = ::VirtualAlloc(nullptr, over, MEM_RESERVE, PAGE_READWRITE);
-    if (!raw) return {nullptr, nullptr};
-    const uintptr_t base = ((uintptr_t)raw + kBlockSize - 1) & kBlockMask;
-    if (!::VirtualAlloc((void*)base, size, MEM_COMMIT, PAGE_READWRITE)) {
-        ::VirtualFree(raw, 0, MEM_RELEASE);
-        return {nullptr, nullptr};
-    }
-#elif ENGINE_OS_POSIX
-    void* raw = ::mmap(nullptr, over, PROT_READ | PROT_WRITE,
-                       MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (raw == MAP_FAILED) return {nullptr, nullptr};
-    const uintptr_t base = ((uintptr_t)raw + kBlockSize - 1) & kBlockMask;
-    const size_t head = base - (uintptr_t)raw;
-    const size_t tail = over - head - size;
-    if (head) ::munmap(raw, head);
-    if (tail) ::munmap((void*)(base + size), tail);
-    raw = (void*)base;   // head/tail are gone; the region IS the mapping
-#else
-#  error "port: core/memory needs a 2 MB-aligned reserve+commit of address space (mapAligned)"
-#endif
-
+    const Mapping m = engine::os::mapAligned(size, kBlockSize);
+    if (!m.base) return m;
     g_mappedBytes.fetch_add(size, std::memory_order_relaxed);
     g_mapEvents.fetch_add(1, std::memory_order_relaxed);
-    return {(void*)base, raw};
+    return m;
 }
 
-// `bytes` is the committed size on POSIX and ignored on Windows, where
-// MEM_RELEASE requires a zero length and frees the whole reservation.
-void unmapRegion(void* raw, size_t bytes) {
-#if defined(_WIN32)
-    (void)bytes;
-    ::VirtualFree(raw, 0, MEM_RELEASE);
-#elif ENGINE_OS_POSIX
-    ::munmap(raw, bytes);
-#else
-#  error "port: core/memory needs to release what mapAligned mapped (unmapRegion)"
-#endif
-}
+// `bytes` is the size mapAligned was given.
+void unmapRegion(void* raw, size_t bytes) { engine::os::unmapAligned(raw, bytes); }
 
 // ── Immortal locking ────────────────────────────────────────────────────────
 // The manager must outlive STATIC DESTRUCTION: destructors of other statics
 // allocate/free through the routed global new/delete after main() returns.
 // std::mutex has a real destructor — plain static TagHeaps therefore died at
-// exit and the next lock() threw from libc++ (the cmd+q SIGSEGV). POSIX
-// mutexes with PTHREAD_MUTEX_INITIALIZER are trivially destructible POD:
-// "destroying" them is a no-op, so post-exit allocations keep working.
-//
-// SRWLOCK is the Windows equivalent and has the same property: SRWLOCK_INIT
-// is a zero-initializer, there is no Delete/Destroy call in the API at all,
-// and the type is trivially destructible. The static_assert below is the
-// real contract — any future swap must keep it.
-#if defined(_WIN32)
-using ImmortalMutex = SRWLOCK;
-#  define MEM_MUTEX_INIT SRWLOCK_INIT
-inline void mutexLock(ImmortalMutex& m)   { ::AcquireSRWLockExclusive(&m); }
-inline void mutexUnlock(ImmortalMutex& m) { ::ReleaseSRWLockExclusive(&m); }
-#elif ENGINE_OS_POSIX
-using ImmortalMutex = pthread_mutex_t;
-#  define MEM_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
-inline void mutexLock(ImmortalMutex& m)   { ::pthread_mutex_lock(&m); }
-inline void mutexUnlock(ImmortalMutex& m) { ::pthread_mutex_unlock(&m); }
-#else
-#  error "port: core/memory needs a mutex that is trivially destructible and statically initialisable (ImmortalMutex)"
-#endif
+// exit and the next lock() threw from libc++ (the cmd+q SIGSEGV).
+// os::RawMutex is all-zero initialised and has no destructor on any OS
+// (os_memory.h), so post-exit allocations keep working. The static_assert
+// below is the real contract: any future swap must keep it.
+using ImmortalMutex = engine::os::RawMutex;
+inline void mutexLock(ImmortalMutex& m)   { engine::os::lock(m); }
+inline void mutexUnlock(ImmortalMutex& m) { engine::os::unlock(m); }
 
 static_assert(std::is_trivially_destructible_v<ImmortalMutex>,
               "the allocator's locks must survive static destruction");
@@ -218,7 +129,7 @@ struct ImmortalLock {
 constexpr size_t    kRegSlots = size_t(1) << 15;
 constexpr uintptr_t kTombstone = 1;
 std::atomic<uintptr_t> g_registry[kRegSlots];   // zero-init: empty
-ImmortalMutex          g_regMu = MEM_MUTEX_INIT;
+ImmortalMutex          g_regMu {};
 
 inline size_t regHash(uintptr_t base) {
     return size_t(((base >> kBlockShift) * 0x9E3779B97F4A7C15ull) >> 49);
@@ -325,7 +236,7 @@ inline TagHeap& heap(Tag t);
 // g_heaps stays safe to touch from the first static-init allocation. The tag
 // flows in per call (or from the block header) so no self-referential setup.
 struct Shard {
-    ImmortalMutex   mu   = MEM_MUTEX_INIT;
+    ImmortalMutex   mu   {};
     tlsf_t          tlsf = nullptr;
 
     bool grow(Tag tag) {

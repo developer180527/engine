@@ -71,28 +71,9 @@
 #include <chrono>
 #include <thread>
 
-#if defined(_WIN32)
-// Guarded: the top-level CMakeLists already defines both for MSVC
-// (add_compile_definitions), and an unguarded #define here is
-// "warning C4005: macro redefinition" on every Windows TU that includes
-// this. Harmless individually, and collectively it buries the warnings
-// that mean something.
-    #ifndef WIN32_LEAN_AND_MEAN
-    #  define WIN32_LEAN_AND_MEAN
-    #endif
-    #ifndef NOMINMAX
-    #  define NOMINMAX
-    #endif
-    #include <windows.h>
-#else
-    #include <sys/resource.h>
-    #include <csignal>
-#endif
-#if defined(__APPLE__)
-    #include <pthread/qos.h>
-#elif defined(__linux__)
-    #include <unistd.h>
-#endif
+#include <csignal>
+
+#include "core/os/os_system.h"
 
 static std::string oneLine(std::string s) {
     for (auto& c : s)
@@ -153,33 +134,14 @@ int main(int argc, char** argv) {
     const std::filesystem::path resultPath = argv[3];
     const long                  memCapMb   = std::atol(argv[4]);
 
-#if defined(_WIN32)
-    // On Windows the cap is already in force: the parent assigned this
-    // process to a job object with JOB_OBJECT_LIMIT_PROCESS_MEMORY while it
-    // was still suspended, so the limit predates our first instruction.
-    // Nothing to do here — see cook_dispatch.cpp.
-    (void)memCapMb;
-#else
     // Hard memory cap — the pipeline's MemGovernor schedules by ESTIMATE;
-    // this is the enforcement. RLIMIT_AS is a no-op on macOS, RLIMIT_DATA
-    // does work there (and on Linux covers the heap) — set both, best-effort.
-    if (memCapMb > 0) {
-        rlimit rl{ (rlim_t)memCapMb << 20, (rlim_t)memCapMb << 20 };
-        setrlimit(RLIMIT_DATA, &rl);
-        setrlimit(RLIMIT_AS,   &rl);
-    }
-#endif
-#if defined(_WIN32)
-    // Same intent as the QoS demotion below: keep the cook off the foreground
-    // scheduler. BELOW_NORMAL_PRIORITY_CLASS is the process-wide equivalent.
-    ::SetPriorityClass(::GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
-#elif defined(__APPLE__)
-    // The parent's cook threads are QoS-demoted; a spawned child is not.
-    // Re-demote so the cook stays invisible to foreground work.
-    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-#elif defined(__linux__)
-    nice(10);
-#endif
+    // this is the enforcement. On Windows the parent has already put this
+    // process in a job object with a memory limit while it was suspended
+    // (assetlib's cook dispatch), so there this does nothing.
+    if (memCapMb > 0) engine::os::limitThisProcessMemory((uint64_t)memCapMb << 20);
+    // The parent's cook threads are demoted; a spawned child is not. Demote it
+    // so the cook stays invisible to foreground work.
+    engine::os::backgroundThisProcess();
 
     // Fault-injection hooks for testing the containment paths end to end
     // (a crash you can't reproduce on demand is a crash path you never

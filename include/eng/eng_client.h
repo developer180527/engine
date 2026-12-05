@@ -65,6 +65,9 @@ typedef EngResult (*EngClientFn_engSetFrameCap)(EngEngine* engine, double fps, d
 typedef EngResult (*EngClientFn_engStep)(EngEngine* engine, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engStepWithDelta)(EngEngine* engine, double delta_seconds, EngStepInfo* out);
 typedef EngResult (*EngClientFn_engRun)(EngEngine* engine, EngFrameFn frame_fn, void* user);
+typedef uint32_t (*EngClientFn_engGetWorkerCount)(void);
+typedef EngResult (*EngClientFn_engParallelFor)(uint32_t count, uint32_t grain, EngParallelFn fn, void* user);
+typedef EngResult (*EngClientFn_engRunOnMain)(EngMainFn fn, void* user);
 typedef EngResult (*EngClientFn_engDeclareIntentAction)(EngWorld* world, const char* action, uint32_t* out_bit);
 typedef EngResult (*EngClientFn_engSetLocalController)(EngWorld* world, EngEntity entity);
 typedef EngResult (*EngClientFn_engGetIntent)(EngWorld* world, EngEntity entity, EngIntent* out);
@@ -164,6 +167,9 @@ static struct {
     EngClientFn_engStep engStep;
     EngClientFn_engStepWithDelta engStepWithDelta;
     EngClientFn_engRun engRun;
+    EngClientFn_engGetWorkerCount engGetWorkerCount;
+    EngClientFn_engParallelFor engParallelFor;
+    EngClientFn_engRunOnMain engRunOnMain;
     EngClientFn_engDeclareIntentAction engDeclareIntentAction;
     EngClientFn_engSetLocalController engSetLocalController;
     EngClientFn_engGetIntent engGetIntent;
@@ -321,6 +327,9 @@ ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStep, absent) return eng_client_procs.engStep(engine, out); }
 ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds, EngStepInfo* out) { ENG_CLIENT_ABSENT(engStepWithDelta, absent) return eng_client_procs.engStepWithDelta(engine, delta_seconds, out); }
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user) { ENG_CLIENT_ABSENT(engRun, absent) return eng_client_procs.engRun(engine, frame_fn, user); }
+ENG_API uint32_t engGetWorkerCount(void) { ENG_CLIENT_ABSENT(engGetWorkerCount, 0) return eng_client_procs.engGetWorkerCount(); }
+ENG_API EngResult engParallelFor(uint32_t count, uint32_t grain, EngParallelFn fn, void* user) { ENG_CLIENT_ABSENT(engParallelFor, absent) return eng_client_procs.engParallelFor(count, grain, fn, user); }
+ENG_API EngResult engRunOnMain(EngMainFn fn, void* user) { ENG_CLIENT_ABSENT(engRunOnMain, absent) return eng_client_procs.engRunOnMain(fn, user); }
 ENG_API EngResult engDeclareIntentAction(EngWorld* world, const char* action, uint32_t* out_bit) { ENG_CLIENT_ABSENT(engDeclareIntentAction, absent) return eng_client_procs.engDeclareIntentAction(world, action, out_bit); }
 ENG_API EngResult engSetLocalController(EngWorld* world, EngEntity entity) { ENG_CLIENT_ABSENT(engSetLocalController, absent) return eng_client_procs.engSetLocalController(world, entity); }
 ENG_API EngResult engGetIntent(EngWorld* world, EngEntity entity, EngIntent* out) { ENG_CLIENT_ABSENT(engGetIntent, absent) return eng_client_procs.engGetIntent(world, entity, out); }
@@ -428,6 +437,9 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engStep)
     ENG_CLIENT_LOAD(engStepWithDelta)
     ENG_CLIENT_LOAD(engRun)
+    ENG_CLIENT_LOAD(engGetWorkerCount)
+    ENG_CLIENT_LOAD(engParallelFor)
+    ENG_CLIENT_LOAD(engRunOnMain)
     ENG_CLIENT_LOAD(engDeclareIntentAction)
     ENG_CLIENT_LOAD(engSetLocalController)
     ENG_CLIENT_LOAD(engGetIntent)

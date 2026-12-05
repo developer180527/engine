@@ -360,6 +360,12 @@ engine_test(component_abi_test)
 # display; eng_header_check compiles the headers as strict C99 with no implicit
 # padding; eng_exports checks the shared library exports eng* and nothing else.
 engine_test(eng_step_test LIB engine_capi)
+# The C API's job calls, with no pool and with the engine's (WO-079).
+engine_test(eng_jobs_test LIB engine_capi)
+# The C API in game scripts, as `eng`: entities, components as tables, queries,
+# the sandbox; a refused path leaks nothing (DR-0028, BUG-0232).
+engine_test(eng_lua_test LIB engine_capi)
+target_include_directories(eng_lua_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_include_directories(eng_step_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # WO-063: opening a project does its boot work once (input.json was loaded by
 # InputManager::init AND by openProject). Counted from the log line the owner saw.
@@ -699,6 +705,14 @@ set_target_properties(jobs_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BIN
 # engine::qos::classIsObservable() rather than a platform macro, so a platform
 # that later gains a real getter strengthens it without an edit.
 engine_test(thread_qos_test)
+# Every engine::os function on the OS that runs it (WO-021, audit rule OS-02).
+add_library(os_library_fixture MODULE fixtures/os_library_fixture.cpp)
+set_target_properties(os_library_fixture PROPERTIES PREFIX ""
+                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/c_modules)
+engine_test(os_contract_test LIB engine_core)
+target_compile_definitions(os_contract_test PRIVATE
+    OS_LIBRARY_FIXTURE="$<TARGET_FILE:os_library_fixture>")
+add_dependencies(os_contract_test os_library_fixture)
 # The upload seam's BEHAVIOUR, which neither the grep nor the include probe can
 # see. Two contracts: headless produces no handles and never crashes, and the
 # texture format is checked BEFORE staging — because createTexture2D's refusal
@@ -1331,6 +1345,13 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME eng_client_current
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_eng_client.py --check)
     set_tests_properties(eng_client_current PROPERTIES LABELS unit TIMEOUT 60)
+endif()
+# And `eng`, the C API in scripts: every eng* function is bound (generated or
+# ENG_LUA_MANUAL in src/capi/eng_lua.cpp) or excluded by name with the reason.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME lua_eng_current
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_lua_eng.py --check)
+    set_tests_properties(lua_eng_current PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 if(Python3_Interpreter_FOUND)
     add_test(NAME docs_contract

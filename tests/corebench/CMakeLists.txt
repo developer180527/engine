@@ -37,7 +37,11 @@ set(CORE_SOURCES
     ${ROOT}/src/core/memory/mem.cpp
     ${ROOT}/src/core/mem_counters.cpp
     ${ROOT}/src/core/global_new.cpp
-    ${ROOT}/src/core/thread_qos.cpp
+    ${ROOT}/src/core/os/posix.cpp
+    ${ROOT}/src/core/os/apple.cpp
+    ${ROOT}/src/core/os/linux.cpp
+    ${ROOT}/src/core/os/win32.cpp
+    ${ROOT}/src/core/os/port.cpp
     ${ROOT}/src/core/jobs/jobs_shared.cpp)
 
 add_library(perf_core STATIC ${CORE_SOURCES} ${ROOT}/src/core/jobs/jobs_native.cpp)

@@ -71,6 +71,7 @@ public:
         openSafeLibs(m_L);
         m_host->setFileRoots(m_projectRoot, m_assetsRoot);   // what scripts may open
         LuaBindings::install(m_L, m_host);
+        m_host->installLuaLibrary(m_L);   // `eng`, the C API, when the host gives it
         lockShared(m_L);
         m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
         LOG_SUCCESS("Script", "%s online — bindings installed", LUA_RELEASE);
@@ -129,6 +130,7 @@ public:
             if (e.is_alive()) e.destruct();
         }
         m_autorunEntities.clear();
+        m_host->stopLuaLibrary();   // what `eng` took of this world is let go
         // World/services unbind runtime-side after this broadcast completes.
     }
 

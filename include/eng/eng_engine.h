@@ -152,9 +152,29 @@ ENG_API EngResult engStepWithDelta(EngEngine* engine, double delta_seconds,
 typedef void (*EngFrameFn)(void* user, EngEngine* engine);
 ENG_API EngResult engRun(EngEngine* engine, EngFrameFn frame_fn, void* user);
 
+/* ── Jobs: the engine's one worker pool (src/core/jobs) ──
+ * Process-wide, as the pool is: no engine or world, callable from any thread,
+ * inside a job or a system too. With no pool (a headless tool, before the
+ * engine starts, during its shutdown) the calling thread does the work. The
+ * kit ABI's EngineApiJobsV1 is the same three calls.
+ *
+ * Threads that run jobs, the calling thread among them: at least 1. */
+ENG_API uint32_t engGetWorkerCount(void);
+/* fn over [0, count), in ranges of at most `grain` items (0: the engine
+ * chooses), on the pool and on the calling thread, which helps; returns when
+ * every range is done. count 0 does nothing. fn must not throw: a throw out of
+ * a job ends the process. NULL fn is ENG_ERROR_INVALID_ARGUMENT. */
+typedef void (*EngParallelFn)(void* user, uint32_t begin, uint32_t end);
+ENG_API EngResult engParallelFor(uint32_t count, uint32_t grain, EngParallelFn fn, void* user);
+/* fn on the main thread at its next pump, the start of a frame: for what only
+ * that thread may do (a window, the GPU). On the main thread with no pool it
+ * runs at once; from any other thread it always waits for the pump. NULL fn is
+ * ENG_ERROR_INVALID_ARGUMENT. */
+typedef void (*EngMainFn)(void* user);
+ENG_API EngResult engRunOnMain(EngMainFn fn, void* user);
+
 /* Not implemented yet, so not declared here: engAlloc, engFree,
- * engFrameAlloc, engGetWorkerCount, engParallelFor, engRunOnMain,
- * engSetCrashAnnotation (docs/plans/engine-api-draft/eng/eng_engine.h). */
+ * engFrameAlloc, engSetCrashAnnotation (docs/plans/engine-api-draft). */
 
 ENG_EXTERN_C_END
 #endif /* ENG_ENGINE_H */

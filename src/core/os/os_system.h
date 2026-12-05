@@ -1,0 +1,74 @@
+#pragma once
+// ── os — what the engine asks of the operating system, said once (WO-021) ────
+//
+// The engine's code outside src/core/os never includes an OS header (audit rule
+// OS-02): it calls these, and each OS family implements them in
+// src/core/os/<family>.cpp (posix, apple, linux, win32). Windowing and input
+// are the platform backends' (src/runtime/platform, over SDL3 or GLFW); threads
+// start in core/thread_start.h, are classified by core/thread_qos.h and given
+// a stack by core/thread_stack.h, all three implemented here too. Memory is
+// os_memory.h. An OS that implements none of it fails to compile with the list
+// (src/core/os/port.cpp, docs/process/porting.md).
+//
+// os_contract_test holds every function on every CI platform.
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace engine::os {
+
+// ── Shared libraries ─────────────────────────────────────────────────────────
+// Symbols resolved at once and kept to the library (RTLD_NOW | RTLD_LOCAL).
+// nullptr on failure; libraryError() then says why, on the same thread.
+using Library = void*;
+Library     openLibrary(const std::filesystem::path& path) noexcept;
+void*       librarySymbol(Library lib, const char* name) noexcept;
+void        closeLibrary(Library lib) noexcept;
+std::string libraryError();
+
+// ── This process ─────────────────────────────────────────────────────────────
+unsigned long processId() noexcept;
+// The running executable, canonical. Empty when the OS cannot say (a masked
+// /proc). Never throws: it runs inside static initialisers.
+std::filesystem::path executablePath() noexcept;
+// Physical memory installed, in bytes; 0 when unknown.
+uint64_t physicalMemoryBytes() noexcept;
+// Keep this process off the foreground scheduler: a cook or build child. Call
+// it first in main(), before any thread starts. false when not applied.
+bool backgroundThisProcess() noexcept;
+// A hard cap on this process's memory, best effort (RLIMIT_DATA and RLIMIT_AS
+// on POSIX). false where a process cannot cap itself: on Windows the parent
+// caps a child with a job object before it runs (assetlib's cook dispatch).
+bool limitThisProcessMemory(uint64_t bytes) noexcept;
+
+// ── Child processes ──────────────────────────────────────────────────────────
+// Runs `exe` with `args` (no shell: arguments are never split or expanded),
+// its stdout and stderr both written to the file `outputLog`, and waits for it.
+struct ProcessResult {
+    bool        started  = false;  // false: `error` says why
+    bool        exited   = false;  // returned from main or called exit; false: killed
+    int         exitCode = -1;     // when `exited`
+    std::string error;
+};
+ProcessResult runProcess(const std::filesystem::path& exe,
+                         const std::vector<std::string>& args,
+                         const std::filesystem::path& outputLog);
+
+// ── Threads ──────────────────────────────────────────────────────────────────
+// Only core/thread_start.h and core/thread_stack.h call these. Starts fn(ctx)
+// on a new thread with a stack of `stackBytes`, a reservation: pages are
+// committed as they are touched. false: no thread, and fn will not run.
+// joinThread waits for it to end and frees it; once per handle.
+struct ThreadHandle {
+    uintptr_t value = 0;
+};
+bool startThread(size_t stackBytes, void (*fn)(void*), void* ctx, ThreadHandle& out) noexcept;
+void joinThread(ThreadHandle h) noexcept;
+
+// ── Time ─────────────────────────────────────────────────────────────────────
+// Sleeps the calling thread for `ns` nanoseconds, as finely as the OS allows
+// (Windows's default sleep is 15.6 ms coarse; a high-resolution timer is used).
+void sleepFor(int64_t ns) noexcept;
+
+}  // namespace engine::os

@@ -54,7 +54,7 @@ public:
     // (backlog #13).
     bool init() {
         // The hid module starts its own std::thread and cannot include the
-        // engine: hold the scope engine::threads::start would (thread_start.h).
+        // engine: hold the scope std::thread's bookkeeping needs (mem.h).
         mem::SystemNewScope systemNew;
         return m_ctx.init({.keyboard = false, .gamepad = false});
     }

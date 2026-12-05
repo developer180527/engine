@@ -158,6 +158,7 @@ public:
         // name this build does not have is refused and logged by name, and the
         // editor opens without providers rather than with different ones.
         addProviders(m_rt);
+        engInternalHostLua(&m_rt);   // `eng`, the C API, in scripts: before the scripting provider attaches
         m_rt.attachPlugins();
         // The project's C kits (eng_module.h) load at Play beside its C++
         // ones, through the C API (WO-094).

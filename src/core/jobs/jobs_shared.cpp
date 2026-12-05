@@ -193,7 +193,7 @@ struct IoLane {
     std::mutex                          mu;
     std::condition_variable             cv;
     std::deque<IoJob*>                  queue;   // each holds the queue's reference
-    std::vector<std::thread>            threads;
+    std::vector<engine::threads::Thread> threads;
     bool                                stop = false;
     bool                                closed = true;   // no pool: runIo runs inline
 };
@@ -346,7 +346,7 @@ void detail::startShared() {
 }
 
 void detail::shutdownShared() {
-    std::vector<std::thread> threads;
+    std::vector<engine::threads::Thread> threads;
     {
         std::lock_guard<std::mutex> lk(g_io.mu);
         g_io.stop = true;
@@ -354,7 +354,7 @@ void detail::shutdownShared() {
         threads.swap(g_io.threads);
     }
     g_io.cv.notify_all();
-    for (std::thread& t : threads) t.join();   // each drains the queue before it leaves
+    for (engine::threads::Thread& t : threads) t.join();   // each drains the queue before it leaves
 }
 
 void detail::dropMainQueue() {

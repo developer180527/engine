@@ -132,7 +132,7 @@ struct ReadyAsset {
 };
 
 struct AssetService::AsyncState {
-    std::thread             worker;
+    engine::threads::Thread worker;
     std::atomic<bool>       running{true};
 
     // Request queue (main → worker)

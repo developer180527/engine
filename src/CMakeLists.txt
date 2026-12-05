@@ -221,8 +221,14 @@ add_library(engine_core STATIC
     # living in src/core.
     core/jobs/jobs_shared.cpp
     core/jobs/jobs_native.cpp
-    core/thread_qos.cpp
-    core/thread_stack.cpp
+    # The engine's only door to the OS (WO-021, audit rule OS-02): each family
+    # file compiles to nothing off its own OS; port.cpp fails an OS with none.
+    core/os/posix.cpp
+    core/os/apple.cpp
+    core/os/linux.cpp
+    core/os/win32.cpp
+    core/os/port.cpp
+    core/thread_stack.cpp    # runWithStack, over os::startThread
     core/assetlib_log.cpp  # assetlib's log hook, into elog (WO-117)
     ${CMAKE_SOURCE_DIR}/third_party/tlsf/tlsf.c
 )
@@ -757,7 +763,8 @@ add_library(engine::headers ALIAS engine_headers)
 # them) are not built that way; turning that on for the whole build is a
 # decision of its own (WO-070's log). Not on Windows: there a DLL exports only
 # what is marked dllexport, so the property holds by construction.
-add_library(engine_capi STATIC capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp)
+add_library(engine_capi STATIC capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp
+    capi/eng_lua.cpp)   # the C API in game scripts, as `eng` (gen: scripts/gen_lua_eng.py)
 target_link_libraries(engine_capi PUBLIC engine_runtime)
 target_include_directories(engine_capi PUBLIC ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(engine_capi PUBLIC ENG_STATIC)
@@ -770,7 +777,7 @@ if(APPLE)
     # then freed with the system's free. Defining every form here keeps the
     # linker from pulling the engine's out of engine_core.
     add_library(eng SHARED capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp
-                capi/eng_global_new.cpp)
+                capi/eng_lua.cpp capi/eng_global_new.cpp)
     target_link_libraries(eng PRIVATE engine_runtime)
     target_include_directories(eng PUBLIC ${CMAKE_SOURCE_DIR}/include)
     set_target_properties(eng PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

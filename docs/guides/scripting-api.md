@@ -280,6 +280,18 @@ end
 
 ---
 
+## `eng`: the C API
+
+`eng` is the engine's C API (`include/eng/`), named as in C without the prefix:
+`engCreateEntity` is `eng.createEntity`, `ENG_ACCESS_READ` is `eng.ACCESS_READ`. A
+failed call returns `nil, reason, code`; a wrong argument or a path outside the
+project raises. Components are tables (`eng.getComponent(e, "core.Transform")`),
+queries list entities (`eng.queryEntities(eng.createQuery{{"core.Camera"}})`).
+Entities are integers; `eng.entity(h)` and `eng.handle(self.entity)` convert.
+What a callback adds or destroys is seen in the next one. Not in scripts: the
+engine's and worlds' lifecycle, events, systems, jobs (`scripts/gen_lua_eng.py`,
+EXCLUDED, gives each reason).
+
 ## Autorun Scripts
 
 Any `.lua` file in `scripts/autorun/` runs automatically when Play is pressed. No entity

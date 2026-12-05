@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-04
+verified: 2026-12-05
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp
@@ -70,5 +70,5 @@ requiring a shading rewrite in the same change.
 - **`standard.shader` declares zero features.** Skinning is currently a separate
   vertex source (`vs_skinned.sc`) rather than a define; folding it in is the
   natural first real use of the variant matrix.
-- **Windows hosts cannot cook shaders at all** — `compileShader` needs a
-  `CreateProcess` path. Deferred with the rest of the Windows port.
+- `compileShader` runs shaderc through `engine::os::runProcess` (posix_spawn, or
+  CreateProcessW on Windows); a Windows host's cook has not yet been run end to end.

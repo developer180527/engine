@@ -74,17 +74,13 @@
 #include <thread>
 #include <algorithm>
 #include <cstdint>
-#if defined(__APPLE__)
-  #include <sys/sysctl.h>
-#elif defined(__linux__)
-  #include <unistd.h>
-#endif
 
 #include <vector>
 
 #include <nlohmann/json.hpp>
 #include <assetlib/scene_asset.h>
 
+#include "core/os/os_system.h"
 #include "project/provider_resolve.h"
 
 namespace fs = std::filesystem;
@@ -211,16 +207,7 @@ static std::string jobFlag() {
     byCores = (byCores > 2) ? byCores - 2 : 1;      // leave the OS + editor room
 
     unsigned byMem = byCores;
-#if defined(__APPLE__) || defined(__linux__)
-    uint64_t ramBytes = 0;
-  #if defined(__APPLE__)
-    size_t len = sizeof(ramBytes);
-    if (sysctlbyname("hw.memsize", &ramBytes, &len, nullptr, 0) != 0) ramBytes = 0;
-  #else
-    const long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGE_SIZE);
-    if (pages > 0 && psz > 0) ramBytes = (uint64_t)pages * (uint64_t)psz;
-  #endif
-    if (ramBytes) {
+    if (const uint64_t ramBytes = engine::os::physicalMemoryBytes()) {
         // 60% of RAM, not all of it — the same fraction the cooker's
         // COOK_MEM_BUDGET_MB defaults to, and for the same reason: the OS, the
         // editor and a browser are still running. Budgeting 100% of physical
@@ -229,7 +216,6 @@ static std::string jobFlag() {
         const uint64_t perJob = 2ull * 1024 * 1024 * 1024;   // 2 GB per compile
         byMem = (unsigned)std::max<uint64_t>(1, usable / perJob);
     }
-#endif
 
     unsigned n = std::min(byCores, byMem);
     if (const char* env = std::getenv("ENGINE_BUILD_JOBS")) {

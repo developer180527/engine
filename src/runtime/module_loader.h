@@ -25,68 +25,27 @@
 #include <string>
 #include <vector>
 
-#include "core/os_family.h"
-
-#if defined(_WIN32)
-// Guarded: the top-level CMakeLists already defines both for MSVC
-// (add_compile_definitions), and an unguarded #define here is
-// "warning C4005: macro redefinition" on every Windows TU that includes
-// this. Harmless individually, and collectively it buries the warnings
-// that mean something.
-#ifndef WIN32_LEAN_AND_MEAN
-#  define WIN32_LEAN_AND_MEAN
-#endif
-#  ifndef NOMINMAX
-#    define NOMINMAX            // keep windows.h min/max macros out of bx/flecs/std
-#  endif
-#  include <windows.h>
-#elif ENGINE_OS_POSIX
-#  include <dlfcn.h>
-#  include <unistd.h>   // getpid — temp module names are PID-unique (M.4)
-#else
-#  error "port: module loading needs a dynamic loader, or static module registration (WO-025)"
-#endif
+#include "core/os/os_system.h"
 
 namespace modload {
 
 namespace fs = std::filesystem;
 
 // ── Dynamic-library shim ─────────────────────────────────────────────────────
-// The only platform-specific surface: open a shared library, look up a symbol,
-// close it, report the last error. POSIX dlfcn on macOS/Linux, the Win32 loader
-// on Windows. Everything above this (gauntlet, adapter, watcher) is portable.
-#if defined(_WIN32)
-using LibHandle = HMODULE;
-inline LibHandle libOpen(const fs::path& p) { return ::LoadLibraryW(p.c_str()); }
-inline void*     libSym(LibHandle h, const char* n) { return (void*)::GetProcAddress(h, n); }
-inline void      libClose(LibHandle h) { if (h) ::FreeLibrary(h); }
-inline unsigned long osProcessId() { return (unsigned long)::GetCurrentProcessId(); }
-inline std::string libError() {
-    DWORD e = ::GetLastError();
-    if (!e) return {};
-    char* buf = nullptr;
-    ::FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                     FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, e, 0,
-                     (char*)&buf, 0, nullptr);
-    std::string s = buf ? buf : "unknown error";
-    if (buf) ::LocalFree(buf);
-    return s;
-}
-#elif ENGINE_OS_POSIX
-using LibHandle = void*;
-inline LibHandle libOpen(const fs::path& p) { return ::dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL); }
-inline void*     libSym(LibHandle h, const char* n) { return ::dlsym(h, n); }
-// DELIBERATELY UNUSED on both platforms — see unload(): retired images go to the
+// Open a shared library, look up a symbol, close it, report the last error:
+// src/core/os does it for each OS. Everything above this (gauntlet, adapter,
+// watcher) is portable.
+using LibHandle = engine::os::Library;
+inline LibHandle libOpen(const fs::path& p) { return engine::os::openLibrary(p); }
+inline void*     libSym(LibHandle h, const char* n) { return engine::os::librarySymbol(h, n); }
+// DELIBERATELY UNUSED on every platform — see unload(): retired images go to the
 // graveyard and are never unmapped, because live worlds keep pointers into
 // module code. Kept as the symmetric half of libOpen so the shim reads
 // completely, and so the decision not to call it is visible here rather than
 // only discoverable by grepping for callers.
-inline void      libClose(LibHandle h) { if (h) ::dlclose(h); }
-inline std::string libError() { const char* e = ::dlerror(); return e ? e : ""; }
-inline unsigned long osProcessId() { return (unsigned long)::getpid(); }
-#else
-#  error "port: module loading needs libOpen/libSym/libClose/libError and a process id"
-#endif
+inline void      libClose(LibHandle h) { engine::os::closeLibrary(h); }
+inline std::string libError() { return engine::os::libraryError(); }
+inline unsigned long osProcessId() { return engine::os::processId(); }
 
 // ── Host-side adapter ────────────────────────────────────────────────────────
 // Wraps the module's C function table as an IEnginePlugin for the registry.

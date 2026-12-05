@@ -32,6 +32,8 @@
 #include "runtime/sim_intent.h"
 #include "components/entity_id.h"
 
+struct lua_State;
+
 // ── keyFromName ────────────────────────────────────────────────────────────
 // Map a script-facing key name ("W", "Space", "Left") to a Key. Key mirrors
 // GLFW codes, so single letters/digits ARE their ASCII uppercase code and
@@ -122,6 +124,20 @@ public:
     // the kits' components is in place. A script's onStart can then use both.
     void setStartScripts(std::function<void(flecs::world&)> fn) { m_startScripts = std::move(fn); }
     void startScripts(flecs::world& w) { if (m_startScripts) m_startScripts(w); }
+
+    // A Lua library beside the built-in one: the C API's `eng` (src/capi/eng_lua.cpp,
+    // DR-0028). The host sets it before plugins attach; the scripting provider
+    // installs it into its Lua state before the shared tables are locked, and
+    // stops it when a Play stops, so what it took of the world is let go then.
+    struct LuaLibrary {
+        void (*install)(lua_State* L, void* state) = nullptr;
+        void (*stop)(void* state) = nullptr;
+        std::shared_ptr<void> state;
+    };
+    void setLuaLibrary(LuaLibrary lib) { m_luaLibrary = std::move(lib); }
+    const LuaLibrary& luaLibrary() const { return m_luaLibrary; }
+    void installLuaLibrary(lua_State* L) { if (m_luaLibrary.install) m_luaLibrary.install(L, m_luaLibrary.state.get()); }
+    void stopLuaLibrary() { if (m_luaLibrary.stop) m_luaLibrary.stop(m_luaLibrary.state.get()); }
 
     // A script scope's deferral ends (onUpdate, onPostPhysics, the start and a
     // reload): what its scripts queued is in flecs now. Their queued parents go
@@ -659,4 +675,5 @@ private:
     uint64_t m_frame   = 0;
     uint32_t m_epoch   = 0;
     std::function<void(flecs::world&)> m_startScripts;
+    LuaLibrary m_luaLibrary;
 };

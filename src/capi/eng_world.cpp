@@ -315,11 +315,24 @@ private:
     size_t m_live = 0;
 };
 
+// Bookkeeping set and read back at once (a component's registration, the blob store) runs
+// with the world's deferral suspended: a kit system's scope, or a script's,
+// would otherwise queue the set and the read find nothing (an abort in flecs).
+struct Undeferred {
+    flecs::world_t* w;
+    bool was;
+    explicit Undeferred(flecs::world_t* x) : w(x), was(ecs_is_deferred(x)) { if (was) ecs_defer_suspend(w); }
+    ~Undeferred() { if (was) ecs_defer_resume(w); }
+    Undeferred(const Undeferred&) = delete;
+    Undeferred& operator=(const Undeferred&) = delete;
+};
+
 // The world's store, made on first use. A singleton keeps it, and each blob
 // observer keeps it too, so it outlives every OnRemove of the world's end.
 std::shared_ptr<BlobStore> blobsOf(flecs::world& w) {
     if (const EntitySerde::DynamicBlobsRef* r = w.try_get<EntitySerde::DynamicBlobsRef>())
         return std::static_pointer_cast<BlobStore>(r->store);
+    const Undeferred undeferred(w.c_ptr());   // the first blob of a script's or system's scope is kept
     simhash::exemptId(w, w.component<EntitySerde::DynamicBlobsRef>(),
                       "C API bookkeeping — where blob bytes live; each blob is hashed through the field that holds it");
     auto store = std::make_shared<BlobStore>();
@@ -505,6 +518,7 @@ Iter* checkIter(EngQueryIter* token, const char* call) {
 }
 
 flecs::world_t* raw(EngWorld* w) { return w->w->c_ptr(); }
+
 
 EngResult checkWorld(EngWorld* w) {
     if (!w) return fail(ENG_ERROR_INVALID_ARGUMENT, "world is NULL");
@@ -1418,6 +1432,7 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         *out = 0;
+        const Undeferred undeferred(raw(w));
         if (!in || in->struct_size < sizeof(uint32_t)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size (start it with ENG_INIT)");
         EngComponentDesc d{};
         std::memcpy(&d, in, std::min<size_t>(in->struct_size, sizeof d));
