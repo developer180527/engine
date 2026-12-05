@@ -12,11 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** — 0/4 done. Still open:
-  - `perf.yml` green on all five desktop legs: both backends fuzzed, `mem_test` passing, five interleaved benchmark runs per backend uploaded
+- [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** — 3/4 done. Still open:
   - the Android leg green (arm64-v8a built, x86_64 run on the emulator), then its `continue-on-error` removed
-  - the first run's summary table copied into `src/core/jobs/info.md` beside the macOS numbers, with the core counts of each runner
-  - anything the first run finds on a platform fixed, or recorded here with the reason it waits
 - [WO-104](WO-104-libgui-in-the-engine-build.md) **libgui in the engine build — pinned, built by cargo through CMake, on every CI leg** — 4/6 done. Still open:
   - every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
   - a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
@@ -31,7 +28,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **active** 0/4 | — |
+| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **active** 3/4 | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |

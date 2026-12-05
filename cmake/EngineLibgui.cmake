@@ -52,6 +52,15 @@ if(MSVC)
     # synchronization: Rust's std locks use WaitOnAddress from 1.91, which
     # libgui_c's own list predates (modules/net hit it on 2026-11-13).
     set(_lg_sys_libs ws2_32 userenv advapi32 ntdll bcrypt synchronization)
+    # cargo links libgui's build scripts with `link.exe` from PATH, and Git for
+    # Windows puts its own link.exe (coreutils' hardlink tool) ahead of MSVC's:
+    # CI's first libgui run failed there on both Windows legs ("extra
+    # operand"). Hand it the linker CMake found, by full path, for both hosts.
+    set(_lg_env "")
+    if(IS_ABSOLUTE "${CMAKE_LINKER}")
+        set(_lg_env "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=${CMAKE_LINKER}"
+                    "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=${CMAKE_LINKER}")
+    endif()
 elseif(APPLE)
     set(_lg_lib_name "liblibgui_c.a")
     set(_lg_sys_libs m)
@@ -95,7 +104,7 @@ foreach(cfg IN LISTS _lg_configs)
         list(APPEND _lg_profiles ${_prof})
         add_custom_command(
             OUTPUT "${_lib}"
-            COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_lg_target_dir}"
+            COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_lg_target_dir}" ${_lg_env}
                     "${ENGINE_CARGO}" build --package libgui_c --locked ${_flags}
                     --manifest-path "${ENGINE_LIBGUI_DIR}/Cargo.toml"
             DEPENDS ${_lg_sources}

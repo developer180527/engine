@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-03
+verified: 2026-12-05
 covers:
   - src/core/jobs/
 tests:
@@ -18,82 +18,29 @@ One worker pool for the whole engine, spawned once at `EngineRuntime::init`
 never a frame event — this subsystem exists so the frame loop makes no
 threading syscalls (workers spin-then-park only when truly idle).
 
-## External threads must claim a slot (BUG-0003)
+## Threads the engine did not start (BUG-0003)
 
-Threads the engine did not spawn — kit threads, and the audio provider's, which
-the ABI explicitly hands `parallelFor` and tells to decode on — must be
-registered with the backend before they touch it. enkiTS indexes per-thread state
-by thread number and returns **0** for any thread it does not know, which is the
-same slot as the **main thread**. Two threads driving one slot corrupt the
-per-thread pipe.
+A kit's or a provider's thread has no slot. Its jobs go to shared, locked
+injection queues that every worker also takes from: no registration, no limit
+on how many such threads there are. (BUG-0003 was enkiTS, the backend before
+2026-11-14, giving every unknown thread the main thread's slot.) `stress_jobs`
+case 2 holds the promise that any thread may call `jobs::run`.
 
-The symptom was a **livelock**, it reproduced about one run in five *under TSan
-and never without it*, and the fix is `ensureThreadRegistered()`: a
-`thread_local` slot claimed on first use and released on thread exit, guarded on
-`g_init` so a thread outliving `shutdown()` cannot touch a dead scheduler. When
-no slot is available the call runs **inline** — slower for that caller, correct
-for everyone — rather than falling back to slot 0.
+## `run()` is not always asynchronous
 
-This is a hard constraint on the FTL swap and not an enkiTS quirk to leave
-behind: a fiber scheduler needs a thread to be fiber-ready before it can run or
-wait on tasks, so *"any thread may call `jobs::run`"* is a facade promise the new
-backend has to keep deliberately rather than inherit. `stress_jobs` case 2 is
-that promise, tested.
-
-## `run()` registers AFTER queueing, not before (BUG-0056)
-
-The order of these two statements in `jobs::run` is load-bearing:
-
-```cpp
-g_ts.AddTaskSetToPipe(task.get());     // FIRST
-{ lock; g_inflight.push_back(task); }  // then register
-```
-
-`g_inflight` exists to keep a pending block alive for callers who discard the
-handle — which is most of them. `pumpMain()` sweeps it by asking
-`GetIsComplete()`, and in enkiTS that is `m_RunningCount == 0` where the counter
-**starts at zero**. So a task that has been constructed but not yet queued reads
-as *complete*.
-
-Registering first therefore admitted a block in a state where the sweep's test
-was meaningless, and a sweep landing between the two statements dropped the
-registry's reference to a job that had not run yet. The caller then discarded
-the handle, the refcount hit zero, and the block was freed while sitting in the
-pipe — `ENKI_ASSERT(GetIsComplete())` in `~ICompletable`, or a use-after-free
-with asserts off.
-
-**`run()` is also not always asynchronous**, which is the related thing to know
-before using it: `SplitAndAddTask` executes a task inline on the submitting
-thread when that thread's pipe is full. `JoltJobsAdapter` has to defer around
-that (BUG-0055), and any caller that must not re-enter itself does too.
+A full queue refuses the push and the submitter runs the job itself
+(`Stats::inlineRuns`); with no pool (headless tools, early boot) everything runs
+inline. A caller that must not re-enter itself defers around it, as
+`JoltJobsAdapter` does (BUG-0055).
 
 ## Workers are classified for the OS scheduler
 
-`init()` installs `cfg.profilerCallbacks.threadStart`, which enkiTS calls **on
-each new worker** as its first act inside `TaskingThreadFunction`. It sets
-`engine::qos::Class::Initiated` — one step below the main thread's
-`USER_INTERACTIVE`, because eleven threads all claiming the top class is how a
-process starves its own main thread.
-
-This is necessary rather than decorative: **`pthread_create` does not inherit the
-creating thread's class.** It produces `QOS_CLASS_DEFAULT` (21), a real value one
-step *below* the main thread's 33, so without the hook the entire pool ran
-demoted by omission. Measured at a 14.5x per-thread advantage under contention;
-invisible on an idle developer machine and material on a four-core laptop.
-
-Two constraints on any backend swap:
-
-* the hook must run **on** the worker thread, not on the spawner — every
-  platform primitive underneath is self-scoped;
-* **external threads must keep their owner's class.** A registered kit or
-  provider thread never enters `TaskingThreadFunction`, so it is never
-  reclassified, and `thread_qos_test` §4 pins that. Silently retuning somebody
-  else's decode thread is the same action-at-a-distance the external-slot design
-  exists to avoid.
-
-`SafeCallback` in enkiTS is a plain null check with no profiling-build guard, so
-this fires in every configuration — verified in
-`third_party/enkiTS/src/TaskScheduler.cpp:258`.
+Workers start through `engine::threads::start(qos::Class::Initiated)`, one step
+below the main thread's `USER_INTERACTIVE`: a dozen threads all at the top class
+is how a process starves its own main thread. `pthread_create` does not inherit
+the creating thread's class; it gives `QOS_CLASS_DEFAULT`, below the main
+thread, measured at a 14.5x per-thread disadvantage under contention. A thread
+the engine did not start keeps its owner's class (`thread_qos_test` section 4).
 
 ## exit() with the pool up (BUG-0117, BUG-0119)
 A program may call `exit()` without shutting the engine down, from any thread.
@@ -112,17 +59,40 @@ condition variable destructor waits for sleepers for ever. Pinned by
 | `jobs_test` | unit | the FUNCTIONAL contract on a quiet pool: run/wait, a handle stashed across sweeps (audit C.5, previously a UAF), the default handle, parallelFor coverage, onMain ordering, drainMain, handles outliving shutdown |
 | `stress_jobs` | stress | the same facade under CONTENTION: sustained churn, external threads (BUG-0003), nested waits, work distribution, exact parallelFor coverage on a saturated pool, and the main-thread channel under load |
 
-`stress_jobs` is written against `jobs.h` and **never against enkiTS** — it reads
-no thread number, counts no workers against `hardware_concurrency`, and never
-assumes a wait runs work on the waiting thread. That makes it the **acceptance
-gate for the FTL swap**: a backend that passes it is behaviourally compatible,
-and one that fails names the property it broke instead of surfacing as a hang in
-animation three weeks later.
+`stress_jobs` is written against `jobs.h` alone: it reads no thread number,
+counts no workers against `hardware_concurrency`, and never assumes a wait runs
+work on the waiting thread. It is the acceptance gate for any backend: one that
+fails names the property it broke instead of surfacing as a hang later.
 
 It carries `test_watchdog`, because the headline failure here is a livelock and a
 livelock's natural symptom is ctest killing the test at 600 s with no output. The
 watchdog fires first and names the phase.
 
 Default run is a CI smoke size (~0.5 s). `./stress_jobs 5000` is the soak.
+
+## Measured on six platforms
+
+`perf.yml` (run 47264891486, 2026-12-04): medians of five runs (Android three,
+`--quick`). GitHub's runners are shared VMs: read each column for its range,
+never against another column. Allocations per `run()` are 0.787 with 20 000
+held and 0 in steady state everywhere.
+
+| | macOS arm64 | Linux x64 | Linux arm64 | Win x64 | Win arm64 | Android x64 (emulator) |
+|---|---|---|---|---|---|---|
+| task threads; compiler | 3; clang 21 | 4; gcc 15.2 | 4; gcc 13.3 | 4; MSVC 19.52 | 4; MSVC 19.52 | 4; clang 21 |
+| `run()`, one thread / four, ns/job | 266 / 273 | 279 / 301 | 306 / 302 | 429 / 284 | 281 / 284 | 133 / 209 |
+| `parallelFor`, 64 small items, µs | 74.6 | 258 | 84.6 | 168 | 85.3 | 174 |
+| `parallelFor`, 4M floats, ms | 1.85 | 3.73 | 0.94 | 2.13 | 0.65 | 2.4 |
+| frame every 4 ms, median / worst, ms | 0.89 / 3.9 | 1.75 / 2.06 | 0.49 / 0.63 | 0.61 / 1.21 | 0.46 / 1.4 | 0.73 / 0.85 |
+| CPU over the paced run, % of a core | 15 | 124 | 46 | 20 | 14 | 63 |
+| CPU while idle, ms per 500 ms | 0.05 | 0.04 | 0.04 | 0 | 0 | 0.03 |
+| first job to a worker, with `frameBegin`, µs | 3.1 | 0.76 | 0.86 | 1.7 | 2.0 | 28.6 |
+| paced frames no worker joined, of 150 | 1 (0 to 4) | 0 | 0 | 0 | 0 | 0 |
+
+macOS's frames with no worker and 23 ms worst frame are the runner, not a lost
+wake-up: on an M4 Pro with the same 3 task threads, 20 runs had none idle, and
+19 of 20 had some with all 12 cores kept busy. Linux x64's 124% is work, not
+spinning (4% of a core spins): that runner's frame takes 1.75 ms of four
+threads.
 
 Decision: the job system is the engine's own (DR-0036). `jobs.h` describes the scheduler.
