@@ -10,6 +10,7 @@ tests:
   - tests/jobs_fuzz_test.cpp
   - tests/jobs_torture_test.cpp
   - tests/jobs_lifecycle_test.cpp
+  - tests/torture/jobs_torture_host.cpp
   - tests/thread_qos_test.cpp
 ---
 # engine::jobs — the engine-wide task scheduler
@@ -35,13 +36,15 @@ itself (`Stats::inlineRuns`; `runIo` likewise); with no pool (headless tools, ea
 and a throw ends the process with or without a pool. A caller that must not re-enter itself defers around it, as
 `JoltJobsAdapter` does (BUG-0055).
 
-## Starting and stopping (BUG-0204..0222)
+## Starting and stopping (BUG-0204..0228)
 
 `init()` is all or nothing. `shutdown()` runs only on the `init()` thread outside
 a job. A thread with no slot registers (`Admission`) before it touches the
 queues, so shutdown never frees what it is using, and pool work it takes (a
 stolen job, a full-queue run, its parallelFor's ranges) is counted while it is
-admitted (`ForeignJob`): shutdown returns only when that is done. Unpumped
+admitted (`ForeignJob`): shutdown returns only when that is done, and what
+such a job (or an I/O-lane job) queues meanwhile is queued and drained, not run
+inline, so a self-chaining job cannot recurse its stack away. Unpumped
 main-thread callbacks are dropped last, in bounded rounds (a self-requeuer is set
 aside, never run); with no pool, `engineJobsOnMain` off the main thread waits for
 its pump. `pumpMain()` is re-entrant and a throw replays nothing.
@@ -72,6 +75,7 @@ condition variable destructor waits for sleepers for ever. Pinned by
 |---|---|---|
 | `jobs_test` | unit | the FUNCTIONAL contract on a quiet pool: run/wait, a handle stashed across sweeps (audit C.5, previously a UAF), the default handle, parallelFor coverage, onMain ordering, drainMain, handles outliving shutdown |
 | `stress_jobs` | stress | the same facade under CONTENTION: sustained churn, external threads (BUG-0003), nested waits, work distribution, exact parallelFor coverage on a saturated pool, and the main-thread channel under load |
+| `jobs_native_torture` | unit | absurd and exotic use, one process a case (`tests/torture/jobs_torture_host.cpp`, run by `scripts/native_torture.py`): extreme counts and grains, deep nesting, million-job floods, self-chaining through shutdown, every call from every thread, the kit API; a witness frame of checked work must survive each |
 
 `stress_jobs` is written against `jobs.h` alone: it reads no thread number,
 counts no workers against `hardware_concurrency`, and never assumes a wait runs

@@ -234,7 +234,12 @@ void engineDrawDisk  (float cx, float cy, float cz, float nx, float ny, float nz
  * parallelFor is BLOCKING and splits [0,count) into grain-sized chunks; `fn`
  * receives a half-open [begin,end) range and the caller's user pointer. Ranges
  * within one call may run concurrently on any worker, so `fn` must be safe to
- * call from several threads at once.
+ * call from several threads at once. It may nest, and may be called from any
+ * thread. With no pool (headless tools, shutdown) the whole range runs on the
+ * caller. grain 0 is 1; a NULL fn or a count of 0 does nothing. fn must not
+ * throw: a C++ exception reaches the caller only after every range has stopped.
+ * workerCount is how many threads may run ranges, the caller's included:
+ * never 0 (1 with no pool), a sizing hint, not a thread index.
  *
  * Deliberately NO job handles in v1. A handle crossing a module boundary means
  * the module owns a lifetime the host allocated, and a kit unloaded mid-job
@@ -247,7 +252,10 @@ void engineJobsParallelFor(const char* name, uint32_t count, uint32_t grain,
                            void (*fn)(void* user, uint32_t begin, uint32_t end),
                            void* user);
 /* Defer to the main thread, run at the next pump. For work that must not run
- * off-thread (window/GPU/UI calls). Fire-and-forget: no completion signal. */
+ * off-thread (window/GPU/UI calls). Fire-and-forget: no completion signal.
+ * From any thread, a range included; the pump never runs inside a range or a
+ * job. On the main thread with no pool it runs at once. A NULL fn does nothing.
+ * The host runs everything queued before it unloads a kit. */
 void engineJobsOnMain(void (*fn)(void* user), void* user);
 
 /* ── Memory — the engine's tagged heaps and frame arena ───────────────────────

@@ -340,18 +340,21 @@ bool     engineSceneIsReady(const char* p) { return (g_host && p) ? g_host->scen
 // Straight onto the engine's own pool. No handle types cross the boundary; see
 // engine_api.h for why v1 is blocking-only.
 uint32_t engineJobsWorkerCount(void) {
-    return jobs::initialized() ? jobs::workerCount() : 0;
+    // At least 1: with no pool the caller runs everything itself. It was 0, so
+    // a kit sizing per-thread arrays by it, or dividing by it, broke exactly
+    // when the host had no pool (BUG-0229).
+    return jobs::workerCount();
 }
 
 void engineJobsParallelFor(const char* name, uint32_t count, uint32_t grain,
                            void (*fn)(void* user, uint32_t begin, uint32_t end),
                            void* user) {
     if (!fn || count == 0) return;
-    // Run INLINE when the pool is down (headless tools, shutdown) rather than
-    // dropping the work — a kit must never silently skip a pass because the
-    // host happens to have no workers.
-    if (!jobs::initialized()) { fn(user, 0u, count); return; }
-    jobs::parallelFor(name ? name : "kit", count, grain ? grain : 1u,
+    // Always the engine's parallelFor: with no pool (headless tools, shutdown)
+    // it runs the whole range on the caller, as a job (a scratch scope, "inside
+    // a job" for shutdown and pumpMain). The kit path used to call fn itself
+    // there, outside both (BUG-0229).
+    jobs::parallelFor(name ? name : "kit", count, grain,
                       [fn, user](uint32_t b, uint32_t e) { fn(user, b, e); });
 }
 

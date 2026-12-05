@@ -4,6 +4,8 @@
 #include "core/jobs/jobs_shared.h"
 
 #include <chrono>
+#include <cstdio>
+#include <exception>
 #include <condition_variable>
 #include <deque>
 #include <iterator>
@@ -121,6 +123,13 @@ size_t pumpMain() {
         LOG_ERROR("Jobs", "pumpMain() off the main thread — ignoring");
         return 0;
     }
+    // NOT FROM INSIDE A JOB. The main thread runs jobs while it waits, so a job
+    // that pumped ran main-thread callbacks in the middle of whatever the main
+    // thread was waiting in, or not, depending on which thread took it (BUG-0227).
+    if (detail::insideJob()) {
+        LOG_ERROR("Jobs", "pumpMain() from inside a job — ignoring; the frame loop pumps");
+        return 0;
+    }
     // EACH CALL OWNS ITS BATCH. There was one shared batch: a callback that
     // pumped swapped it out from under the loop still walking it, and the outer
     // loop then re-ran what the inner one had queued (BUG-0212).
@@ -192,7 +201,23 @@ detail::Immortal<IoLane> g_ioStore;
 IoLane&               g_io = g_ioStore.v;
 std::atomic<uint64_t> g_ioRun{0};
 
+// This thread is one of the lane's: what it queues while the lane drains for
+// shutdown is still taken (BUG-0226).
+thread_local bool t_ioThread = false;
+
+// fn, under the job policy: a throw ends the process with the engine's message.
+// One used to escape the lane's thread (std::terminate, no word of which job
+// kind threw), or reach runIo's caller when it ran inline (BUG-0228).
+void runIoJob(std::function<void()>& fn) {
+    try {
+        fn();
+    } catch (...) {
+        detail::terminateJobThrew("runIo()");
+    }
+}
+
 void ioMain() {
+    t_ioThread = true;
     for (;;) {
         IoJob* job = nullptr;
         {
@@ -202,7 +227,7 @@ void ioMain() {
             job = std::move(g_io.queue.front());
             g_io.queue.pop_front();
         }
-        job->fn();
+        runIoJob(job->fn);
         job->fn = nullptr;
         g_ioRun.fetch_add(1, std::memory_order_relaxed);
         job->done.store(true, std::memory_order_release);
@@ -236,31 +261,33 @@ void startIoThreads() {
 
 JobHandle runIo(const char* /*name*/, std::function<void()> fn) {
     // The caller runs it when the lane cannot: no pool, the pool shutting down
-    // (nothing queued after the lane closes, so shutdown() joins a lane that
-    // has finished everything it took), no lane thread, or no memory to queue.
+    // (from outside the lane: shutdown() joins a lane that has finished
+    // everything it took), no lane thread, or no memory to queue.
     IoJob* job = nullptr;
     if (initialized()) {
         std::unique_lock<std::mutex> lk(g_io.mu);
-        if (!g_io.closed) {
-            if (g_io.threads.empty()) startIoThreads();   // on first use: no files, no lane
-            if (!g_io.threads.empty()) {
-                // Owned until the queue holds it, and fn moved in only then: a
-                // failed push used to leak the job and the callable in it (BUG-0221).
-                try {
-                    std::unique_ptr<IoJob> owned(new IoJob());
-                    if (detail::allocFailureInjected(detail::AllocSite::IoQueue)) throw std::bad_alloc();
-                    g_io.queue.push_back(owned.get());
-                    job = owned.release();
-                    job->fn = std::move(fn);
-                    job->retain();   // the handle's reference
-                } catch (const std::bad_alloc&) {
-                    job = nullptr;
-                }
+        if (!g_io.closed && g_io.threads.empty()) startIoThreads();   // on first use: no files, no lane
+        // Closed, the lane still takes from its own threads: they are draining
+        // it, and leave only once it is empty. Run inline instead, a job that
+        // queues its successor (the asset loader does) recursed once per job,
+        // and the thread's stack ran out (BUG-0226).
+        if (g_io.closed ? t_ioThread : !g_io.threads.empty()) {
+            // Owned until the queue holds it, and fn moved in only then: a
+            // failed push used to leak the job and the callable in it (BUG-0221).
+            try {
+                std::unique_ptr<IoJob> owned(new IoJob());
+                if (detail::allocFailureInjected(detail::AllocSite::IoQueue)) throw std::bad_alloc();
+                g_io.queue.push_back(owned.get());
+                job = owned.release();
+                job->fn = std::move(fn);
+                job->retain();   // the handle's reference
+            } catch (const std::bad_alloc&) {
+                job = nullptr;
             }
         }
     }
     if (!job) {
-        fn();
+        runIoJob(fn);
         return {};
     }
     g_io.cv.notify_one();
@@ -296,6 +323,17 @@ bool detail::allocFailureInjected(AllocSite site) {
     while (n > 0)
         if (c.compare_exchange_weak(n, n - 1, std::memory_order_relaxed)) return true;
     return false;
+}
+
+[[noreturn]] void detail::terminateJobThrew(const char* entry) {
+    try {
+        throw;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[Jobs] a %s job threw: %s. Jobs must not throw; terminating.\n", entry, e.what());
+    } catch (...) {
+        std::fprintf(stderr, "[Jobs] a %s job threw a non-std exception. Jobs must not throw; terminating.\n", entry);
+    }
+    std::terminate();
 }
 
 uint64_t detail::ioJobsRun() { return g_ioRun.load(std::memory_order_relaxed); }

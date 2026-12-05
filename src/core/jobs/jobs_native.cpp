@@ -260,11 +260,18 @@ inline int mySlot() {
 // other, so either the user sees STOPPING and stays out, or shutdown() sees the
 // user and waits. An admission lasts a push or a look at the queues, never a job.
 std::atomic<int>         g_users{0};
+// Pool jobs this thread (one with no slot) is running: see ForeignJob below.
+thread_local int         t_foreignJobs = 0;
 struct Admission {
     bool ok = true;
     bool counted = false;
     explicit Admission(int slot) {
-        if (slot >= 0) return;   // a pool thread: the pool outlives it
+        // A pool thread, or a thread inside a pool job shutdown() is waiting
+        // for: the pool outlives what either does, so what it submits is
+        // queued like a worker's, and drained, even while the pool stops. Run
+        // inline instead, a job that queues its successor recursed once per
+        // job until the stack ran out (BUG-0225).
+        if (slot >= 0 || t_foreignJobs > 0) return;
         g_users.fetch_add(1, std::memory_order_seq_cst);
         if (g_state.load(std::memory_order_seq_cst) == kRunning) { counted = true; return; }
         g_users.fetch_sub(1, std::memory_order_release);
@@ -287,8 +294,10 @@ struct Admission {
 std::atomic<int>         g_foreignJobs{0};
 struct ForeignJob {
     bool on;
-    explicit ForeignJob(bool counted) : on(counted) { if (on) g_foreignJobs.fetch_add(1, std::memory_order_seq_cst); }
-    ~ForeignJob() { if (on) g_foreignJobs.fetch_sub(1, std::memory_order_release); }
+    explicit ForeignJob(bool counted) : on(counted) {
+        if (on) { g_foreignJobs.fetch_add(1, std::memory_order_seq_cst); ++t_foreignJobs; }
+    }
+    ~ForeignJob() { if (on) { --t_foreignJobs; g_foreignJobs.fetch_sub(1, std::memory_order_release); } }
     ForeignJob(const ForeignJob&) = delete;
     ForeignJob& operator=(const ForeignJob&) = delete;
 };
@@ -297,16 +306,7 @@ struct ForeignJob {
 // void, and most handles are discarded), so it is a bug in the job: said by
 // name, then the same end an escaping exception would have had. Called from a
 // catch block; the same policy with or without a pool (BUG-0210).
-[[noreturn]] void terminateJobThrew() {
-    try {
-        throw;
-    } catch (const std::exception& e) {
-        std::fprintf(stderr, "[Jobs] a run() job threw: %s. Jobs must not throw; terminating.\n", e.what());
-    } catch (...) {
-        std::fprintf(stderr, "[Jobs] a run() job threw a non-std exception. Jobs must not throw; terminating.\n");
-    }
-    std::terminate();
-}
+[[noreturn]] void terminateJobThrew() { detail::terminateJobThrew("run()"); }
 
 // run() with no pool to queue on: on the caller, now, under the same rules as
 // a queued job (a ScratchScope, the throw policy, "inside a job" for
@@ -677,6 +677,7 @@ bool hasPending() {   // parkWaiter fences before it asks
     return adm.ok && anyQueued();
 }
 int  spinMicros() { return g_spinMicros.load(std::memory_order_relaxed); }
+bool insideJob() { return t_jobDepth > 0; }
 } // namespace detail
 
 const char* backendName() { return "native"; }
@@ -802,14 +803,22 @@ void shutdown() {
     // A job that was running when the workers looked may have queued one more
     // after they left: it runs here, so no job is ever dropped.
     while (detail::tryRunOne()) {}
-    // Threads with no slot finish the pool jobs they took (BUG-0217, BUG-0218).
-    // Nothing is left queued, and none of them can queue more, so this ends
-    // when their jobs do. A job that waits for the main thread never ends:
-    // said once, by count, after a second.
+    // Threads with no slot finish the pool jobs they took (BUG-0217, BUG-0218),
+    // and what those jobs queue meanwhile runs here (BUG-0225). Nobody else
+    // can queue now, so once none is running and nothing is queued, nothing
+    // ever will be. A job that waits for the main thread never ends: said
+    // once, by count, after a second.
     {
         const auto since = std::chrono::steady_clock::now();
         bool said = false;
-        while (int n = g_foreignJobs.load(std::memory_order_acquire)) {
+        for (;;) {
+            while (detail::tryRunOne()) {}
+            const int n = g_foreignJobs.load(std::memory_order_seq_cst);
+            if (n == 0) {
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                if (!anyQueued()) break;
+                continue;
+            }
             if (!said && std::chrono::steady_clock::now() - since > std::chrono::seconds(1)) {
                 LOG_WARN("Jobs", "shutdown() is waiting for %d pool job(s) running on threads the pool did "
                          "not start; a job that waits for the main thread will never finish", n);
@@ -983,6 +992,9 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
 // A woken worker that finds nothing spins out spinMicros and parks again;
 // that spin is counted in Stats::spinNanos like any other.
 void frameBegin() {
+    // The main thread's, like pumpMain: it writes each slot's lastFrameRun
+    // unguarded, and from two threads at once that was a data race (BUG-0230).
+    if (std::this_thread::get_id() != g_mainThread.load(std::memory_order_acquire)) return;
     const int self = mySlot();
     Admission adm(self);
     const int spinMicros = g_spinMicros.load(std::memory_order_relaxed);

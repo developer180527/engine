@@ -1,0 +1,56 @@
+Absurd and exotic use of the job system and its kit API, 2026-12-05, macOS arm64, after the fixes
+(BUG-0225..0230). scripts/native_torture.py on build; every fair case also passes --check under ASan+UBSan and TSan.
+
+| case | engine | witness | notes |
+|---|---|---|---|
+| pfor_count_max_grain_1 | survived | kept working | 1 accepted, 0 refused |
+| pfor_count_max_grain_max | survived | kept working | 1 accepted, 0 refused |
+| pfor_grain_above_count_and_zero | survived | kept working | 1 accepted, 0 refused |
+| pfor_nested_8_deep | survived | kept working | 1 accepted, 0 refused |
+| pfor_recursive_split_16 | survived | kept working | 1 accepted, 0 refused |
+| pfor_every_range_throws | survived | kept working | 1 accepted, 0 refused |
+| pfor_throw_through_nesting | survived | kept working | 1 accepted, 0 refused |
+| pfor_ranges_wait_on_run_and_io | survived | kept working | 1 accepted, 0 refused |
+| pfor_one_range_sleeps | survived | kept working | 1 accepted, 0 refused |
+| pfor_from_64_foreign_threads | survived | kept working | 1 accepted, 0 refused |
+| pfor_from_onmain | survived | kept working | 1 accepted, 0 refused |
+| run_flood_1m_unwaited | survived | kept working | 1 accepted, 0 refused |
+| run_flood_from_32_foreign_threads | survived | kept working | 1 accepted, 0 refused |
+| run_self_resubmit_1m | survived | kept working | 1 accepted, 0 refused |
+| run_wait_chain | survived | kept working | 1 accepted, 0 refused |
+| run_huge_captures | survived | kept working | 1 accepted, 0 refused |
+| run_capture_destructors_submit | survived | kept working | 1 accepted, 0 refused |
+| run_handles_outlive_pools | survived | kept working | 1 accepted, 0 refused |
+| run_priority_storm | survived | kept working | 1 accepted, 0 refused |
+| io_flood_200k | survived | kept working | 1 accepted, 0 refused |
+| io_self_chain_100k | survived | kept working | 1 accepted, 0 refused |
+| io_self_chain_through_shutdown | survived | kept working | 1 accepted, 0 refused |
+| io_jobs_use_the_pool | survived | kept working | 1 accepted, 0 refused |
+| io_slow_job_at_shutdown | survived | kept working | 1 accepted, 0 refused |
+| main_onmain_flood_from_threads | survived | kept working | 1 accepted, 0 refused |
+| main_onmain_reposts_forever | survived | kept working | 1 accepted, 0 refused |
+| main_destructor_chain_left_at_shutdown | survived | kept working | 1 accepted, 0 refused |
+| main_pump_nested_1000 | survived | kept working | 1 accepted, 0 refused |
+| main_pump_and_drain_off_main | survived | kept working | 2 accepted, 0 refused |
+| main_shutdown_inside_callback | survived | kept working | 1 accepted, 0 refused |
+| main_left_queued_at_exit | survived | kept working | 1 accepted, 0 refused |
+| life_churn_with_foreign_load | survived | kept working | 1 accepted, 0 refused |
+| life_shutdown_from_everywhere | survived | kept working | 1 accepted, 0 refused |
+| life_init_twice_shutdown_twice | survived | kept working | 1 accepted, 0 refused |
+| life_init_from_job_and_thread | survived | kept working | 1 accepted, 0 refused |
+| life_many_workers | survived | kept working | 1 accepted, 0 refused |
+| life_spin_extremes | survived | kept working | 1 accepted, 0 refused |
+| life_no_pool_at_all | survived | kept working | 2 accepted, 0 refused |
+| kit_null_and_zero | survived | kept working | 1 accepted, 0 refused |
+| kit_nested_and_from_threads | survived | kept working | 1 accepted, 0 refused |
+| kit_onmain_from_ranges_and_threads | survived | kept working | 1 accepted, 0 refused |
+| kit_onmain_no_pool | survived | kept working | 2 accepted, 0 refused |
+| kit_scratch_in_ranges | survived | kept working | 1 accepted, 0 refused |
+| scratch_absurd_sizes | survived | kept working | 1 accepted, 0 refused |
+| scratch_scopes_nested_deep | survived | kept working | 1 accepted, 0 refused |
+| observers_from_everywhere | survived | kept working | 1 accepted, 0 refused |
+| wild_job_waits_for_itself | FROZE | STOPPED (-1 of 60) | after: HOST witness before 10 |
+| wild_run_throws | CRASHED (SIGABRT) | STOPPED (-1 of 60) | after: HOST witness before 10; [Jobs] a run() job threw: from a job. Jobs must not throw; terminating. |
+| wild_io_throws | CRASHED (SIGABRT) | STOPPED (-1 of 60) | after: HOST witness before 10; [Jobs] a runIo() job threw: from an I/O job. Jobs must not throw; terminating. |
+| wild_exit_inside_job | EXITED (0) | STOPPED (-1 of 60) | after: HOST witness before 10 |
+| wild_job_waits_for_main | FROZE | STOPPED (-1 of 60) | after: HOST witness before 10 |

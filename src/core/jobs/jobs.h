@@ -177,7 +177,9 @@ JobHandle run(const char* name, F&& fn, Priority priority = Priority::Frame) {
 // pool meanwhile. It runs on the caller, the handle already complete, when the
 // lane cannot take it: no pool, the pool shutting down, no lane thread could be
 // started, or no memory to queue it. Every job the lane took has finished when
-// shutdown() returns.
+// shutdown() returns, including what its jobs queued meanwhile: a lane job may
+// queue its successor right through shutdown. A throw ends the process, as for
+// run(), queued or inline.
 JobHandle runIo(const char* name, std::function<void()> fn);
 
 // ── Data parallelism ────────────────────────────────────────────────────────
@@ -199,8 +201,8 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
 void wait(JobHandle h);
 
 // ── Frame boundary ──────────────────────────────────────────────────────────
-// Call at the top of each frame, on the main thread, before the frame's own
-// main-thread work. Wakes as many sleeping workers as ran jobs in the previous
+// Call at the top of each frame, on the main thread (elsewhere it does
+// nothing), before the frame's own main-thread work. Wakes as many sleeping workers as ran jobs in the previous
 // frame, so the frame's first job does not wait for a wake-up. A frame that ran
 // no jobs wakes nobody (an idle game stays idle). Optional: without it nothing
 // breaks, the first job is only later.
@@ -215,8 +217,9 @@ void onMain(std::function<void()> fn);
 // Runs everything queued as of now and returns how many it ran. A callback that
 // queues MORE work lands in the next batch, not this one (the queue is swapped
 // under the lock before anything runs), which is why the count is returned and
-// why drainMain() exists. Main thread only (see isMainThread); elsewhere it
-// runs nothing. A callback may call pumpMain() itself: each callback still runs
+// why drainMain() exists. Main thread only (see isMainThread), and never from
+// inside a job (the main thread runs jobs while it waits); elsewhere it runs
+// nothing. A callback may call pumpMain() itself: each callback still runs
 // once. If a callback throws, the exception reaches the caller and the
 // callbacks after it in the batch stay queued, first in line for the next pump.
 size_t pumpMain();

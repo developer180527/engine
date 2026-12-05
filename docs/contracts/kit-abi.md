@@ -16,7 +16,7 @@ covers:
   - include/engine/engine_api.h
   - include/engine/engine_api_table.h
   - include/engine/contract.h
-verified: 2026-12-01
+verified: 2026-12-05
 ---
 
 # kit-abi — the frozen C ABI kits and games are built against
@@ -47,8 +47,10 @@ to declare a contract pins it; later modules must match version and layout.
 
 ## Threading
 Jobs are the engine's worker pool, not a thread library — a kit must not spawn
-its own threads. Work that must not run off-thread (window, GPU, UI) is
-deferred to the main thread and runs at the next pump.
+its own threads. `parallelFor` may nest and be called from any thread; with no
+pool it runs the range on the caller, and `workerCount` is then 1, never 0.
+Work that must not run off-thread (window, GPU, UI) is deferred to the main
+thread and runs at the next pump, never inside a range.
 
 ## Timing
 Deferred main-thread work is fire-and-forget: it runs at the next pump and has

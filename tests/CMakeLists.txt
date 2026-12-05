@@ -649,12 +649,15 @@ foreach(_mode shutdown_in_job shutdown_in_io shutdown_off_main onmain_foreign_st
               pump_foreign_stopped onmain_after_shutdown clear_deadlock scratch_inline
               arena_warn_race pump_reentrant pump_throw init_fail stats_reset
               foreign_steal_shutdown foreign_pfor_shutdown foreign_inline_shutdown io_race_shutdown reposter_rounds
-              alloc_fail pfor_chunk_overflow)
+              alloc_fail pfor_chunk_overflow foreign_chain_shutdown io_chain_shutdown pump_inside_job)
     add_test(NAME jobs_lifecycle_${_mode} COMMAND jobs_lifecycle_test ${_mode})
     set_tests_properties(jobs_lifecycle_${_mode} PROPERTIES LABELS unit TIMEOUT 120)
 endforeach()
 # A run() that throws ends the process with or without a pool: the pass
 # condition is the engine's message followed by the test's terminate handler.
+add_test(NAME jobs_lifecycle_io_throw_inline COMMAND jobs_lifecycle_test io_throw_inline)
+set_tests_properties(jobs_lifecycle_io_throw_inline PROPERTIES LABELS unit TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "a runIo\\(\\) job threw: io boom[^\n]*\n(.*\n)?std::terminate reached")
 add_test(NAME jobs_lifecycle_throw_inline COMMAND jobs_lifecycle_test throw_inline)
 set_tests_properties(jobs_lifecycle_throw_inline PROPERTIES LABELS unit TIMEOUT 60
     PASS_REGULAR_EXPRESSION "a run\\(\\) job threw: boom[^\n]*\n(.*\n)?std::terminate reached")
@@ -1877,6 +1880,9 @@ if(NOT WIN32 AND Python3_EXECUTABLE)
     if(ENGINE_SANITIZE)
         list(APPEND _torture_args --asan)
     endif()
+    if(ENGINE_SANITIZE MATCHES "thread")
+        list(APPEND _torture_args --tsan)
+    endif()
     add_test(NAME script_torture
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
                      $<TARGET_FILE:script_torture_host> ${_torture_args})
@@ -1899,6 +1905,18 @@ if(NOT WIN32 AND Python3_EXECUTABLE)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
                      $<TARGET_FILE:native_torture_host> ${_native_args})
     set_tests_properties(native_torture PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4)
+endif()
+
+# Absurd and exotic use of the job system and the kit API over it, one process
+# per case, through the same runner (tests/torture/jobs_torture_host.cpp).
+add_executable(jobs_torture_host torture/jobs_torture_host.cpp)
+target_link_libraries(jobs_torture_host PRIVATE engine_runtime)
+set_target_properties(jobs_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+if(NOT WIN32 AND Python3_EXECUTABLE)
+    add_test(NAME jobs_native_torture
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
+                     $<TARGET_FILE:jobs_torture_host> ${_native_args})
+    set_tests_properties(jobs_native_torture PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4)
 endif()
 
 # Lua and the components a kit registered through the C API (WO-110).

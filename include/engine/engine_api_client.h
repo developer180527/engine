@@ -285,7 +285,8 @@ void engineDrawDisk(float cx, float cy, float cz, float nx, float ny, float nz,
 
 /* ── jobs ─────────────────────────────────────────────────────────────────── */
 uint32_t engineJobsWorkerCount(void) {
-    return eapiGuard(EAPI_JOBS,"jobsWorkerCount") ? g_eapi->jobs.workerCount() : 0;
+    /* 1, not 0, without the group: the caller runs everything (fallback below). */
+    return eapiGuard(EAPI_JOBS,"jobsWorkerCount") ? g_eapi->jobs.workerCount() : 1;
 }
 void engineJobsParallelFor(const char* name, uint32_t count, uint32_t grain,
                            void (*fn)(void*, uint32_t, uint32_t), void* user) {

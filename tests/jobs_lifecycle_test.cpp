@@ -33,6 +33,14 @@
 //   foreign_inline_shutdown the same for a job a foreign thread runs itself
 //                        because its queue was full
 //   io_race_shutdown     no I/O-lane job runs after shutdown() returns
+// Torture of 2026-12-05 (BUG-0225..):
+//   foreign_chain_shutdown  a pool job on a foreign thread that resubmits itself
+//                        200000 times through shutdown: queued, not recursed
+//   io_chain_shutdown    the same on the I/O lane (the asset loader's shape)
+//   pump_inside_job      pumpMain()/drainMain() inside a job run nothing, on
+//                        whichever thread runs the job
+//   io_throw_inline      a throwing runIo() ends the process with the engine's
+//                        message with no pool, as run() does (ctest matches it)
 //   reposter_rounds      a callback whose destructor re-queues one, 20 deep, is
 //                        not left queued by shutdown() or drainMain(), and one
 //                        left queued at exit does not hang the exit
@@ -444,6 +452,64 @@ void foreignInlineShutdown() {
     foreign.join();
 }
 
+std::atomic<int> g_chain{0};
+void foreignChainShutdown() {
+    jobs::init(1);
+    std::atomic<bool> hold{true}, held{false}, started{false};
+    jobs::run("occupy", [&] { held = true; while (hold) std::this_thread::yield(); });
+    while (!held) std::this_thread::yield();
+    struct Self { static void go() { if (++g_chain < 200000) jobs::run("again", [] { go(); }); } };
+    jobs::JobHandle h = jobs::run("first", [&] { started = true; sleepMs(100); Self::go(); });
+    std::thread foreign([h] { jobs::wait(h); });
+    while (!started) std::this_thread::yield();
+    hold = false;
+    jobs::shutdown();
+    CHECK(g_chain == 200000, "a job resubmitting itself on a foreign thread ran to its end by shutdown (%d)",
+          g_chain.load());
+    foreign.join();
+}
+
+void ioChainShutdown() {
+    jobs::init(2);
+    struct Self { static void go() { if (++g_chain < 200000) jobs::runIo("again", [] { go(); }); } };
+    jobs::runIo("first", [] { Self::go(); });
+    while (g_chain < 1000) std::this_thread::yield();
+    jobs::shutdown();
+    CHECK(g_chain == 200000, "an I/O job queueing the next ran to its end by shutdown (%d)", g_chain.load());
+}
+
+void pumpInsideJob() {
+    jobs::init(2);
+    int ran = 0;
+    for (int i = 0; i < 200; ++i) {
+        jobs::onMain([&] { ++ran; });
+        // Whichever thread takes these, the main one included (it helps while
+        // it waits), a job is not the frame loop.
+        jobs::wait(jobs::run("pumps", [] { jobs::pumpMain(); jobs::drainMain(); }));
+        jobs::parallelFor("pumps", 8, 1, [](uint32_t, uint32_t) { jobs::pumpMain(); });
+    }
+    CHECK(ran == 0, "pumpMain() inside a job ran no callback (%d did)", ran);
+    jobs::pumpMain();
+    CHECK(ran == 200, "the frame loop's pump ran them all (%d)", ran);
+    jobs::shutdown();
+}
+
+void ioThrowInline() {
+    std::set_terminate([] {
+        std::printf("std::terminate reached, as it must be\n");
+        std::fflush(stderr);
+        std::_Exit(0);
+    });
+    try {
+        jobs::runIo("throws", [] { throw std::runtime_error("io boom"); });
+    } catch (const std::exception& e) {
+        std::printf("  FAIL  a runIo() job's exception reached its caller (%s) with no pool\n", e.what());
+        std::exit(1);
+    }
+    std::printf("  FAIL  a throwing runIo() returned\n");
+    std::exit(1);
+}
+
 void ioRaceShutdown() {
     std::atomic<bool> stop{false}, down{true};
     std::atomic<uint64_t> submitted{0}, ran{0}, late{0};
@@ -595,7 +661,9 @@ const Mode kModes[] = {
     {"foreign_steal_shutdown", foreignStealShutdown}, {"foreign_pfor_shutdown", foreignPforShutdown},
     {"io_race_shutdown", ioRaceShutdown},     {"reposter_rounds", reposterRounds},
     {"foreign_inline_shutdown", foreignInlineShutdown},
-    {"alloc_fail", allocFail},                {"pfor_chunk_overflow", pforChunkOverflow},
+    {"alloc_fail", allocFail},
+    {"foreign_chain_shutdown", foreignChainShutdown}, {"io_chain_shutdown", ioChainShutdown},
+    {"pump_inside_job", pumpInsideJob},       {"io_throw_inline", ioThrowInline},                {"pfor_chunk_overflow", pforChunkOverflow},
 };
 }  // namespace
 

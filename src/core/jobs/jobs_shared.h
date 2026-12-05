@@ -66,9 +66,13 @@ bool tryRunOne();      // run one queued pool job on this thread, if it may and 
 bool hasPending();     // is anything queued (a waiter should not sleep if so)
 int  spinMicros();     // how long an idle thread looks for work before parking
 bool onMainThread();   // is this the main thread (claims it if none is known yet)
+bool insideJob();      // is this thread running a job (pumpMain refuses there)
 
 // ── Provided by jobs_shared.cpp ─────────────────────────────────────────────
 void notifyWaiters();              // something a waiter may be waiting for happened
+// A job threw (call from a catch block): says so by name, then std::terminate.
+// The one policy for run() and runIo(), queued or inline (BUG-0210, BUG-0228).
+[[noreturn]] void terminateJobThrew(const char* entry);
 // Sleep until notifyWaiters, unless done(ctx) or work is pending. No timeout:
 // the waiter registers, then re-checks done under the lock, and notifyWaiters
 // fences before it reads the count, so a completion is either seen here or

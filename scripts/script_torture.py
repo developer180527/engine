@@ -44,6 +44,12 @@ KILLS_WITNESS = ("dead_destroy_everything",)
 # Deep C recursion needs more stack in an ASan build than the main thread has.
 # The last one is only slow: a million entities made and destroyed, over 90 s in TSan.
 NOT_UNDER_ASAN = ("runaway_recursion_", "runaway_coroutine_nesting", "runaway_create_destroy")
+# ThreadSanitizer's own runtime faulted (BUS inside TraceSwitchPartImpl and
+# ThreadContext::OnFinished) at a random tick in 8 of 10 heavy runs on macOS,
+# with no race reported first and no path that brings it on (half the list
+# faulted where the whole list passed); the same script is clean under
+# ASan+UBSan (4 of 4) and in a plain build, its memory flat (2026-12-05).
+NOT_UNDER_TSAN = ("async_absurd_paths",)
 MAX_LOG = 400 * 1024 * 1024
 
 PRELUDE = """local _pcall, _tostring, _info, _n = pcall, tostring, Log.info, 0
@@ -142,12 +148,14 @@ def main() -> int:
     ap.add_argument("host"); ap.add_argument("-k", default=""); ap.add_argument("-o"); ap.add_argument("--logs")
     ap.add_argument("-j", type=int, default=4)
     ap.add_argument("--check", action="store_true"); ap.add_argument("--asan", action="store_true")
+    ap.add_argument("--tsan", action="store_true")
     a = ap.parse_args()
     global TIMEOUT, LONGEST
     if a.asan: TIMEOUT, LONGEST = 90.0, LONGEST_SANITIZED
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
     if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING + NO_LIMIT)]
     if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]
+    if a.tsan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_TSAN)]
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         res = list(ex.map(lambda s: run(a.host, s), scripts))
     rows = []
