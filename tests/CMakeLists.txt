@@ -640,6 +640,22 @@ foreach(_mode thread worker io_thread io_job io_main main_in_for main_in_job)
     add_test(NAME jobs_exit_${_mode} COMMAND jobs_exit_test ${_mode})
     set_tests_properties(jobs_exit_${_mode} PROPERTIES LABELS unit TIMEOUT 60)
 endforeach()
+# Starting, stopping, and the main-thread channel around them, one process per
+# case: the failures are crashes, hangs and std::terminate (BUG-0204..0215).
+# engine_runtime for engineJobsOnMain, the C API's way onto the main thread.
+engine_test(jobs_lifecycle_test ARGS submit_vs_shutdown TIMEOUT 120)
+set_tests_properties(jobs_lifecycle_test PROPERTIES TIMEOUT 120)
+foreach(_mode shutdown_in_job shutdown_in_io shutdown_off_main onmain_foreign_stopped
+              pump_foreign_stopped onmain_after_shutdown clear_deadlock scratch_inline
+              arena_warn_race pump_reentrant pump_throw init_fail stats_reset)
+    add_test(NAME jobs_lifecycle_${_mode} COMMAND jobs_lifecycle_test ${_mode})
+    set_tests_properties(jobs_lifecycle_${_mode} PROPERTIES LABELS unit TIMEOUT 120)
+endforeach()
+# A run() that throws ends the process with or without a pool: the pass
+# condition is the engine's message followed by the test's terminate handler.
+add_test(NAME jobs_lifecycle_throw_inline COMMAND jobs_lifecycle_test throw_inline)
+set_tests_properties(jobs_lifecycle_throw_inline PROPERTIES LABELS unit TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "a run\\(\\) job threw: boom[^\n]*\n(.*\n)?std::terminate reached")
 # Random use of every jobs:: entry point from engine and foreign threads, checked
 # exactly (every body once, waits honest, scratch intact). 60 seeds in the unit
 # lane; the stress lane runs 1500. Written against jobs.h only, so it gates

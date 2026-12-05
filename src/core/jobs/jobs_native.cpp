@@ -191,15 +191,25 @@ struct alignas(64) Slot {
 };
 
 // ── State ───────────────────────────────────────────────────────────────────
-std::atomic<bool>        g_init{false};
+// STOPPED -> init() -> RUNNING -> shutdown() -> STOPPING -> (frees) -> STOPPED.
+// Only RUNNING admits a thread that has no slot (below); initialized() is
+// RUNNING, so a submission that arrives while the pool is being taken down runs
+// on its caller, as it would with no pool.
+enum : int { kStopped = 0, kRunning = 1, kStopping = 2 };
+std::atomic<int>         g_state{kStopped};
 std::atomic<bool>        g_stop{false};
-std::thread::id          g_mainThread;
+// The thread that called init() (or, before any init, the first to pump the
+// main queue). Kept after shutdown: "the main thread" does not stop being one
+// when the pool does, and main-thread-only callbacks must still wait for it.
+std::atomic<std::thread::id> g_mainThread{};
 Slot*                    g_slots = nullptr;        // [0] main, [1..] workers
 uint32_t                 g_slotCount = 0;
 Ring*                    g_inject = nullptr;       // [kInjectStripes * kPriorities], for threads with no slot
 detail::Immortal<std::vector<std::thread>> g_threadsStore;
 std::vector<std::thread>& g_threads = g_threadsStore.v;
-int                      g_spinMicros = kDefaultSpinMicros;
+// Atomic because a waiter on any thread reads it (helpUntil), and init() can
+// set it while a thread with no slot is still waiting from the last pool.
+std::atomic<int>         g_spinMicros{kDefaultSpinMicros};
 
 std::atomic<int>         g_sleepers{0};
 std::atomic<int>         g_searching{0};           // workers awake with nothing to run
@@ -236,6 +246,63 @@ struct InJob {
 
 inline int mySlot() {
     return t_slotGeneration == g_generation.load(std::memory_order_relaxed) ? t_slot : -1;
+}
+
+// ADMISSION, for threads with no slot. g_slots, g_inject and g_slotCount are
+// freed and rewritten by shutdown() and init(); a pool thread (main or worker)
+// can never see that happen, because workers are joined first and only the
+// main thread may call shutdown(). A thread the pool did not start can be
+// anywhere when it happens: it used to check a plain "initialised" flag, see
+// true, and then push into, or read stats from, memory shutdown() had just
+// freed (BUG-0204). So it registers first (g_users), then checks the state;
+// shutdown() publishes STOPPING, then waits for g_users to reach zero before it
+// touches anything. Both sides store, then load, seq_cst: at least one sees the
+// other, so either the user sees STOPPING and stays out, or shutdown() sees the
+// user and waits. An admission lasts a push or a look at the queues, never a job.
+std::atomic<int>         g_users{0};
+struct Admission {
+    bool ok = true;
+    bool counted = false;
+    explicit Admission(int slot) {
+        if (slot >= 0) return;   // a pool thread: the pool outlives it
+        g_users.fetch_add(1, std::memory_order_seq_cst);
+        if (g_state.load(std::memory_order_seq_cst) == kRunning) { counted = true; return; }
+        g_users.fetch_sub(1, std::memory_order_release);
+        ok = false;
+    }
+    void leave() { if (counted) { counted = false; g_users.fetch_sub(1, std::memory_order_release); } }
+    ~Admission() { leave(); }
+    Admission(const Admission&) = delete;
+    Admission& operator=(const Admission&) = delete;
+};
+
+// A job threw out of run(). There is nowhere to deliver it (wait() returns
+// void, and most handles are discarded), so it is a bug in the job: said by
+// name, then the same end an escaping exception would have had. Called from a
+// catch block; the same policy with or without a pool (BUG-0210).
+[[noreturn]] void terminateJobThrew() {
+    try {
+        throw;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[Jobs] a run() job threw: %s. Jobs must not throw; terminating.\n", e.what());
+    } catch (...) {
+        std::fprintf(stderr, "[Jobs] a run() job threw a non-std exception. Jobs must not throw; terminating.\n");
+    }
+    std::terminate();
+}
+
+// run() with no pool to queue on: on the caller, now, under the same rules as
+// a queued job (a ScratchScope, the throw policy, "inside a job" for
+// shutdown()'s check), then the callable is destroyed.
+void runCallableInline(void* callable, const detail::CallableOps& ops) {
+    InJob in;
+    try {
+        ScratchScope scratch;
+        ops.invoke(callable);
+    } catch (...) {
+        terminateJobThrew();
+    }
+    ops.destroy(callable);
 }
 
 // n new jobs were queued: wake sleepers for the ones no searcher will take.
@@ -335,6 +402,7 @@ void workerMain(uint32_t slot, uint32_t generation) {
     t_slotGeneration = generation;
     using clock = std::chrono::steady_clock;
     bool searching = false, longPhase = false;
+    const int spinMicros = g_spinMicros.load(std::memory_order_relaxed);   // fixed for this pool
     clock::time_point searchStart;
     int rounds = 0;
     for (;;) {
@@ -371,7 +439,7 @@ void workerMain(uint32_t slot, uint32_t generation) {
         // of µs apart) without a wake-up. After that only g_maxSearchers keep
         // looking for the full spinMicros; the rest park. A cap alone, without
         // the short phase, cost back-to-back small parallelFors 4.5x -> 2.8x.
-        if (g_spinMicros > 0) {
+        if (spinMicros > 0) {
             if (!searching) {
                 searching = true;
                 g_searching.fetch_add(1, std::memory_order_seq_cst);
@@ -400,7 +468,7 @@ void workerMain(uint32_t slot, uint32_t generation) {
                     longPhase = true;
                 }
             }
-            if (searching && elapsed < std::chrono::microseconds(g_spinMicros)) { cpuRelax(); continue; }
+            if (searching && elapsed < std::chrono::microseconds(spinMicros)) { cpuRelax(); continue; }
         }
         if (searching) {
             searching = false;
@@ -514,15 +582,8 @@ struct RunJob final : Task, detail::JobRef {
         try {
             ScratchScope scratch;
             j->fn.invoke();
-        } catch (const std::exception& e) {
-            // run() has nowhere to deliver an exception (wait() returns void, and
-            // most handles are discarded), so it is a bug in the job. Said by
-            // name, then the same end an escaping exception would have had.
-            std::fprintf(stderr, "[Jobs] a run() job threw: %s. Jobs must not throw; terminating.\n", e.what());
-            std::terminate();
         } catch (...) {
-            std::fprintf(stderr, "[Jobs] a run() job threw a non-std exception. Jobs must not throw; terminating.\n");
-            std::terminate();
+            terminateJobThrew();
         }
         j->fn.reset();                                  // captures die on the thread that ran them
         j->done.store(true, std::memory_order_release);
@@ -583,15 +644,20 @@ struct ForJob final : Task {
 // ── What jobs_shared.cpp needs from a backend ───────────────────────────────
 namespace detail {
 bool tryRunOne() {
-    if (!g_init.load(std::memory_order_acquire)) return false;
     const int slot = mySlot();
+    Admission adm(slot);
+    if (!adm.ok) return false;
     Task* t = findTask(slot);
+    adm.leave();   // the job is this thread's now; running it touches no queue
     if (!t) return false;
     runTask(t, slot);
     return true;
 }
-bool hasPending() { return anyQueued(); }   // parkWaiter fences before it asks
-int  spinMicros() { return g_spinMicros; }
+bool hasPending() {   // parkWaiter fences before it asks
+    Admission adm(mySlot());
+    return adm.ok && anyQueued();
+}
+int  spinMicros() { return g_spinMicros.load(std::memory_order_relaxed); }
 } // namespace detail
 
 const char* backendName() { return "native"; }
@@ -606,86 +672,154 @@ namespace {
 // are never destroyed (Immortal), so nothing aborts or blocks on them.
 // BUG-0117, BUG-0119.
 void shutdownAtExit() {
-    if (!g_init.load()) return;
-    if (std::this_thread::get_id() == g_mainThread && t_jobDepth == 0) shutdown();
-}
-} // namespace
-
-void init(uint32_t numWorkers, int spinMicros) {
-    if (g_init.load()) return;
-    static const bool atExitRegistered = (std::atexit(shutdownAtExit), true);
-    (void)atExitRegistered;
-    g_mainThread = std::this_thread::get_id();
-    g_spinMicros = spinMicros < 0 ? kDefaultSpinMicros : spinMicros;
-    g_stop.store(false);
-    g_searching.store(0);
-
-    uint32_t hw = std::thread::hardware_concurrency();
-    if (hw == 0) hw = 2;
-    const uint32_t workers = numWorkers > 0 ? numWorkers : (hw > 1 ? hw - 1 : 1);
-    g_slotCount = workers + 1;
-
-    g_slots = static_cast<Slot*>(mem::alloc(sizeof(Slot) * g_slotCount, alignof(Slot), mem::Tag::Jobs));
-    for (uint32_t i = 0; i < g_slotCount; ++i) { new (&g_slots[i]) Slot(); g_slots[i].rng = 0x9E3779B9u * (i + 1); }
-    g_inject = static_cast<Ring*>(mem::alloc(sizeof(Ring) * kInjectStripes * kPriorities, alignof(Ring), mem::Tag::Jobs));
-    for (uint32_t p = 0; p < kInjectStripes * kPriorities; ++p) new (&g_inject[p]) Ring();
-
-    const uint32_t generation = g_generation.fetch_add(1) + 1;
-    t_slot = 0;
-    t_slotGeneration = generation;
-
-    g_threads.reserve(workers);
-    for (uint32_t i = 1; i <= workers; ++i)
-        g_threads.push_back(engine::threads::start(engine::qos::Class::Initiated,
-                                                   [i, generation] { workerMain(i, generation); }));
-    detail::startShared();
-    g_init.store(true);
-    LOG_INFO("Jobs", "worker pool up: %u task threads (workers + main), spawned once", g_slotCount);
+    if (g_state.load() != kRunning) return;
+    if (std::this_thread::get_id() == g_mainThread.load() && t_jobDepth == 0) shutdown();
 }
 
-void shutdown() {
-    if (!g_init.load()) return;
-    // The I/O lane first, while the pool can still take what its jobs submit.
-    detail::shutdownShared();
-    // Everything queued still runs: workers leave only once nothing is pending,
-    // and this thread helps them get there.
-    while (detail::tryRunOne()) {}
+// Frees the slots and injection queues. Nothing may be queued and no thread
+// may be using them (shutdown() and a failed init() make sure of both).
+void freeQueues() {
+    if (g_slots) {
+        for (uint32_t i = 0; i < g_slotCount; ++i) g_slots[i].~Slot();
+        mem::free(g_slots);
+    }
+    if (g_inject) {
+        for (uint32_t p = 0; p < kInjectStripes * kPriorities; ++p) g_inject[p].~Ring();
+        mem::free(g_inject);
+    }
+    g_slots = nullptr;
+    g_inject = nullptr;
+    g_slotCount = 0;
+}
+
+// Tells the workers to leave once nothing is queued, and waits for them.
+void stopWorkers() {
     g_stop.store(true, std::memory_order_release);
     { std::lock_guard<std::mutex> lk(g_sleepMu); }
     g_sleepCv.notify_all();
     for (std::thread& t : g_threads) t.join();
     g_threads.clear();
+}
+} // namespace
+
+void init(uint32_t numWorkers, int spinMicros) {
+    if (g_state.load() != kStopped) return;
+    static const bool atExitRegistered = (std::atexit(shutdownAtExit), true);
+    (void)atExitRegistered;
+    g_mainThread.store(std::this_thread::get_id());
+    g_spinMicros.store(spinMicros < 0 ? kDefaultSpinMicros : spinMicros, std::memory_order_relaxed);
+    g_stop.store(false);
+    g_searching.store(0);
+    g_sleepers.store(0);
+    // Stats count from this init (BUG-0215); the slot counters are new below.
+    g_wakes.store(0);
+    g_foreignRun.store(0); g_foreignSteals.store(0); g_foreignInline.store(0);
+
+    uint32_t hw = std::thread::hardware_concurrency();
+    if (hw == 0) hw = 2;
+    const uint32_t workers = numWorkers > 0 ? numWorkers : (hw > 1 ? hw - 1 : 1);
+
+    // TRANSACTIONAL: either the whole pool is up, or nothing is left behind and
+    // the error reaches the caller. A thread that could not be created used to
+    // leave the ones before it running forever, spinning and parking on queues
+    // nobody would free or fill (BUG-0214).
+    g_slots  = static_cast<Slot*>(mem::alloc(sizeof(Slot) * (workers + 1), alignof(Slot), mem::Tag::Jobs));
+    g_inject = static_cast<Ring*>(mem::alloc(sizeof(Ring) * kInjectStripes * kPriorities, alignof(Ring), mem::Tag::Jobs));
+    if (!g_slots || !g_inject) {
+        mem::free(g_slots);  g_slots = nullptr;
+        mem::free(g_inject); g_inject = nullptr;
+        LOG_ERROR("Jobs", "init(): no memory for %u worker queues; the pool stays down", workers + 1);
+        throw std::bad_alloc();
+    }
+    g_slotCount = workers + 1;
+    for (uint32_t i = 0; i < g_slotCount; ++i) { new (&g_slots[i]) Slot(); g_slots[i].rng = 0x9E3779B9u * (i + 1); }
+    for (uint32_t p = 0; p < kInjectStripes * kPriorities; ++p) new (&g_inject[p]) Ring();
+
+    const uint32_t generation = g_generation.fetch_add(1) + 1;
+    try {
+        g_threads.reserve(workers);   // so push_back below cannot throw with a live thread in hand
+        for (uint32_t i = 1; i <= workers; ++i)
+            g_threads.push_back(engine::threads::start(engine::qos::Class::Initiated,
+                                                       [i, generation] { workerMain(i, generation); }));
+    } catch (const std::exception& e) {
+        const size_t started = g_threads.size();
+        stopWorkers();               // nothing is queued, so each leaves at once
+        freeQueues();
+        g_generation.fetch_add(1);   // no thread keeps a slot of this pool
+        LOG_ERROR("Jobs", "init(): could not start worker %zu of %u (%s); the %zu started were "
+                  "stopped and the pool stays down", started + 1, workers, e.what(), started);
+        throw;
+    }
+    t_slot = 0;
+    t_slotGeneration = generation;
+    detail::startShared();
+    g_state.store(kRunning, std::memory_order_seq_cst);
+    LOG_INFO("Jobs", "worker pool up: %u task threads (workers + main), spawned once", g_slotCount);
+}
+
+void shutdown() {
+    if (g_state.load() != kRunning) return;
+    // ONLY THE THREAD THAT CALLED init(), AND NOT FROM INSIDE A JOB. From a
+    // worker, or from a job the main thread was running while it waited, the
+    // join below would wait for the calling thread itself: std::thread::join
+    // threw "Resource deadlock avoided" and the process terminated. From any
+    // other thread it raced the main thread's own use of the pool (BUG-0205).
+    if (std::this_thread::get_id() != g_mainThread.load() || t_jobDepth > 0) {
+        LOG_ERROR("Jobs", "shutdown() %s: refused, the pool stays up. Shut the pool down from the "
+                  "thread that called init(), outside any job.",
+                  t_jobDepth > 0 ? "from inside a job" : "from a thread that did not call init()");
+        return;
+    }
+    // The I/O lane first, while the pool can still take what its jobs submit.
+    detail::shutdownShared();
+    // No thread without a slot gets in from here on (it runs its work itself),
+    // and the ones already in finish what they started: a push or a look.
+    g_state.store(kStopping, std::memory_order_seq_cst);
+    while (g_users.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+    // Everything queued still runs: workers leave only once nothing is pending,
+    // and this thread helps them get there.
+    while (detail::tryRunOne()) {}
+    stopWorkers();
     // A job that was running when the workers looked may have queued one more
     // after they left: it runs here, so no job is ever dropped.
     while (detail::tryRunOne()) {}
-    g_init.store(false);
     {   // the block depot goes back to the heap
         g_depot.lock.lock();
         while (g_depot.head) { void* n = *(void**)g_depot.head; mem::free(g_depot.head); g_depot.head = n; }
         g_depot.count.store(0); g_depot.blockSize = 0;
         g_depot.lock.unlock();
     }
-
-    for (uint32_t i = 0; i < g_slotCount; ++i) g_slots[i].~Slot();
-    for (uint32_t p = 0; p < kInjectStripes * kPriorities; ++p) g_inject[p].~Ring();
-    mem::free(g_slots);  g_slots = nullptr;
-    mem::free(g_inject); g_inject = nullptr;
-    g_slotCount = 0;
+    freeQueues();
     g_generation.fetch_add(1);   // this thread's slot 0 is no longer a slot
+    // Last, once no job is left to queue one: main-thread callbacks are dropped
+    // (the runtime drains them before it unloads anything, and runs none after).
+    // A job still running when shutdown() used to clear them could queue one
+    // after the clear, left for whatever pumped next (BUG-0207).
+    detail::dropMainQueue();
+    g_state.store(kStopped, std::memory_order_seq_cst);
     LOG_INFO("Jobs", "worker pool down");
 }
 
-bool initialized() { return g_init.load(); }
+bool initialized() { return g_state.load() == kRunning; }
 
-uint32_t workerCount() { return g_init.load() ? g_slotCount : 1u; }
+uint32_t workerCount() {
+    Admission adm(mySlot());
+    return adm.ok && g_state.load(std::memory_order_relaxed) != kStopped ? g_slotCount : 1u;
+}
+
+bool isMainThread() {
+    const std::thread::id m = g_mainThread.load(std::memory_order_acquire);
+    return m == std::thread::id() || m == std::this_thread::get_id();
+}
 
 JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, size_t align,
                             const CallableOps& ops, Priority priority) {
-    // No pool (headless tools, early boot): run inline. A default handle is
-    // "already complete", so callers' wait() is still correct.
-    if (!g_init.load(std::memory_order_acquire)) {
-        ops.invoke(callable);
-        ops.destroy(callable);
+    const int slot = mySlot();
+    Admission adm(slot);
+    // No pool (headless tools, early boot, shutting down): run inline. A
+    // default handle is "already complete", so callers' wait() is still correct.
+    if (!adm.ok) {
+        runCallableInline(callable, ops);
         return {};
     }
 
@@ -696,7 +830,6 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
     job->retain();              // the handle's; the queue holds the first
     JobHandle h(job, 0);
 
-    const int slot = mySlot();
     if (push(job, priority, slot)) {
         wake(1);
     } else {
@@ -704,6 +837,7 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
         // a producer that outruns the pool is slowed down, which is the point.
         if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
         else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
+        adm.leave();
         InJob in;
         RunJob::execute(job);
     }
@@ -714,8 +848,17 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
                  const std::function<void(uint32_t, uint32_t)>& fn, Priority priority) {
     if (count == 0) return;
     const uint32_t g = grain > 0 ? grain : 1;
-    // Not worth a dispatch (or no pool): run the whole range inline.
-    if (!g_init.load(std::memory_order_acquire) || count <= g) { fn(0, count); return; }
+    // Not worth a dispatch (or no pool): run the whole range inline, in a
+    // scratch scope like any range (BUG-0209).
+    const int slot = mySlot();
+    Admission adm(slot);
+    if (!adm.ok || count <= g) {
+        adm.leave();
+        InJob in;
+        ScratchScope scratch;
+        fn(0, count);
+        return;
+    }
 
     ForJob job;
     job.exec  = &ForJob::execute;
@@ -730,7 +873,6 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
 
     // One ticket per other thread that could usefully join, never more than
     // there are ranges beyond the caller's own.
-    const int slot = mySlot();
     uint32_t want = chunks - 1;
     if (want > g_slotCount - 1) want = g_slotCount - 1;
     int pushed = 0;
@@ -751,6 +893,9 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     }
     if (pushed < (int)want) job.tickets.fetch_sub((int)want - pushed, std::memory_order_relaxed);
     if (pushed > 0) wake(pushed);
+    // A thread with no slot is done with the queues: its tickets are in them,
+    // and shutdown() runs everything queued before it frees anything.
+    adm.leave();
 
     { InJob in; job.claim(); }
 
@@ -783,8 +928,10 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
 // A woken worker that finds nothing spins out spinMicros and parks again;
 // that spin is counted in Stats::spinNanos like any other.
 void frameBegin() {
-    if (!g_init.load(std::memory_order_acquire) || g_spinMicros <= 0) return;
     const int self = mySlot();
+    Admission adm(self);
+    const int spinMicros = g_spinMicros.load(std::memory_order_relaxed);
+    if (!adm.ok || spinMicros <= 0) return;
     int busy = 0;
     for (uint32_t i = 0; i < g_slotCount; ++i) {
         const uint64_t r = g_slots[i].jobsRun.load(std::memory_order_relaxed);
@@ -793,7 +940,7 @@ void frameBegin() {
     }
     if (busy == 0) return;
     using clock = std::chrono::steady_clock;
-    g_primedUntil.store((clock::now() + std::chrono::microseconds(g_spinMicros)).time_since_epoch().count(),
+    g_primedUntil.store((clock::now() + std::chrono::microseconds(spinMicros)).time_since_epoch().count(),
                         std::memory_order_relaxed);
     const int asleep = g_sleepers.load(std::memory_order_seq_cst);
     const int need = busy - g_searching.load(std::memory_order_seq_cst);
@@ -810,13 +957,21 @@ void wait(JobHandle h) {
     detail::helpUntil([r] { return r->done.load(std::memory_order_acquire); });
 }
 
+// pumpMain's check. Before any init() the first thread to pump becomes the main
+// thread. It used to be "any thread, while the pool is down": a foreign thread
+// pumping then ran main-thread-only callbacks on itself (BUG-0206).
 bool detail::onMainThread() {
-    return !g_init.load() || std::this_thread::get_id() == g_mainThread;
+    std::thread::id none;
+    if (g_mainThread.load(std::memory_order_acquire) == none)
+        g_mainThread.compare_exchange_strong(none, std::this_thread::get_id());
+    return g_mainThread.load(std::memory_order_acquire) == std::this_thread::get_id();
 }
 
 Stats stats() {
     Stats s{};
-    for (uint32_t i = 0; i < g_slotCount; ++i) {
+    Admission adm(mySlot());
+    const uint32_t slots = adm.ok && g_state.load(std::memory_order_relaxed) != kStopped ? g_slotCount : 0;
+    for (uint32_t i = 0; i < slots; ++i) {
         s.jobsRun    += g_slots[i].jobsRun.load(std::memory_order_relaxed);
         s.steals     += g_slots[i].steals.load(std::memory_order_relaxed);
         s.parks      += g_slots[i].parks.load(std::memory_order_relaxed);

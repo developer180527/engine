@@ -64,7 +64,7 @@ inline void relax() {
 bool tryRunOne();      // run one queued pool job on this thread, if it may and there is one
 bool hasPending();     // is anything queued (a waiter should not sleep if so)
 int  spinMicros();     // how long an idle thread looks for work before parking
-bool onMainThread();   // is this the thread that called init()
+bool onMainThread();   // is this the main thread (claims it if none is known yet)
 
 // ── Provided by jobs_shared.cpp ─────────────────────────────────────────────
 void notifyWaiters();              // something a waiter may be waiting for happened
@@ -75,7 +75,8 @@ void notifyWaiters();              // something a waiter may be waiting for happ
 // gap a check of hasPending alone left, which polled on a timer.)
 void parkWaiter(bool (*done)(void*), void* ctx);
 void startShared();                // the pool is up: the I/O lane may start threads again
-void shutdownShared();             // stop the I/O lane (it drains first), clear the main queue
+void shutdownShared();             // stop the I/O lane (it drains first)
+void dropMainQueue();              // the pool is down: drop main-thread callbacks nobody pumped
 uint64_t ioJobsRun();
 
 // Run pool jobs until done() is true. A waiter is waiting for something that is

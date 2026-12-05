@@ -357,7 +357,10 @@ void engineJobsParallelFor(const char* name, uint32_t count, uint32_t grain,
 
 void engineJobsOnMain(void (*fn)(void* user), void* user) {
     if (!fn) return;
-    if (!jobs::initialized()) { fn(user); return; }
+    // With no pool, run it now only if this IS the main thread. From any other
+    // thread it waits for the main thread's pump: a main-thread-only callback
+    // (a window, the GPU) used to run on whichever thread asked (BUG-0206).
+    if (!jobs::initialized() && jobs::isMainThread()) { fn(user); return; }
     jobs::onMain([fn, user] { fn(user); });
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/memory/mem.h"
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -114,10 +115,12 @@ private:
             m_overflow.pop_back();
         }
     }
+    // Once per process, from whichever thread overflows first. Each thread has
+    // its own arena (jobs::scratchAlloc), so this flag is the one thing they
+    // share: a plain bool was a data race (BUG-0211).
     static void warnOverflowOnce() {
-        static bool warned = false;
-        if (!warned) {
-            warned = true;
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true, std::memory_order_relaxed)) {
             std::fprintf(stderr, "[FrameArena] capacity exceeded — falling back "
                 "to heap (raise the arena size). This is graceful but slow.\n");
         }

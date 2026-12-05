@@ -100,13 +100,26 @@ enum class Priority : uint8_t { Frame = 0, Normal = 1, Background = 2 };
 
 // Spawn the worker pool (hardware_concurrency - 1 workers + the calling
 // thread participates in waits). Call once from EngineRuntime::init on the
-// main thread. numWorkers == 0 picks the default.
+// main thread; that thread becomes THE main thread (pumpMain, shutdown).
+// numWorkers == 0 picks the default.
 // spinMicros: how long an idle worker keeps looking for work before it sleeps.
 // Sleeping costs a wake-up (tens of microseconds) the next time work arrives;
 // spinning costs power. < 0 picks the default (see jobs_native.cpp).
+// All or nothing: if a worker thread cannot be created, the ones already
+// started are stopped and joined, the pool stays down, and the error
+// (std::system_error, or std::bad_alloc) reaches the caller.
 void init(uint32_t numWorkers = 0, int spinMicros = -1);
+// Runs everything queued, stops the I/O lane and the workers, frees the queues,
+// and drops main-thread callbacks nobody pumped. ONLY from the thread that
+// called init(), and not from inside a job: anywhere else it is refused with an
+// error and the pool stays up (a join there would wait for its own thread).
+// Other threads may keep submitting while it runs: from the moment it starts,
+// run() and parallelFor() run on their caller, as with no pool.
 void shutdown();
 bool initialized();
+// Whether this is the main thread: the one that called init() (or, before any
+// init, the first to call pumpMain()). True everywhere if neither has happened.
+bool isMainThread();
 
 // Number of threads that may execute jobs (workers + main). Sizing hint for
 // per-thread scratch arrays.
@@ -114,11 +127,17 @@ uint32_t workerCount();
 
 // ── Fire-and-track ──────────────────────────────────────────────────────────
 // Schedule fn on the pool. The returned handle completes when fn returns.
-// `name` feeds the profiler; use a string literal (not copied until traced).
+// `name` is not used yet: a run() body may outlive a profiler frame (PROFILER
+// RULE above), so it gets no scope. Use a string literal anyway.
 //
 // Any callable. It is moved into the job's own block (inline up to 64 bytes;
 // larger ones go to the engine heap), so run() builds no std::function and, in
-// steady state, reaches no allocator. With no pool it runs inline.
+// steady state, reaches no allocator.
+// RUNS ON THE CALLER, before run() returns, when there is no pool (or it is
+// shutting down) and when the queue it would go to is full (1024 jobs per
+// priority per thread): a producer that outruns the pool is slowed down
+// instead of failing. Either way it is a job like any other: its own scratch
+// scope, and a throw ends the process (below).
 namespace detail {
 struct CallableOps {
     void (*invoke)(void* self);
@@ -181,14 +200,17 @@ void frameBegin();
 
 // ── Main-thread channel ─────────────────────────────────────────────────────
 // Queue fn to run on the main thread during the next pumpMain(). Safe from
-// any job. The frame loop calls pumpMain() once per frame; it drains the
-// queue and returns. This is facade-owned so a fiber backend needs no
-// pinned-task support.
+// any thread, with or without a pool. The frame loop calls pumpMain() once per
+// frame; it drains the queue and returns. This is facade-owned so a fiber
+// backend needs no pinned-task support.
 void onMain(std::function<void()> fn);
 // Runs everything queued as of now and returns how many it ran. A callback that
 // queues MORE work lands in the next batch, not this one (the queue is swapped
 // under the lock before anything runs), which is why the count is returned and
-// why drainMain() exists.
+// why drainMain() exists. Main thread only (see isMainThread); elsewhere it
+// runs nothing. A callback may call pumpMain() itself: each callback still runs
+// once. If a callback throws, the exception reaches the caller and the
+// callbacks after it in the batch stay queued, first in line for the next pump.
 size_t pumpMain();
 // Whether pumpMain() has anything to run. For a host that only runs a frame
 // when there is a reason to (the editor, WO-061).
@@ -226,7 +248,7 @@ private:
     size_t m_offset, m_overflow;
 };
 
-// ── What the scheduler has done since init (for tests and the profiler) ─────
+// ── What the scheduler has done since the last init (tests, the profiler) ───
 struct Stats {
     uint64_t jobsRun;       // run() bodies and parallelFor tickets executed
     uint64_t steals;        // jobs taken from another thread's queue
@@ -237,7 +259,7 @@ struct Stats {
     uint64_t spinNanos;     // time workers spent awake looking for work and finding
                             // none (the CPU an idle pool burns)
 };
-Stats stats();
+Stats stats();   // with no pool: the last pool's wakes and foreign-thread counts
 const char* backendName();  // "native" (recorded in benchmark results)
 
 } // namespace jobs

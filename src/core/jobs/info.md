@@ -9,6 +9,7 @@ tests:
   - tests/stress_jobs.cpp
   - tests/jobs_fuzz_test.cpp
   - tests/jobs_torture_test.cpp
+  - tests/jobs_lifecycle_test.cpp
   - tests/thread_qos_test.cpp
 ---
 # engine::jobs — the engine-wide task scheduler
@@ -29,9 +30,25 @@ case 2 holds the promise that any thread may call `jobs::run`.
 ## `run()` is not always asynchronous
 
 A full queue refuses the push and the submitter runs the job itself
-(`Stats::inlineRuns`); with no pool (headless tools, early boot) everything runs
-inline. A caller that must not re-enter itself defers around it, as
+(`Stats::inlineRuns`); with no pool (headless tools, early boot, or once
+`shutdown()` has begun) everything runs inline, as a job: its own scratch scope,
+and a throw ends the process with or without a pool. A caller that must not re-enter itself defers around it, as
 `JoltJobsAdapter` does (BUG-0055).
+
+## Starting and stopping (BUG-0204..0215)
+
+`init()` is all or nothing: a worker that cannot be created stops and joins the
+ones before it, and the error reaches the caller. `shutdown()` is refused, with
+an error, anywhere but the thread that called `init()` outside a job (a join
+there waits for itself). A thread with no slot registers before it touches the
+queues (`Admission`, a seq_cst counter against the STOPPING state), so a
+shutdown never frees what a foreign thread is pushing into or reading. Main-
+thread callbacks nobody pumped are dropped last, outside the lock, once no job
+is left to queue one. The main thread outlives the pool: with no pool,
+`engineJobsOnMain` from another thread waits for the main thread's pump.
+`pumpMain()` may be called from a callback, and a throw leaves the rest of the
+batch queued, never replayed. `jobs_lifecycle_test` holds each, one mode per
+process; `submit_vs_shutdown` is the ASan/TSan case.
 
 ## Workers are classified for the OS scheduler
 

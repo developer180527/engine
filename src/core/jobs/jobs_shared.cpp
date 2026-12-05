@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -53,9 +54,13 @@ void detail::parkWaiter(bool (*done)(void*), void* ctx) {
 
 // ── Main-thread channel ─────────────────────────────────────────────────────
 namespace {
-std::mutex                         g_mainMu;
-std::vector<std::function<void()>> g_mainQueue;
-std::vector<std::function<void()>> g_mainScratch;   // drained copy (run unlocked)
+using MainBatch = std::vector<std::function<void()>>;
+std::mutex g_mainMu;
+MainBatch  g_mainQueue;
+// An empty vector whose capacity the outermost pumpMain() reuses, so a
+// steady-state pump allocates nothing. Never holds a batch while it runs.
+MainBatch  g_mainSpare;
+thread_local int t_pumpDepth = 0;   // pumpMain() calls this thread is inside
 }
 
 void onMain(std::function<void()> fn) {
@@ -74,13 +79,39 @@ size_t pumpMain() {
         LOG_ERROR("Jobs", "pumpMain() off the main thread — ignoring");
         return 0;
     }
+    // EACH CALL OWNS ITS BATCH. There was one shared batch: a callback that
+    // pumped swapped it out from under the loop still walking it, and the outer
+    // loop then re-ran what the inner one had queued (BUG-0212).
+    MainBatch batch;
+    if (t_pumpDepth == 0) batch.swap(g_mainSpare);   // capacity only; it is empty
     {
         std::lock_guard<std::mutex> lk(g_mainMu);
-        g_mainScratch.swap(g_mainQueue);
+        batch.swap(g_mainQueue);
     }
-    const size_t ran = g_mainScratch.size();
-    for (auto& fn : g_mainScratch) fn();
-    g_mainScratch.clear();
+    ++t_pumpDepth;
+    size_t i = 0;
+    try {
+        for (; i < batch.size(); ++i) batch[i]();
+    } catch (...) {
+        // batch[i] threw: [0, i] ran, the rest did not. Those go back to the
+        // FRONT of the queue, ahead of anything the batch queued, and the
+        // exception goes to the caller. A throw used to leave the whole batch
+        // in place, to be run again by the next pump (BUG-0213).
+        MainBatch rest(std::make_move_iterator(batch.begin() + (std::ptrdiff_t)i + 1),
+                       std::make_move_iterator(batch.end()));
+        if (!rest.empty()) {
+            std::lock_guard<std::mutex> lk(g_mainMu);
+            g_mainQueue.insert(g_mainQueue.begin(), std::make_move_iterator(rest.begin()),
+                               std::make_move_iterator(rest.end()));
+        }
+        batch.clear();   // what ran (and the moved-from rest) dies outside the lock
+        --t_pumpDepth;
+        throw;
+    }
+    const size_t ran = batch.size();
+    batch.clear();       // captures' destructors may pump or queue: still "inside"
+    --t_pumpDepth;
+    if (t_pumpDepth == 0 && batch.capacity() > g_mainSpare.capacity()) batch.swap(g_mainSpare);
     return ran;
 }
 
@@ -195,6 +226,7 @@ void detail::startShared() {
     std::lock_guard<std::mutex> lk(g_io.mu);
     g_io.closed = false;
     g_io.stop = false;
+    g_ioRun.store(0, std::memory_order_relaxed);   // stats count from init (BUG-0215)
 }
 
 void detail::shutdownShared() {
@@ -207,10 +239,26 @@ void detail::shutdownShared() {
     }
     g_io.cv.notify_all();
     for (std::thread& t : threads) t.join();   // each drains the queue before it leaves
-    {
-        std::lock_guard<std::mutex> lk(g_mainMu);
-        g_mainQueue.clear();
+}
+
+void detail::dropMainQueue() {
+    // Swapped out under the lock, destroyed outside it: a callback's captures
+    // run arbitrary destructors, and one that calls onMain() used to deadlock
+    // on the lock its own destruction was holding (BUG-0208). What those
+    // destructors queue is dropped by the next round. Bounded, like drainMain.
+    size_t dropped = 0;
+    for (int round = 0; round < 8; ++round) {
+        MainBatch q;
+        {
+            std::lock_guard<std::mutex> lk(g_mainMu);
+            q.swap(g_mainQueue);
+        }
+        if (q.empty()) break;
+        dropped += q.size();
+        q.clear();
     }
+    if (dropped)
+        LOG_WARN("Jobs", "shutdown dropped %zu main-thread callback(s) nobody pumped", dropped);
 }
 
 // ── Scratch ─────────────────────────────────────────────────────────────────
