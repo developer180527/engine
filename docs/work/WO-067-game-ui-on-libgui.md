@@ -53,6 +53,12 @@ Nothing: without game UI (headless, or built without it) `engUiBeginFrame` retur
 - Input: the window's pointer goes to the screen's UI first; when it does not want it, the primary camera's ray (`uiPanelHit`, `src/runtime/camera_util.h`) picks the nearest panel, from its front. A press captures the pointer to that panel until released, with the ray unbounded so a drag can leave its edge.
 - Gaps: panels are lit (no unlit or emissive material); one engine frame late; at most 4 (the views between `kUiView` and ImGui's 200); no occlusion test on the ray; no keys or nav on panels; libgui's cursor over a panel is not applied; OpenGL's bottom-left origin would flip a panel, unhandled. The sample was not run here (no display in this session); `eng_ui_test` builds its console on the real renderer.
 
+## Progress (2026-12-05, step 5: libgui on every CI leg)
+- CI run 47526679773 (b3c2b83) built libgui and the game-UI code on every leg that builds the engine: macOS, three Linux, three Windows, both GLFW, ASan. The SDK-only leg is Rust OFF on purpose; Vulkan and RHI-standalone build `modules/rhi` alone.
+- The exception was TSan: `libeng.dylib` failed to link from 45159fe on (BUG-0243, Apple's three-personality limit). `-no_compact_unwind` links but aborts every throw, so a TSan build on Apple is built without game UI. Game UI is main-thread only, so TSan loses little; the lasting fix is libgui as its own dynamic library, which the linker asks for and libgui's crate would have to offer.
+- The sanitizer and shipping-runtime legs built with the runner's own cargo; they now pin `RUST_TOOLCHAIN` like the rest.
+- Red on those legs, and not game UI's, all from before 45159fe and fixed with it: `jobs_native_torture` on every macOS and Linux leg (BUG-0244, a case that never threw on a 3-thread pool; the suite now also runs on one), `tests/eng_world_test.c` not compiling on MSVC (`0.0f / 0.0f`, now `NAN`), and `eng_lua_test` under TSan (BUG-0245, a script stopped by the 2 s limit). The box closes when a CI run shows the legs green: libgui then builds on every leg that builds the engine, and is left out only where it cannot link.
+
 ## Not in scope
 - Moving the editor from ImGui to libgui. That is WO-105 and does not block this.
 - Accessibility (screen readers). It is on libgui's own roadmap and blocks shipping to consumers, so it is recorded here as a known gap.

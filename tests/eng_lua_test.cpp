@@ -64,7 +64,10 @@ int main() {
         ("eng_lua_" + std::to_string(engine::os::processId()) + "_" +
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root);
-    write(root / "project.json", "{\"name\":\"t\"}");
+    // 60 s a callback, not 2: part 6 makes 400000 tables a lookup to bring the
+    // collector round, and under TSan that alone ran past 2 s, so the script
+    // was stopped before it registered anything (BUG-0245).
+    write(root / "project.json", "{\"name\":\"t\",\"scripting\":{\"timeLimitSeconds\":60}}");
 
     // Structural changes a script makes wait for the end of its callback, as
     // a C kit system's do: onStart makes, onUpdate (the next scope) reads.

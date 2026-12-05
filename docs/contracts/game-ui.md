@@ -45,7 +45,8 @@ service lookup, so the contract is nine functions in the `eng` set instead;
 `ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from every call
 when the engine is headless (a server, a test with no window), or was
 built without game UI (`-DENGINE_WITH_GAME_UI=OFF`, or `ENGINE_WITH_RUST=OFF`),
-or could not make its UI (bad font, logged). `out->ui` is then NULL. A game
+or could not make its UI (bad font, logged). A thread-sanitizer build on Apple
+has none (BUG-0243). `out->ui` is then NULL. A game
 handles it by showing no UI. With a window but an offscreen renderer the UI is
 built and not drawn: `EngUiFrame.drawn` is false. An offscreen renderer
 still draws panels (they need no backbuffer).

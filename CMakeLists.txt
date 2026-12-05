@@ -261,6 +261,15 @@ option(ENGINE_WITH_GAME_UI "Game UI (HUD, menus) on libgui in the runtime — Ru
 if(ENGINE_WITH_GAME_UI AND NOT ENGINE_WITH_RUST)
     message(STATUS "engine: game UI OFF — ENGINE_WITH_RUST is OFF, and libgui is Rust")
     set(ENGINE_GAME_UI OFF)
+elseif(ENGINE_WITH_GAME_UI AND APPLE AND ENGINE_SANITIZE MATCHES "thread")
+    # Apple's linker encodes at most three personality routines in compact
+    # unwind: libeng with game UI has C++'s, Rust's (libgui) and Objective-C's,
+    # and TSan adds C's to every C++ function, so it cannot link (BUG-0243).
+    # -no_compact_unwind links but breaks every throw: clang on Apple leaves out
+    # the DWARF unwind of functions compact unwind can describe. Game UI is
+    # main-thread only and libgui is never touched off it, so TSan loses little.
+    message(STATUS "engine: game UI OFF — a TSan build on Apple cannot link libgui into libeng")
+    set(ENGINE_GAME_UI OFF)
 else()
     set(ENGINE_GAME_UI ${ENGINE_WITH_GAME_UI})
 endif()

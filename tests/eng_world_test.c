@@ -7,6 +7,7 @@
  * changes during a query applied at its end; stale handles refused. */
 #include <eng/engine.h>
 
+#include <math.h>   /* NAN, INFINITY: MSVC refuses 0.0f / 0.0f as a constant (C2124) */
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -117,7 +118,7 @@ int main(void) {
     }
     CHECK(made, "%d entities with a Transform and a Health", N);
     {   /* a pose that is NaN, infinite or beyond 1e9 is refused, and changes nothing (BUG-0237) */
-        const float bad[3] = { 0.0f / 0.0f, 1.0f / 0.0f, 2e9f };
+        const float bad[3] = { NAN, INFINITY, 2e9f };
         int refused = 1;
         for (int i = 0; i < 3; ++i) {
             EngTransform t = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
@@ -127,10 +128,10 @@ int main(void) {
         EngTransform now;
         engGetComponent(world, es[2], transform, &now, sizeof now);
         EngEntity fresh = 0;
-        EngTransform nan = { { 0.0f / 0.0f, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
+        EngTransform nan_pose = { { NAN, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
         engCreateEntity(world, NULL, &fresh);
         CHECK(refused && now.position.x == 2.0f && now.rotation.w == 1.0f
-                  && engAddComponent(world, fresh, transform, &nan, sizeof nan) == ENG_ERROR_INVALID_ARGUMENT,
+                  && engAddComponent(world, fresh, transform, &nan_pose, sizeof nan_pose) == ENG_ERROR_INVALID_ARGUMENT,
               "a NaN, infinite or huge pose is refused by set and add: %s", engGetLastErrorMessage());
         engDestroyEntity(world, fresh);
     }

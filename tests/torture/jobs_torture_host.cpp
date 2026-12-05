@@ -7,6 +7,10 @@
 //
 //   jobs_torture_host --list | <case>
 //
+// JOBS_TORTURE_WORKERS=n starts the pool with n workers instead of one per
+// core but one: a CI runner has 3 cores, and a case written on 12 can depend
+// on chunks a pool that size never makes (BUG-0244).
+//
 // The wild_ group misuses the pool in ways nothing can survive (a job waiting
 // for itself, a throwing run()); those show what it looks like.
 #include "core/jobs/jobs.h"
@@ -28,6 +32,11 @@
 #include <vector>
 
 namespace {
+
+void initPool() {
+    const char* n = std::getenv("JOBS_TORTURE_WORKERS");
+    jobs::init(n ? (uint32_t)std::strtoul(n, nullptr, 10) : 0);
+}
 
 // A worker's stack is 8 MB on every OS (core/thread_start.h), as the main
 // thread's is, and a sanitizer's frames are several times larger: deep
@@ -66,7 +75,7 @@ template <class F> void onThreads(int n, F fn) {
 
 // ── The witness: one frame of known work, true if every result was right ──
 bool witnessFrame() {
-    if (!jobs::initialized()) jobs::init();
+    if (!jobs::initialized()) initPool();
     jobs::frameBegin();
     std::atomic<uint64_t> sum{0};
     jobs::parallelFor("witness", 10000, 64, [&](uint32_t b, uint32_t e) {
@@ -151,8 +160,13 @@ CASE(pfor_every_range_throws) {
 CASE(pfor_throw_through_nesting) {
     int caught = 0;
     try {
-        jobs::parallelFor("outer", 64, 1, [](uint32_t b, uint32_t) {
-            jobs::parallelFor("inner", 64, 1, [b](uint32_t ib, uint32_t) { if (b == 13 && ib == 7) throw 13; });
+        // A range is [b, e), not b: on a small pool the chunks are 2 or more,
+        // so a range starting at 13 never comes (BUG-0244).
+        jobs::parallelFor("outer", 64, 1, [](uint32_t b, uint32_t e) {
+            for (uint32_t o = b; o < e; ++o)
+                jobs::parallelFor("inner", 64, 1, [o](uint32_t ib, uint32_t ie) {
+                    for (uint32_t i = ib; i < ie; ++i) if (o == 13 && i == 7) throw 13;
+                });
         });
     } catch (int v) { caught = v; }
     expect("an inner range's throw reached the outer caller", caught == 13);
@@ -272,7 +286,7 @@ CASE(run_handles_outlive_pools) {
     jobs::shutdown();
     for (auto& h : hs) jobs::wait(h);
     std::vector<jobs::JobHandle> copies = hs;
-    jobs::init();
+    initPool();
     hs.clear();
     for (auto& h : copies) jobs::wait(h);
     copies.clear();
@@ -308,7 +322,7 @@ CASE(io_self_chain_through_shutdown) {
     jobs::shutdown();
     std::printf("NOTE chain at %llu when shutdown returned\n", (unsigned long long)g_count.load());
     expect("a self-chaining I/O job ran to its end through shutdown", g_count == 200000);
-    jobs::init();
+    initPool();
 }},
 CASE(io_jobs_use_the_pool) {
     std::atomic<uint64_t> items{0};
@@ -327,7 +341,7 @@ CASE(io_slow_job_at_shutdown) {
     sleepMs(20);
     jobs::shutdown();
     expect("shutdown waited for an I/O job 500 ms long", done.load());
-    jobs::init();
+    initPool();
 }},
 // ── The main-thread channel ──
 CASE(main_onmain_flood_from_threads) {
@@ -350,7 +364,7 @@ CASE(main_destructor_chain_left_at_shutdown) {
     c.reset();
     jobs::shutdown();
     expect("a destructor chain 100 deep is not left queued by shutdown", !jobs::mainPending());
-    jobs::init();
+    initPool();
 }},
 CASE(main_pump_nested_1000) {
     int depth = 0, most = 0;
@@ -375,7 +389,7 @@ CASE(main_shutdown_inside_callback) {
     jobs::onMain([&] { ++after; });
     jobs::pumpMain();
     expect("shutdown from a main-thread callback: pool down, the rest of the batch ran", !jobs::initialized() && after == 1);
-    jobs::init();
+    initPool();
 }},
 CASE(main_left_queued_at_exit) {
     auto c = std::make_shared<Chain>(5);
@@ -419,7 +433,7 @@ CASE(life_init_twice_shutdown_twice) {
     jobs::shutdown(); jobs::shutdown();
     expect("a second init() and a second shutdown() do nothing", !jobs::initialized());
     std::printf("NOTE workers after init twice: %u\n", n);
-    jobs::init();
+    initPool();
 }},
 CASE(life_init_from_job_and_thread) {
     jobs::wait(jobs::run("init", [] { jobs::init(2); }));
@@ -433,7 +447,7 @@ CASE(life_many_workers) {
     jobs::parallelFor("wide", 1u << 20, 1, [&](uint32_t b, uint32_t e) { items += e - b; });
     expect("512 workers", items == (1u << 20) && jobs::workerCount() == 513);
     jobs::shutdown();
-    jobs::init();
+    initPool();
 }},
 CASE(life_spin_extremes) {
     for (int spin : {-1000000, 0, 1, INT_MAX}) {
@@ -445,7 +459,7 @@ CASE(life_spin_extremes) {
     }
     expect("spinMicros of -10^6, 0, 1 and INT_MAX all work", true);
     jobs::shutdown();
-    jobs::init();
+    initPool();
 }},
 CASE(life_no_pool_at_all) {
     jobs::shutdown();
@@ -458,7 +472,7 @@ CASE(life_no_pool_at_all) {
     (void)jobs::stats();
     expect("every call with no pool runs its work on the caller", n == 1012);
     expect("workerCount() with no pool is 1", jobs::workerCount() == 1 && engineJobsWorkerCount() == 1);
-    jobs::init();
+    initPool();
 }},
 // ── The kit API (engine_api.h) ──
 CASE(kit_null_and_zero) {
@@ -498,12 +512,12 @@ CASE(kit_onmain_no_pool) {
     expect("no pool: on main it runs now", here == 1 && there == 0);
     jobs::pumpMain();
     expect("no pool: from a thread it runs at main's pump, on main", there == 1);
-    jobs::init();
+    initPool();
 }},
 CASE(kit_scratch_in_ranges) {
     static std::atomic<int> moved; moved = 0;
     for (int pool = 0; pool < 2; ++pool) {
-        if (!pool) jobs::shutdown(); else jobs::init();
+        if (!pool) jobs::shutdown(); else initPool();
         static void* first; first = nullptr;
         for (int i = 0; i < 1000; ++i)
             engineJobsParallelFor("kit.scratch", 1, 1, [](void*, uint32_t, uint32_t) {
@@ -573,7 +587,7 @@ int main(int argc, char** argv) {
     for (const Case& c : kCases) if (argc > 1 && std::string(argv[1]) == c.name) run = &c;
     if (!run) { std::fprintf(stderr, "usage: jobs_torture_host --list | <case>\n"); return 2; }
 
-    jobs::init();
+    initPool();
     int before = 0;
     for (int i = 0; i < 10; ++i) before += witnessFrame();
     std::printf("HOST witness before %d\n", before);

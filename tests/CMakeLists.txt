@@ -1966,6 +1966,14 @@ if(NOT WIN32 AND Python3_EXECUTABLE)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
                      $<TARGET_FILE:jobs_torture_host> ${_native_args})
     set_tests_properties(jobs_native_torture PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4)
+    # Again on a pool of 2 workers and the caller, a CI runner's size: the
+    # chunks parallelFor makes depend on the pool, and a case only ever run on
+    # a big one hid a bug in itself until CI (BUG-0244).
+    add_test(NAME jobs_native_torture_small_pool
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
+                     $<TARGET_FILE:jobs_torture_host> ${_native_args})
+    set_tests_properties(jobs_native_torture_small_pool PROPERTIES LABELS unit TIMEOUT 1200 PROCESSORS 4
+                         ENVIRONMENT "JOBS_TORTURE_WORKERS=2")
 endif()
 
 # Lua and the components a kit registered through the C API (WO-110).
