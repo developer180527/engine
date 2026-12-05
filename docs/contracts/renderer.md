@@ -10,9 +10,10 @@ implementations:
   - null: src/render/renderer_null.h
 tests:
   - tests/null_renderer_test.cpp
+  - tests/render_golden_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-12-03
+verified: 2026-12-05
 ---
 
 # renderer — what the runtime asks of a renderer
@@ -43,6 +44,8 @@ Not yet written.
   call after `init()` changes nothing. The runtime makes it before `init()`
   when the host names a floor (`EngineConfig::transientVbReserve/IbReserve`);
   otherwise the renderer keeps a game's floor. `NullRenderer` ignores it.
+- `readPixels()` never blocks: `ENG_NOT_READY` until the view was presented and
+  while its copy is on the GPU; ask again after `frame()` (WO-098).
 - The rest is not yet written.
 
 ## Errors
@@ -53,4 +56,6 @@ Not yet written.
   as its boot error. A renderer that does not say gets a generic message.
 - A capability listed under `device.fallbacks` never fails `init()`: the
   renderer logs that it is using its fallback (`core/device_select.h`).
+- `readPixels()` returns the `capture` part's results (`eng_renderer.h`); the
+  backbuffer, and `NullRenderer`, are `ENG_ERROR_UNSUPPORTED`.
 - The rest is not yet written.

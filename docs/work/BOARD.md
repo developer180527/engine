@@ -12,25 +12,21 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-080](WO-080-perf-ci-every-platform.md) **The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android** — 3/4 done. Still open:
-  - the Android leg green (arm64-v8a built, x86_64 run on the emulator), then its `continue-on-error` removed
-- [WO-104](WO-104-libgui-in-the-engine-build.md) **libgui in the engine build — pinned, built by cargo through CMake, on every CI leg** — 4/6 done. Still open:
-  - every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
-  - a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
+- [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** — 2/3 done. Still open:
+  - a few small scenes rendered offscreen and compared with committed images within a stated tolerance, on the CI machines that have a GPU; skipped by name on those without one
 
 ## Next up
 
 1. [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** · P1 · size L — librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).
-2. [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** · P1 · size M — `renderer-contract.md` §5 step 3 proves the bgfx renderer's move behind `EngRendererProvider` by "the same pixels (the existing golden images…)". There are none: no test reads pixels back, and nothing in the tree calls a GPU readback. Without them the move (WO-099) can only be checked by looking.
-3. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
+2. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
+3. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | size | status | contracts |
 |---|---|---|---|---|---|
-| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | Process & context | S | **active** 3/4 | — |
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
-| [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **ready** | renderer-provider |
+| [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | Renderer & RHI | M | **active** 2/3 | renderer-provider |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | blocked by WO-098 | renderer-provider, renderer |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
@@ -57,8 +53,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
-| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | Providers & modules | M | **active** 4/6 | — |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-104, WO-102 | — |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 
@@ -71,7 +66,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | M | **ready** | render-pipeline |
 | [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
-| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | blocked by WO-104 | game-ui (new) |
+| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **ready** | game-ui (new) |
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
 
@@ -81,6 +76,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 |---|---|---|---|
 | [WO-070](WO-070-engstep-and-main-window.md) | `engStep` and main-window control on today's internals — the C API's first, usable step | M | the owner checks the window by eye (build/eng_window_manual), the one open item; everything else is done |
 | [WO-006](WO-006-unknown-os-is-a-compile-error.md) | An unknown OS is a compile error with a to-do list, not silently POSIX | M | WO-038 turns the Linux and Windows CI legs green; the one open item is that confirmation |
+| [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | S | a week of passing Android perf runs from 2026-12-05 (run 47486840386); then continue-on-error comes off |
 | [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | M | a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item |
 | [WO-025](WO-025-static-module-registration.md) | Static module registration for platforms without dlopen | M | a console or iOS target is real |
 | [WO-027](WO-027-custom-rhi.md) | Custom RHI implementation | XL | WO-056 (the G2 prerequisites) is done, then split into G-phase orders of size L or less |
@@ -88,3 +84,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 77 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | 2026-12-05 | CI run 47488184528 (f4f683b), libgui_abi_test and editor_libgui_render_test green on all 8 editor legs (Linux x64 GCC/Clang, Linux arm64, Windows x64/arm64 MSVC, macOS arm64, GLFW Linux/Windows); cmake/EngineLibgui.cmake; tests/editor_libgui_conformance_test.cpp (local, GPU) |

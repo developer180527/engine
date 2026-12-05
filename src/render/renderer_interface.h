@@ -7,6 +7,7 @@
 #include <flecs.h>
 
 #include "core/handle.h"
+#include "eng/eng_base.h"   // EngResult, for readPixels
 #include "render/gpu.h"
 #include "render/display_settings.h"
 #include "render/world/lod.h"   // rworld::kMaxLodLevels
@@ -164,6 +165,14 @@ struct IRenderer {
     virtual LodCensus lodCensus() const = 0;
     virtual gpu::TextureHandle sceneColorTexture() const = 0;
     virtual gpu::TextureHandle gameColorTex() const = 0;
+    // The `capture` part's shape (eng/eng_renderer.h, "capture" 1), on one of
+    // this renderer's views: its last presented frame as 8-bit sRGB RGBA, rows
+    // top first, width * height * 4 bytes. ENG_ERROR_BUFFER_TOO_SMALL with
+    // *size set when the buffer is short (rgba8 may then be null), ENG_NOT_READY
+    // until a frame has been presented and while its copy is still on the GPU
+    // (ask again after a frame()). A renderer that cannot read back says
+    // ENG_ERROR_UNSUPPORTED. Golden-image tests read this (WO-098).
+    virtual EngResult readPixels(DisplayView view, void* rgba8, uint64_t* size) = 0;
 
     // ── World lifetime ─────────────────────────────────────────────────────
     // Drop cached queries against the play-mode world — the runtime calls this

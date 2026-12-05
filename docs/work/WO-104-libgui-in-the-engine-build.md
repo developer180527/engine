@@ -5,7 +5,9 @@ title: libgui in the engine build — pinned, built by cargo through CMake, on e
 program: providers
 priority: P2
 size: M
-state: active
+state: done
+done: 2026-12-05
+evidence: CI run 47488184528 (f4f683b), libgui_abi_test and editor_libgui_render_test green on all 8 editor legs (Linux x64 GCC/Clang, Linux arm64, Windows x64/arm64 MSVC, macOS arm64, GLFW Linux/Windows); cmake/EngineLibgui.cmake; tests/editor_libgui_conformance_test.cpp (local, GPU)
 depends: []
 touches:
   - CMakeLists.txt
@@ -31,9 +33,9 @@ Neither can go into CI as it stands. One builds from a clone outside the reposit
 ## Done when
 - [x] libgui is pinned at a commit the repository names: a `third_party/libgui` submodule, or a cargo git dependency with `rev =`. The choice is recorded. There is no `[patch]` to a path outside the repository. Local co-development uses an opt-in override documented here.
 - [x] CMake finds cargo and builds `libgui_c` for the configured build type (multi-config generators included, or their gap recorded). A build without cargo fails configure on an editor build, by name, and does not fall back silently.
-- [ ] every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
+- [x] every CI leg that builds the editor installs a pinned Rust toolchain. The added build time and binary size are measured and recorded here.
 - [x] the libgui renderer (`libgui_bgfx.cpp`) moves into a tracked directory under `src/editor/`. At init it checks `libgui_contract_version()` against the shader it was ported from, and refuses a mismatch, by name.
-- [ ] a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
+- [x] a ctest calls libgui's C ABI from C (one frame laid out, one button hit) on every leg. A broken link or ABI fails there, not in the editor.
 - [x] `ENGINE_EXPERIMENT_LIBGUI` and the sandbox's own CMake wiring are gone or point at the pinned copy, so there is one libgui in the build.
 
 ## Contract
@@ -42,3 +44,4 @@ Nothing public. Editor builds gain a Rust toolchain requirement, recorded in the
 ## Log
 - 2026-12-05: pinned as the submodule `third_party/libgui` at 017ac12 (on GitHub), not a cargo git dependency: the C side needs the header and font from the same commit. `cmake/EngineLibgui.cmake` runs `cargo build --locked` into the build directory; `-DENGINE_LIBGUI_DIR=` points one build at a working checkout. No cargo, or `ENGINE_WITH_RUST=OFF`, stops an editor configure by name. Multi-config (Ninja Multi-Config, tried): Debug and Release each link their own profile, but building either compiles both. CI pins Rust 1.99.1 (`RUST_TOOLCHAIN`). Measured on an M4 Pro: a clean `libgui_c` build takes 10 s release, 8 s debug, 6 s after a one-file change; the release staticlib is 25 MB, and linked into a stripped executable it adds 3.9 MB (the editor is 43 MB). The renderer is in `src/editor/libgui`, with three tests: the C ABI from C, the renderer's checks, and every libgui scene on the GPU against libgui's CPU reference, plus each scene cut into chunks. Review fixes: atlas textures are per Ui (two windows with their own fonts both reach version 5 with different glyphs; one cache drew B's text with A's), and a Ui the renderer has not been given is refused. Open: the first CI run, every leg, Windows linking libgui beside CORE-MATH.
 - 2026-12-05: the first CI run (6781299) failed both Windows legs before libgui compiled: cargo linked its dependencies' build scripts with Git for Windows' `link.exe` (coreutils), first on the bash step's PATH. modules/net never met it, because a staticlib links nothing. `EngineLibgui.cmake` now passes CMake's linker, by full path, as `CARGO_TARGET_<host>_LINKER` (a bogus one there fails every build script here, so cargo uses it for them).
+- 2026-12-05: f4f683b's CI run (47488184528) is green on every leg. `libgui_abi_test` and `editor_libgui_render_test` passed on all eight legs that build the editor: Linux x64 GCC and Clang, Linux arm64, Windows x64 and arm64 (MSVC, with CMake's linker passed to cargo), macOS arm64, and the GLFW legs on Linux and Windows. The sanitizer legs do not build the editor. Done; the build time and size above are the M4 Pro's, measured at a clean build.

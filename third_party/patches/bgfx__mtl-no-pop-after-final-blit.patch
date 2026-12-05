@@ -1,0 +1,18 @@
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+index f245a63..2e164b5 100644
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -8078,7 +8078,12 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 
+ 		if constexpr (BX_ENABLED(BGFX_CONFIG_DEBUG_ANNOTATION) )
+ 		{
+-			if (0 < _render->m_numRenderItems)
++			// A frame that ends on a blit (a read back after the last view) has
++			// ended the render encoder already, and with it every debug group
++			// it held: there is nothing to pop (engine patch; UBSan: member call
++			// on null, render_golden_test and the libgui conformance test).
++			if (0 < _render->m_numRenderItems
++			&&  NULL != rce)
+ 			{
+ 				rce->popDebugGroup();
+ 			}

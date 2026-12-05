@@ -152,6 +152,4 @@ Open, for WO-100 to settle by measurement:
 ## 6. Found while studying
 
 The plan's proof for moving the bgfx renderer (`renderer-contract.md` §5 step
-3) is "the existing golden images". There are none: no test reads pixels back,
-and nothing in the tree calls a readback. WO-098 records them on today's
-renderer, through the contract's `capture` shape, before WO-099 moves it.
+3) is "the existing golden images". There were none; WO-098 records them.

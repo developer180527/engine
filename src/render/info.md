@@ -1,13 +1,14 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-04
+verified: 2026-12-05
 covers:
   - src/render/
 tests:
   - tests/gpu_cache_test.cpp
   - tests/render_registry_test.cpp
   - tests/render_pipeline_test.cpp
+  - tests/render_golden_test.cpp
 ---
 # Render
 
@@ -72,12 +73,23 @@ it.
 ## View IDs
 0 = shadow, 1 = scene (offscreen FB), 2 = backbuffer clear, 3 = MSAA resolve,
 4 = game view; 5+ allocated via `m_viewCursor`. **190 / 191 / 192 = output encode**
-for scene / game / backbuffer (colour stage A). ImGui uses 200+ (editor).
+for scene / game / backbuffer (colour stage A). **193 = `readPixels`' copy**, after
+the encodes. ImGui uses 200+ (editor).
 
 bgfx runs views in id order, so the output views sit after every engine view and
 before ImGui. That caps `allocView` below 190, and `allocView` **asserts** it; the
 number is `RenderContext::kFirstOutputView`, which the renderer's output view
 constants are defined from.
+
+## Reading pixels back (WO-098)
+`Renderer::readPixels` is the contract's `capture` part on today's renderer: the
+Scene or Game view's display target (RGBA8, sRGB-encoded by the output pass),
+copied on view 193 and read by bgfx a few frames later. It never blocks: the
+first call asks for a copy (`ENG_NOT_READY`), a later one hands it over. An old
+copy is handed back only while nothing newer was presented. `setOffscreen()`
+makes a device with no window. `render_golden_test` compares three scenes with
+`tests/golden/render/*.png` (recorded on Metal): a pixel is wrong past 6 of 255
+in any channel; a scene fails past 0.2% wrong (2% on another backend).
 
 ## One view convention, and culling that follows it (WO-032, WO-033)
 

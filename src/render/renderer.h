@@ -173,7 +173,36 @@ public:
     int sceneW() const override { return m_sceneW; }
     int sceneH() const override { return m_sceneH; }
 
+    // The Scene and Game views' display targets, read back (renderer_interface.h).
+    // The copy runs on kCaptureView, after the output pass has encoded the view,
+    // and bgfx delivers it some frames later. The standalone player's backbuffer
+    // is not a target this renderer can copy from: ENG_ERROR_UNSUPPORTED.
+    EngResult readPixels(DisplayView view, void* rgba8, uint64_t* size) override;
+
+    // Before init(): make the device with no window and no swap chain, for
+    // tests and tools that only draw into the offscreen views and read them
+    // back. init() then accepts a null window handle, which it otherwise
+    // refuses by name.
+    void setOffscreen(bool on) { if (!m_initialized) m_offscreen = on; }
+
 private:
+    // One read back per view (Scene, Game). `pixels` is what bgfx writes into
+    // when the copy reaches the CPU, so it is not resized while `pending`.
+    struct Readback {
+        gpu::TextureHandle   tex;            // BLIT_DST | READ_BACK, at w x h
+        uint16_t             w = 0, h = 0;
+        std::vector<uint8_t> pixels;
+        uint32_t             readyFrame = 0; // bgfx's frame number when it lands
+        uint64_t             presented  = 0; // m_presented[view] it was taken from
+        bool                 pending    = false;
+        bool                 have       = false;   // pixels hold a finished copy
+    };
+    std::array<Readback, 2> m_readback;
+    std::array<uint64_t, 2> m_presented{};       // frames presented with the view drawn
+    std::array<bool, 2>     m_drawnThisFrame{};
+    uint32_t                m_bgfxFrame = 0;     // what bgfx::frame() last returned
+    bool                    m_offscreen = false;
+    void destroyReadbacks();
     float m_simAlpha = 1.0f;
     RenderView    buildView(flecs::world& world, const float view[16],
                             const float proj[16], const RenderTarget& target,
@@ -428,4 +457,7 @@ private:
     static constexpr gpu::ViewId kSceneOutputView = RenderContext::kFirstOutputView;
     static constexpr gpu::ViewId kGameOutputView  = kSceneOutputView + 1;
     static constexpr gpu::ViewId kBackOutputView  = kSceneOutputView + 2;
+    // readPixels' copies: after the encodes, before ImGui's first view (200).
+    static constexpr gpu::ViewId kCaptureView     = kSceneOutputView + 3;
+    static_assert(kCaptureView < 200, "the capture copy must run before the editor's ImGui views");
 };

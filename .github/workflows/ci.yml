@@ -255,7 +255,11 @@ jobs:
             xorg-dev libx11-dev libgl1-mesa-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
             libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
-            libsqlite3-dev
+            libsqlite3-dev \
+            libvulkan1 mesa-vulkan-drivers
+          # mesa-vulkan-drivers is lavapipe, a CPU Vulkan driver: with it the
+          # bgfx renderer has a device on a GPU-less runner, so
+          # render_golden_test compares pixels here instead of skipping (WO-098).
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
@@ -1012,7 +1016,11 @@ jobs:
             xorg-dev libx11-dev libgl1-mesa-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
             libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
-            libsqlite3-dev
+            libsqlite3-dev \
+            libvulkan1 mesa-vulkan-drivers
+          # mesa-vulkan-drivers is lavapipe, a CPU Vulkan driver: with it the
+          # bgfx renderer has a device on a GPU-less runner, so
+          # render_golden_test compares pixels here instead of skipping (WO-098).
 
       - name: Install macOS dependencies
         if: runner.os == 'macOS'

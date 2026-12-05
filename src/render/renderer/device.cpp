@@ -125,7 +125,7 @@ bool Renderer::init(void* nwh, int width, int height,
     // single-threaded mode it fails later and more confusingly, and it is the one
     // half of the old comment above that described a real hazard. Fail here,
     // where the message can name the cause.
-    if (!nwh) {
+    if (!nwh && !m_offscreen) {
         LOG_ERROR("Renderer", "init called with a null native window handle — the "
                               "platform reports it supports rendering but produced "
                               "no window. Refusing to initialise bgfx.");
@@ -174,8 +174,10 @@ bool Renderer::init(void* nwh, int width, int height,
         init.allocator = &s_bgfxAllocator;   // Rendering heap (see above)
         init.type              = type;
         init.swapChain.nwh     = nwh;
-        init.swapChain.width   = (uint32_t)width;
-        init.swapChain.height  = (uint32_t)height;
+        // Offscreen (setOffscreen): no swap chain at all, only the views'
+        // own targets. bgfx's headless mode, as the libgui conformance test uses.
+        init.swapChain.width   = m_offscreen ? 0u : (uint32_t)width;
+        init.swapChain.height  = m_offscreen ? 0u : (uint32_t)height;
         init.reset             = resetFlags();
         // ── Sized for what this host draws (WO-062) ─────────────────────────
         // ONE encoder: the engine submits from the main thread only (DR-0008,
@@ -321,6 +323,7 @@ void Renderer::shutdown() {
     // After the pipeline released its programs, before bgfx goes down.
     if (m_shaderLib) { m_shaderLib->shutdown(); m_shaderLib.reset(); }
     destroyTargets();
+    destroyReadbacks();
     if (m_output) { m_output->destroy(); m_output.reset(); }
     gpu::destroy(m_flatNormalTex);
     gpu::destroy(m_whiteTex);
@@ -431,7 +434,7 @@ void Renderer::frame() {
     // between buffers and D3D12 presents them even when nothing was drawn, so
     // each one must lose the last picture.
     if (m_viewRendered) m_blankFrames = kBlankFrames;
-    else if (m_blankFrames > 0 && m_initialized) {
+    else if (m_blankFrames > 0 && m_initialized && !m_offscreen) {   // offscreen: no back buffer
         --m_blankFrames;
         bgfx::setViewFrameBuffer(kBgView, BGFX_INVALID_HANDLE);
         bgfx::setViewClear(kBgView, BGFX_CLEAR_COLOR, 0x000000ff);
@@ -439,7 +442,10 @@ void Renderer::frame() {
         bgfx::touch(kBgView);
     }
     m_viewRendered = false;
-    bgfx::frame();
+    m_bgfxFrame = bgfx::frame();
+    // A view drawn since the last flip has now been presented: readPixels may copy it.
+    for (size_t v = 0; v < m_drawnThisFrame.size(); ++v)
+        if (m_drawnThisFrame[v]) { ++m_presented[v]; m_drawnThisFrame[v] = false; }
     endFrame();
 }
 

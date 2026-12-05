@@ -197,14 +197,8 @@ P6–P8 are `rhi-design.md`'s project (its G2–G8), unchanged except for backen
 priority. P0a–P5 are this document's, and every one of them is worth doing even if
 the RHI is never built.
 
-**Corrected 2026-08-28 while prefixing the sequences.** This paragraph read
-"P5–P8 are rhi-design.md's project / P0a–P4 are this document's", which
-put the boundary in the wrong place: P5 (Material + shader assets) is this
-programme's own — §2 lists it as where Tier-1 control ships, and `rhi-design.md`
-has no equivalent phase. §5's cost table already used the 6–8 boundary, so the two
-sections disagreed. They now agree, and the gap that disagreement was hiding is
-visible: **P5 has no cost line in §5.** It is left unstated rather than filled in
-with a number nobody measured.
+**P5 has no cost line in §5.** It is left unstated rather than filled in with a
+number nobody measured.
 
 ## 5. The costs, all of them
 

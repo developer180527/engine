@@ -656,6 +656,16 @@ endforeach()
 add_test(NAME jobs_lifecycle_throw_inline COMMAND jobs_lifecycle_test throw_inline)
 set_tests_properties(jobs_lifecycle_throw_inline PROPERTIES LABELS unit TIMEOUT 60
     PASS_REGULAR_EXPRESSION "a run\\(\\) job threw: boom[^\n]*\n(.*\n)?std::terminate reached")
+# The bgfx renderer's pixels against committed images, read back through the
+# contract's capture shape (WO-098). No GPU: exit 77, reported as skipped. The
+# two breaks must FAIL the comparison and leave the got/diff images behind.
+engine_test(render_golden_test TIMEOUT 120)
+target_compile_definitions(render_golden_test PRIVATE GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/render")
+set_tests_properties(render_golden_test PROPERTIES SKIP_RETURN_CODE 77)
+foreach(_break tonemap light)
+    add_test(NAME render_golden_break_${_break} COMMAND render_golden_test --break ${_break})
+    set_tests_properties(render_golden_break_${_break} PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
+endforeach()
 # Random use of every jobs:: entry point from engine and foreign threads, checked
 # exactly (every body once, waits honest, scratch intact). 60 seeds in the unit
 # lane; the stress lane runs 1500. Written against jobs.h only, so it gates

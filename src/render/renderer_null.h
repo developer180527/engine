@@ -115,6 +115,8 @@ struct NullRenderer final : IRenderer {
     LodCensus lodCensus() const override { return {}; }
     gpu::TextureHandle sceneColorTexture() const override { return {}; }
     gpu::TextureHandle gameColorTex() const override { return {}; }
+    // Nothing is drawn, so there is nothing to read: said, not faked as black.
+    EngResult readPixels(DisplayView, void*, uint64_t*) override { return ENG_ERROR_UNSUPPORTED; }
 
     void resetWorldCaches() override {}
 

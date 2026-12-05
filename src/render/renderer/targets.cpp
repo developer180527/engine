@@ -17,6 +17,8 @@
 
 #include "core/logger.h"
 
+#include <cstring>
+
 // A colour attachment plus an optional depth attachment, as one framebuffer.
 // Returns false — having destroyed whatever it made — if any piece failed, so a
 // caller can skip a view for a frame instead of asserting in createFrameBuffer.
@@ -157,6 +159,7 @@ void Renderer::renderScene(const float view[16], const float proj[16]) {
     m_output->submit(kSceneOutputView, gpu::toBgfx(m_sceneHdrTex),
                      gpu::toBgfx(m_sceneFB), target.w, target.h,
                      m_display[(size_t)DisplayView::Scene]);
+    m_drawnThisFrame[(size_t)DisplayView::Scene] = true;
 }
 
 void Renderer::renderGameView(const float view[16], const float proj[16],
@@ -177,6 +180,7 @@ void Renderer::renderGameView(const float view[16], const float proj[16],
     m_output->submit(kGameOutputView, gpu::toBgfx(m_gameHdrTex),
                      gpu::toBgfx(m_gameFB), target.w, target.h,
                      m_display[(size_t)DisplayView::Game]);
+    m_drawnThisFrame[(size_t)DisplayView::Game] = true;
 }
 
 void Renderer::renderToBackbuffer(const float view[16], const float proj[16],
@@ -205,4 +209,74 @@ void Renderer::renderToBackbuffer(const float view[16], const float proj[16],
 
 void Renderer::setDisplayTransform(DisplayView view, const DisplayTransform& t) {
     if (view < DisplayView::Count) m_display[(size_t)view] = t;
+}
+
+// ── readPixels: the `capture` part on today's renderer (WO-098) ─────────────
+// A copy of the view's display target (RGBA8, already sRGB-encoded by the
+// output pass) into a CPU-readable texture, on kCaptureView so it runs after
+// the encode, then bgfx::read, which lands a few frames later. No call blocks:
+// the first asks for a copy and says ENG_NOT_READY, a later one (after frames)
+// hands it over. Asked again with nothing newer presented, it hands the same
+// pixels back without another copy.
+void Renderer::destroyReadbacks() {
+    for (Readback& r : m_readback) {
+        gpu::destroy(r.tex);
+        r.w = r.h = 0;
+        r.pending = r.have = false;
+    }
+}
+
+EngResult Renderer::readPixels(DisplayView view, void* rgba8, uint64_t* size) {
+    if (!size) return ENG_ERROR_INVALID_ARGUMENT;
+    if (view != DisplayView::Scene && view != DisplayView::Game) return ENG_ERROR_UNSUPPORTED;
+    if (!m_initialized) return ENG_NOT_READY;
+    const size_t v = (size_t)view;
+    const uint16_t W = (uint16_t)m_sceneW, H = (uint16_t)m_sceneH;   // both views are scene-sized
+    const uint64_t need = (uint64_t)W * H * 4u;
+    if (!rgba8 || *size < need) { *size = need; return ENG_ERROR_BUFFER_TOO_SMALL; }
+    *size = need;
+    Readback& r = m_readback[v];
+
+    auto handOver = [&] {
+        // OpenGL's textures are stored bottom row first; the contract is top first.
+        const bool flip = bgfx::getCaps()->originBottomLeft;
+        const size_t row = (size_t)W * 4u;
+        uint8_t* out = static_cast<uint8_t*>(rgba8);
+        for (uint16_t y = 0; y < H; ++y)
+            std::memcpy(out + (size_t)y * row, r.pixels.data() + (size_t)(flip ? H - 1 - y : y) * row, row);
+        return ENG_OK;
+    };
+    if (r.pending) {
+        if (m_bgfxFrame < r.readyFrame) return ENG_NOT_READY;
+        r.pending = false;
+        r.have = true;
+        // Just landed: the copy this caller asked for, of the newest frame
+        // there was when it asked. Handed over even if more were presented
+        // since, or a view drawn every frame could never be read.
+        if (r.w == W && r.h == H) return handOver();
+    }
+    // An older finished copy only while nothing newer has been presented: a
+    // caller that draws a new picture and asks again must not get the old one.
+    if (r.have && r.w == W && r.h == H && r.presented == m_presented[v]) return handOver();
+
+    const gpu::TextureHandle src = view == DisplayView::Scene ? m_sceneColorTex : m_gameColorTex;
+    if (m_presented[v] == 0 || !src.valid()) return ENG_NOT_READY;   // nothing presented yet
+    if (r.w != W || r.h != H || !r.tex.valid()) {
+        gpu::destroy(r.tex);
+        r.tex = gpu::fromBgfx(bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8,
+                                                    BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK));
+        if (!r.tex.valid()) return ENG_ERROR_OUT_OF_MEMORY;
+        r.w = W; r.h = H;
+        r.pixels.assign((size_t)need, 0);
+    }
+    bgfx::TextureRegion dst, from, back;
+    dst.init(gpu::toBgfx(r.tex));
+    from.init(gpu::toBgfx(src));
+    bgfx::blit(kCaptureView, dst, from);
+    back.init(gpu::toBgfx(r.tex));
+    r.readyFrame = bgfx::read(back, r.pixels.data());
+    r.presented  = m_presented[v];
+    r.pending    = true;
+    r.have       = false;
+    return ENG_NOT_READY;
 }

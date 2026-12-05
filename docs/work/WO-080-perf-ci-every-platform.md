@@ -5,7 +5,8 @@ title: The core measured and fuzzed in CI on six platforms — Windows and Linux
 program: process
 priority: P1
 size: S
-state: active
+state: parked
+parked-until: a week of passing Android perf runs from 2026-12-05 (run 47486840386); then continue-on-error comes off
 depends: []
 touches:
   - .github/workflows/perf.yml
