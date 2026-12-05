@@ -1,4 +1,5 @@
-# libgui — the editor's UI library (WO-104), built by cargo through CMake.
+# libgui — the UI library of the editor (WO-104) and of games (WO-067), built
+# by cargo through CMake.
 #
 # libgui is Rust with a C ABI (crates/libgui_c). It is pinned as the submodule
 # third_party/libgui; the commit is the submodule's, nothing else names one.
@@ -16,8 +17,9 @@
 # Opt-in, per build directory; the submodule pin is unchanged and CI never
 # sets it. Configure prints which checkout it builds.
 #
-# An editor build without cargo stops at configure, by name. A build with
-# ENGINE_BUILD_EDITOR=OFF never reads this file and needs no cargo.
+# A build with the editor or game UI and no cargo stops at configure, by name.
+# A build with ENGINE_BUILD_EDITOR=OFF and ENGINE_WITH_GAME_UI=OFF never reads
+# this file and needs no cargo.
 
 if(NOT ENGINE_WITH_RUST)
     message(FATAL_ERROR "libgui: ENGINE_WITH_RUST is OFF, but the editor's UI library is Rust. "
@@ -27,17 +29,17 @@ endif()
 set(ENGINE_LIBGUI_DIR "${CMAKE_SOURCE_DIR}/third_party/libgui" CACHE PATH
     "libgui workspace to build (default: the pinned submodule)")
 if(NOT EXISTS "${ENGINE_LIBGUI_DIR}/crates/libgui_c/Cargo.toml")
-    message(FATAL_ERROR "libgui: no libgui at ${ENGINE_LIBGUI_DIR}. The editor needs it:\n"
+    message(FATAL_ERROR "libgui: no libgui at ${ENGINE_LIBGUI_DIR}. The editor and game UI need it:\n"
         "  git submodule update --init third_party/libgui\n"
-        "or configure with -DENGINE_BUILD_EDITOR=OFF.")
+        "or configure with -DENGINE_BUILD_EDITOR=OFF -DENGINE_WITH_GAME_UI=OFF.")
 endif()
 
 find_program(ENGINE_CARGO cargo
     HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.cargo/bin")
 if(NOT ENGINE_CARGO)
-    message(FATAL_ERROR "libgui: cargo not found. The editor's UI library is Rust; "
+    message(FATAL_ERROR "libgui: cargo not found. The editor's and games' UI library is Rust; "
         "install the toolchain from https://rustup.rs, or configure with "
-        "-DENGINE_BUILD_EDITOR=OFF.")
+        "-DENGINE_BUILD_EDITOR=OFF -DENGINE_WITH_GAME_UI=OFF.")
 endif()
 
 if(ENGINE_LIBGUI_DIR STREQUAL "${CMAKE_SOURCE_DIR}/third_party/libgui")

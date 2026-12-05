@@ -47,6 +47,7 @@ namespace engine_detail { bool ensureFlecsAllocatorHooked(); }
 class ScriptHost;    // runtime-owned scripting surface (scripting/script_host.h)
 class MemoryChannel; // profiler memory channel (runtime/mem_channel.h)
 class FrameStatsChannel; // frame-time distribution (runtime/frame_stats_channel.h)
+class GameUi;        // a game's UI on libgui (runtime/ui/game_ui.h, WO-067)
 class AnimService;   // runtime/services/anim_service.h (pulls ClipLibrary/Assimp)
 class ClipLibrary;   // standalone animation clips (animation/clip_library.h) —
                      // fwd-declared: it pulls Assimp, which kits don't get
@@ -301,6 +302,10 @@ public:
     IRenderer&       renderer()     { return *m_renderer; }
     IPlatform&       platform()     { return *m_platform; }
     bool             headless() const { return m_headless; }
+    // A game's UI (WO-067, docs/contracts/game-ui.md), made on the first call
+    // with the default font. Null with no window, in a build without game UI,
+    // or when libgui refused (logged once). Main thread only.
+    GameUi*          gameUi();
     RuntimeContext&  ctx()          { return *m_ctx; }
     ProjectContext&  project()      { return m_project; }
     assetlib::AssetRegistry& assetLib() { return m_assetLib; }
@@ -478,6 +483,12 @@ public:
 private:
     // Platform — abstract; default is GlfwPlatform, swappable at init()
     std::unique_ptr<IPlatform> m_platform;
+    // gameUi(): owned, deleted in shutdown() before the renderer and the
+    // window. A pointer in every build, so this header's layout never depends
+    // on ENGINE_WITH_GAME_UI (a server's runtime.cpp is built without it).
+    GameUi* m_gameUi = nullptr;
+    bool    m_gameUiFailed = false;
+    void    finishUiFrame();   // frameEnd(): before the renderer's frame
     // Lifecycle guards — misuse (tick before init, double attach, ...) is
     // reported loudly instead of corrupting state silently.
     bool  m_initialized     = false;

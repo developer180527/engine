@@ -1,6 +1,6 @@
 #pragma once
 // ── libgui's bgfx shaders, as this build compiled them ───────────────────────
-// src/editor/CMakeLists.txt compiles shaders/{vs,fs}_libgui.sc with this
+// src/CMakeLists.txt compiles shaders/{vs,fs}_libgui.sc with this
 // build's shaderc into build/shaders/<profile>/, the same profiles as the
 // ImGui renderer's (see editor/imgui/imgui_shader_blobs.h for why the
 // BGFX_PLATFORM_SUPPORTS_* defaults are overridden). Include from one

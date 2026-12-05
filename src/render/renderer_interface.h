@@ -18,6 +18,7 @@ class MaterialRegistry;
 class SkeletonRegistry;
 struct IRenderPipeline;
 namespace dbg { class DebugDraw; }
+struct LibguiUi;   // libgui.h's handle; the UI part below takes it
 
 // How many items last frame's extraction placed at each LOD level, plus how
 // many hit a broken chain (a level whose mesh handle does not resolve, which
@@ -48,7 +49,7 @@ struct LodCensus {
 //   NullRenderer  (render/renderer_null.h) does nothing, correctly
 //
 // ── Why this exists, since it is NOT for performance ────────────────────────
-// This interface has 26 methods. Routing EVERY one of them through a virtual
+// This interface has 29 methods. Routing EVERY one of them through a virtual
 // once per tick costs ~18 ns — 0.00005% of a 30 Hz server tick
 // (docs/rhi/headless.md §1). The real per-tick number is far smaller, since
 // most of these are lifecycle and configuration that run at boot or never.
@@ -178,4 +179,17 @@ struct IRenderer {
     // Drop cached queries against the play-mode world — the runtime calls this
     // when that world is destroyed (sim stop).
     virtual void resetWorldCaches() = 0;
+
+    // ── UI (WO-067, docs/contracts/game-ui.md) ─────────────────────────────
+    // A libgui Ui's finished frame, drawn over the backbuffer after every
+    // world view. prepareUi once per Ui, before its first frame: false means
+    // this renderer draws no UI (the null one, an offscreen device, a build
+    // without game UI, or libgui's renderer refused this library), and the
+    // caller then builds its frames for nothing. releaseUi before
+    // libgui_ui_free. submitUi after libgui_end_frame, on every frame the UI
+    // is shown: frame() draws the last one submitted, once, so a frame with
+    // no submitUi shows no UI.
+    virtual bool prepareUi(LibguiUi* ui) = 0;
+    virtual void releaseUi(LibguiUi* ui) = 0;
+    virtual void submitUi(LibguiUi* ui) = 0;
 };

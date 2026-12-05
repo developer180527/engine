@@ -105,6 +105,9 @@ typedef EngResult (*EngClientFn_engJumpCharacter)(EngWorld* world, EngEntity cha
 typedef EngResult (*EngClientFn_engSetVelocity)(EngWorld* world, EngEntity entity, EngVec3 velocity);
 typedef EngResult (*EngClientFn_engApplyImpulse)(EngWorld* world, EngEntity entity, EngVec3 impulse);
 typedef EngResult (*EngClientFn_engTeleport)(EngWorld* world, EngEntity entity, EngVec3 position);
+typedef EngResult (*EngClientFn_engUiBeginFrame)(EngWorld* world, EngUiFrame* out);
+typedef EngResult (*EngClientFn_engUiEndFrame)(EngWorld* world);
+typedef EngResult (*EngClientFn_engUiPushNav)(EngWorld* world, EngUiNav nav, EngBool pressed);
 typedef EngResult (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
 typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out);
@@ -228,6 +231,9 @@ static struct {
     EngClientFn_engSetVelocity engSetVelocity;
     EngClientFn_engApplyImpulse engApplyImpulse;
     EngClientFn_engTeleport engTeleport;
+    EngClientFn_engUiBeginFrame engUiBeginFrame;
+    EngClientFn_engUiEndFrame engUiEndFrame;
+    EngClientFn_engUiPushNav engUiPushNav;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
     EngClientFn_engGetMonitors engGetMonitors;
     EngClientFn_engGetMonitorInfo engGetMonitorInfo;
@@ -409,6 +415,9 @@ ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float s
 ENG_API EngResult engSetVelocity(EngWorld* world, EngEntity entity, EngVec3 velocity) { ENG_CLIENT_ABSENT(engSetVelocity, absent) return eng_client_procs.engSetVelocity(world, entity, velocity); }
 ENG_API EngResult engApplyImpulse(EngWorld* world, EngEntity entity, EngVec3 impulse) { ENG_CLIENT_ABSENT(engApplyImpulse, absent) return eng_client_procs.engApplyImpulse(world, entity, impulse); }
 ENG_API EngResult engTeleport(EngWorld* world, EngEntity entity, EngVec3 position) { ENG_CLIENT_ABSENT(engTeleport, absent) return eng_client_procs.engTeleport(world, entity, position); }
+ENG_API EngResult engUiBeginFrame(EngWorld* world, EngUiFrame* out) { ENG_CLIENT_ABSENT(engUiBeginFrame, absent) return eng_client_procs.engUiBeginFrame(world, out); }
+ENG_API EngResult engUiEndFrame(EngWorld* world) { ENG_CLIENT_ABSENT(engUiEndFrame, absent) return eng_client_procs.engUiEndFrame(world); }
+ENG_API EngResult engUiPushNav(EngWorld* world, EngUiNav nav, EngBool pressed) { ENG_CLIENT_ABSENT(engUiPushNav, absent) return eng_client_procs.engUiPushNav(world, nav, pressed); }
 ENG_API EngResult engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { ENG_CLIENT_ABSENT(engGetWindowCapabilities, absent) return eng_client_procs.engGetWindowCapabilities(engine, out); }
 ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitors, absent) return eng_client_procs.engGetMonitors(engine, out, count); }
 ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { ENG_CLIENT_ABSENT(engGetMonitorInfo, absent) return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
@@ -540,6 +549,9 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSetVelocity)
     ENG_CLIENT_LOAD(engApplyImpulse)
     ENG_CLIENT_LOAD(engTeleport)
+    ENG_CLIENT_LOAD(engUiBeginFrame)
+    ENG_CLIENT_LOAD(engUiEndFrame)
+    ENG_CLIENT_LOAD(engUiPushNav)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)
     ENG_CLIENT_LOAD(engGetMonitors)
     ENG_CLIENT_LOAD(engGetMonitorInfo)

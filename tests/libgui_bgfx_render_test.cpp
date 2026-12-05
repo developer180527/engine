@@ -1,6 +1,6 @@
-// ── editor_libgui_render_test — libgui's bgfx renderer agrees with libgui ─────
+// ── libgui_bgfx_render_test — libgui's bgfx renderer agrees with libgui ─────
 //
-// The editor draws libgui with bgfx (src/editor/libgui, WO-104). Its shaders
+// libgui is drawn with bgfx (src/render/ui; WO-104, WO-067). Its shaders
 // are a port of libgui's ui.wgsl at one render contract version, and read one
 // vertex layout. This test, with no GPU (bgfx's Noop renderer):
 //   - the linked libgui passes the renderer's own checks (ABI, contract,
@@ -8,8 +8,8 @@
 //   - a different contract version is refused, by name;
 //   - every compiled libgui shader blob loads in this bgfx;
 //   - a frame of the mesh form fits the chunk limits the renderer sets.
-#include "editor/libgui/libgui_shader_blobs.h"   // first: it configures embedded_shader.h
-#include "editor/libgui/libgui_bgfx.h"
+#include "render/ui/libgui_shader_blobs.h"   // first: it configures embedded_shader.h
+#include "render/ui/libgui_bgfx.h"
 #include <bgfx/bgfx.h>
 
 #include <cstdio>
@@ -26,7 +26,7 @@ static int g_failures = 0;
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::printf("editor_libgui_render_test: libgui's bgfx renderer matches the linked libgui\n");
+    std::printf("libgui_bgfx_render_test: libgui's bgfx renderer matches the linked libgui\n");
 
     std::string error;
     const bool ok = LibguiBgfx::checkLibrary(error);
@@ -37,7 +37,7 @@ int main() {
     const uint32_t other = LibguiBgfx::kShaderContract + 1;
     CHECK(!LibguiBgfx::checkContract(other, error) &&
           error.find("contract " + std::to_string(other)) != std::string::npos &&
-          error.find("src/editor/libgui/shaders") != std::string::npos,
+          error.find("src/render/ui/shaders") != std::string::npos,
           "contract %u is refused by name: %s", other, error.c_str());
 
     if (!initTestDevice()) return 1;
@@ -82,9 +82,9 @@ int main() {
     }
 
     if (g_failures) {
-        std::printf("\neditor_libgui_render_test: %d FAILURE(S)\n", g_failures);
+        std::printf("\nlibgui_bgfx_render_test: %d FAILURE(S)\n", g_failures);
         return 1;
     }
-    std::printf("\neditor_libgui_render_test: ALL PASS\n");
+    std::printf("\nlibgui_bgfx_render_test: ALL PASS\n");
     return 0;
 }

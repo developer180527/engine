@@ -324,6 +324,7 @@ void Renderer::shutdown() {
     if (m_shaderLib) { m_shaderLib->shutdown(); m_shaderLib.reset(); }
     destroyTargets();
     destroyReadbacks();
+    shutdownUi();
     if (m_output) { m_output->destroy(); m_output.reset(); }
     gpu::destroy(m_flatNormalTex);
     gpu::destroy(m_whiteTex);
@@ -406,6 +407,7 @@ void Renderer::submitDraw(MeshHandle mesh, MaterialHandle material,
 // ~480 KB/s at 100 submissions a tick. The comment claiming "headless is a no-op"
 // was reasoning about the API binding, not about this list.
 void Renderer::endFrame() {
+    m_uiFrame = nullptr;   // a frame not presented drops its UI, as its draws
     std::lock_guard<std::mutex> lk(m_externalMtx);
     // Cleared at the END of the frame, not before extraction: every view built
     // this frame must see the same submissions, and the caller submits before
@@ -428,6 +430,7 @@ uint32_t Renderer::droppedExternalDraws() const {
 }
 
 void Renderer::frame() {
+    drawUi();   // a game's UI, over this frame's views (it counts as one drawn)
     // When views stop rendering, the back buffer is cleared for a few frames
     // and then left alone: an empty game presents nothing (WO-061, DR-0040; the
     // frame limiter holds the rate). Several, because the swap chain rotates

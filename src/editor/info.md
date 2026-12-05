@@ -8,8 +8,6 @@ tests:
   - tests/editor_redraw_test.cpp  # when a frame is drawn
   - tests/editor_undo_test.cpp    # UndoStack: the editor's most consequential logic
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
-  - tests/editor_libgui_render_test.cpp       # libgui/: the renderer agrees with the linked libgui
-  - tests/editor_libgui_conformance_test.cpp  # libgui/: every libgui scene on the GPU vs its reference (local)
 ---
 # Editor
 
@@ -48,7 +46,7 @@ shared `core/json_read.h` rather than a fourth copy of the same three lines.
 
 ## Purpose
 The ImGui editor application on top of the `engine_runtime` SDK. This is the
-only layer that links ImGui/ImGuizmo — the runtime stays UI-free. `libgui/` draws libgui with bgfx for the move to libgui (WO-104, WO-105); nothing in the editor uses it yet.
+only layer that links ImGui/ImGuizmo — the runtime stays UI-free. libgui's bgfx renderer, for the move to libgui (WO-105), lives in `src/render/ui/`, shared with game UI (WO-067); nothing in the editor uses it yet.
 
 ## Play Mode
 Play calls `m_rt.startSimulation(SimMode::Snapshot)` — the runtime snapshots

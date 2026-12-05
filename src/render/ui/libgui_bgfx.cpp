@@ -32,7 +32,7 @@ constexpr uint32_t kSampler = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 bool LibguiBgfx::checkContract(uint32_t libraryContract, std::string& error) {
     if (libraryContract == kShaderContract) return true;
     error = "libgui render contract " + std::to_string(libraryContract) +
-            ", but the bgfx shaders (src/editor/libgui/shaders) are a port of contract " +
+            ", but the bgfx shaders (src/render/ui/shaders) are a port of contract " +
             std::to_string(kShaderContract) +
             ": port ui.wgsl's changes, then raise LibguiBgfx::kShaderContract";
     return false;
@@ -178,6 +178,9 @@ bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint1
 
     for (uint64_t c = 0; c < ccount; ++c) {
         const LibguiMeshChunk& ch = chunks[c];
+        // A frame that built nothing still has a chunk, with no vertices; bgfx
+        // asserts on a zero-sized transient buffer (BUG-0242).
+        if (ch.vertex_count == 0 || ch.index_count == 0) continue;
         // prepareUi's limits keep a chunk inside a 16-bit index range; if
         // bgfx's transient budget still says no, the chunk is dropped rather
         // than drawn half.

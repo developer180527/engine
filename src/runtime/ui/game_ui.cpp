@@ -1,0 +1,230 @@
+// GameUi — see game_ui.h. Compiled only with ENGINE_WITH_GAME_UI.
+#include "runtime/ui/game_ui.h"
+
+#include "core/logger.h"
+#include "render/renderer_interface.h"
+#include "runtime/platform/platform.h"
+#include "runtime/platform/ui_input.h"
+
+#include <libgui.h>
+
+#include <algorithm>
+
+namespace {
+
+// Engine Key -> libgui's key number (LIBGUI_KEY_*). 0: libgui has no name for
+// it, and no widget takes it.
+uint32_t toLibguiKey(Key k) {
+    const int v = (int)k;
+    if (v >= (int)Key::A && v <= (int)Key::Z)       return LIBGUI_KEY_LETTER('A' + (v - (int)Key::A));
+    if (v >= (int)Key::Num0 && v <= (int)Key::Num9) return LIBGUI_KEY_DIGIT(v - (int)Key::Num0);
+    if (v >= (int)Key::F1 && v <= (int)Key::F12)    return LIBGUI_KEY_F(1 + v - (int)Key::F1);
+    switch (k) {
+    case Key::Left:       return LIBGUI_KEY_ARROW_LEFT;
+    case Key::Right:      return LIBGUI_KEY_ARROW_RIGHT;
+    case Key::Up:         return LIBGUI_KEY_ARROW_UP;
+    case Key::Down:       return LIBGUI_KEY_ARROW_DOWN;
+    case Key::Home:       return LIBGUI_KEY_HOME;
+    case Key::End:        return LIBGUI_KEY_END;
+    case Key::PageUp:     return LIBGUI_KEY_PAGE_UP;
+    case Key::PageDown:   return LIBGUI_KEY_PAGE_DOWN;
+    case Key::Backspace:  return LIBGUI_KEY_BACKSPACE;
+    case Key::Delete:     return LIBGUI_KEY_DELETE;
+    case Key::Enter:      return LIBGUI_KEY_ENTER;
+    case Key::KpEnter:    return LIBGUI_KEY_NUMPAD_ENTER;
+    case Key::Tab:        return LIBGUI_KEY_TAB;
+    case Key::Escape:     return LIBGUI_KEY_ESCAPE;
+    case Key::Space:      return LIBGUI_KEY_SPACE;
+    case Key::LeftShift:  return LIBGUI_KEY_SHIFT_LEFT;
+    case Key::RightShift: return LIBGUI_KEY_SHIFT_RIGHT;
+    case Key::LeftCtrl:   return LIBGUI_KEY_CTRL_LEFT;
+    case Key::RightCtrl:  return LIBGUI_KEY_CTRL_RIGHT;
+    case Key::LeftAlt:    return LIBGUI_KEY_ALT_LEFT;
+    case Key::RightAlt:   return LIBGUI_KEY_ALT_RIGHT;
+    case Key::LeftSuper:  return LIBGUI_KEY_SUPER_LEFT;
+    case Key::RightSuper: return LIBGUI_KEY_SUPER_RIGHT;
+    default:              return 0;
+    }
+}
+
+LibguiModifiers toLibguiMods(const uiin::Modifiers& m) {
+    LibguiModifiers r{};
+    r.shift = m.shift; r.ctrl = m.ctrl; r.alt = m.alt; r.logo = m.super;
+    return r;
+}
+
+// libgui's cursor numbers (LibguiPlatformOutput::cursor) -> the window's.
+uiin::Cursor toUiCursor(uint32_t c) {
+    switch (c) {
+    case 1: return uiin::Cursor::Hand;
+    case 2: return uiin::Cursor::ResizeEW;
+    case 3: return uiin::Cursor::ResizeNS;
+    case 4: return uiin::Cursor::ResizeNWSE;
+    case 5: case 6: return uiin::Cursor::Move;
+    case 7: return uiin::Cursor::Text;
+    case 8: return uiin::Cursor::Crosshair;
+    default: return uiin::Cursor::Arrow;
+    }
+}
+
+// The PC convention (game_ui.h): Windows' own on Windows, Linux's elsewhere.
+constexpr int32_t kKeymap =
+#if defined(_WIN32)
+    LIBGUI_PLATFORM_WINDOWS;
+#else   // any OS: every other one gets the Linux PC keymap, macOS included (game_ui.h)
+    LIBGUI_PLATFORM_LINUX;
+#endif
+
+}  // namespace
+
+GameUi::GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_t fontSize)
+    : m_renderer(renderer), m_platform(platform) {
+    if (!font || !fontSize) { m_error = "no font"; return; }
+    m_ui = libgui_ui_new((const uint8_t*)font, (uint64_t)fontSize);
+    if (!m_ui) {
+        const char* why = libgui_last_error();
+        m_error = std::string("libgui refused the font: ") + (why ? why : "no reason given");
+        return;
+    }
+    if (libgui_install_keymap(m_ui, kKeymap) != 0) {
+        const char* why = libgui_last_error();
+        m_error = std::string("libgui refused its keymap: ") + (why ? why : "no reason given");
+        libgui_ui_free(m_ui);
+        m_ui = nullptr;
+        return;
+    }
+    m_drawn = m_renderer && m_renderer->prepareUi(m_ui);
+    if (m_platform) m_platform->enableUiInput(true);
+}
+
+GameUi::~GameUi() {
+    if (m_platform) m_platform->enableUiInput(false);
+    if (!m_ui) return;
+    if (m_renderer) m_renderer->releaseUi(m_ui);   // its atlas textures, before the Ui goes
+    libgui_ui_free(m_ui);
+}
+
+LibguiUi* GameUi::beginFrame(float width, float height, float scale) {
+    if (!m_ui || m_inFrame) return nullptr;
+    if (m_platform) {
+        m_platform->takeUiEvents(m_scratch);
+        pushEvents(m_scratch);
+    }
+    const auto now = std::chrono::steady_clock::now();
+    // The first frame, and one after a long gap (a hidden menu, a debugger
+    // stop), animate as one 60 Hz step rather than jump.
+    float dt = 1.0f / 60.0f;
+    if (m_frames) dt = std::clamp(std::chrono::duration<float>(now - m_last).count(), 0.0f, 0.25f);
+    m_last = now;
+    libgui_begin_frame(m_ui, std::max(width, 1.0f), std::max(height, 1.0f),
+                       scale > 0.0f ? scale : 1.0f, dt);
+    m_inFrame = true;
+    m_begunThisFrame = true;
+    return m_ui;
+}
+
+bool GameUi::endFrame() {
+    if (!m_inFrame) return false;
+    libgui_end_frame(m_ui);
+    m_inFrame = false;
+    ++m_frames;
+    LibguiPlatformOutput out{};
+    libgui_frame_platform(m_ui, &out);
+    m_wantsPointer = out.wants_pointer != 0;
+    m_wantsKeyboard = out.wants_keyboard != 0;
+    if (m_platform && out.cursor != m_cursor) {
+        // Only on a change: a game that hides or captures its cursor keeps it
+        // until its UI asks for a shape.
+        m_platform->setUiCursor(toUiCursor(out.cursor));
+        m_cursor = out.cursor;
+    }
+    if (m_drawn) m_renderer->submitUi(m_ui);
+    return true;
+}
+
+void GameUi::frameDone() {
+    if (m_inFrame) {
+        if (!m_leftOpenSaid) {
+            LOG_WARN("UI", "a UI frame was begun and not ended: ended at the frame's end "
+                           "(engUiEndFrame after building it)");
+            m_leftOpenSaid = true;
+        }
+        endFrame();
+    }
+    if (!m_begunThisFrame && m_platform) {
+        m_platform->takeUiEvents(m_scratch);   // nothing showed to take them
+        m_scratch.clear();
+    }
+    m_begunThisFrame = false;
+}
+
+void GameUi::pushEvents(std::vector<uiin::Event>& events) {
+    if (!m_ui) { events.clear(); return; }
+    for (const uiin::Event& e : events) {
+        switch (e.kind) {
+        case uiin::EventKind::PointerMoved:
+            libgui_push_pointer_moved(m_ui, e.x, e.y);
+            break;
+        case uiin::EventKind::PointerButton: {
+            libgui_push_modifiers(m_ui, toLibguiMods(e.mods));
+            libgui_push_pointer_moved(m_ui, e.x, e.y);
+            const uint32_t b =
+                e.button == uiin::PointerButton::Primary   ? LIBGUI_BUTTON_PRIMARY
+              : e.button == uiin::PointerButton::Secondary ? LIBGUI_BUTTON_SECONDARY
+              : e.button == uiin::PointerButton::Middle    ? LIBGUI_BUTTON_MIDDLE
+              : e.button == uiin::PointerButton::Back      ? LIBGUI_BUTTON_BACK
+                                                           : LIBGUI_BUTTON_FORWARD;
+            libgui_push_pointer_button(m_ui, b, e.pressed ? 1 : 0);
+            break;
+        }
+        case uiin::EventKind::PointerLeft:
+            libgui_push_pointer_left(m_ui);
+            break;
+        case uiin::EventKind::Wheel:
+            libgui_push_wheel(m_ui, e.x, e.y,
+                              e.unit == uiin::WheelUnit::Pixel ? LIBGUI_WHEEL_PIXEL
+                            : e.unit == uiin::WheelUnit::Page  ? LIBGUI_WHEEL_PAGE
+                                                               : LIBGUI_WHEEL_LINE);
+            break;
+        case uiin::EventKind::Key:
+            m_mods = (uint8_t)((e.mods.shift ? 1 : 0) | (e.mods.ctrl ? 2 : 0) |
+                               (e.mods.alt ? 4 : 0) | (e.mods.super ? 8 : 0));
+            libgui_push_modifiers(m_ui, toLibguiMods(e.mods));
+            if (uint32_t k = toLibguiKey(e.key))
+                libgui_push_key(m_ui, k, e.pressed ? 1 : 0, e.repeat ? 1 : 0);
+            break;
+        case uiin::EventKind::Text:
+            libgui_push_text(m_ui, e.text.c_str());
+            break;
+        case uiin::EventKind::ImePreedit:
+            libgui_push_ime_preedit(m_ui, e.text.c_str(), e.cursor);
+            break;
+        case uiin::EventKind::FocusLost:
+            libgui_push_focus_lost(m_ui);
+            break;
+        }
+    }
+    events.clear();
+}
+
+void GameUi::pushNav(UiNav nav, bool pressed) {
+    if (!m_ui) return;
+    // As the keys the PC keymap binds: Tab, Shift+Tab, Space, Escape. libgui's
+    // C API takes no action directly (its Rust core does: WO-067's note).
+    uint32_t key = 0;
+    bool shift = false;
+    switch (nav) {
+    case UiNav::Next:     key = LIBGUI_KEY_TAB;               break;
+    case UiNav::Previous: key = LIBGUI_KEY_TAB; shift = true; break;
+    case UiNav::Accept:   key = LIBGUI_KEY_SPACE;             break;
+    case UiNav::Back:     key = LIBGUI_KEY_ESCAPE;            break;
+    }
+    LibguiModifiers m{};
+    m.shift = shift;
+    libgui_push_modifiers(m_ui, m);
+    libgui_push_key(m_ui, key, pressed ? 1 : 0, 0);
+    LibguiModifiers keyboard{};   // the keyboard's own state again
+    keyboard.shift = m_mods & 1; keyboard.ctrl = (m_mods >> 1) & 1;
+    keyboard.alt = (m_mods >> 2) & 1; keyboard.logo = (m_mods >> 3) & 1;
+    libgui_push_modifiers(m_ui, keyboard);
+}

@@ -6,6 +6,7 @@
 #include <memory>
 
 class ShaderLibrary;   // render/shader/shader_library.h
+class LibguiBgfx;      // render/ui/libgui_bgfx.h — the UI part, made on first use
 #include <unordered_map>
 #include <vector>
 #include "render/gpu.h"
@@ -178,6 +179,12 @@ public:
     // and bgfx delivers it some frames later. The standalone player's backbuffer
     // is not a target this renderer can copy from: ENG_ERROR_UNSUPPORTED.
     EngResult readPixels(DisplayView view, void* rgba8, uint64_t* size) override;
+
+    // A libgui Ui over the backbuffer (renderer_interface.h; WO-067). Drawn on
+    // kUiView at frame(). An offscreen device has no backbuffer: false.
+    bool prepareUi(LibguiUi* ui) override;
+    void releaseUi(LibguiUi* ui) override;
+    void submitUi(LibguiUi* ui) override { m_uiFrame = ui; }
 
     // Before init(): make the device with no window and no swap chain, for
     // tests and tools that only draw into the offscreen views and read them
@@ -460,4 +467,16 @@ private:
     // readPixels' copies: after the encodes, before ImGui's first view (200).
     static constexpr gpu::ViewId kCaptureView     = kSceneOutputView + 3;
     static_assert(kCaptureView < 200, "the capture copy must run before the editor's ImGui views");
+    // A game's UI: over everything the frame drew, before the editor's ImGui.
+    static constexpr gpu::ViewId kUiView          = kCaptureView + 1;
+    static_assert(kUiView < 200, "the game UI must draw before the editor's ImGui views");
+
+    // The UI part (render/renderer/ui.cpp). libgui's renderer is made on the
+    // first prepareUi, so a game with no UI never compiles its program or
+    // loads its shaders. A pointer, not a member: this header names no libgui.
+    void drawUi();       // frame(): the submitted Ui, if any
+    void shutdownUi();   // shutdown(): before bgfx goes down
+    LibguiBgfx*         m_ui = nullptr;
+    LibguiUi*           m_uiFrame = nullptr;   // submitted this frame
+    bool                m_uiRefused = false;   // init failed once: say so once
 };

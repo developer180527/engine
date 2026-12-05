@@ -248,9 +248,21 @@ add_subdirectory(modules/hid)       # raw-input module (devices + timestamped ev
 # Rust is a genuine new dependency for contributors and CI, so the tree must
 # still configure without it. modules/net skips itself when cargo is missing,
 # so this is safe to leave ON.
-option(ENGINE_WITH_RUST "Build the Rust modules (engine_net; libgui for the editor) — needs cargo" ON)
+option(ENGINE_WITH_RUST "Build the Rust modules (engine_net; libgui for the editor and game UI) — needs cargo" ON)
 if(ENGINE_WITH_RUST)
     add_subdirectory(modules/net)   # networking core behind a C ABI
+endif()
+
+# Game UI (WO-067): a game's HUD and menus on libgui, drawn by the renderer.
+# libgui is Rust, so this needs cargo even with the editor OFF. Without Rust
+# it is off, and engUiBeginFrame answers ENG_ERROR_UNSUPPORTED
+# (docs/contracts/game-ui.md).
+option(ENGINE_WITH_GAME_UI "Game UI (HUD, menus) on libgui in the runtime — Rust, needs cargo" ON)
+if(ENGINE_WITH_GAME_UI AND NOT ENGINE_WITH_RUST)
+    message(STATUS "engine: game UI OFF — ENGINE_WITH_RUST is OFF, and libgui is Rust")
+    set(ENGINE_GAME_UI OFF)
+else()
+    set(ENGINE_GAME_UI ${ENGINE_WITH_GAME_UI})
 endif()
 
 # bx, bimg and bgfx are this repository's own submodules (third_party/bx, bimg,
@@ -598,6 +610,15 @@ if(ENGINE_BUILD_SAMPLES)
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     )
     add_subdirectory("sdk_sample_game(cpp)")
+
+    # A game's HUD on libgui through the C API (WO-067): health, crosshair and
+    # a pause menu over a scene. Only where the runtime has game UI.
+    if(ENGINE_GAME_UI)
+        add_executable(sample_hud samples/hud_game/main.c samples/hud_game/hud.c)
+        target_link_libraries(sample_hud PRIVATE engine_capi engine::libgui)
+        set_target_properties(sample_hud PROPERTIES LINKER_LANGUAGE CXX
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    endif()
 
     # ── hot_reload_game needs a linkage model Windows does not have ───────────
     # It is a MODULE library that deliberately links NOTHING and resolves every

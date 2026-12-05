@@ -1,0 +1,71 @@
+---
+status: as-built
+contract: game-ui
+kind: c-abi
+state: provisional
+owner: src/runtime/ui
+header: include/eng/eng_ui.h
+implementations:
+  - real: src/capi/eng_ui.cpp
+  - real: src/runtime/ui/game_ui.h#GameUi
+  - null: src/capi/eng_ui.cpp#uiOf
+tests:
+  - tests/eng_ui_test.c
+  - tests/game_ui_test.cpp
+covers:
+  - include/eng/eng_ui.h
+  - src/runtime/ui/game_ui.h
+verified: 2026-12-05
+---
+
+# game-ui — a game's HUD and menus, on libgui (WO-067)
+
+What a game sees: `engUiBeginFrame` hands it a `LibguiUi*` for this engine
+frame, it builds widgets with libgui's own C API (`libgui.h`), and
+`engUiEndFrame` hands the frame back. The engine routes the window's pointer,
+keys and text into it, draws it over everything the game drew, and sets the
+window's cursor from it. `engUiPushNav` feeds a gamepad's (or anything
+else's) menu navigation. The sample is `samples/hud_game/`.
+
+The plan named a service, `engFindService("engine.ui.v1")`. The C API has no
+service lookup, so the contract is three functions in the `eng` set instead;
+"not found" is `ENG_ERROR_UNSUPPORTED`, by name.
+
+## Nothing
+`ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from all three
+calls when the engine is headless (a server, a test with no window), or was
+built without game UI (`-DENGINE_WITH_GAME_UI=OFF`, or `ENGINE_WITH_RUST=OFF`),
+or could not make its UI (bad font, logged). `out->ui` is then NULL. A game
+handles it by showing no UI. With a window but an offscreen renderer the UI is
+built and not drawn: `EngUiFrame.drawn` is false.
+
+## Ownership
+One UI per engine, made on the first `engUiBeginFrame`, freed by
+`engDestroyEngine`. The `LibguiUi*` is the engine's: valid from begin to end,
+never freed by the game. Strings and paint callbacks follow libgui's own rules.
+`libgui_abi_version` says which libgui the engine linked; a game compares it
+with its `LIBGUI_ABI_VERSION` before using `ui`.
+
+## Threading
+The main thread only: the frame callback or a system, never a job. Off it,
+`ENG_ERROR_WRONG_THREAD` (`engInternalCheckWorld`). libgui itself is not
+thread-safe and is never touched by the engine from another thread.
+
+## Timing
+Per engine frame, synchronous. Begin, build, end, then the engine frame
+(`engStep` / `engRun`) draws it in the renderer's UI view, after the scene and
+capture views. A frame left open is ended at the engine frame's end, with one
+warning. Input that arrived before begin is in that frame; `engUiPushNav` takes
+effect at the next begin. A frame with no begin shows no UI, and the platform's
+UI events of that frame are dropped. The UI's clock is its own: frame-to-frame
+time, clamped to 0–0.25 s.
+
+## Errors
+`ENG_ERROR_INVALID_ARGUMENT`: NULL `out`, unset `struct_size`, a nav value
+that is not `ENG_UI_NAV_*`. `ENG_ERROR_REFUSED`: a second begin with a frame
+open, or an end with none. `ENG_ERROR_INTERNAL`: an exception reached the
+boundary. On any failure `out->ui` is NULL and nothing is drawn. Known gaps,
+not errors: keyboard focus uses the Windows/Linux keymap on every OS (libgui's
+C ABI has no focus policy, and on its mac keymap buttons are not Tab stops), so
+text editing on macOS uses Ctrl chords; the UI is drawn sRGB, wrong on an HDR
+linear backbuffer; Lua has no binding.

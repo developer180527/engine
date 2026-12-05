@@ -26,6 +26,12 @@
 #include <filesystem>
 
 #include "animation/clip_library.h"
+#if ENGINE_WITH_GAME_UI
+#include "runtime/ui/game_ui.h"
+// The default font, embedded at build time (src/CMakeLists.txt, EmbedFile).
+extern "C" const unsigned char engine_game_ui_font[];
+extern "C" const unsigned long long engine_game_ui_font_size;
+#endif
 
 // ── flecs allocator → tagged heaps ──────────────────────────────────────────
 // Hooked BEFORE any world exists: EngineRuntime's member-init list calls
@@ -94,6 +100,33 @@ EngineRuntime::EngineRuntime()
 // own exit code. shutdown() is idempotent, so a host that called it is
 // unaffected. runtime_raii_exit_test holds it.
 EngineRuntime::~EngineRuntime() { shutdown(); }
+
+GameUi* EngineRuntime::gameUi() {
+#if ENGINE_WITH_GAME_UI
+    if (m_gameUi) return m_gameUi;
+    if (!m_initialized || m_headless || !m_platform || m_gameUiFailed) return nullptr;
+    auto* ui = new GameUi(m_renderer.get(), m_platform.get(), engine_game_ui_font,
+                          (size_t)engine_game_ui_font_size);
+    if (!ui->ok()) {
+        LOG_ERROR("UI", "no game UI: %s", ui->error().c_str());
+        delete ui;
+        m_gameUiFailed = true;
+        return nullptr;
+    }
+    if (!ui->drawn())
+        LOG_WARN("UI", "game UI: this renderer draws no UI; frames are built and not shown");
+    m_gameUi = ui;
+    return m_gameUi;
+#else
+    return nullptr;   // built without game UI (ENGINE_WITH_GAME_UI)
+#endif
+}
+
+void EngineRuntime::finishUiFrame() {
+#if ENGINE_WITH_GAME_UI
+    if (m_gameUi) m_gameUi->frameDone();
+#endif
+}
 
 void EngineRuntime::attachPlugins() {
     if (!m_initialized) {
@@ -210,6 +243,11 @@ void EngineRuntime::shutdown() {
     engineMemBindFrameArena(nullptr);
     engineDrawSubmitBindRenderer(nullptr);
     m_input.shutdown();
+#if ENGINE_WITH_GAME_UI
+    delete m_gameUi;   // releases its atlas from the renderer, before the renderer goes
+#endif
+    m_gameUi = nullptr;
+    m_gameUiFailed = false;
     // Same reason as in stopSimulation(): a queued main-thread callback may live
     // in a plugin about to be detached (and, for a kit, unloaded). Run it while
     // its code is still mapped — jobs::shutdown() below would otherwise drop

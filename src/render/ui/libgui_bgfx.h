@@ -1,9 +1,10 @@
 #pragma once
-// libgui_bgfx — bgfx draws libgui's frames (WO-104; the editor's renderer for
-// WO-105). It uses libgui's triangle form (libgui_enable_mesh): bgfx carries at
-// most five vec4s of instance data and a libgui instance needs six, so the
-// instanced path is out, and the mesh is libgui's documented fallback for
-// exactly this case.
+// libgui_bgfx — bgfx draws libgui's frames: a game's UI through the renderer
+// (WO-067), and the editor's once it moves to libgui (WO-105). It uses
+// libgui's triangle form (libgui_enable_mesh): bgfx carries at most five
+// vec4s of instance data and a libgui instance needs six, so the instanced
+// path is out, and the mesh is libgui's documented fallback for exactly this
+// case.
 //
 // The shaders (shaders/*.sc) are a port of libgui's ui.wgsl at one contract
 // version, kShaderContract. init() refuses a library whose

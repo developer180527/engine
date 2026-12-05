@@ -1,8 +1,8 @@
-// ── editor_libgui_conformance_test — the bgfx port draws what libgui draws ────
+// ── libgui_bgfx_conformance_test — the bgfx port draws what libgui draws ────
 //
 // libgui ships a CPU reference renderer and a set of conformance scenes, one
 // per primitive (libgui.h, "Checking your renderer"). This test draws each
-// scene that needs no input with the editor's bgfx renderer (src/editor/libgui)
+// scene that needs no input with the engine's bgfx renderer for it (src/render/ui)
 // on this machine's GPU, reads the pixels back, and compares them with the
 // reference. A hand port is nearly right in ways nobody sees until it is put
 // beside the reference: a corner a shade off, a dash phase, a triangle seam.
@@ -14,7 +14,7 @@
 // version with different glyphs.
 //
 // Needs a GPU, so it is `local`, not `unit`: CI runners have none.
-#include "editor/libgui/libgui_bgfx.h"
+#include "render/ui/libgui_bgfx.h"
 #include <bgfx/bgfx.h>
 
 #include <algorithm>
@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::vector<float> scales = {1.0f, 1.5f, 2.0f};   // or one, from the command line
     if (argc > 1) scales = {(float)std::atof(argv[1])};
-    std::printf("editor_libgui_conformance_test: bgfx port vs libgui's reference\n");
+    std::printf("libgui_bgfx_conformance_test: bgfx port vs libgui's reference\n");
 
     bgfx::renderFrame();   // single-threaded
     bgfx::Init init;
@@ -226,9 +226,9 @@ int main(int argc, char** argv) {
     bgfx::shutdown();
     if (scenes == 0) { std::printf("FAIL: no scenes ran\n"); return 1; }
     if (g_failures) {
-        std::printf("\neditor_libgui_conformance_test: %d of %d scene(s) FAILED\n", g_failures, scenes);
+        std::printf("\nlibgui_bgfx_conformance_test: %d of %d scene(s) FAILED\n", g_failures, scenes);
         return 1;
     }
-    std::printf("\neditor_libgui_conformance_test: %d scenes ALL PASS\n", scenes);
+    std::printf("\nlibgui_bgfx_conformance_test: %d scenes ALL PASS\n", scenes);
     return 0;
 }

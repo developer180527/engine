@@ -49,6 +49,9 @@ MANUAL_SRC = REPO / "src" / "capi" / "eng_lua.cpp"
 # frame of a world it was given, on the main thread, in a sandbox.
 EXCLUDED = {
     "engCreateEngine": "a program's lifecycle: the engine is the host's, and a script runs inside it",
+    "engUiBeginFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
+    "engUiEndFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
+    "engUiPushNav": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engDestroyEngine": "a program's lifecycle",
     "engRun": "a program's loop; a script runs inside a frame",
     "engStep": "a program's loop; from inside a frame it is refused",

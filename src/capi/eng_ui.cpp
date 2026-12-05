@@ -1,0 +1,126 @@
+// include/eng/eng_ui.h: a game's UI on libgui (WO-067, docs/contracts/game-ui.md).
+// The engine's one GameUi (runtime/ui/game_ui.h), reached from any world of
+// the runtime. Built without game UI, every call is ENG_ERROR_UNSUPPORTED.
+#include <eng/engine.h>
+
+#include "capi/eng_internal.h"
+#include "runtime/runtime.h"
+
+#if ENGINE_WITH_GAME_UI
+#include "runtime/platform/platform.h"
+#include "runtime/ui/game_ui.h"
+
+#include <libgui.h>
+#endif
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <exception>
+#include <new>
+#include <string>
+
+namespace {
+
+EngResult fail(EngResult code, std::string msg) {
+    engInternalSetError(std::move(msg));
+    return code;
+}
+template <class F>
+EngResult guard(F&& f) noexcept {
+    try {
+        return f();
+    } catch (const std::bad_alloc&) {
+        engInternalSetError("out of memory inside the engine");
+    } catch (const std::exception& e) {
+        engInternalSetError(std::string("internal error: ") + e.what());
+    } catch (...) {
+        engInternalSetError("internal error: an exception reached the C boundary");
+    }
+    return ENG_ERROR_INTERNAL;
+}
+
+#if ENGINE_WITH_GAME_UI
+// The runtime's UI, made on first use. UNSUPPORTED, by name, when it has none.
+EngResult uiOf(EngWorld* w, GameUi** out) {
+    *out = nullptr;
+    if (EngResult r = engInternalCheckWorld(w); r != ENG_OK) return r;
+    EngineRuntime* rt = engInternalWorldRuntime(w);
+    if (!rt) return fail(ENG_ERROR_UNSUPPORTED, "this world has no engine runtime, so no window to show UI in");
+    if (rt->headless()) return fail(ENG_ERROR_UNSUPPORTED, "this engine has no window (headless): no UI is shown");
+    *out = rt->gameUi();
+    return *out ? ENG_OK : fail(ENG_ERROR_UNSUPPORTED, "this engine could not make its UI (see the log)");
+}
+#else
+EngResult uiOf(EngWorld* w, void**) {
+    if (EngResult r = engInternalCheckWorld(w); r != ENG_OK) return r;
+    return fail(ENG_ERROR_UNSUPPORTED, "this engine was built without game UI (ENGINE_WITH_GAME_UI)");
+}
+#endif
+
+}  // namespace
+
+EngResult engUiBeginFrame(EngWorld* w, EngUiFrame* out) {
+    return guard([&]() -> EngResult {
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (out->struct_size < sizeof(uint32_t))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "the output struct's struct_size is not set (start it with ENG_INIT)");
+        // Whatever happens, the caller's ui is NULL unless this succeeds.
+        if (out->struct_size >= offsetof(EngUiFrame, ui) + sizeof(out->ui)) out->ui = nullptr;
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        if (ui->inFrame()) return fail(ENG_ERROR_REFUSED, "a UI frame is already begun: engUiEndFrame it first");
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        int ww = 0, wh = 0, fw = 0, fh = 0;
+        rt->platform().windowSize(ww, wh);
+        rt->platform().framebufferSize(fw, fh);
+        if (ww <= 0 || wh <= 0) { ww = fw; wh = fh; }   // no logical size: one unit per pixel
+        const float scale = ww > 0 ? (float)fw / (float)ww : 1.0f;
+        EngUiFrame f{};
+        f.struct_size = out->struct_size;
+        f.libgui_abi_version = libgui_abi_version();
+        f.wants_pointer = ui->wantsPointer() ? ENG_TRUE : ENG_FALSE;
+        f.wants_keyboard = ui->wantsKeyboard() ? ENG_TRUE : ENG_FALSE;
+        f.drawn = ui->drawn() ? ENG_TRUE : ENG_FALSE;
+        f.width = (float)std::max(ww, 1);
+        f.height = (float)std::max(wh, 1);
+        f.scale = scale > 0.0f ? scale : 1.0f;
+        f.ui = ui->beginFrame(f.width, f.height, f.scale);
+        if (!f.ui) return fail(ENG_ERROR_INTERNAL, "the UI frame did not begin");
+        std::memcpy(out, &f, std::min<size_t>(out->struct_size, sizeof f));
+        return ENG_OK;
+#else
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiEndFrame(EngWorld* w) {
+    return guard([&]() -> EngResult {
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        if (!ui->endFrame()) return fail(ENG_ERROR_REFUSED, "no UI frame is begun");
+        return ENG_OK;
+#else
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiPushNav(EngWorld* w, EngUiNav nav, EngBool pressed) {
+    return guard([&]() -> EngResult {
+        if (nav > ENG_UI_NAV_BACK)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "nav " + std::to_string(nav) + " is not an ENG_UI_NAV_* value");
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        ui->pushNav((UiNav)nav, pressed != ENG_FALSE);
+        return ENG_OK;
+#else
+        (void)pressed;
+        return uiOf(w, nullptr);
+#endif
+    });
+}

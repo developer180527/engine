@@ -464,6 +464,7 @@ add_library(engine_runtime STATIC
     render/renderer/targets.cpp       # framebuffers + the render* entry points
     render/renderer/extract.cpp       # ECS world -> RenderView (the hot path)
     render/renderer/output.cpp        # linear HDR scene -> sRGB display (colour stage A)
+    render/renderer/ui.cpp            # a libgui Ui over the backbuffer (WO-067)
     # ForwardPipeline, one concern per TU — it was 812 lines in a header.
     render/pipeline/programs.cpp      # programs, uniforms, shadow RT (onAttach)
     render/pipeline/opaque_pass.cpp   # render(): visible set -> submits
@@ -551,6 +552,7 @@ set(ENGINE_SERVER_EXCLUDED
     render/renderer/targets.cpp
     render/renderer/extract.cpp
     render/renderer/output.cpp
+    render/renderer/ui.cpp
     render/pipeline/programs.cpp
     render/pipeline/opaque_pass.cpp
     render/pipeline/shadow_pass.cpp
@@ -713,6 +715,62 @@ endif()
 
 add_library(engine::runtime ALIAS engine_runtime)
 
+# ── libgui, and the renderer's part that draws it ────────────────────────────
+# libgui (WO-104) is the editor's UI library and a game's (WO-067). The
+# renderer draws its frames with engine_libgui_bgfx (src/render/ui), a library
+# of its own so the tests link it without a runtime. The shaders are a port of
+# libgui's ui.wgsl at one contract version (libgui_bgfx.h).
+if(ENGINE_BUILD_EDITOR OR ENGINE_GAME_UI)
+    include(${CMAKE_SOURCE_DIR}/cmake/EngineLibgui.cmake)   # engine::libgui
+    set(ENGINE_LIBGUI_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/render/ui/shaders)
+    foreach(_kind VERTEX FRAGMENT)
+        if(_kind STREQUAL "VERTEX")
+            set(_src ${ENGINE_LIBGUI_SHADER_DIR}/vs_libgui.sc)
+        else()
+            set(_src ${ENGINE_LIBGUI_SHADER_DIR}/fs_libgui.sc)
+        endif()
+        bgfx_compile_shaders(
+            TYPE ${_kind}
+            SHADERS ${_src}
+            VARYING_DEF ${ENGINE_LIBGUI_SHADER_DIR}/varying.def.sc
+            OUTPUT_DIR ${SHADER_OUTPUT_DIR}
+            INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
+            AS_HEADERS
+            OUT_FILES_VAR _libgui_${_kind}_outputs)
+    endforeach()
+    add_custom_target(engine_libgui_shaders
+        DEPENDS ${_libgui_VERTEX_outputs} ${_libgui_FRAGMENT_outputs}
+        SOURCES ${ENGINE_LIBGUI_SHADER_DIR}/vs_libgui.sc
+                ${ENGINE_LIBGUI_SHADER_DIR}/fs_libgui.sc
+                ${ENGINE_LIBGUI_SHADER_DIR}/varying.def.sc)
+    add_library(engine_libgui_bgfx STATIC render/ui/libgui_bgfx.cpp)
+    add_dependencies(engine_libgui_bgfx engine_libgui_shaders)
+    target_include_directories(engine_libgui_bgfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+                                              PRIVATE ${SHADER_OUTPUT_DIR})
+    target_link_libraries(engine_libgui_bgfx PUBLIC bgfx bx engine::libgui)
+endif()
+
+# ── Game UI in the runtime (WO-067, docs/contracts/game-ui.md) ───────────────
+# Added after engine_runtime_server copied the runtime's sources: a server has
+# no UI to draw, and its runtime.cpp answers "none" (EngineRuntime::gameUi).
+# ENGINE_WITH_GAME_UI is private to engine_runtime and changes no layout: the
+# headers hold the UI behind a pointer in every build.
+if(ENGINE_GAME_UI)
+    target_sources(engine_runtime PRIVATE runtime/ui/game_ui.cpp)
+    target_link_libraries(engine_runtime PUBLIC engine_libgui_bgfx)
+    target_compile_definitions(engine_runtime PRIVATE ENGINE_WITH_GAME_UI=1)
+    # The default font, libgui's bundled Inter (OFL), inside the binary: a
+    # shipped game has no source tree to read it from.
+    set(_ui_font_c ${CMAKE_CURRENT_BINARY_DIR}/game_ui_font.c)
+    add_custom_command(OUTPUT ${_ui_font_c}
+        COMMAND ${CMAKE_COMMAND} -DIN=${ENGINE_LIBGUI_FONT} -DOUT=${_ui_font_c}
+                -DSYMBOL=engine_game_ui_font -P ${CMAKE_SOURCE_DIR}/cmake/EmbedFile.cmake
+        DEPENDS ${ENGINE_LIBGUI_FONT} ${CMAKE_SOURCE_DIR}/cmake/EmbedFile.cmake
+        COMMENT "Embedding the game UI's default font"
+        VERBATIM)
+    target_sources(engine_runtime PRIVATE ${_ui_font_c})
+endif()
+
 
 # ── engine::headers — include dirs + defines, ZERO libraries ─────────────────
 # For hot-reloadable game modules (shared libs loaded by engine_host): they
@@ -764,8 +822,12 @@ add_library(engine::headers ALIAS engine_headers)
 # decision of its own (WO-070's log). Not on Windows: there a DLL exports only
 # what is marked dllexport, so the property holds by construction.
 add_library(engine_capi STATIC capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp
+    capi/eng_ui.cpp     # a game's UI on libgui (WO-067)
     capi/eng_lua.cpp)   # the C API in game scripts, as `eng` (gen: scripts/gen_lua_eng.py)
 target_link_libraries(engine_capi PUBLIC engine_runtime)
+if(ENGINE_GAME_UI)   # eng_ui.cpp reaches GameUi only where the runtime has one
+    target_compile_definitions(engine_capi PRIVATE ENGINE_WITH_GAME_UI=1)
+endif()
 target_include_directories(engine_capi PUBLIC ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(engine_capi PUBLIC ENG_STATIC)
 add_library(engine::capi ALIAS engine_capi)
@@ -777,8 +839,11 @@ if(APPLE)
     # then freed with the system's free. Defining every form here keeps the
     # linker from pulling the engine's out of engine_core.
     add_library(eng SHARED capi/eng_capi.cpp capi/eng_world.cpp capi/eng_kits.cpp capi/eng_play.cpp
-                capi/eng_lua.cpp capi/eng_global_new.cpp)
+                capi/eng_ui.cpp capi/eng_lua.cpp capi/eng_global_new.cpp)
     target_link_libraries(eng PRIVATE engine_runtime)
+    if(ENGINE_GAME_UI)
+        target_compile_definitions(eng PRIVATE ENGINE_WITH_GAME_UI=1)
+    endif()
     target_include_directories(eng PUBLIC ${CMAKE_SOURCE_DIR}/include)
     set_target_properties(eng PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     target_link_options(eng PRIVATE "LINKER:-exported_symbol,_eng[A-Z]*")
@@ -888,7 +953,6 @@ set_target_properties(engine_cook_worker PROPERTIES
 
 add_subdirectory(editor/core)   # GUI-free; also used by tests and the libgui experiment
 if(ENGINE_BUILD_EDITOR)
-    include(${CMAKE_SOURCE_DIR}/cmake/EngineLibgui.cmake)   # engine::libgui (WO-104)
     add_subdirectory(editor)
     # Spawners locate the worker next to their own binary at runtime — make
     # sure it exists whenever they build.

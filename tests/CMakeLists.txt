@@ -728,19 +728,35 @@ if(TARGET editor_imgui_shaders)
     add_dependencies(editor_imgui_shaders_test editor_imgui_shaders)
     target_include_directories(editor_imgui_shaders_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 endif()
-# libgui's bgfx renderer agrees with the linked libgui: ABI, render contract,
-# vertex layout; its shader blobs load (WO-104).
-if(TARGET editor_libgui)
-    engine_test(editor_libgui_render_test)
-    target_link_libraries(editor_libgui_render_test PRIVATE editor_libgui)
-    target_include_directories(editor_libgui_render_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    target_compile_definitions(editor_libgui_render_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+# libgui's bgfx renderer (src/render/ui) agrees with the linked libgui: ABI,
+# render contract, vertex layout; its shader blobs load (WO-104).
+if(TARGET engine_libgui_bgfx)
+    engine_test(libgui_bgfx_render_test)
+    target_link_libraries(libgui_bgfx_render_test PRIVATE engine_libgui_bgfx)
+    target_include_directories(libgui_bgfx_render_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(libgui_bgfx_render_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
     # The same renderer on this machine's GPU against libgui's CPU reference,
     # scene by scene. `local`: CI runners have no GPU.
-    engine_test(editor_libgui_conformance_test LABEL local TIMEOUT 120)
-    target_link_libraries(editor_libgui_conformance_test PRIVATE editor_libgui)
-    target_include_directories(editor_libgui_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    target_compile_definitions(editor_libgui_conformance_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    engine_test(libgui_bgfx_conformance_test LABEL local TIMEOUT 120)
+    target_link_libraries(libgui_bgfx_conformance_test PRIVATE engine_libgui_bgfx)
+    target_include_directories(libgui_bgfx_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(libgui_bgfx_conformance_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+endif()
+# A game's UI (WO-067, docs/contracts/game-ui.md): the sample HUD on the
+# runtime's GameUi by keyboard, mouse and gamepad navigation, with no window;
+# then through the C API, headless (no UI, by name) and in a hidden window
+# with the real renderer drawing it (skips without a display).
+if(ENGINE_GAME_UI)
+    engine_test(game_ui_test)
+    target_sources(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/samples/hud_game/hud.c)
+    target_include_directories(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(game_ui_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    add_executable(eng_ui_test eng_ui_test.c ${CMAKE_SOURCE_DIR}/samples/hud_game/hud.c)
+    target_link_libraries(eng_ui_test PRIVATE engine_capi engine::libgui)
+    set_target_properties(eng_ui_test PROPERTIES LINKER_LANGUAGE CXX
+                          RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    add_test(NAME eng_ui_test COMMAND eng_ui_test)
+    set_tests_properties(eng_ui_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
 endif()
 # The editor end to end — open, Play, Stop, a detached Scene View, quit — on the
 # backend this build uses (WO-102; scripts/editor_smoke.py). Needs a display and

@@ -19,6 +19,7 @@
 #include <eng/eng_anim.h>
 #include <eng/eng_module.h>
 #include <eng/eng_renderer.h>
+#include <eng/eng_ui.h>
 #include <eng/engine.h>
 
 int eng_header_check_anchor(void);
@@ -46,6 +47,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngEvent)
         + sizeof(EngWorldDesc)
         + sizeof(EngTime)
+        + sizeof(EngUiFrame)
         + sizeof(EngFieldDesc)
         + sizeof(EngComponentDesc)
         + sizeof(EngQueryTerm)

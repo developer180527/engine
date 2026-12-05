@@ -14,5 +14,6 @@
 #include "eng_nav.h"
 #include "eng_anim.h"
 #include "eng_assets.h"
+#include "eng_ui.h"
 #include "eng_module.h"
 #endif

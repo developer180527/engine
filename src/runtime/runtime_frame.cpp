@@ -199,6 +199,7 @@ void EngineRuntime::frameHousekeeping() {
 void EngineRuntime::frameEnd() { frameEnd(true); }
 
 void EngineRuntime::frameEnd(bool present) {
+    finishUiFrame();   // a UI frame left open is ended, and submitted, first
     if (!present) {
         // Nothing is shown, but the frame still ends: the submission lists
         // reset (the device-free half) and the profiler frame closes.

@@ -119,6 +119,10 @@ struct NullRenderer final : IRenderer {
     EngResult readPixels(DisplayView, void*, uint64_t*) override { return ENG_ERROR_UNSUPPORTED; }
 
     void resetWorldCaches() override {}
+    // No device: no UI is drawn, and prepareUi says so.
+    bool prepareUi(LibguiUi*) override { return false; }
+    void releaseUi(LibguiUi*) override {}
+    void submitUi(LibguiUi*) override {}
 
 private:
     // Pending submissions THIS frame. Never grows across frames — that is
