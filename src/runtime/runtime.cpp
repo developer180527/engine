@@ -115,6 +115,25 @@ GameUi* EngineRuntime::gameUi() {
     }
     if (!ui->drawn())
         LOG_WARN("UI", "game UI: this renderer draws no UI; frames are built and not shown");
+    // A panel's pointer: the primary camera's ray through the window point,
+    // against the panel entity's plane. Only in the world this runtime draws
+    // (a panel in any other is not on screen, and its world may be gone).
+    ui->setPicker([this](float x, float y, const GameUi::PanelPlace& place, bool bounded,
+                         float& t, float& u, float& v) {
+        if (place.world != &simWorld()) return false;
+        flecs::world& w = simWorld();
+        const flecs::entity e(w, (flecs::entity_t)place.entity);
+        if (!e.is_alive() || !e.has<Transform>()) return false;
+        int ww = 0, wh = 0;
+        m_platform->windowSize(ww, wh);
+        if (ww <= 0 || wh <= 0) return false;
+        float view[16], proj[16], clear[4];
+        const float aspect = m_height > 0 ? float(m_width) / float(m_height) : float(ww) / float(wh);
+        if (!m_cameraFinder.find(w, view, proj, aspect, clear, false)) return false;
+        float panel[16];
+        getWorldMatrix(e, panel);
+        return uiPanelHit(view, proj, x / float(ww), y / float(wh), panel, bounded, t, u, v);
+    });
     m_gameUi = ui;
     return m_gameUi;
 #else

@@ -147,3 +147,124 @@ EngResult engUiPushNav(EngWorld* w, EngUiNav nav, EngBool pressed) {
 #endif
     });
 }
+
+// ── Panels ──────────────────────────────────────────────────────────────────
+#if ENGINE_WITH_GAME_UI
+namespace {
+EngResult panelOf(EngWorld* w, EngUiPanel panel, GameUi** out) {
+    if (EngResult r = uiOf(w, out); r != ENG_OK) return r;
+    if (!panel || !(*out)->hasPanel(panel))
+        return fail(ENG_ERROR_NOT_FOUND, "no UI panel " + std::to_string(panel) + " (never made, or destroyed)");
+    return ENG_OK;
+}
+}  // namespace
+#endif
+
+EngResult engUiCreatePanel(EngWorld* w, const EngUiPanelDesc* desc, EngUiPanel* out_panel,
+                           uint32_t* out_material) {
+    return guard([&]() -> EngResult {
+        if (out_panel) *out_panel = 0;
+        if (out_material) *out_material = 0;
+        if (!desc || !out_panel || !out_material)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "desc, out_panel and out_material are required");
+        if (desc->struct_size < sizeof(EngUiPanelDesc))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "the desc's struct_size is not set (start it with ENG_INIT)");
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        if (EngResult r = engInternalCheckEntity(w, desc->entity); r != ENG_OK) return r;
+        const float scale = desc->scale == 0.0f ? 2.0f : desc->scale;
+        GameUi::PanelPlace place;
+        place.world = engInternalWorldFlecs(w);
+        place.entity = desc->entity;
+        uint32_t material = 0;
+        std::string error;
+        const uint32_t id = ui->createPanel(desc->width, desc->height, scale, place, material, error);
+        if (!id) return fail(ENG_ERROR_INVALID_ARGUMENT, error);
+        if (ui->drawn() && !material) {   // the renderer refused it (see the log)
+            ui->destroyPanel(id);
+            return fail(ENG_ERROR_REFUSED, "the renderer draws no more UI panels (see the log)");
+        }
+        *out_panel = id;
+        *out_material = material;
+        return ENG_OK;
+#else
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiDestroyPanel(EngWorld* w, EngUiPanel panel) {
+    return guard([&]() -> EngResult {
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = panelOf(w, panel, &ui); r != ENG_OK) return r;
+        if (ui->panelInFrameOf(panel)) return fail(ENG_ERROR_REFUSED, "the panel's frame is begun: end it first");
+        ui->destroyPanel(panel);
+        return ENG_OK;
+#else
+        (void)panel;
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiBeginPanelFrame(EngWorld* w, EngUiPanel panel, EngUiFrame* out) {
+    return guard([&]() -> EngResult {
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (out->struct_size < sizeof(uint32_t))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "the output struct's struct_size is not set (start it with ENG_INIT)");
+        if (out->struct_size >= offsetof(EngUiFrame, ui) + sizeof(out->ui)) out->ui = nullptr;
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = panelOf(w, panel, &ui); r != ENG_OK) return r;
+        if (ui->panelInFrameOf(panel)) return fail(ENG_ERROR_REFUSED, "the panel's frame is already begun: engUiEndPanelFrame it first");
+        EngUiFrame f{};
+        f.struct_size = out->struct_size;
+        f.libgui_abi_version = libgui_abi_version();
+        f.width = ui->panelWidth(panel);
+        f.height = ui->panelHeight(panel);
+        f.scale = ui->panelScale(panel);
+        f.wants_pointer = ui->pointerPanel() == panel ? ENG_TRUE : ENG_FALSE;
+        f.wants_keyboard = ENG_FALSE;
+        f.drawn = ui->panelDrawn(panel) ? ENG_TRUE : ENG_FALSE;
+        f.ui = ui->beginPanelFrame(panel);
+        if (!f.ui) return fail(ENG_ERROR_INTERNAL, "the panel's frame did not begin");
+        std::memcpy(out, &f, std::min<size_t>(out->struct_size, sizeof f));
+        return ENG_OK;
+#else
+        (void)panel;
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiEndPanelFrame(EngWorld* w, EngUiPanel panel) {
+    return guard([&]() -> EngResult {
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = panelOf(w, panel, &ui); r != ENG_OK) return r;
+        if (!ui->endPanelFrame(panel)) return fail(ENG_ERROR_REFUSED, "no frame of this panel is begun");
+        return ENG_OK;
+#else
+        (void)panel;
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiPanelNeedsFrame(EngWorld* w, EngUiPanel panel, EngBool* out) {
+    return guard([&]() -> EngResult {
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_needed is NULL");
+        *out = ENG_FALSE;
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = panelOf(w, panel, &ui); r != ENG_OK) return r;
+        *out = ui->panelNeedsFrame(panel) ? ENG_TRUE : ENG_FALSE;
+        return ENG_OK;
+#else
+        (void)panel;
+        return uiOf(w, nullptr);
+#endif
+    });
+}

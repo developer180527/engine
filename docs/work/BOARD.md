@@ -14,9 +14,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 - [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) **Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves** — 2/3 done. Still open:
   - a few small scenes rendered offscreen and compared with committed images within a stated tolerance, on the CI machines that have a GPU; skipped by name on those without one
-- [WO-067](WO-067-game-ui-on-libgui.md) **Game UI (HUD, menus, cockpit panels) on libgui, never on editor code** — 4/8 done. Still open:
+- [WO-067](WO-067-game-ui-on-libgui.md) **Game UI (HUD, menus, cockpit panels) on libgui, never on editor code** — 5/8 done. Still open:
   - libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
-  - UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera
   - a game theme (image-skinned widgets, the game's fonts) is either built here or recorded as a libgui work order, with the reason
   - **Rust on every platform a game ships to:** libgui is Rust, so game UI makes every port need a Rust toolchain for that target. Desktop, iOS, Android and wasm are covered; consoles are not public (Rust for them exists only under the platform holders' agreements, and lags). This order records which console targets are wanted and whether Rust is confirmed there; where it is not, game UI on that platform has a named fallback (a C/C++ implementation of `engine.ui.v1`), so the contract never depends on the language
 
@@ -71,7 +70,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | M | **ready** | render-pipeline |
 | [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
-| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **active** 4/8 | game-ui |
+| [WO-067](WO-067-game-ui-on-libgui.md) | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | Providers & modules | L | **active** 5/8 | game-ui |
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
 

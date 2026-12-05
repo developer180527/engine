@@ -8,7 +8,11 @@
  *
  * Escape (a gamepad's Back) opens the menu and closes it. In the menu, Tab or
  * the gamepad moves between Resume and Quit, Space, Enter or the gamepad's
- * accept presses one, and a click works as anywhere. */
+ * accept presses one, and a click works as anywhere.
+ *
+ * The console is a screen in the world (a panel, engUiCreatePanel): the fuel
+ * in a tank and a Vent button that empties it. The mouse reaches it through
+ * the camera's ray. */
 #ifndef HUD_H
 #define HUD_H
 #include <libgui.h>
@@ -27,8 +31,16 @@ typedef struct HudState {
     int        crosshair_drawn;
 } HudState;
 
+typedef struct ConsoleState {
+    float fuel;        /* 0..100 */
+    int   vents;       /* times Vent was pressed */
+} ConsoleState;
+
 /* One frame of the HUD on ui, whose window is width x height logical units. */
 void hud_frame(LibguiUi* ui, HudState* s, float width, float height);
+
+/* One frame of the console, on a panel's ui. Vent empties the tank. */
+void console_frame(LibguiUi* ui, ConsoleState* s);
 
 #ifdef __cplusplus
 }

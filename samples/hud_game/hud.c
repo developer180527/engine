@@ -105,3 +105,18 @@ void hud_frame(LibguiUi* ui, HudState* s, float width, float height) {
         crosshair(ui, s, width, height);
     }
 }
+
+void console_frame(LibguiUi* ui, ConsoleState* s) {
+    LibguiFrame screen;
+    memset(&screen, 0, sizeof screen);
+    screen.fill = rgba(0.04f, 0.10f, 0.12f, 1.0f);   /* opaque: it is the whole surface */
+    libgui_open_container(ui, libgui_id_from_name("console"), column(14.0f, 8.0f), screen);
+    char text[32];
+    const float fuel = s->fuel < 0.0f ? 0.0f : s->fuel > 100.0f ? 100.0f : s->fuel;
+    snprintf(text, sizeof text, "Fuel %d%%", (int)(fuel + 0.5f));
+    libgui_label(ui, text);
+    libgui_progress(ui, "", fuel / 100.0f);
+    const LibguiResponse vent = libgui_button(ui, "Vent");
+    if (vent.clicked) { s->fuel = 0.0f; ++s->vents; }
+    libgui_close_container(ui);
+}

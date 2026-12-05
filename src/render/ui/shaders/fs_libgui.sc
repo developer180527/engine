@@ -9,7 +9,12 @@ $input v_worldLocal, v_uv, v_color, v_clip, v_params, v_half, v_border, v_seg
 // a straight-alpha image filters by hand, premultiplying each texel first.
 //
 // Kinds (params.w): 0 shape, 1 glyph, 2 image, 3 line, 4 triangle.
-uniform vec4 u_globals;   // xy screen size (logical px), z scale
+//
+// One engine addition, off for the screen: u_globals.w = 1 writes LINEAR
+// colour, for a target the scene samples as sRGB (a UI panel in the world,
+// WO-067). The GPU encodes it on the way into the sRGB target and decodes it
+// on the way out, so the panel's material sees the colours libgui meant.
+uniform vec4 u_globals;   // xy screen size (logical px), z scale, w 1: linear output
 SAMPLER2D(s_tex, 0);
 
 float sdSegment(vec2 p, vec2 a, vec2 b) {
@@ -64,6 +69,22 @@ vec4 sampleBilinearPremul(vec2 uv) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// The sRGB decode (shaders/colour.sh's, kept here so this port includes none
+// of the engine's shaders).
+vec3 uiSrgbToLinear(vec3 c) {
+    vec3 lo = c / 12.92;
+    vec3 hi = pow((max(c, vec3_splat(0.0)) + 0.055) / 1.055, vec3_splat(2.4));
+    return mix(lo, hi, step(vec3_splat(0.04045), c));
+}
+
+// What goes to the target: as computed for the screen; for an sRGB texture,
+// linear (premultiplied: decode the colour, not the product).
+vec4 toTarget(vec4 c) {
+    if (u_globals.w > 0.5 && c.a > 0.0)
+        c.rgb = uiSrgbToLinear(c.rgb / c.a) * c.a;
+    return c;
+}
+
 void main() {
     vec2 world = v_worldLocal.xy;
     vec2 local = v_worldLocal.zw;
@@ -92,7 +113,7 @@ void main() {
         float cov = triangleEdge(p, a, b, e0, aa);
         cov = min(cov, triangleEdge(p, b, c, e1, aa));
         cov = min(cov, triangleEdge(p, c, a, e2, aa));
-        gl_FragColor = premul(v_color) * cov;
+        gl_FragColor = toTarget(premul(v_color) * cov);
         return;
     }
     if (kind == 3.0) {                                    // KIND_LINE
@@ -111,7 +132,7 @@ void main() {
             float along = (m < on) ? -min(m, on - m) : min(m - on, period - m);
             d = max(d, along);
         }
-        gl_FragColor = premul(v_color) * clamp(0.5 - d / aa, 0.0, 1.0);
+        gl_FragColor = toTarget(premul(v_color) * clamp(0.5 - d / aa, 0.0, 1.0));
         return;
     }
     if (kind == 2.0) {                                    // KIND_IMAGE
@@ -121,15 +142,15 @@ void main() {
         float mode = floor(v_params.y + 0.5);
         if (mode == 0.0) {
             vec3 t = texture2D(s_tex, v_uv).rgb;
-            gl_FragColor = premul(vec4(t * v_color.rgb, v_color.a)) * m;
+            gl_FragColor = toTarget(premul(vec4(t * v_color.rgb, v_color.a)) * m);
             return;
         }
         vec4 s = (mode == 2.0) ? sampleBilinearPremul(v_uv) : texture2D(s_tex, v_uv);
-        gl_FragColor = vec4(s.rgb * v_color.rgb * v_color.a, s.a * v_color.a) * m;
+        gl_FragColor = toTarget(vec4(s.rgb * v_color.rgb * v_color.a, s.a * v_color.a) * m);
         return;
     }
     if (kind == 1.0) {                                    // KIND_GLYPH
-        gl_FragColor = premul(v_color) * texture2D(s_tex, v_uv).r;
+        gl_FragColor = toTarget(premul(v_color) * texture2D(s_tex, v_uv).r);
         return;
     }
 
@@ -144,5 +165,5 @@ void main() {
         float inner = sdRoundRect(local, v_half - vec2_splat(bw), max(r - bw, 0.0));
         col = mix(col, premul(v_border), smoothstep(-aa * 0.5, aa * 0.5, inner));
     }
-    gl_FragColor = col * fill;
+    gl_FragColor = toTarget(col * fill);
 }

@@ -67,7 +67,8 @@ static bool drawAndCompare(LibguiBgfx& renderer, LibguiUi* ui, const std::string
     const uint32_t rgba = byte(cc.r * cc.a) << 24 | byte(cc.g * cc.a) << 16 |
                           byte(cc.b * cc.a) << 8 | byte(cc.a);
     bgfx::setViewClear(view, BGFX_CLEAR_COLOR, rgba);
-    const bool drew = renderer.render(ui, view, (uint16_t)rw, (uint16_t)rh);
+    const bool drew = renderer.render(ui, view, (uint16_t)rw, (uint16_t)rh,
+                                      LibguiBgfx::Output::Screen);
     bgfx::TextureRegion dstRegion, srcRegion;
     dstRegion.init(rb);
     srcRegion.init(rt);
@@ -214,7 +215,7 @@ int main(int argc, char** argv) {
         libgui_begin_frame(stray, 64.0f, 64.0f, 1.0f, 1.0f);
         libgui_label(stray, "x");
         libgui_end_frame(stray);
-        const bool drew = renderer.render(stray, 0, 64, 64);
+        const bool drew = renderer.render(stray, 0, 64, 64, LibguiBgfx::Output::Screen);
         std::printf("  %s  a Ui prepareUi never saw is refused\n", drew ? "FAIL" : "ok  ");
         if (drew) ++g_failures;
         bgfx::frame();

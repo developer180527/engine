@@ -10,6 +10,9 @@
 //           has no keyboard, as the keys libgui's keymap already binds
 //   clock   each frame's dt, from the last frame begun
 //   output  the finished frame to the renderer, the cursor shape to the window
+//   panels  Uis the scene shows on a surface (a cockpit screen, a terminal):
+//           each draws into a texture, and the window's pointer reaches it
+//           through the camera's ray, by a picker the runtime sets
 //   idle    the last frame built is shown until the next one: a game builds
 //           only when needsFrame() says libgui must (input waits, an animation
 //           is due, the size changed) or its own numbers changed, so a still
@@ -24,6 +27,7 @@
 // that never asks for UI never makes one.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -75,11 +79,16 @@ public:
 
     // Input, applied at the next beginFrame. pushEvents empties `events`.
     void pushEvents(std::vector<uiin::Event>& events);
+    // The window's events as the platform delivers them (it does this itself
+    // with a platform; a test calls it): pointer events go to the panel under
+    // the camera's ray, the rest wait for the screen's next frame. Empties it.
+    void routeWindowEvents(std::vector<uiin::Event>& events);
     void pushNav(UiNav nav, bool pressed);
 
     // From the last finished frame: the pointer or the keyboard is over or in
-    // the UI, so the game should not take that click or key for itself.
-    bool wantsPointer() const { return m_wantsPointer; }
+    // the UI, so the game should not take that click or key for itself. Over
+    // a panel, or dragging on one, the pointer is the UI's too.
+    bool wantsPointer() const { return m_wantsPointer || m_hoverPanel || m_capturePanel; }
     bool wantsKeyboard() const { return m_wantsKeyboard; }
     // The renderer draws this UI (prepareUi said yes).
     bool drawn() const { return m_drawn; }
@@ -89,6 +98,41 @@ public:
     uint64_t framesShown() const { return m_shown; }
 
     LibguiUi* ui() const { return m_ui; }
+
+    // ── Panels (WO-067 step 3b) ──────────────────────────────────────────────
+    // Where a panel is in the scene, opaque here: the picker reads it.
+    struct PanelPlace { void* world = nullptr; uint64_t entity = 0; };
+    // The camera's ray through window point (x, y), in the window's logical
+    // units, against one panel's surface: true with t (to compare panels) and
+    // the UV on it, 0..1 from the panel's top-left. bounded = false: anywhere
+    // on the surface's plane, for a drag held past the edge.
+    using Picker = std::function<bool(float x, float y, const PanelPlace& place, bool bounded,
+                                      float& t, float& u, float& v)>;
+    void setPicker(Picker picker) { m_picker = std::move(picker); }
+
+    // A panel width x height logical units, drawn at `scale` pixels per unit.
+    // Its id (never reused) and the renderer's material for it (0: built, not
+    // drawn: no renderer, or it draws no panel). 0 with `error` set when it
+    // cannot be made.
+    uint32_t createPanel(float width, float height, float scale, PanelPlace place,
+                         uint32_t& material, std::string& error);
+    bool destroyPanel(uint32_t id);
+    bool hasPanel(uint32_t id) const { return findPanel(id) != nullptr; }
+    // As for the screen: a frame is built between begin and end; the panel's
+    // texture keeps the last one until the next. needsFrame: none built yet,
+    // input waiting for it, or libgui asked to be woken.
+    LibguiUi* beginPanelFrame(uint32_t id);
+    bool endPanelFrame(uint32_t id);
+    bool panelNeedsFrame(uint32_t id);
+    float panelWidth(uint32_t id) const;
+    float panelHeight(uint32_t id) const;
+    float panelScale(uint32_t id) const;
+    uint64_t panelFramesBuilt(uint32_t id) const;
+    bool panelInFrameOf(uint32_t id) const { const Panel* p = findPanel(id); return p && p->inFrame; }
+    // The renderer draws this panel into a texture (it has a material).
+    bool panelDrawn(uint32_t id) const { const Panel* p = findPanel(id); return p && p->material; }
+    // The panel under the pointer, or holding it in a drag; 0 for none.
+    uint32_t pointerPanel() const { return m_capturePanel ? m_capturePanel : m_hoverPanel; }
 
 private:
     IRenderer*  m_renderer = nullptr;
@@ -110,5 +154,32 @@ private:
     std::vector<uiin::Event> m_scratch;
     std::vector<uiin::Event> m_pending;   // the window's events since the last frame built
 
+    struct Panel {
+        uint32_t   id = 0;
+        LibguiUi*  ui = nullptr;
+        float      width = 0, height = 0, scale = 1;
+        PanelPlace place;
+        uint32_t   material = 0;
+        bool       inFrame = false;
+        uint64_t   frames = 0;
+        size_t     queued = 0;   // events pushed since the last frame built
+        std::chrono::steady_clock::time_point last{};
+    };
+    std::vector<Panel> m_panels;
+    uint32_t    m_nextPanel = 1;
+    uint32_t    m_hoverPanel = 0, m_capturePanel = 0;
+    uint32_t    m_panelButtons = 0;   // buttons held on m_capturePanel, a bit each
+    Picker      m_picker;
+
     void collectInput();
+    Panel* findPanel(uint32_t id);
+    const Panel* findPanel(uint32_t id) const;
+    // Where a window point lands: the nearest panel hit, 0 for none.
+    uint32_t pickPanel(float x, float y, float& px, float& py);
+    bool pickOn(const Panel& p, float x, float y, bool bounded, float& px, float& py);
+    void toPanel(Panel& p, const uiin::Event& e, float px, float py);
+    void leavePanel(uint32_t id);
+    // Sends a pointer event to the panel it is for. True: the screen's UI
+    // takes it too (moves always, so its hover stays right).
+    bool routePointer(const uiin::Event& e);
 };

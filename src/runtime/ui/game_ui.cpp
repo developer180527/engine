@@ -9,6 +9,7 @@
 #include <libgui.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -54,6 +55,20 @@ LibguiModifiers toLibguiMods(const uiin::Modifiers& m) {
 }
 
 // libgui's cursor numbers (LibguiPlatformOutput::cursor) -> the window's.
+uint32_t toLibguiButton(uiin::PointerButton b) {
+    return b == uiin::PointerButton::Primary   ? LIBGUI_BUTTON_PRIMARY
+         : b == uiin::PointerButton::Secondary ? LIBGUI_BUTTON_SECONDARY
+         : b == uiin::PointerButton::Middle    ? LIBGUI_BUTTON_MIDDLE
+         : b == uiin::PointerButton::Back      ? LIBGUI_BUTTON_BACK
+                                               : LIBGUI_BUTTON_FORWARD;
+}
+
+uint32_t toLibguiWheel(uiin::WheelUnit u) {
+    return u == uiin::WheelUnit::Pixel ? LIBGUI_WHEEL_PIXEL
+         : u == uiin::WheelUnit::Page  ? LIBGUI_WHEEL_PAGE
+                                       : LIBGUI_WHEEL_LINE;
+}
+
 uiin::Cursor toUiCursor(uint32_t c) {
     switch (c) {
     case 1: return uiin::Cursor::Hand;
@@ -98,6 +113,7 @@ GameUi::GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_
 }
 
 GameUi::~GameUi() {
+    while (!m_panels.empty()) destroyPanel(m_panels.back().id);
     if (m_platform) m_platform->enableUiInput(false);
     if (!m_ui) return;
     if (m_renderer) m_renderer->releaseUi(m_ui);   // its atlas textures, before the Ui goes
@@ -112,7 +128,12 @@ constexpr size_t kMaxPendingEvents = 4096;
 void GameUi::collectInput() {
     if (!m_platform) return;
     m_platform->takeUiEvents(m_scratch);
-    for (uiin::Event& e : m_scratch) {
+    routeWindowEvents(m_scratch);
+}
+
+void GameUi::routeWindowEvents(std::vector<uiin::Event>& events) {
+    for (uiin::Event& e : events) {
+        if (!routePointer(e)) continue;   // a panel's
         if (m_pending.size() >= kMaxPendingEvents) {
             if (!m_droppedSaid) {
                 LOG_WARN("UI", "UI input is waiting and no UI frame is built to take it: events dropped "
@@ -123,7 +144,7 @@ void GameUi::collectInput() {
         }
         m_pending.push_back(std::move(e));
     }
-    m_scratch.clear();
+    events.clear();
 }
 
 bool GameUi::needsFrame(float width, float height, float scale) {
@@ -185,6 +206,15 @@ void GameUi::frameDone() {
         }
         endFrame();
     }
+    for (Panel& p : m_panels) {
+        if (!p.inFrame) continue;
+        if (!m_leftOpenSaid) {
+            LOG_WARN("UI", "a UI panel's frame was begun and not ended: ended at the frame's end "
+                           "(engUiEndPanelFrame after building it)");
+            m_leftOpenSaid = true;
+        }
+        endPanelFrame(p.id);
+    }
     if (!m_begunThisFrame) {
         collectInput();   // kept for the next frame built
         // The last frame again: its mesh is libgui's until the next begin.
@@ -203,26 +233,16 @@ void GameUi::pushEvents(std::vector<uiin::Event>& events) {
         case uiin::EventKind::PointerMoved:
             libgui_push_pointer_moved(m_ui, e.x, e.y);
             break;
-        case uiin::EventKind::PointerButton: {
+        case uiin::EventKind::PointerButton:
             libgui_push_modifiers(m_ui, toLibguiMods(e.mods));
             libgui_push_pointer_moved(m_ui, e.x, e.y);
-            const uint32_t b =
-                e.button == uiin::PointerButton::Primary   ? LIBGUI_BUTTON_PRIMARY
-              : e.button == uiin::PointerButton::Secondary ? LIBGUI_BUTTON_SECONDARY
-              : e.button == uiin::PointerButton::Middle    ? LIBGUI_BUTTON_MIDDLE
-              : e.button == uiin::PointerButton::Back      ? LIBGUI_BUTTON_BACK
-                                                           : LIBGUI_BUTTON_FORWARD;
-            libgui_push_pointer_button(m_ui, b, e.pressed ? 1 : 0);
+            libgui_push_pointer_button(m_ui, toLibguiButton(e.button), e.pressed ? 1 : 0);
             break;
-        }
         case uiin::EventKind::PointerLeft:
             libgui_push_pointer_left(m_ui);
             break;
         case uiin::EventKind::Wheel:
-            libgui_push_wheel(m_ui, e.x, e.y,
-                              e.unit == uiin::WheelUnit::Pixel ? LIBGUI_WHEEL_PIXEL
-                            : e.unit == uiin::WheelUnit::Page  ? LIBGUI_WHEEL_PAGE
-                                                               : LIBGUI_WHEEL_LINE);
+            libgui_push_wheel(m_ui, e.x, e.y, toLibguiWheel(e.unit));
             break;
         case uiin::EventKind::Key:
             m_mods = (uint8_t)((e.mods.shift ? 1 : 0) | (e.mods.ctrl ? 2 : 0) |
@@ -265,4 +285,221 @@ void GameUi::pushNav(UiNav nav, bool pressed) {
     keyboard.shift = m_mods & 1; keyboard.ctrl = (m_mods >> 1) & 1;
     keyboard.alt = (m_mods >> 2) & 1; keyboard.logo = (m_mods >> 3) & 1;
     libgui_push_modifiers(m_ui, keyboard);
+}
+
+// ── Panels ──────────────────────────────────────────────────────────────────
+GameUi::Panel* GameUi::findPanel(uint32_t id) {
+    for (Panel& p : m_panels)
+        if (p.id == id) return &p;
+    return nullptr;
+}
+
+const GameUi::Panel* GameUi::findPanel(uint32_t id) const {
+    for (const Panel& p : m_panels)
+        if (p.id == id) return &p;
+    return nullptr;
+}
+
+uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace place,
+                             uint32_t& material, std::string& error) {
+    material = 0;
+    if (!m_ui) { error = "the UI could not be made"; return 0; }
+    if (!(width >= 1.0f && height >= 1.0f && scale > 0.0f)) {
+        error = "a panel is at least 1x1 units at a scale above 0";
+        return 0;
+    }
+    const float pw = std::ceil(width * scale), ph = std::ceil(height * scale);
+    if (pw > 4096.0f || ph > 4096.0f) {
+        error = "a panel is at most 4096 pixels a side (width or height times scale)";
+        return 0;
+    }
+    LibguiUi* ui = libgui_ui_new_sharing_fonts(m_ui);   // the screen's font, not a second copy
+    if (!ui) {
+        const char* why = libgui_last_error();
+        error = std::string("libgui made no panel: ") + (why ? why : "no reason given");
+        return 0;
+    }
+    if (libgui_install_keymap(ui, kKeymap) != 0) {
+        const char* why = libgui_last_error();
+        error = std::string("libgui refused the panel's keymap: ") + (why ? why : "no reason given");
+        libgui_ui_free(ui);
+        return 0;
+    }
+    if (m_drawn) material = m_renderer->prepareUiPanel(ui, (uint16_t)pw, (uint16_t)ph);
+    Panel p;
+    p.id = m_nextPanel++;
+    p.ui = ui;
+    p.width = width;
+    p.height = height;
+    p.scale = scale;
+    p.place = place;
+    p.material = material;
+    m_panels.push_back(p);
+    return p.id;
+}
+
+bool GameUi::destroyPanel(uint32_t id) {
+    for (auto it = m_panels.begin(); it != m_panels.end(); ++it) {
+        if (it->id != id) continue;
+        if (m_hoverPanel == id) m_hoverPanel = 0;
+        if (m_capturePanel == id) { m_capturePanel = 0; m_panelButtons = 0; }
+        if (m_renderer) m_renderer->releaseUi(it->ui);   // its texture, material and atlas
+        libgui_ui_free(it->ui);
+        m_panels.erase(it);
+        return true;
+    }
+    return false;
+}
+
+LibguiUi* GameUi::beginPanelFrame(uint32_t id) {
+    Panel* p = findPanel(id);
+    if (!p || p->inFrame) return nullptr;
+    collectInput();   // the window's pointer, routed to this panel before its frame
+    const auto now = std::chrono::steady_clock::now();
+    float dt = 1.0f / 60.0f;
+    if (p->frames) dt = std::clamp(std::chrono::duration<float>(now - p->last).count(), 0.0f, 0.25f);
+    p->last = now;
+    libgui_begin_frame(p->ui, p->width, p->height, p->scale, dt);
+    p->inFrame = true;
+    return p->ui;
+}
+
+bool GameUi::endPanelFrame(uint32_t id) {
+    Panel* p = findPanel(id);
+    if (!p || !p->inFrame) return false;
+    libgui_end_frame(p->ui);
+    p->inFrame = false;
+    ++p->frames;
+    p->queued = 0;
+    if (m_drawn && p->material) m_renderer->submitUi(p->ui);   // into its texture, once
+    return true;
+}
+
+bool GameUi::panelNeedsFrame(uint32_t id) {
+    Panel* p = findPanel(id);
+    if (!p || p->inFrame) return false;
+    collectInput();
+    if (!p->frames) return true;
+    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - p->last).count();
+    return libgui_needs_frame(p->ui, elapsed) != 0;
+}
+
+float GameUi::panelWidth(uint32_t id) const { const Panel* p = findPanel(id); return p ? p->width : 0.0f; }
+float GameUi::panelHeight(uint32_t id) const { const Panel* p = findPanel(id); return p ? p->height : 0.0f; }
+float GameUi::panelScale(uint32_t id) const { const Panel* p = findPanel(id); return p ? p->scale : 0.0f; }
+uint64_t GameUi::panelFramesBuilt(uint32_t id) const { const Panel* p = findPanel(id); return p ? p->frames : 0; }
+
+bool GameUi::pickOn(const Panel& p, float x, float y, bool bounded, float& px, float& py) {
+    float t = 0, u = 0, v = 0;
+    if (!m_picker || !m_picker(x, y, p.place, bounded, t, u, v)) return false;
+    px = u * p.width;
+    py = v * p.height;
+    return true;
+}
+
+uint32_t GameUi::pickPanel(float x, float y, float& px, float& py) {
+    if (!m_picker) return 0;
+    uint32_t best = 0;
+    float bestT = 2.0f;
+    for (const Panel& p : m_panels) {
+        float t = 0, u = 0, v = 0;
+        if (!m_picker(x, y, p.place, true, t, u, v) || t >= bestT) continue;
+        best = p.id;
+        bestT = t;
+        px = u * p.width;
+        py = v * p.height;
+    }
+    return best;
+}
+
+void GameUi::toPanel(Panel& p, const uiin::Event& e, float px, float py) {
+    if (p.queued >= kMaxPendingEvents) {
+        if (!m_droppedSaid) {
+            LOG_WARN("UI", "UI input is waiting and no UI frame is built to take it: events dropped "
+                           "(build a panel's frame when engUiPanelNeedsFrame says so)");
+            m_droppedSaid = true;
+        }
+        return;
+    }
+    switch (e.kind) {
+    case uiin::EventKind::PointerMoved:
+        libgui_push_pointer_moved(p.ui, px, py);
+        break;
+    case uiin::EventKind::PointerButton:
+        libgui_push_modifiers(p.ui, toLibguiMods(e.mods));
+        libgui_push_pointer_moved(p.ui, px, py);
+        libgui_push_pointer_button(p.ui, toLibguiButton(e.button), e.pressed ? 1 : 0);
+        break;
+    case uiin::EventKind::Wheel:
+        libgui_push_wheel(p.ui, e.x, e.y, toLibguiWheel(e.unit));
+        break;
+    default:
+        return;
+    }
+    ++p.queued;
+}
+
+void GameUi::leavePanel(uint32_t id) {
+    if (Panel* p = findPanel(id)) {
+        libgui_push_pointer_left(p->ui);
+        ++p->queued;
+    }
+    if (m_hoverPanel == id) m_hoverPanel = 0;
+}
+
+bool GameUi::routePointer(const uiin::Event& e) {
+    if (m_panels.empty()) return true;
+    float px = 0, py = 0;
+    switch (e.kind) {
+    case uiin::EventKind::PointerMoved: {
+        if (Panel* c = findPanel(m_capturePanel)) {   // a drag: the panel holding it, past its edge too
+            if (pickOn(*c, e.x, e.y, false, px, py)) toPanel(*c, e, px, py);
+            return true;
+        }
+        if (m_wantsPointer) { leavePanel(m_hoverPanel); return true; }   // over the screen's UI
+        const uint32_t id = pickPanel(e.x, e.y, px, py);
+        if (id != m_hoverPanel) leavePanel(m_hoverPanel);
+        m_hoverPanel = id;
+        if (Panel* p = findPanel(id)) toPanel(*p, e, px, py);
+        return true;
+    }
+    case uiin::EventKind::PointerButton: {
+        const uint32_t bit = 1u << (uint32_t)e.button;
+        if (Panel* c = findPanel(m_capturePanel)) {
+            if (pickOn(*c, e.x, e.y, false, px, py)) toPanel(*c, e, px, py);
+            else toPanel(*c, e, -1.0f, -1.0f);   // off its plane: the release still arrives
+            if (e.pressed) m_panelButtons |= bit;
+            else m_panelButtons &= ~bit;
+            if (!m_panelButtons) m_capturePanel = 0;
+            return false;
+        }
+        if (m_wantsPointer || !e.pressed) return true;
+        const uint32_t id = pickPanel(e.x, e.y, px, py);
+        Panel* p = findPanel(id);
+        if (!p) return true;
+        if (id != m_hoverPanel) leavePanel(m_hoverPanel);
+        m_hoverPanel = id;
+        toPanel(*p, e, px, py);
+        m_capturePanel = id;
+        m_panelButtons = bit;
+        return false;
+    }
+    case uiin::EventKind::Wheel: {
+        const uint32_t id = m_capturePanel ? m_capturePanel : (m_wantsPointer ? 0 : m_hoverPanel);
+        Panel* p = findPanel(id);
+        if (!p) return true;
+        toPanel(*p, e, 0, 0);
+        return false;
+    }
+    case uiin::EventKind::PointerLeft:
+        leavePanel(m_hoverPanel);
+        return true;
+    case uiin::EventKind::FocusLost:
+        for (Panel& p : m_panels) libgui_push_focus_lost(p.ui);
+        m_capturePanel = 0;
+        m_panelButtons = 0;
+        return true;
+    default:
+        return true;
+    }
 }

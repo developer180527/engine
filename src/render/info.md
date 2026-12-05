@@ -11,6 +11,7 @@ tests:
   - tests/render_golden_test.cpp
   - tests/libgui_bgfx_render_test.cpp       # ui/: libgui's renderer agrees with the linked libgui
   - tests/libgui_bgfx_conformance_test.cpp  # ui/: every libgui scene on the GPU vs its reference (local)
+  - tests/ui_panel_render_test.cpp          # renderer/ui.cpp: a UI panel on a plane, read back against an sRGB reference
 ---
 # Render
 
@@ -19,7 +20,8 @@ Everything between the ECS and the GPU: render data extraction, the swappable
 pipeline, pass scheduling, GPU resource registries, and vertex formats.
 Backend is bgfx (Metal on macOS, D3D/Vulkan elsewhere). `ui/` draws libgui
 with bgfx: the editor's (WO-105) and a game's (WO-067, `renderer/ui.cpp`, the
-`kUiView` over everything else; `docs/contracts/game-ui.md`).
+`kUiView` over everything else, and up to 4 panels into textures on views
+195–198 before it; `docs/contracts/game-ui.md`).
 
 ## Texture ownership: the cache is the authority
 

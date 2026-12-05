@@ -10,6 +10,9 @@
  *   4. idle: once built, a still HUD needs no frame, and engine frames with
  *      none built show the last one again (on the real renderer); a gamepad's
  *      move asks for one
+ *   5. panels: a panel on a plane in the scene, drawn by the real renderer
+ *      into its texture through the material it gives; refusals by name; a
+ *      fifth panel is refused (WO-067 step 3b)
  *
  * Part 2 and 3 need a display: without one the test stops after part 1 and
  * exits 77 (skipped), like eng_window_test. */
@@ -78,6 +81,13 @@ int main(void) {
         CHECK(engUiNeedsFrame(w, &needed) == ENG_ERROR_UNSUPPORTED && needed == ENG_FALSE,
               "and no frame needed");
         CHECK(engUiNeedsFrame(w, NULL) == ENG_ERROR_INVALID_ARGUMENT, "a NULL out_needed is refused");
+        EngUiPanelDesc pd = ENG_INIT(EngUiPanelDesc);
+        pd.width = 100; pd.height = 50;
+        engCreateEntity(w, NULL, &pd.entity);
+        EngUiPanel panel = 9;
+        uint32_t material = 9;
+        CHECK(engUiCreatePanel(w, &pd, &panel, &material) == ENG_ERROR_UNSUPPORTED && panel == 0 && material == 0,
+              "and no panel: %s", engGetLastErrorMessage());
         CHECK(engUiPushNav(w, 9, ENG_TRUE) == ENG_ERROR_INVALID_ARGUMENT, "a nav that is not one is refused by name: %s",
               engGetLastErrorMessage());
         CHECK(engUiBeginFrame(w, NULL) == ENG_ERROR_INVALID_ARGUMENT, "NULL out is refused");
@@ -168,6 +178,87 @@ int main(void) {
         hud_step(e, w, &still);
         engUiPushNav(w, ENG_UI_NAV_NEXT, ENG_FALSE);
         hud_step(e, w, &still);
+    }
+
+    /* 5. Panels */
+    {
+        EngComponent transform = engFindComponent(w, "core.Transform");
+        EngComponent renderer = engFindComponent(w, "core.MeshRenderer");
+        EngEntity cam = 0, screen = 0;
+        EngTransform t;
+        memset(&t, 0, sizeof t);
+        t.rotation.w = 1; t.scale.x = t.scale.y = t.scale.z = 1;
+        engCreateEntity(w, "Camera", &cam);
+        engAddComponent(w, cam, transform, &t, sizeof t);
+        engAddComponent(w, cam, engFindComponent(w, "core.Camera"), NULL, 0);
+        /* A 4 x 2 screen 5 ahead, its face turned to the camera, top up: -90 degrees about X. */
+        t.position.z = -5; t.rotation.x = -0.7071068f; t.rotation.w = 0.7071068f;
+        t.scale.x = 4; t.scale.z = 2;
+        engCreateEntity(w, "Screen", &screen);
+        engAddComponent(w, screen, transform, &t, sizeof t);
+
+        EngUiPanelDesc pd = ENG_INIT(EngUiPanelDesc);
+        pd.width = 200; pd.height = 100; pd.entity = screen;
+        EngUiPanel panel = 0;
+        uint32_t material = 0;
+        EngResult r = engUiCreatePanel(w, &pd, &panel, &material);
+        CHECK(r == ENG_OK && panel && material, "a panel on the screen entity, with a material (%s)",
+              r ? engGetLastErrorMessage() : "ok");
+        EngMeshRenderer mr;
+        memset(&mr, 0, sizeof mr);
+        CHECK(engGetPrimitiveMesh(w, ENG_PRIMITIVE_PLANE, &mr.mesh) == ENG_OK, "the built-in plane");
+        mr.material_override = material;
+        engAddComponent(w, screen, renderer, &mr, sizeof mr);
+
+        EngBool needed = ENG_FALSE;
+        CHECK(engUiPanelNeedsFrame(w, panel, &needed) == ENG_OK && needed, "it needs its first frame");
+        EngUiFrame f = ENG_INIT(EngUiFrame);
+        r = engUiBeginPanelFrame(w, panel, &f);
+        CHECK(r == ENG_OK && f.ui && f.drawn && f.width == 200.0f && f.height == 100.0f && f.scale == 2.0f,
+              "a panel frame begins: %gx%g at %gx, drawn", f.width, f.height, f.scale);
+        EngUiFrame again = ENG_INIT(EngUiFrame);
+        CHECK(engUiBeginPanelFrame(w, panel, &again) == ENG_ERROR_REFUSED && again.ui == NULL,
+              "a second begin is refused: %s", engGetLastErrorMessage());
+        CHECK(engUiDestroyPanel(w, panel) == ENG_ERROR_REFUSED, "and so is destroying it mid-frame");
+        ConsoleState console;
+        memset(&console, 0, sizeof console);
+        console.fuel = 42.0f;
+        if (f.ui) console_frame(f.ui, &console);   /* the sample's console */
+        CHECK(engUiEndPanelFrame(w, panel) == ENG_OK, "the frame ends");
+        CHECK(engUiEndPanelFrame(w, panel) == ENG_ERROR_REFUSED, "a second end is refused");
+        int i;
+        ok = 1;
+        for (i = 0; i < 20; ++i) { engPumpEvents(e); ok &= engStep(e, NULL) == ENG_OK; }
+        CHECK(ok, "20 engine frames draw the scene with the panel's texture on the plane");
+        engUiPanelNeedsFrame(w, panel, &needed);
+        CHECK(!needed, "a still panel needs no frame");
+
+        EngUiPanelDesc bad = pd;
+        bad.width = 0;
+        EngUiPanel p2 = 0;
+        uint32_t m2 = 0;
+        CHECK(engUiCreatePanel(w, &bad, &p2, &m2) == ENG_ERROR_INVALID_ARGUMENT, "a panel of no width: %s",
+              engGetLastErrorMessage());
+        bad = pd;
+        bad.entity = 0xFFFFFFFFull;
+        CHECK(engUiCreatePanel(w, &bad, &p2, &m2) != ENG_OK && p2 == 0, "an entity not in this world: %s",
+              engGetLastErrorMessage());
+        CHECK(engUiBeginPanelFrame(w, 999, &f) == ENG_ERROR_NOT_FOUND, "an unknown panel: %s", engGetLastErrorMessage());
+
+        EngUiPanel more[4] = {0, 0, 0, 0};
+        int made = 0;
+        for (i = 0; i < 4; ++i) if (engUiCreatePanel(w, &pd, &more[i], &m2) == ENG_OK) ++made;
+        CHECK(made == 3, "three more make four");
+        CHECK(engUiCreatePanel(w, &pd, &p2, &m2) == ENG_ERROR_REFUSED && p2 == 0, "a fifth is refused: %s",
+              engGetLastErrorMessage());
+        for (i = 0; i < 4; ++i) if (more[i]) engUiDestroyPanel(w, more[i]);
+
+        mr.material_override = 0;
+        engSetComponent(w, screen, renderer, &mr, sizeof mr);
+        CHECK(engUiDestroyPanel(w, panel) == ENG_OK, "the panel is destroyed");
+        CHECK(engUiDestroyPanel(w, panel) == ENG_ERROR_NOT_FOUND, "once");
+        engPumpEvents(e);
+        CHECK(engStep(e, NULL) == ENG_OK, "and the scene draws on without it");
     }
 
     /* A frame left open ends with the engine frame, and the next begins. */

@@ -121,6 +121,7 @@ struct NullRenderer final : IRenderer {
     void resetWorldCaches() override {}
     // No device: no UI is drawn, and prepareUi says so.
     bool prepareUi(LibguiUi*) override { return false; }
+    uint32_t prepareUiPanel(LibguiUi*, uint16_t, uint16_t) override { return 0; }
     void releaseUi(LibguiUi*) override {}
     void submitUi(LibguiUi*) override {}
 

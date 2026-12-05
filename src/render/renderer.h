@@ -181,10 +181,13 @@ public:
     EngResult readPixels(DisplayView view, void* rgba8, uint64_t* size) override;
 
     // A libgui Ui over the backbuffer (renderer_interface.h; WO-067). Drawn on
-    // kUiView at frame(). An offscreen device has no backbuffer: false.
+    // kUiView at frame(). An offscreen device has no backbuffer: false. A
+    // panel draws into its own texture, offscreen too.
     bool prepareUi(LibguiUi* ui) override;
+    // A panel's texture is RGBA8 sRGB, drawn on its own view after kUiView.
+    uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) override;
     void releaseUi(LibguiUi* ui) override;
-    void submitUi(LibguiUi* ui) override { m_uiFrame = ui; }
+    void submitUi(LibguiUi* ui) override;
 
     // Before init(): make the device with no window and no swap chain, for
     // tests and tools that only draw into the offscreen views and read them
@@ -470,6 +473,9 @@ private:
     // A game's UI: over everything the frame drew, before the editor's ImGui.
     static constexpr gpu::ViewId kUiView          = kCaptureView + 1;
     static_assert(kUiView < 200, "the game UI must draw before the editor's ImGui views");
+    // UI panels, each on its own view after the screen's UI.
+    static constexpr uint32_t kMaxUiPanels = 4;   // the views free between kUiView and 200
+    static_assert(kUiView + kMaxUiPanels < 200, "UI panels must draw before the editor's ImGui views");
 
     // The UI part (render/renderer/ui.cpp). libgui's renderer is made on the
     // first prepareUi, so a game with no UI never compiles its program or
@@ -478,5 +484,17 @@ private:
     void shutdownUi();   // shutdown(): before bgfx goes down
     LibguiBgfx*         m_ui = nullptr;
     LibguiUi*           m_uiFrame = nullptr;   // submitted this frame
+    struct UiPanel {
+        LibguiUi*              ui = nullptr;
+        gpu::FrameBufferHandle fb;
+        TextureHandle          texture;    // in *m_textures, which owns the GPU texture
+        MaterialHandle         material;   // in *m_materials
+        uint16_t               width = 0, height = 0;
+        uint32_t               slot = 0;   // its view: kUiView + 1 + slot
+        bool                   pending = false;   // submitted, not yet drawn
+    };
+    std::vector<UiPanel> m_uiPanels;
+    UiPanel* uiPanel(LibguiUi* ui);
+    bool prepareUiRenderer(LibguiUi* ui);   // libgui's renderer made, and this Ui's atlas: screen or panel
     bool                m_uiRefused = false;   // init failed once: say so once
 };

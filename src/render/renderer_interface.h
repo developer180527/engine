@@ -49,7 +49,7 @@ struct LodCensus {
 //   NullRenderer  (render/renderer_null.h) does nothing, correctly
 //
 // ── Why this exists, since it is NOT for performance ────────────────────────
-// This interface has 29 methods. Routing EVERY one of them through a virtual
+// This interface has 30 methods. Routing EVERY one of them through a virtual
 // once per tick costs ~18 ns — 0.00005% of a 30 Hz server tick
 // (docs/rhi/headless.md §1). The real per-tick number is far smaller, since
 // most of these are lifecycle and configuration that run at boot or never.
@@ -189,7 +189,16 @@ struct IRenderer {
     // libgui_ui_free. submitUi after libgui_end_frame, on every frame the UI
     // is shown: frame() draws the last one submitted, once, so a frame with
     // no submitUi shows no UI.
+    //
+    // A panel (a Ui the scene shows on a surface) is prepared with
+    // prepareUiPanel instead, at its size in pixels. It returns the id of a
+    // material (MaterialRegistry) whose base colour is the panel's texture,
+    // for a MeshRenderer's material_override; 0 when this renderer draws no
+    // panel. A panel is drawn into its texture on the frames it is submitted,
+    // after the scene, so the scene shows it a frame later; between, the
+    // texture keeps its picture. releaseUi frees the texture and the material.
     virtual bool prepareUi(LibguiUi* ui) = 0;
+    virtual uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) = 0;
     virtual void releaseUi(LibguiUi* ui) = 0;
     virtual void submitUi(LibguiUi* ui) = 0;
 };

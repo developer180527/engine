@@ -22,7 +22,7 @@ A game needs UI: a HUD, menus, and for something like the Apollo LM, panels on s
 - [x] a `game-ui` contract in `docs/contracts/` names what a game sees: begin/end frame, input routed from the window, output drawn as a view layer (into a texture is step 3b). It is three `eng` functions (`include/eng/eng_ui.h`), not an `engine.ui.v1` service: the C API has no service lookup
 - [ ] libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
 - [x] a HUD in one sample: health, crosshair and a pause menu, driven by keyboard, mouse and gamepad — `samples/hud_game/`, tested by `game_ui_test` and `eng_ui_test`. The engine reads no gamepad yet (input_manager TODO #13), so a pad reaches the menu through `engUiPushNav`
-- [ ] UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera
+- [x] UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera — `engUiCreatePanel` and four more calls; the sample's console; `ui_panel_render_test` reads the scene back, `game_ui_test` clicks through the ray
 - [x] an idle HUD costs nothing measurable: a still HUD built only when `engUiNeedsFrame` (or its own numbers) says so is not rebuilt; the last frame is drawn again. Measured in `game_ui_test`, not `empty_game_budget_test`: that test is headless, and a headless engine has no UI. 600 idle frames: 0 built, 600 shown, 0.05 µs each against 1.07 µs built (M4 Pro). The draw remains each frame, because the scene under it is redrawn
 - [x] an audit rule: no file a game links includes `src/editor/` or editor-only libgui widgets (docking) — `UI-01` in `scripts/engine_audit.py`, with LAYER-02 for `src/`
 - [ ] a game theme (image-skinned widgets, the game's fonts) is either built here or recorded as a libgui work order, with the reason
@@ -47,6 +47,11 @@ Nothing: without game UI (headless, or built without it) `engUiBeginFrame` retur
 - `engUiNeedsFrame` and the kept frame: an engine frame with none built draws the last one from libgui's mesh, which is valid until the next begin. Window input is kept for the next frame built, not dropped.
 - The measurement says libgui was never the cost: this HUD builds in about 1 µs. What a still HUD still costs every frame is the renderer copying its mesh into a transient buffer and drawing it. Keeping it in a persistent buffer would save the copy and is not done: not measured to matter.
 - The sample builds when the shown health (whole points) or the menu changes, or libgui asks: a few frames a second while health drains, none while paused and still.
+
+## Progress (2026-12-05, step 3b)
+- A panel is its own `LibguiUi` (fonts shared with the screen's), drawn after the scene on views 195–198 into an sRGB RGBA8 render texture, shown by a fully rough, non-metal standard material on the built-in plane. The libgui shader writes linear colour there (`u_globals.w`), so the texture stores what libgui meant: in `ui_panel_render_test` the panel reads back within 1 of a plane with an ordinary sRGB texture of the same colours, and 14 off with the conversion removed.
+- Input: the window's pointer goes to the screen's UI first; when it does not want it, the primary camera's ray (`uiPanelHit`, `src/runtime/camera_util.h`) picks the nearest panel, from its front. A press captures the pointer to that panel until released, with the ray unbounded so a drag can leave its edge.
+- Gaps: panels are lit (no unlit or emissive material); one engine frame late; at most 4 (the views between `kUiView` and ImGui's 200); no occlusion test on the ray; no keys or nav on panels; libgui's cursor over a panel is not applied; OpenGL's bottom-left origin would flip a panel, unhandled. The sample was not run here (no display in this session); `eng_ui_test` builds its console on the real renderer.
 
 ## Not in scope
 - Moving the editor from ImGui to libgui. That is WO-105 and does not block this.

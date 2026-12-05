@@ -154,7 +154,8 @@ void LibguiBgfx::uploadAtlas(LibguiUi* ui, Atlas& atlas) {
     }
 }
 
-bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight) {
+bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight,
+                        Output output) {
     auto found = m_atlases.find(ui);
     if (found == m_atlases.end()) return false;
     Atlas& atlas = found->second;
@@ -162,7 +163,8 @@ bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint1
 
     LibguiGlobals g{};
     libgui_frame_globals(ui, &g);
-    const float globals[4] = { g.screen_width, g.screen_height, g.scale, 0.0f };
+    const float globals[4] = { g.screen_width, g.screen_height, g.scale,
+                               output == Output::SrgbTexture ? 1.0f : 0.0f };
 
     bgfx::setViewRect(view, 0, 0, fbWidth, fbHeight);
     bgfx::setViewMode(view, bgfx::ViewMode::Sequential);   // UI order is paint order

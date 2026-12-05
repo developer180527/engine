@@ -12,6 +12,7 @@ implementations:
 tests:
   - tests/eng_ui_test.c
   - tests/game_ui_test.cpp
+  - tests/ui_panel_render_test.cpp
 covers:
   - include/eng/eng_ui.h
   - src/runtime/ui/game_ui.h
@@ -29,22 +30,33 @@ else's) menu navigation. `engUiNeedsFrame` says when libgui needs a frame
 built; the last frame built stays on screen until then, so a still HUD costs
 libgui nothing. The sample is `samples/hud_game/`.
 
+A panel is UI on a surface in the world (a console, a cockpit screen):
+`engUiCreatePanel` gives a material showing its texture, for an entity drawing
+the built-in plane; frames are built between `engUiBeginPanelFrame` and
+`engUiEndPanelFrame` as for the screen, gated by `engUiPanelNeedsFrame`. The
+window's pointer reaches it through the primary camera's ray (the header says
+which way the plane faces). The sample's console is one.
+
 The plan named a service, `engFindService("engine.ui.v1")`. The C API has no
-service lookup, so the contract is four functions in the `eng` set instead;
+service lookup, so the contract is nine functions in the `eng` set instead;
 "not found" is `ENG_ERROR_UNSUPPORTED`, by name.
 
 ## Nothing
-`ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from all four
-calls when the engine is headless (a server, a test with no window), or was
+`ENG_ERROR_UNSUPPORTED`, with the reason in the last error, from every call
+when the engine is headless (a server, a test with no window), or was
 built without game UI (`-DENGINE_WITH_GAME_UI=OFF`, or `ENGINE_WITH_RUST=OFF`),
 or could not make its UI (bad font, logged). `out->ui` is then NULL. A game
 handles it by showing no UI. With a window but an offscreen renderer the UI is
-built and not drawn: `EngUiFrame.drawn` is false.
+built and not drawn: `EngUiFrame.drawn` is false. An offscreen renderer
+still draws panels (they need no backbuffer).
 
 ## Ownership
 One UI per engine, made on the first `engUiBeginFrame`, freed by
 `engDestroyEngine`. The `LibguiUi*` is the engine's: valid from begin to end,
 never freed by the game. Strings and paint callbacks follow libgui's own rules.
+A panel is the engine's too, with its own `LibguiUi` (sharing the screen UI's
+fonts), texture and material; `engUiDestroyPanel` frees all three, and the
+game takes the material off its entities first. At most 4 live at once.
 `libgui_abi_version` says which libgui the engine linked; a game compares it
 with its `LIBGUI_ABI_VERSION` before using `ui`.
 
@@ -65,14 +77,22 @@ be woken (an animation, a caret); a game builds when it or its own numbers say
 so. To show no UI, build an empty frame. Window input waits for the next frame
 built (at most 4096 events, then dropped with one warning); `engUiPushNav`
 takes effect at the next begin. The UI's clock is its own: time since the last
-frame built, clamped to 0–0.25 s.
+frame built, clamped to 0–0.25 s. A panel's frame is drawn into its texture
+after the scene, so the scene shows it one engine frame after it is built; a
+panel not rebuilt keeps its picture.
 
 ## Errors
 `ENG_ERROR_INVALID_ARGUMENT`: NULL `out` or `out_needed`, unset `struct_size`, a nav value
-that is not `ENG_UI_NAV_*`. `ENG_ERROR_REFUSED`: a second begin with a frame
-open, or an end with none. `ENG_ERROR_INTERNAL`: an exception reached the
+that is not `ENG_UI_NAV_*`, a panel under 1x1 units, a scale not above 0, over
+4096 pixels a side; a panel's entity fails as any entity does (destroyed:
+`ENG_ERROR_STALE_HANDLE`). `ENG_ERROR_NOT_FOUND`: a panel never made or
+destroyed. `ENG_ERROR_REFUSED`: a second begin with a frame
+open, or an end with none; destroying a panel mid-frame; a fifth panel. `ENG_ERROR_INTERNAL`: an exception reached the
 boundary. On any failure `out->ui` is NULL and nothing is drawn. Known gaps,
 not errors: keyboard focus uses the Windows/Linux keymap on every OS (libgui's
 C ABI has no focus policy, and on its mac keymap buttons are not Tab stops), so
 text editing on macOS uses Ctrl chords; the UI is drawn sRGB, wrong on an HDR
-linear backbuffer; Lua has no binding.
+linear backbuffer; Lua has no binding. Panels: lit like any surface (no
+unlit material); the ray finds the nearest panel, not what stands in front of
+it; keys and nav stay with the screen; libgui's cursor over a panel is not
+applied; an OpenGL backend (origin bottom-left) would show a panel upside down.

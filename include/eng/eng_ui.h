@@ -75,5 +75,54 @@ enum {
 };
 ENG_API EngResult engUiPushNav(EngWorld* world, EngUiNav nav, EngBool pressed);
 
+/* ── Panels: UI on a surface in the world (a cockpit screen, a terminal) ──
+ *
+ * A panel is drawn into a texture, and engUiCreatePanel gives the material
+ * that shows it: put it in the EngMeshRenderer.material_override of an entity
+ * showing the built-in plane (ENG_PRIMITIVE_PLANE). The panel IS that plane:
+ * the entity's local XZ square, -0.5 to 0.5, facing +Y, its top edge at -Z.
+ * Scale the Transform to the panel's shape (x = width, z = height, in any
+ * units). Turned -90 degrees about X (rotation x = -0.7071, w = 0.7071) it
+ * faces +Z, top up: toward a camera looking along -Z. The material is lit
+ * like any surface.
+ *
+ * Frames are built as for the screen, between engUiBeginPanelFrame and
+ * engUiEndPanelFrame, and only when needed: the texture keeps the last frame.
+ * A frame is drawn after the scene, so the scene shows it one engine frame
+ * after it is built.
+ *
+ * The window's pointer reaches a panel through the primary camera's ray, from
+ * its front, while the screen's UI does not want the pointer; a press on a
+ * panel holds the pointer there until released. EngUiFrame.wants_pointer
+ * counts a panel under the pointer. Keys and engUiPushNav stay with the
+ * screen's UI. At most 4 panels at once. */
+typedef uint32_t EngUiPanel;   /* 0: none. Never reused */
+
+typedef struct EngUiPanelDesc {
+    uint32_t struct_size;      /* ENG_INIT(EngUiPanelDesc) */
+    float width, height;       /* in libgui's logical units, at least 1 */
+    float scale;               /* texture pixels per unit; 0: 2. At most 4096 pixels a side */
+    EngEntity entity;          /* the plane it is shown on, alive in this world */
+} EngUiPanelDesc;
+
+/* Makes a panel and its material. ENG_ERROR_REFUSED when the renderer draws
+ * no more panels (or none: an offscreen device); ENG_ERROR_INVALID_ARGUMENT
+ * for a size or scale out of range or an entity not in this world;
+ * ENG_ERROR_UNSUPPORTED as above. */
+ENG_API EngResult engUiCreatePanel(EngWorld* world, const EngUiPanelDesc* desc,
+                                   EngUiPanel* out_panel, uint32_t* out_material);
+/* Frees the panel, its texture and its material: take the material off any
+ * entity first, or it draws as a missing one. ENG_ERROR_NOT_FOUND for a panel
+ * not made, or already destroyed. */
+ENG_API EngResult engUiDestroyPanel(EngWorld* world, EngUiPanel panel);
+/* As engUiBeginFrame, for a panel: out->width and height are the panel's,
+ * out->scale its pixels per unit, out->wants_pointer whether the pointer is on
+ * it. ENG_ERROR_NOT_FOUND for an unknown panel. */
+ENG_API EngResult engUiBeginPanelFrame(EngWorld* world, EngUiPanel panel, EngUiFrame* out);
+ENG_API EngResult engUiEndPanelFrame(EngWorld* world, EngUiPanel panel);
+/* As engUiNeedsFrame, for a panel: none built yet, pointer input waiting for
+ * it, or libgui asked to be woken. */
+ENG_API EngResult engUiPanelNeedsFrame(EngWorld* world, EngUiPanel panel, EngBool* out_needed);
+
 ENG_EXTERN_C_END
 #endif /* ENG_UI_H */

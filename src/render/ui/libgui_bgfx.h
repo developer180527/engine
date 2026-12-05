@@ -48,10 +48,14 @@ public:
     // Call before libgui_ui_free: destroys that Ui's atlas textures.
     void releaseUi(LibguiUi* ui);
 
+    // What the target does with colour. Screen: a UNORM target shown as it
+    // is, libgui's contract. SrgbTexture: an sRGB texture the scene samples
+    // (a world panel): the shader writes linear colour, the GPU encodes it.
+    enum class Output : uint8_t { Screen, SrgbTexture };
     // Draw libgui's last finished frame into `view`, whose target is
     // fbWidth x fbHeight pixels. Call after libgui_end_frame. False, drawing
     // nothing, for a Ui prepareUi has not seen.
-    bool render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight);
+    bool render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output);
 
 private:
     // Atlas textures are per Ui. A page's version counts the glyphs added to

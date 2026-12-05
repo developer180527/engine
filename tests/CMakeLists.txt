@@ -747,6 +747,12 @@ endif()
 # then through the C API, headless (no UI, by name) and in a hidden window
 # with the real renderer drawing it (skips without a display).
 if(ENGINE_GAME_UI)
+    # A panel on a surface in the scene, in pixels (offscreen; skips with no GPU).
+    engine_test(ui_panel_render_test TIMEOUT 120)
+    target_include_directories(ui_panel_render_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(ui_panel_render_test PRIVATE engine::libgui)
+    target_compile_definitions(ui_panel_render_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    set_tests_properties(ui_panel_render_test PROPERTIES SKIP_RETURN_CODE 77)
     engine_test(game_ui_test)
     target_sources(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/samples/hud_game/hud.c)
     target_include_directories(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
