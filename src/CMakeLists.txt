@@ -947,7 +947,7 @@ set_target_properties(engine_project PROPERTIES
 # reloads it live on change: engine_host <project-dir> <module.so>.
 # ENABLE_EXPORTS: the module resolves engine symbols from this executable.
 add_executable(engine_host tools/engine_host.cpp)
-target_link_libraries(engine_host PRIVATE engine_runtime)   # cooked only; no cooker (WO-018)
+target_link_libraries(engine_host PRIVATE engine_capi)   # cooked only; no cooker (WO-018); `eng` in scripts
 set_target_properties(engine_host PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     ENABLE_EXPORTS ON

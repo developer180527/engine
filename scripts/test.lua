@@ -1,8 +1,9 @@
 local M = {}
 function M:onUpdate(dt)
-    if Input.keyDown("Space") then self.entity:setVelocity(0, 6, 0) end
+    local jump = eng.getActionState("Jump")
+    if jump and jump.held then eng.setVelocity(self.entity, { x = 0, y = 6, z = 0 }) end
 end
 function M:onCollisionEnter(other)
-    Log.info("hit: " .. other:name())
+    eng.log(eng.LOG_INFO, "test", "hit: " .. (eng.getEntityName(other) or "?"))
 end
 return M

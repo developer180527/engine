@@ -5,7 +5,8 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  local a, b = World.find("fa") or World.create("fa"), World.find("fb") or World.create("fb")
-  if self.n % 2 == 0 then a:clearParent(); b:setParent(a) else b:clearParent(); a:setParent(b) end
+  local function get(n) local e = eng.findEntity(n); if e == 0 then e = eng.createEntity(n) end; return e end
+  local a, b = get("fa"), get("fb")
+  if self.n % 2 == 0 then eng.setEntityParent(a, 0); eng.setEntityParent(b, a) else eng.setEntityParent(b, 0); eng.setEntityParent(a, b) end
 end
 return M

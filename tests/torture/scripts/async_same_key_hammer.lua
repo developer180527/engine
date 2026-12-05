@@ -3,9 +3,9 @@
 local M = {}
 function M:onUpdate(dt)
   for i = 1, 4000 do
-    Assets.loadMeshAsync("same.mesh"); Assets.loadTextureAsync("same.tex")
-    try("query", Assets.queryMesh, "same.mesh"); try("loading", Assets.isLoading, "same.mesh")
-    if i % 7 == 0 then try("unload", Assets.unloadMesh, Assets.queryMesh("same.mesh")) end
+    eng.requestMesh("same.mesh"); eng.requestTexture("same.tex")
+    try("query", eng.getLoadedMesh, "same.mesh"); try("loading", eng.isAssetLoading, "same.mesh")
+    if i % 7 == 0 then try("unload", eng.unloadMesh, eng.getLoadedMesh("same.mesh")) end
   end
 end
 return M

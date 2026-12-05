@@ -1,16 +1,17 @@
--- Press Space to jump, but only when grounded (raycast down finds a surface).
--- Attach to a dynamic-RigidBody entity sitting above a static floor.
+-- Jump (the "Jump" action, Space by default), but only when grounded: a ray
+-- down finds a surface. Attach to a dynamic-RigidBody entity above a floor.
 local M = {}
 
 function M:onUpdate(dt)
-    if Input.keyPressed("Space") then
-        local t = self.entity:getTransform()
-        local hit = Physics.raycast(t.position, { x = 0, y = -1, z = 0 }, 1.2)
+    local jump = eng.getActionState("Jump")
+    if jump and jump.pressed then
+        local t = eng.getComponent(self.entity, "core.Transform")
+        local hit = eng.raycast{ origin = t.position, direction = { x = 0, y = -1, z = 0 }, max_distance = 1.2 }
         if hit.hit then
-            self.entity:applyImpulse(0, 6, 0)
-            Log.info(string.format("jump — ground %.2fm below", hit.distance))
+            eng.applyImpulse(self.entity, { x = 0, y = 6, z = 0 })
+            eng.log(eng.LOG_INFO, "jumper", string.format("jump — ground %.2fm below", hit.distance))
         else
-            Log.info("airborne, no jump")
+            eng.log(eng.LOG_INFO, "jumper", "airborne, no jump")
         end
     end
 end

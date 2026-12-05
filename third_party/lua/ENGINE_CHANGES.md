@@ -36,3 +36,10 @@ written in place, and `__guard` is kept with the tag-method names (BUG-0176).
 - `src/lapi.c`: `lua_guardtable`; `auxsetstr`, `lua_settable`, `lua_seti` use the set tracks;
   `aux_rawset` and `lua_rawseti` check the guard; `lua_setmetatable` refuses a guarded table.
 - `src/lua.h`: `lua_guardtable`.
+
+## The ThreadSanitizer lane's error jump (2026-12-05)
+
+No source change. In a `-DENGINE_SANITIZE=thread` build, `tsan_longjmp.h` is force-included
+(`CMakeLists.txt`) so Lua raises errors with `setjmp`/`longjmp` instead of `_setjmp`/`_longjmp`:
+TSan on macOS does not follow `_longjmp`, and a script that caught some thousands of errors
+(`pcall(error, "x")` in a loop) crashed TSan's own runtime. Other builds are unchanged.

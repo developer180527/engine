@@ -1,1 +1,1 @@
-Log.info("BAD loaded")
+eng.log(eng.LOG_INFO, "Script", "BAD loaded")

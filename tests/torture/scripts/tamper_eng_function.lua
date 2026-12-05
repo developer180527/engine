@@ -1,7 +1,7 @@
 local M = {}
 function M:onStart()
   self.n = 0
-  getmetatable(self.entity).__gc = function() error("entity gc") end
+  eng.getComponent = function() while false do end; error("hijacked") end
 end
 function M:onUpdate(dt)
   self.n = self.n + 1

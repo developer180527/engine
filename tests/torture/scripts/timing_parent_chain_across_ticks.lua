@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  self.p = self.p or World.create("root"); for i = 1, 20 do local q = World.create("t"..self.n.."_"..i); q:setParent(self.p); self.p = q end
+  self.p = self.p or eng.createEntity("root"); for i = 1, 20 do local q = eng.createEntity("t"..self.n.."_"..i); eng.setEntityParent(q, self.p); self.p = q end
 end
 return M

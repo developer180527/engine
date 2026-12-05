@@ -1,7 +1,7 @@
 // script_physics_scope_test — scripts against physics and the hierarchy
 // (BUG-0167, BUG-0168).
 //
-// 1. Physics.raycast refuses a length that is not finite, as it refuses such an
+// 1. eng.raycast refuses a length that is not finite, as it refuses such an
 //    origin or direction (BUG-0128): an infinite or NaN one reached Jolt and
 //    missed without a word.
 // 2. A script's cycle check sees a parent set between two script scopes of one
@@ -12,8 +12,9 @@
 // start of a tick: once applied it went stale, and a parent set outside the
 // scripts afterwards (a kit's engSetEntityParent, here a plugin) was not in it.
 // A script in a later scope of the same tick (onCollisionEnter, after physics)
-// was checked against the stale parent, so C:setParent(A) closed a loop and
+// was checked against the stale parent, so setting C's parent to A closed a loop and
 // flecs aborted ("possible cycle detected in ChildOf/Parent hierarchy").
+#include "capi/eng_internal.h"
 #include "components/name.h"
 #include "components/rigid_body.h"
 #include "components/script_component.h"
@@ -66,16 +67,17 @@ int main() {
     std::ofstream(root / "assets/scripts/body.lua") <<
         "local M = {}\n"
         "function M:onStart()\n"
-        "  local function refused(d) return not pcall(Physics.raycast, {x=3,y=5,z=3}, {y=-1}, d) end\n"
-        "  if refused(1/0) then World.create('RayInfRefused') end\n"
-        "  if refused(0/0) then World.create('RayNanRefused') end\n"
-        "  local r = Physics.raycast({x=3,y=5,z=3}, {y=-1}, 10)\n"
-        "  if r.hit and math.abs(r.distance - 5) < 0.01 then World.create('RayHits') end\n"
+        "  local function ray(d) return eng.raycast{origin = {x=3,y=5,z=3}, direction = {y=-1}, max_distance = d} end\n"
+        "  local function refused(d) local ok, r = pcall(ray, d); return not ok or r == nil end\n"
+        "  if refused(1/0) then eng.createEntity('RayInfRefused') end\n"
+        "  if refused(0/0) then eng.createEntity('RayNanRefused') end\n"
+        "  local r = ray(10)\n"
+        "  if r and r.hit and math.abs(r.distance - 5) < 0.01 then eng.createEntity('RayHits') end\n"
         "end\n"
-        "function M:onUpdate() World.find('A'):setParent(World.find('B')) end\n"
+        "function M:onUpdate() eng.setEntityParent(eng.findEntity('A'), eng.findEntity('B')) end\n"
         "function M:onCollisionEnter(other)\n"
-        "  World.find('C'):setParent(World.find('A'))\n"
-        "  World.create('Tried')\n"
+        "  eng.setEntityParent(eng.findEntity('C'), eng.findEntity('A'))\n"
+        "  eng.createEntity('Tried')\n"
         "end\n"
         "return M\n";
 
@@ -88,6 +90,7 @@ int main() {
         engine.plugins().add(std::make_shared<JoltPlugin>());
         engine.plugins().add(std::make_shared<LuaScriptPlugin>());
         engine.plugins().add(std::make_shared<Reparenter>());   // after the scripts' onUpdate
+        engInternalHostLua(&engine);   // `eng` in its scripts
         engine.attachPlugins();
         flecs::world& w = engine.ctx().ecs;
         RigidBody floor{}; floor.bodyType = PhysicsBodyType::Static; floor.halfExtent = {10, 0.5f, 10};
@@ -112,7 +115,7 @@ int main() {
         CHECK(byName(rw, "RayHits").is_valid(), "a ray down from 5 m hits the floor 5 m away");
         CHECK(byName(rw, "RayInfRefused").is_valid() && byName(rw, "RayNanRefused").is_valid(),
               "a ray of infinite or NaN length is refused, not a silent miss");
-        CHECK(tried, "the box lands, and its script tries C:setParent(A) after physics");
+        CHECK(tried, "the box lands, and its script tries to parent C to A after physics");
         flecs::world& sw = engine.simWorld();
         flecs::entity a = byName(sw, "A"), c = byName(sw, "C");
         CHECK(!cycle && a.target(flecs::ChildOf) == c && c.target(flecs::ChildOf) != a,

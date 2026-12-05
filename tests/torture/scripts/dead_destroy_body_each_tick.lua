@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  local b = World.find("Body"); if b then b:destroy() end
+  local b = eng.findEntity("Body"); if b ~= 0 then eng.destroyEntity(b) end
 end
 return M

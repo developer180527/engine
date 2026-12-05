@@ -55,6 +55,7 @@
       "LAYER-03|src/systems -> src/components",
       "LAYER-03|src/systems -> src/core",
       "LAYER-03|src/tools -> src/assets",
+      "LAYER-03|src/tools -> src/capi",
       "LAYER-03|src/tools -> src/core",
       "LAYER-03|src/tools -> src/plugins",
       "LAYER-03|src/tools -> src/project",

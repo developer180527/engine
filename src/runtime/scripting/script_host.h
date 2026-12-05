@@ -158,7 +158,7 @@ public:
 
     // ── Entity ──────────────────────────────────────────────────────────
     // Engine and flecs own entities too (components, systems, modules, the flecs
-    // root), and names reach them: World.find("flecs"):destroy() aborted the
+    // root), and names reach them: destroying what a script found as "flecs" aborted the
     // process (BUG-0125). Gameplay never sees them.
     static bool isEngineEntity(flecs::entity e) {
         if (!e.id()) return false;
@@ -227,6 +227,9 @@ public:
         if (!live(c) || !live(p) || isEngineEntity(c) || isEngineEntity(p)) return;
         safeReparent(c, p, &m_pendingParents);   // refuses cycles + over-deep chains (flecs abort)
     }
+    // What scripts have parented in the scope now deferred: the C API's
+    // engSetEntityParent checks cycles and depth against it as setParent does.
+    PendingParents* pendingParents() { return &m_pendingParents; }
     void          clearParent(flecs::entity c)        {
         if (!live(c) || isEngineEntity(c)) return;
         c.remove(flecs::ChildOf, flecs::Wildcard);
@@ -597,6 +600,7 @@ public:
     bool sceneIsReady(const char* cookedPath) const {
         return m_sceneService ? m_sceneService->isSceneReady(cookedPath) : false;
     }
+    bool sceneLoaded(uint32_t handle) const { return m_sceneService && m_sceneService->isLoaded(handle); }
     uint32_t sceneEntityCount(uint32_t handle) const {
         return m_sceneService ? m_sceneService->sceneEntityCount(handle) : 0;
     }

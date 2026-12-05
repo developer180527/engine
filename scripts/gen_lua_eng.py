@@ -22,8 +22,8 @@ message, not a hole in what Lua can reach. `--check` fails when the generated
 file is stale or a function is unplaced (ctest: lua_eng_current).
 
 Mapping, as every eng binding does it: EngWorld* and EngEngine* are the
-script's own (never passed); integers and handles are integers; an EngEntity
-is also accepted as a script entity (self.entity); EngBool is a boolean;
+script's own (never passed); integers, handles and entities (self.entity
+too) are integers; a float is a finite number; EngBool is a boolean;
 EngVec3 is {x=,y=,z=}; a string parameter named *_or_null may be nil; out
 parameters are returned, in order, after the call succeeds. A failed EngResult
 returns nil, engGetLastErrorMessage(), the code (assert() reads it as is).
@@ -102,6 +102,9 @@ PATHS = {
     ("engPlaySound", "path"): "Audio",
     ("engPlaySoundAt", "path"): "Audio",
     ("engPlayAnimation", "clip"): "Script",
+    **{(f, "path"): "Cooked" for f in ("engLoadMesh", "engLoadTexture", "engRequestMesh", "engRequestTexture",
+                                       "engGetLoadedMesh", "engGetLoadedTexture", "engIsAssetLoading")},
+    **{(f, "path"): "Scene" for f in ("engLoadScene", "engPreloadScene", "engIsSceneReady")},
 }
 
 INTS = {"uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t"}
@@ -284,7 +287,7 @@ def wrapper(ret: str, name: str, params: str, types: Types) -> str:
             call.append(pname)
             arg += 1
         elif t in FLOATS:
-            body.append(f"    const {t} {pname} = ({t})luaL_checknumber(L, {arg});")
+            body.append(f"    const {t} {pname} = ({t})luaeng::checkFloat(L, {arg});")
             call.append(pname)
             arg += 1
         elif t == "EngBool":
@@ -384,14 +387,14 @@ def struct_checker(name: str, types: Types) -> str:
             lines.append(f"    if ({get} == LUA_TSTRING) {{ size_t n = 0; const char* s = lua_tolstring(L, -1, &n);"
                          f" if (n >= sizeof(v.{f})) n = sizeof(v.{f}) - 1; std::memcpy(v.{f}, s, n); v.{f}[n] = 0; }}")
         elif arr:   # {a, b, c, ...}: the values given; the rest keep theirs
-            conv = "luaL_checkinteger" if t in types.ints else "luaL_checknumber"
+            conv = "luaL_checkinteger" if t in types.ints else "luaeng::checkFloat"
             lines.append(f"    if ({get} != LUA_TNIL) {{ luaL_checktype(L, -1, LUA_TTABLE);"
                          f" for (int i = 0; i < {arr}; ++i) {{ if (lua_rawgeti(L, -1, i + 1) != LUA_TNIL)"
-                         f" v.{f}[i] = ({t}){conv}(L, -1); lua_pop(L, 1); }} }}")
+                         f" v.{f}[i] = ({t}){conv}(L, lua_gettop(L)); lua_pop(L, 1); }} }}")
         elif t in types.ints:
             lines.append(f"    if ({get} != LUA_TNIL) v.{f} = ({t})luaL_checkinteger(L, -1);")
         elif t in FLOATS:
-            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = ({t})luaL_checknumber(L, -1);")
+            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = ({t})luaeng::checkFloat(L, lua_gettop(L));")
         elif t == "EngBool":
             lines.append(f"    if ({get} != LUA_TNIL) v.{f} = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;")
         elif t == "EngVec3":

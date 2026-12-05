@@ -106,6 +106,16 @@ static void spawner(const EngSystemContext* ctx, const EngQueryBatch* b) {
     g_destroyRefused = strstr(engGetLastErrorMessage(), "inside a system") != NULL ? ENG_TRUE : ENG_FALSE;
 }
 
+/* ── Parents set inside a system: queued, still checked (BUG-0236) ── */
+static EngEntity g_px = 0, g_py = 0;
+static EngResult g_parentFirst = -1, g_parentBack = -1;
+static void parents(const EngSystemContext* ctx, const EngQueryBatch* b) {
+    (void)b;
+    if (g_parentFirst != -1) return;
+    g_parentFirst = engSetEntityParent(ctx->world, g_px, g_py);
+    g_parentBack = engSetEntityParent(ctx->world, g_py, g_px);   /* the loop, both queued */
+}
+
 /* ── Blobs ── */
 typedef struct Path {
     EngBlob points;
@@ -294,6 +304,35 @@ int main(void) {
         CHECK(g_destroyRefused && engCreateEntity(g_world, NULL, &probe) == ENG_OK,
               "engDestroyWorld from inside a system is refused, and the handle still works");
         engDestroySystem(g_world, sp);
+    }
+
+    /* ── Parents set inside a system ── */
+    {
+        /* Over a query, so the world is deferred while it runs: its
+         * parents are queued, not yet in flecs. */
+        const EngFieldDesc mf[] = { { "value", ENG_FIELD_F32, 0, 1, 0 } };
+        EngComponentDesc cd = ENG_INIT(EngComponentDesc);
+        cd.name = "t.Mark"; cd.size = sizeof(Speed); cd.align = _Alignof(Speed); cd.fields = mf; cd.field_count = 1;
+        EngComponent mark = 0;
+        CHECK(engRegisterComponent(g_world, &cd, &mark) == ENG_OK, "t.Mark");
+        engCreateEntity(g_world, NULL, &g_px);
+        engCreateEntity(g_world, NULL, &g_py);
+        engAddComponent(g_world, g_px, mark, NULL, 0);
+        EngQueryTerm t = ENG_TERM(mark, ENG_ACCESS_READ, Speed);
+        EngQueryDesc qd = ENG_INIT(EngQueryDesc);
+        qd.term_count = 1; qd.terms = &t;
+        EngQuery q = 0;
+        engCreateQuery(g_world, &qd, &q);
+        EngSystemDesc d = ENG_INIT(EngSystemDesc);
+        d.name = "t.parents"; d.phase = ENG_PHASE_FIXED_UPDATE; d.query = q; d.fn = parents;
+        EngSystem s = 0;
+        CHECK(engCreateSystem(g_world, &d, &s) == ENG_OK, "a system that parents");
+        for (int i = 0; i < 2; ++i) while (!stepOnce(engine)) {}
+        CHECK(g_parentFirst == ENG_OK && g_parentBack == ENG_ERROR_REFUSED,
+              "inside a system, a loop made of queued parents is refused (%d, %d)", g_parentFirst, g_parentBack);
+        CHECK(engGetEntityParent(g_world, g_px) == g_py && engGetEntityParent(g_world, g_py) == 0, "and the first stands");
+        engDestroySystem(g_world, s);
+        engDestroyQuery(g_world, q);
     }
 
     /* ── Blobs ── */

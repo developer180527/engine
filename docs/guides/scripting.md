@@ -3,40 +3,41 @@ status: unreviewed
 ---
 # Scripting
 
-One scripting surface, multiple languages. The runtime owns a single
-`ScriptHost` (`src/runtime/scripting/script_host.h`); every language is a
-frontend over it:
+One API for every language: the C API, `include/eng/engine.h` (DR-0028).
+Each language is a binding of it.
 
-| Frontend | Status | Consumes |
-|----------|--------|----------|
-| **Lua 5.4** | shipping | `LuaScriptPlugin` → ScriptHost |
-| **C API** | shipping | `include/engine/engine_api.h` → ScriptHost (game modules, FFI) |
-| **C#** | planned | CoreCLR host → the same C API |
+| Language | Status | How |
+|----------|--------|-----|
+| **C / C++** | shipping | `#include <eng/engine.h>`: a program, or a module the engine loads |
+| **Lua 5.4** | shipping | `LuaScriptPlugin`; the API is the global `eng`, generated from the headers |
+| **C#** | planned | the same C API |
 
-The host binds to the simulation world at `startSimulation` and goes dormant
-at stop — all calls no-op safely outside a session.
+The engine's kit ABI (`include/engine/engine_api.h`) is what C kits built
+against the engine's table use; scripts never see it.
 
 ## Lua
 
-Attach `LuaScriptPlugin`, then either put a `ScriptComponent` (script path,
-project-relative) on an entity, or drop `.lua` files into
-`assets/scripts/autorun/` (one headless entity per file).
+Attach `LuaScriptPlugin`, and have the host call `engInternalHostLua(rt)`
+before `attachPlugins()` (`capi/eng_internal.h`; without it the plugin logs
+that scripts have no `eng`). Then put a `ScriptComponent` (a project-relative
+script path) on an entity, or drop `.lua` files into `assets/scripts/autorun/`
+(one headless entity per file).
 
 A script returns a table of methods. State lives on `self`; `self.entity` is
-the entity handle:
+its entity, an integer:
 
 ```lua
 local M = {}
 
 function M:onStart()
     self.speed = 2.0
-    Log.info("hello from " .. self.entity:name())
+    eng.log(eng.LOG_INFO, "Game", "hello from " .. eng.getEntityName(self.entity))
 end
 
 function M:onUpdate(dt)
-    local t = self.entity:getTransform()
+    local t = eng.getComponent(self.entity, "core.Transform")
     t.position.y = t.position.y + self.speed * dt
-    self.entity:setTransform(t)
+    eng.setComponent(self.entity, "core.Transform", {position = t.position})
 end
 
 function M:onCollisionEnter(other) end
@@ -50,48 +51,10 @@ return M
 all script instances from fresh source within ~1 second (`onDestroy` →
 `onStart`; script-local state resets, entities and the world are untouched).
 
+**Each Play has a fresh Lua state**, so nothing a script made outlives it.
+
 **Sandbox:** only base/table/string/math/coroutine are open. No `io`, `os`,
 `require`, `load`, or file access; script paths are confined to the project.
 
-### Lua API
-
-Entity handles (`self.entity`, `World.find(...)`, collision args):
-`getTransform()` / `setTransform(t)` · `isAlive()` · `name()` · `destroy()` ·
-`setParent(other)` / `clearParent()` · `applyImpulse(x,y,z)` ·
-`setVelocity(x,y,z)` · `move(vx,vz)` / `jump(speed)` / `isGrounded()`
-(character controller).
-
-Transforms are tables: `{ position={x,y,z}, rotation={x,y,z,w}, scale={x,y,z} }`.
-
-Globals:
-
-| Table | Functions |
-|-------|-----------|
-| `World` | `find(name)`, `create(name)` |
-| `Input` | `keyDown(k)`, `keyPressed(k)`, `axis(name)`, `mouseDown(b)`, `mouseDelta()` |
-| `Time` | `dt()`, `elapsed()`, `frame()` |
-| `Log` | `info(s)`, `warn(s)`, `error(s)` |
-| `Physics` | `raycast(ox,oy,oz, dx,dy,dz, maxDist)` → `{hit, entity, point, normal, distance}` |
-| `Audio` | `play(path)`, `playAt(path, x,y,z)` |
-| `Assets` | `loadMesh/loadTexture(cookedPath)`, `unload*`, `loadMeshAsync/loadTextureAsync`, `queryMesh/queryTexture`, `isLoading`, `meshCount/textureCount/materialCount` |
-| `Scene` | `load/unload`, `preload`, `isReady`, `entityCount`, `activeCount` |
-
-Key names are GLFW-style: `"W"`, `"Space"`, `"LeftShift"`, `"Up"`, ...
-Axes (`Input.axis`) are the host app's `InputMap` bindings
-(`MoveForward`, `MoveRight`, `MoveUp` by default in engine_host).
-
-## C API (game modules, FFI)
-
-`#include <engine/engine_api.h>` — flat `extern "C"` functions mirroring the
-table above (`engineKeyDown`, `engineEntityFind`, `engineGetTransform`,
-`engineRaycast`, `enginePlaySound`, ...). Two properties matter:
-
-1. **Host-side execution.** In a hot-reloaded game module these exported
-   functions run in the host process — input/audio/physics state is the real
-   one. Header-inline singletons (`Input::`, `InputSystem::get()`) duplicate
-   across the dylib boundary; never use them in modules.
-2. **FFI-stable.** Plain C types only — this is the surface C# (and any
-   other language host) will bind against.
-
-All functions are callable at any time; without a bound simulation world they
-no-op and return zero/false.
+The calls, by area, and the table from the old `World`/`Input`/`self.entity:`
+API: [scripting-api.md](scripting-api.md).

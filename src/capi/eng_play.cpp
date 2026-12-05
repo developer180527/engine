@@ -26,6 +26,7 @@
 
 #include <flecs.h>
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstring>
@@ -87,6 +88,26 @@ EngResult character(EngWorld* w, EngEntity e, ScriptHost** out) {
     if (!*out) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
     if ((*out)->commandsClosed())
         return fail(ENG_ERROR_REFUSED, "a character is steered in FIXED_UPDATE: at any other time the step does not see it");
+    return ENG_OK;
+}
+
+// The simulation running in this world, or ENG_ERROR_UNSUPPORTED.
+EngResult running(EngWorld* w, ScriptHost** out) {
+    if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+    *out = hostOf(w);
+    return *out ? ENG_OK : fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
+}
+EngResult checkPathArg(const char* path) {
+    return path && *path ? ENG_OK : fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+}
+// What the engine fills: as much as the caller's struct_size holds.
+template <class T>
+EngResult writeOut(T* out, T full) {
+    if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+    if (out->struct_size < sizeof(uint32_t))
+        return fail(ENG_ERROR_INVALID_ARGUMENT, "the output struct's struct_size is not set (start it with ENG_INIT)");
+    full.struct_size = out->struct_size;
+    std::memcpy(out, &full, std::min<size_t>(out->struct_size, sizeof(T)));
     return ENG_OK;
 }
 
@@ -212,12 +233,17 @@ EngResult engRaycast(EngWorld* w, const EngRay* rays, uint32_t count, EngRayHit*
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (count && (!rays || !hits)) return fail(ENG_ERROR_INVALID_ARGUMENT, "count is not zero but rays or hits is NULL");
+        // A NaN or infinity is the caller's mistake, not a miss; an infinite
+        // length reached the physics (BUG-0235, as BUG-0128 was for scripts).
+        for (uint32_t i = 0; i < count; ++i)
+            if (!finite(rays[i].origin) || !finite(rays[i].direction) || !std::isfinite(rays[i].max_distance))
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "ray " + std::to_string(i) + " has a number that is not finite");
         ScriptHost* h = hostOf(w);
         for (uint32_t i = 0; i < count; ++i) {
             const EngRay& ray = rays[i];
             EngRayHit& out = hits[i];
             std::memset(&out, 0, sizeof out);
-            if (!h || !finite(ray.origin) || !finite(ray.direction) || !(ray.max_distance > 0.0f)) continue;
+            if (!h || !(ray.max_distance > 0.0f)) continue;
             const float len = std::sqrt(ray.direction.x * ray.direction.x + ray.direction.y * ray.direction.y +
                                         ray.direction.z * ray.direction.z);
             if (!(len > 0.0f)) continue;
@@ -487,6 +513,184 @@ EngResult engGetPrimitiveMesh(EngWorld* w, EngPrimitive kind, uint32_t* out) {
         if (!m.valid()) return fail(ENG_ERROR_UNSUPPORTED, "this host draws nothing: it has no meshes");
         *out = m.id;
         return ENG_OK;
+    });
+}
+
+// ── Assets (eng_assets.h) ────────────────────────────────────────────────────
+namespace {
+template <class Load>
+EngResult loadInto(EngWorld* w, const char* path, uint32_t* out, const char* what, Load load) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
+        const uint32_t id = load(h, path);
+        if (!id) return fail(ENG_ERROR_NOT_FOUND, std::string(what) + " '" + path + "' did not load (see the log)");
+        *out = id;
+        return ENG_OK;
+    });
+}
+template <class Unload>
+EngResult unloadIt(EngWorld* w, uint32_t id, const char* what, Unload unload) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!id || !unload(h, id)) return fail(ENG_ERROR_NOT_FOUND, std::string(what) + " " + std::to_string(id) + " is not loaded");
+        return ENG_OK;
+    });
+}
+template <class Request>
+EngResult requestIt(EngWorld* w, const char* path, Request request) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
+        request(h, path);
+        return ENG_OK;
+    });
+}
+template <class Query>
+EngResult loadedInto(EngWorld* w, const char* path, uint32_t* out, Query query) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
+        *out = query(h, path);
+        return ENG_OK;
+    });
+}
+}  // namespace
+
+EngResult engLoadMesh(EngWorld* w, const char* path, uint32_t* out) {
+    return loadInto(w, path, out, "mesh", [](ScriptHost* h, const char* p) { return h->assetLoadMesh(p); });
+}
+EngResult engLoadTexture(EngWorld* w, const char* path, uint32_t* out) {
+    return loadInto(w, path, out, "texture", [](ScriptHost* h, const char* p) { return h->assetLoadTexture(p); });
+}
+EngResult engUnloadMesh(EngWorld* w, uint32_t mesh) {
+    return unloadIt(w, mesh, "mesh", [](ScriptHost* h, uint32_t id) { return h->assetUnloadMesh(id); });
+}
+EngResult engUnloadTexture(EngWorld* w, uint32_t texture) {
+    return unloadIt(w, texture, "texture", [](ScriptHost* h, uint32_t id) { return h->assetUnloadTexture(id); });
+}
+EngResult engUnloadMaterial(EngWorld* w, uint32_t material) {
+    return unloadIt(w, material, "material", [](ScriptHost* h, uint32_t id) { return h->assetUnloadMaterial(id); });
+}
+EngResult engRequestMesh(EngWorld* w, const char* path) {
+    return requestIt(w, path, [](ScriptHost* h, const char* p) { h->assetLoadMeshAsync(p); });
+}
+EngResult engRequestTexture(EngWorld* w, const char* path) {
+    return requestIt(w, path, [](ScriptHost* h, const char* p) { h->assetLoadTextureAsync(p); });
+}
+EngResult engGetLoadedMesh(EngWorld* w, const char* path, uint32_t* out) {
+    return loadedInto(w, path, out, [](ScriptHost* h, const char* p) { return h->assetQueryMesh(p); });
+}
+EngResult engGetLoadedTexture(EngWorld* w, const char* path, uint32_t* out) {
+    return loadedInto(w, path, out, [](ScriptHost* h, const char* p) { return h->assetQueryTexture(p); });
+}
+EngBool engIsAssetLoading(EngWorld* w, const char* path) {
+    return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
+        ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
+        return h && path && *path && h->assetIsLoading(path) ? ENG_TRUE : ENG_FALSE;
+    });
+}
+EngResult engGetAssetCounts(EngWorld* w, EngAssetCounts* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        EngAssetCounts c{};
+        c.meshes = (uint32_t)h->assetMeshCount();
+        c.textures = (uint32_t)h->assetTextureCount();
+        c.materials = (uint32_t)h->assetMaterialCount();
+        return writeOut(out, c);
+    });
+}
+
+EngResult engLoadScene(EngWorld* w, const char* path, EngScene* out) {
+    return loadInto(w, path, out, "scene", [](ScriptHost* h, const char* p) { return h->sceneLoad(p); });
+}
+EngResult engUnloadScene(EngWorld* w, EngScene scene) {
+    return unloadIt(w, scene, "scene", [](ScriptHost* h, uint32_t id) { return h->sceneUnload(id); });
+}
+EngResult engPreloadScene(EngWorld* w, const char* path) {
+    return requestIt(w, path, [](ScriptHost* h, const char* p) { h->scenePreload(p); });
+}
+EngBool engIsSceneReady(EngWorld* w, const char* path) {
+    return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
+        ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
+        return h && path && *path && h->sceneIsReady(path) ? ENG_TRUE : ENG_FALSE;
+    });
+}
+EngResult engGetSceneEntityCount(EngWorld* w, EngScene scene, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        const uint32_t n = scene ? h->sceneEntityCount(scene) : 0;
+        if (!n && !h->sceneLoaded(scene)) return fail(ENG_ERROR_NOT_FOUND, "scene " + std::to_string(scene) + " is not loaded");
+        *out = n;
+        return ENG_OK;
+    });
+}
+uint32_t engGetLoadedSceneCount(EngWorld* w) {
+    return guard<uint32_t>(0, [&]() -> uint32_t {
+        ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
+        return h ? h->sceneActiveCount() : 0;
+    });
+}
+
+// ── Time (eng_world.h) ───────────────────────────────────────────────────────
+EngResult engGetTime(EngWorld* w, EngTime* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        EngTime t{};
+        t.delta_seconds = h->dt();
+        t.elapsed_seconds = h->elapsed();
+        t.frame = h->frame();
+        return writeOut(out, t);
+    });
+}
+
+// ── Bodies (eng_physics.h) ───────────────────────────────────────────────────
+namespace {
+template <class Do>
+EngResult body(EngWorld* w, EngEntity e, EngVec3 v, const char* what, Do act) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (!finite(v)) return fail(ENG_ERROR_INVALID_ARGUMENT, std::string("the ") + what + " is not finite");
+        if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        flecs::entity en(*engInternalWorldFlecs(w), e);
+        if (ScriptHost::isEngineEntity(en)) return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(e) + " is the engine's own");
+        return act(h, en, v);
+    });
+}
+}  // namespace
+
+EngResult engSetVelocity(EngWorld* w, EngEntity e, EngVec3 v) {
+    return body(w, e, v, "velocity", [](ScriptHost* h, flecs::entity en, EngVec3 x) {
+        h->setVelocity(en, x.x, x.y, x.z);
+        return ENG_OK;
+    });
+}
+EngResult engApplyImpulse(EngWorld* w, EngEntity e, EngVec3 v) {
+    return body(w, e, v, "impulse", [](ScriptHost* h, flecs::entity en, EngVec3 x) {
+        h->applyImpulse(en, x.x, x.y, x.z);
+        return ENG_OK;
+    });
+}
+EngResult engTeleport(EngWorld* w, EngEntity e, EngVec3 v) {
+    return body(w, e, v, "position", [](ScriptHost* h, flecs::entity en, EngVec3 x) -> EngResult {
+        // false means no body moved; the Transform is still set (the kit
+        // ABI's contract), and with no body that is the whole teleport.
+        if (h->teleport(en, x.x, x.y, x.z) || en.has<Transform>()) return ENG_OK;
+        return fail(ENG_ERROR_REFUSED, "entity " + std::to_string(en.id()) + " has no body and no core.Transform");
     });
 }
 

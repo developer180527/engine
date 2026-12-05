@@ -1,104 +1,60 @@
--- test_scenes.lua — Scene API test suite
--- Autorun: runs automatically on Play, no entity attachment needed.
--- Results are logged to the console panel.
+-- test_scenes.lua — the scene calls of `eng`, checked from a script.
+-- Autorun: runs on Play, no entity attachment needed. Results go to the log.
 --
--- Tests: load/unload, preload/isReady, error handling, entity tracking.
+-- Tests: load/unload, preload/isReady, failures, entity counts.
 local M = {}
 
 local passed = 0
 local failed = 0
 local total  = 0
 
+local function log(msg) eng.log(eng.LOG_INFO, "test_scenes", msg) end
 local function check(name, condition)
     total = total + 1
     if condition then
         passed = passed + 1
-        Log.info("[PASS] " .. name)
+        log("[PASS] " .. name)
     else
         failed = failed + 1
-        Log.error("[FAIL] " .. name)
+        eng.log(eng.LOG_ERROR, "test_scenes", "[FAIL] " .. name)
     end
 end
 
 function M:onStart()
-    Log.info("═══════════════════════════════════════")
-    Log.info("  Scene API Test Suite")
-    Log.info("═══════════════════════════════════════")
+    log("Scene API test suite")
 
-    -- Test: activeCount starts at 0 (or whatever the current count is)
-    local baseActive = Scene.activeCount()
-    check("activeCount returns number", type(baseActive) == "number")
-    self.baseActive = baseActive
+    local baseLoaded = eng.getLoadedSceneCount()
+    check("getLoadedSceneCount gives an integer", math.type(baseLoaded) == "integer")
 
-    -- Test: load invalid path returns 0
-    local badHandle = Scene.load("nonexistent/bad_scene.cooked")
-    check("Scene.load bad path returns 0", badHandle == 0)
+    local scene, why, code = eng.loadScene("nonexistent/bad_scene.cooked")
+    check("loadScene of a missing file fails", scene == nil and code == eng.ERROR_NOT_FOUND)
+    check("loadScene of an empty path raises", not pcall(eng.loadScene, ""))
 
-    -- Test: load empty string returns 0
-    local emptyHandle = Scene.load("")
-    check("Scene.load empty string returns 0", emptyHandle == 0)
+    check("unloadScene(0) fails", eng.unloadScene(0) == nil)
+    check("unloadScene(999999) fails", eng.unloadScene(999999) == nil)
+    check("getSceneEntityCount(0) fails", eng.getSceneEntityCount(0) == nil)
+    check("getSceneEntityCount(999999) fails", eng.getSceneEntityCount(999999) == nil)
+    check("no scene loaded by the failures", eng.getLoadedSceneCount() == baseLoaded)
 
-    -- Test: unload invalid handle returns false
-    local unloadBad = Scene.unload(0)
-    check("Scene.unload(0) returns false", not unloadBad)
+    check("isSceneReady of an unknown path is false", not eng.isSceneReady("nonexistent.cooked"))
+    check("preloadScene of a bad path is accepted", eng.preloadScene("nonexistent_preload.cooked") == true)
 
-    local unloadHuge = Scene.unload(999999)
-    check("Scene.unload(999999) returns false", not unloadHuge)
-
-    -- Test: entityCount for invalid handle returns 0
-    local ecBad = Scene.entityCount(0)
-    check("Scene.entityCount(0) returns 0", ecBad == 0)
-
-    local ecHuge = Scene.entityCount(999999)
-    check("Scene.entityCount(999999) returns 0", ecHuge == 0)
-
-    -- Test: activeCount unchanged after failed loads
-    local afterFails = Scene.activeCount()
-    check("activeCount unchanged after failed loads",
-          afterFails == self.baseActive)
-
-    -- Test: isReady for unknown path returns false
-    local ready = Scene.isReady("nonexistent.cooked")
-    check("isReady unknown returns false", not ready)
-
-    -- Test: preload doesn't crash on bad path
-    Scene.preload("nonexistent_preload.cooked")
-    check("preload doesn't crash on bad path", true)
-
-    -- ── Async preload test ─────────────────────────────────────────────
     self.phase = "preload_wait"
     self.waitFrames = 0
-
-    Log.info("─── Sync tests done, waiting for async ───")
+    log("─── immediate tests done, waiting for the preload ───")
 end
 
 function M:onUpdate(dt)
     if self.phase == "preload_wait" then
         self.waitFrames = self.waitFrames + 1
-        if self.waitFrames > 5 then
-            -- After a few frames, the bad preload should have settled
-            local ready = Scene.isReady("nonexistent_preload.cooked")
-            -- isReady returns false for unknown/failed preloads
-            check("isReady for failed preload is boolean", type(ready) == "boolean")
-
+        if self.waitFrames > 5 then   -- the bad preload has settled
+            check("isSceneReady of a failed preload is a boolean",
+                  type(eng.isSceneReady("nonexistent_preload.cooked")) == "boolean")
             self.phase = "done"
-            self:printSummary()
+            if failed == 0 then log("ALL " .. total .. " SCENE TESTS PASSED")
+            else eng.log(eng.LOG_ERROR, "test_scenes", failed .. "/" .. total .. " SCENE TESTS FAILED") end
         end
     end
-end
-
-function M:printSummary()
-    Log.info("═══════════════════════════════════════")
-    if failed == 0 then
-        Log.info("  ✓ ALL " .. total .. " SCENE TESTS PASSED")
-    else
-        Log.error("  ✗ " .. failed .. "/" .. total .. " SCENE TESTS FAILED")
-    end
-    Log.info("═══════════════════════════════════════")
-end
-
-function M:onDestroy()
-    -- Nothing to clean up — all loads were intentionally invalid
 end
 
 return M

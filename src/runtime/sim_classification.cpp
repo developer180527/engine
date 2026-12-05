@@ -114,8 +114,8 @@ void hAnimator(flecs::entity, const void* p, Digest& d) {
     d.boolean(a.playing); d.boolean(a.looping);
 }
 
-// Name IS simulation state, and this was challenged in review. World.find(name)
-// is exposed to Lua (runtime/scripting/lua_bindings.h:299 -> ScriptHost::find),
+// Name IS simulation state, and this was challenged in review. engFindEntity
+// is exposed to every script as eng.findEntity (src/capi/eng_world.cpp),
 // so renaming an entity changes which entity a script resolves. Verified, not
 // assumed.
 void hName(flecs::entity, const void* p, Digest& d) {

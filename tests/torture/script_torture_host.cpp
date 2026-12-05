@@ -5,6 +5,7 @@
 //   script_torture_host <project> [ticks]
 //
 // Two Play sessions: a script that only breaks the second one is caught.
+#include "capi/eng_internal.h"
 #include "components/entity_id.h"
 #include "components/name.h"
 #include "components/rigid_body.h"
@@ -35,6 +36,7 @@ int main(int argc, char** argv) {
         if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) { std::printf("HOST no runtime\n"); return 2; }
         engine.plugins().add(std::make_shared<JoltPlugin>());
         engine.plugins().add(std::make_shared<LuaScriptPlugin>());
+        engInternalHostLua(&engine);   // `eng` in its scripts
         engine.attachPlugins();
         flecs::world& w = engine.ctx().ecs;
         RigidBody floor{}; floor.bodyType = PhysicsBodyType::Static; floor.halfExtent = {10, 0.5f, 10};

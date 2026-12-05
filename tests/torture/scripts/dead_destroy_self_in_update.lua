@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  if self.n == 5 then try("self", self.entity.destroy, self.entity); try("after", self.entity.getTransform, self.entity); try("name", self.entity.name, self.entity) end
+  if self.n == 5 then try("self", eng.destroyEntity, self.entity); try("after", eng.getComponent, self.entity, "core.Transform"); try("name", eng.getEntityName, self.entity) end
 end
 return M

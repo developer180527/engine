@@ -1,3 +1,3 @@
 local M = {}
-function M:onDestroy() self.entity:destroy(); local e = World.create("late"); e:destroy(); e:setTransform({}) end
+function M:onDestroy() eng.destroyEntity(self.entity); local e = eng.createEntity("late"); eng.destroyEntity(e); eng.setComponent(e, "core.Transform", {}) end
 return M

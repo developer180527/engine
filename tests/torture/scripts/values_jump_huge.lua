@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  local b = World.find('Body'); if b then try('huge', b.jump, b, 1e38, 1e300, -math.huge) end
+  local b = eng.findEntity('Body'); if b ~= 0 then try('huge', eng.jumpCharacter, b, 1e38) end
 end
 return M

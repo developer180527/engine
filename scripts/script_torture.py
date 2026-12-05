@@ -52,9 +52,10 @@ NOT_UNDER_ASAN = ("runaway_recursion_", "runaway_coroutine_nesting", "runaway_cr
 NOT_UNDER_TSAN = ("async_absurd_paths",)
 MAX_LOG = 400 * 1024 * 1024
 
-PRELUDE = """local _pcall, _tostring, _info, _n = pcall, tostring, Log.info, 0
+PRELUDE = """local _pcall, _tostring, _log, _lvl, _n = pcall, tostring, eng.log, eng.LOG_INFO, 0; local function _info(m) _log(_lvl, "Script", m) end
 function try(label, f, ...)
-  local ok, r = _pcall(f, ...)
+  local ok, r, why = _pcall(f, ...)
+  if ok and r == nil and why ~= nil then ok, r = false, why end   -- an eng call that failed: nil, why, code
   _n = _n + 1
   if _n <= 400 then _info("BAD " .. label .. " -> " .. (ok and "ok " or "error ") .. _tostring(r)) end
 end
@@ -63,9 +64,9 @@ WITNESS = """local M = {}
 function M:onStart() self.n = 0 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  local b = World.find("Body")
-  if b then b:getTransform() end
-  if self.n % 10 == 0 then Log.info("WITNESS " .. self.n) end
+  local b = eng.findEntity("Body")
+  if b ~= 0 then eng.getComponent(b, "core.Transform") end
+  if self.n % 10 == 0 then eng.log(eng.LOG_INFO, "Script", "WITNESS " .. self.n) end
 end
 return M
 """

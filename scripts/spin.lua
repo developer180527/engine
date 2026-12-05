@@ -1,26 +1,22 @@
 -- spin.lua — rotates the owning entity around the Y axis.
--- Demonstrates: instance state (self.t), entity handle (self.entity),
--- Transform get/set, Time, Log.
+-- Demonstrates: instance state (self.t), the entity (self.entity, an
+-- integer), a component as a table, eng.log.
 local M = {}
 
 function M:onStart()
     self.t = 0
-    Log.info("spin.lua started on '" .. self.entity:name() .. "'")
+    eng.log(eng.LOG_INFO, "spin", "started on '" .. eng.getEntityName(self.entity) .. "'")
 end
 
 function M:onUpdate(dt)
     self.t = self.t + dt
-    local tr = self.entity:getTransform()
-    local a  = self.t                 -- angle in radians (accumulates)
-    tr.rotation.x = 0
-    tr.rotation.y = math.sin(a * 0.5) -- quaternion for Y-axis rotation
-    tr.rotation.z = 0
-    tr.rotation.w = math.cos(a * 0.5)
-    self.entity:setTransform(tr)
+    local a = self.t                  -- angle in radians (accumulates)
+    eng.setComponent(self.entity, "core.Transform", {
+        rotation = { x = 0, y = math.sin(a * 0.5), z = 0, w = math.cos(a * 0.5) } })
 end
 
 function M:onDestroy()
-    Log.info("spin.lua stopped")
+    eng.log(eng.LOG_INFO, "spin", "stopped")
 end
 
 return M

@@ -38,6 +38,7 @@
 #include <string>
 
 #include "plugins/stock_plugins.h"
+#include "capi/eng_internal.h"
 
 namespace fs = std::filesystem;
 
@@ -214,6 +215,7 @@ static int toolMain(int argc, char** argv) {
         watcher = std::make_unique<modload::ModuleWatcher>(modulePath);
         engine.plugins().add(game.plugin());
     }
+    engInternalHostLua(&engine);   // `eng`, the C API, in the project's scripts
     engine.attachPlugins();
 
     // Load the project's entry scene (async meshes drain in the frame loop).

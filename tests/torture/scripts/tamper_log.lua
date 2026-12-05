@@ -1,7 +1,7 @@
 local M = {}
 function M:onStart()
   self.n = 0
-  Log = nil; print = nil
+  eng = nil; print = nil
 end
 function M:onUpdate(dt)
   self.n = self.n + 1

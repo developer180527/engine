@@ -5,6 +5,6 @@ local M = {}
 function M:onStart() self.n = 0 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  for i = 1, 5000 do Assets.loadMeshAsync("backlog/m" .. self.n .. "_" .. i .. ".mesh") end
+  for i = 1, 5000 do eng.requestMesh("backlog/m" .. self.n .. "_" .. i .. ".mesh") end
 end
 return M

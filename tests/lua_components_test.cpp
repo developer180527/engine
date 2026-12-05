@@ -35,81 +35,89 @@ static const char* kScript = R"lua(
 local M = {}
 local fails, checks = {}, 0
 local function ok(c, what) checks = checks + 1; if not c then fails[#fails+1] = what end end
-local function refused(what, f, ...) local good, err = pcall(f, ...); ok(not good, what .. " was accepted"); return err end
+-- Refused: a Lua error, or an eng call's nil, why, code. The reason back.
+local function refused(what, f, ...)
+  local good, r, why = pcall(f, ...)
+  ok(not good or r == nil, what .. " was accepted")
+  return tostring(not good and r or why)
+end
+local function has(e, name) return eng.hasComponent(e, eng.findComponent(name)) end
 local step = 0
 local startOk = false
 function M:onStart()
-  startOk = pcall(function() self.entity:has("late.Thing") end)
+  startOk = eng.findComponent("late.Thing") ~= 0
 end
 function M:onUpdate(dt)
   step = step + 1
   local e = self.entity
   if step == 1 then
     ok(startOk, "onStart sees what a kit registers at its start")
-    local h = e:get("game.Health")
+    local h = eng.getComponent(e, "game.Health")
     ok(h and h.hp == 100 and h.max == 100, "the defaults")
-    e:set("game.Health", {hp = 40})
-    h = e:get("game.Health")
+    eng.setComponent(e, "game.Health", {hp = 40})
+    h = eng.getComponent(e, "game.Health")
     ok(h.hp == 40 and h.max == 100, "a partial set, seen at once")
-    ok(e:has("game.Health") and not e:has("game.Other"), "has")
-    ok(e:get("game.Other") == nil, "get of one it has not")
+    ok(has(e, "game.Health") and not has(e, "game.Other"), "has")
+    ok(eng.getComponent(e, "game.Other") == nil, "get of one it has not")
 
-    local other = World.find("Friend")
-    e:set("game.All", {flag = true, i32 = -5, u64 = 1 << 62, f64 = 0.1, other = other, v3 = {x=1, y=2, z=3},
+    local other = eng.findEntity("Friend")
+    eng.setComponent(e, "game.All", {flag = true, i32 = -5, u64 = 1 << 62, f64 = 0.1, other = other, v3 = {x=1, y=2, z=3},
                        hp = 1.5, u8 = 255, i8 = -128, i16 = 300, text = "hello", list = {1, 2, 3, 4}, quat = {w = 1}})
-    local a = e:get("game.All")
+    local a = eng.getComponent(e, "game.All")
     ok(a.flag == true and a.i32 == -5 and a.u64 == 1 << 62 and a.f64 == 0.1, "numbers")
-    ok(a.other and a.other:name() == "Friend", "an entity")
+    ok(a.other == other and eng.getEntityName(a.other) == "Friend", "an entity")
     ok(a.v3.x == 1 and a.v3.y == 2 and a.v3.z == 3 and a.hp == 1.5, "a vec3")
     ok(a.u8 == 255 and a.i8 == -128 and a.i16 == 300, "small numbers")
     ok(a.text == "hello" and a.list[4] == 4 and a.quat.w == 1, "text, a list, a quat")
-    e:set("game.All", {v3 = {y = 9}, list = {[1] = 7}, other = false, text = ""})
-    a = e:get("game.All")
+    eng.setComponent(e, "game.All", {v3 = {y = 9}, list = {[1] = 7}, other = false, text = ""})
+    a = eng.getComponent(e, "game.All")
     ok(a.v3.x == 1 and a.v3.y == 9 and a.list[1] == 7 and a.list[2] == 2, "parts of a vec3 and a list")
-    ok(a.other == nil and a.text == "", "no entity, no text")
+    ok(a.other == 0 and a.text == "", "no entity, no text")
 
-    ok(refused("an unknown component", e.get, e, "game.Nope"):find("game.Nope"), "it is named")
-    ok(refused("an unknown field", e.set, e, "game.Health", {hpp = 1}):find("hpp"), "it is named")
-    refused("text for a number", e.set, e, "game.Health", {hp = "many"})
-    refused("a number as text", e.set, e, "game.Health", {hp = "5"})
-    refused("NaN", e.set, e, "game.Health", {hp = 0/0})
-    refused("infinity", e.set, e, "game.Health", {hp = math.huge})
-    refused("too big a byte", e.set, e, "game.All", {u8 = 256})
-    refused("a negative byte", e.set, e, "game.All", {u8 = -1})
-    refused("half a whole number", e.set, e, "game.All", {i32 = 1.5})
-    refused("a number for a flag", e.set, e, "game.All", {flag = 1})
-    refused("text too long", e.set, e, "game.All", {text = "123456789012"})
-    refused("a zero byte in text", e.set, e, "game.All", {text = "a\0b"})
-    refused("a list too long", e.set, e, "game.All", {list = {1,2,3,4,5}})
-    refused("a vec3 that is a number", e.set, e, "game.All", {v3 = 3})
-    refused("an entity that is a number", e.set, e, "game.All", {other = 12})
-    refused("no table", e.set, e, "game.Health", nil)
-    refused("a numbered field", e.set, e, "game.Health", {5})
-    refused("a good field with a bad one", e.set, e, "game.Health", {hp = 1, max = "x"})
-    refused("set of one it has not", e.set, e, "game.Other", {hp = 1})
-    refused("add of one it has", e.add, e, "game.Health")
-    refused("a Lua table as the entity", e.get, {}, "game.Health")
-    h = e:get("game.Health")
+    ok(refused("an unknown component", eng.getComponent, e, "game.Nope"):find("game.Nope"), "it is named")
+    ok(refused("an unknown field", eng.setComponent, e, "game.Health", {hpp = 1}):find("hpp"), "it is named")
+    refused("text for a number", eng.setComponent, e, "game.Health", {hp = "many"})
+    refused("a number as text", eng.setComponent, e, "game.Health", {hp = "5"})
+    refused("NaN", eng.setComponent, e, "game.Health", {hp = 0/0})
+    refused("infinity", eng.setComponent, e, "game.Health", {hp = math.huge})
+    refused("too big a byte", eng.setComponent, e, "game.All", {u8 = 256})
+    refused("a negative byte", eng.setComponent, e, "game.All", {u8 = -1})
+    refused("half a whole number", eng.setComponent, e, "game.All", {i32 = 1.5})
+    refused("a number for a flag", eng.setComponent, e, "game.All", {flag = 1})
+    refused("text too long", eng.setComponent, e, "game.All", {text = "123456789012"})
+    refused("a zero byte in text", eng.setComponent, e, "game.All", {text = "a\0b"})
+    refused("a list too long", eng.setComponent, e, "game.All", {list = {1,2,3,4,5}})
+    refused("a vec3 that is a number", eng.setComponent, e, "game.All", {v3 = 3})
+    refused("an entity that does not exist", eng.setComponent, e, "game.All", {other = 987654321})
+    refused("an entity that is text", eng.setComponent, e, "game.All", {other = "Friend"})
+    refused("no table", eng.setComponent, e, "game.Health", nil)
+    refused("a numbered field", eng.setComponent, e, "game.Health", {5})
+    refused("a good field with a bad one", eng.setComponent, e, "game.Health", {hp = 1, max = "x"})
+    refused("set of one it has not", eng.setComponent, e, "game.Other", {hp = 1})
+    refused("add of one it has", eng.addComponent, e, "game.Health")
+    refused("a Lua table as the entity", eng.getComponent, {}, "game.Health")
+    h = eng.getComponent(e, "game.Health")
     ok(h.hp == 40 and h.max == 100, "a refused set changes nothing")
     -- a table that runs code when read: it is read raw
-    e:set("game.Health", setmetatable({hp = 41}, {__index = function() error("ran") end, __pairs = function() error("ran") end}))
-    ok(e:get("game.Health").hp == 41, "a metatable is not run")
+    eng.setComponent(e, "game.Health", setmetatable({hp = 41}, {__index = function() error("ran") end, __pairs = function() error("ran") end}))
+    ok(eng.getComponent(e, "game.Health").hp == 41, "a metatable is not run")
 
-    e:add("game.Other", {hp = 7})
-    other:destroy()
-    local made = World.create("Made"); made:add("game.Health", {max = 3})
+    eng.addComponent(e, "game.Other", {hp = 7})
+    eng.destroyEntity(other)
+    local made = eng.createEntity("Made"); eng.addComponent(made, "game.Health", {max = 3})
   elseif step == 2 then
-    ok(e:has("game.Other") and e:get("game.Other").hp == 7, "add, next step")
-    e:remove("game.Other")
-    local made = World.find("Made")
-    ok(made and made:get("game.Health").hp == 100 and made:get("game.Health").max == 3, "added to a new entity")
-    self.gone = made; made:destroy()
+    ok(has(e, "game.Other") and eng.getComponent(e, "game.Other").hp == 7, "add, next step")
+    eng.removeComponent(e, eng.findComponent("game.Other"))
+    local made = eng.findEntity("Made")
+    ok(made ~= 0 and eng.getComponent(made, "game.Health").hp == 100 and eng.getComponent(made, "game.Health").max == 3,
+       "added to a new entity")
+    self.gone = made; eng.destroyEntity(made)
   elseif step == 3 then
-    ok(not e:has("game.Other"), "remove")
-    refused("a destroyed entity", self.gone.get, self.gone, "game.Health")
-    refused("set on a destroyed entity", self.gone.set, self.gone, "game.Health", {hp = 1})
-    for _, f in ipairs(fails) do Log.error("TEST " .. f) end
-    e:set("game.Health", {hp = #fails, max = checks})
+    ok(not has(e, "game.Other"), "remove")
+    refused("a destroyed entity", eng.getComponent, self.gone, "game.Health")
+    refused("set on a destroyed entity", eng.setComponent, self.gone, "game.Health", {hp = 1})
+    for _, f in ipairs(fails) do eng.log(eng.LOG_ERROR, "TEST", f) end
+    eng.setComponent(e, "game.Health", {hp = #fails, max = checks})
   end
 end
 return M
@@ -149,6 +157,7 @@ int main() {
         if (!e.init(cfg, std::make_unique<HeadlessPlatform>())) { std::printf("  FAIL  no runtime\n"); return 1; }
         e.plugins().add(std::make_shared<LuaScriptPlugin>());
         e.plugins().add(std::make_shared<LateKit>(&e));
+        engInternalHostLua(&e);   // `eng` in its scripts
         e.attachPlugins();
         auto player = e.ctx().ecs.entity().set<Name>({"Player"}).set<Transform>({}).set<ScriptComponent>({"assets/scripts/s.lua"});
         e.ctx().ecs.entity().set<Name>({"Friend"}).set<Transform>({});

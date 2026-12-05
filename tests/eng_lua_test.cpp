@@ -47,7 +47,7 @@ static std::set<std::string> names(EngineRuntime& e) {
 // What every check script starts with: ok(label, cond) names an entity
 // "ok:label" or "FAIL:label", and C++ reads the names.
 static const char* kPrelude =
-    "local function ok(label, cond) World.create((cond and 'ok:' or 'FAIL:') .. label) end\n";
+    "local function ok(label, cond) eng.createEntity((cond and 'ok:' or 'FAIL:') .. label) end\n";
 
 static void check(const std::set<std::string>& made, const char* label) {
     const std::string l(label);
@@ -67,15 +67,15 @@ int main() {
     // a C kit system's do: onStart makes, onUpdate (the next scope) reads.
     write(root / "assets/scripts/api.lua", std::string(kPrelude) +
         "local M = {}\n"
-        "local a, b, d, hp, blob\n"
+        "local a, b, d, hp, blob, tp\n"
         "function M:onStart()\n"
         "  ok('eng is there', type(eng) == 'table' and eng.getApiVersion() > 0)\n"
         "  a = eng.createEntity('Alpha')\n"
         "  ok('createEntity gives a handle', math.type(a) == 'integer' and a ~= 0)\n"
         "  b = eng.createEntity()\n"
         "  ok('setEntityParent', eng.setEntityParent(b, a) == true)\n"
-        "  ok('self.entity is an entity', eng.handle(self.entity) == eng.findEntity('Host'))\n"
-        "  ok('eng.entity gives a script entity', eng.entity(a):isAlive())\n"
+        "  ok('self.entity is an entity', math.type(self.entity) == 'integer' and self.entity == eng.findEntity('Host'))\n"
+        "  tp = eng.createEntity('Tele'); eng.addComponent(tp, 'core.Transform', {})\n"
         "  local r, why, code = eng.destroyEntity(987654321)\n"
         "  ok('a failed call is nil, why, code', r == nil and type(why) == 'string' and #why > 0\n"
         "     and math.type(code) == 'integer' and code ~= eng.OK)\n"
@@ -116,7 +116,20 @@ int main() {
         "  local q = eng.createQuery{{'test.Health'}, {'core.Camera', eng.ACCESS_WITH}}\n"
         "  local list = eng.queryEntities(q)\n"
         "  ok('a query lists what matches', #list == 1 and list[1] == a)\n"
-        "  World.create('q:' .. q)\n"
+        "  eng.createEntity('q:' .. q)\n"
+        "  local t = eng.getTime()\n"
+        "  ok('getTime', t and t.delta_seconds > 0 and t.elapsed_seconds > 0 and t.frame >= 1)\n"
+        "  local m, why, code = eng.loadMesh('no/such.cmesh')\n"
+        "  ok('a mesh not there is nil, why, NOT_FOUND', m == nil and type(why) == 'string' and code == eng.ERROR_NOT_FOUND)\n"
+        "  ok('a mesh out of the project raises', not pcall(eng.loadMesh, '../out.cmesh'))\n"
+        "  ok('nothing loading', eng.isAssetLoading('no/such.cmesh') == false and eng.getLoadedMesh('no/such.cmesh') == 0)\n"
+        "  local n = eng.getAssetCounts()\n"
+        "  ok('getAssetCounts', n and math.type(n.meshes) == 'integer')\n"
+        "  ok('no scenes', eng.getLoadedSceneCount() == 0 and eng.loadScene('no/such.scene') == nil\n"
+        "     and eng.getSceneEntityCount(42) == nil and eng.isSceneReady('no/such.scene') == false)\n"
+        "  ok('teleport', eng.teleport(tp, {x = 7, y = 8, z = 9}) == true)\n"
+        "  ok('a velocity that is not finite raises', not pcall(eng.setVelocity, tp, {x = 0/0, y = 0, z = 0}))\n"
+        "  ok('an impulse on a dead entity is refused', eng.applyImpulse(d, {x = 1, y = 0, z = 0}) == nil)\n"
         "end\n"
         "return M\n");
 
@@ -129,13 +142,13 @@ int main() {
         "end\n"
         "return M\n");
 
-    // 5. a refused path, many times, through Audio.play and eng.playSound.
+    // 5. a refused path, many times, through eng.playSound and eng.loadMesh.
     write(root / "assets/scripts/refuse.lua",
         "local M = {}\n"
         "function M:onUpdate(dt)\n"
         "  self.n = (self.n or 0) + 1\n"
         "  if self.n < 3 then return end\n"
-        "  for i = 1, 2000 do pcall(Audio.play, '../outside/of/the/project/sound.wav')\n"
+        "  for i = 1, 2000 do pcall(eng.loadMesh, '../outside/of/the/project/mesh.cmesh')\n"
         "                     pcall(eng.playSound, '../outside/of/the/project/sound.wav') end\n"
         "end\n"
         "return M\n");
@@ -157,19 +170,27 @@ int main() {
     std::set<std::string> made = names(e);
     for (const char* l : {"eng is there", "createEntity gives a handle", "getEntityName", "findEntity",
                           "setEntityParent", "getEntityParent", "self.entity is an entity",
-                          "eng.entity gives a script entity", "a failed call is nil, why, code", "destroyEntity",
+                          "a failed call is nil, why, code", "destroyEntity",
                           "destroyed is not alive", "a transform is a table", "setComponent",
                           "fields not given keep theirs", "addComponent core.Camera", "a camera, with its colour a list",
                           "registerComponent", "addComponent with values", "getComponent by handle", "hasComponent",
                           "an unknown component raises", "a query lists what matches", "blobs are bytes",
                           "a path out of the project raises", "eng cannot be replaced",
-                          "no engine here: window calls raise", "no lifecycle: no engDestroyWorld"})
+                          "no engine here: window calls raise", "no lifecycle: no engDestroyWorld", "getTime",
+                          "a mesh not there is nil, why, NOT_FOUND", "a mesh out of the project raises",
+                          "nothing loading", "getAssetCounts", "no scenes", "teleport",
+                          "a velocity that is not finite raises", "an impulse on a dead entity is refused"})
         check(made, l);
     bool moved = false;
     e.simWorld().each([&](const Name& n, const Transform& t) {
         if (n.value == "Host") moved = t.position.x == 4.0f && t.position.y == 5.0f && t.position.z == 6.0f;
     });
     CHECK(moved, "the transform a script set is the engine's");
+    bool teleported = false;
+    e.simWorld().each([&](const Name& n, const Transform& t) {
+        if (n.value == "Tele") teleported = t.position.x == 7.0f && t.position.y == 8.0f && t.position.z == 9.0f;
+    });
+    CHECK(teleported, "eng.teleport moved the entity");
     for (const auto& n : made)
         if (n.rfind("FAIL:", 0) == 0) std::printf("        (%s)\n", n.c_str());
     // The query handle, for the second Play to try.

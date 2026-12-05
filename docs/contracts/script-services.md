@@ -12,13 +12,13 @@ implementations:
   - stub: src/runtime/scripting/script_host.h#m_warnedPhysics
 covers:
   - src/runtime/scripting/script_services.h
-verified: 2026-12-04
+verified: 2026-12-05
 ---
 
 # script-services — what scripts may call, before the backend exists
 
 `IPhysicsService`, `IAnimService`, `IAudioService`: the calls scripts make
-(`Physics.applyImpulse`, `Audio.play`, …), declared ahead of their backends so
+(`eng.applyImpulse`, `eng.playSound`, …), declared ahead of their backends so
 the scripting contract is stable. The file's own words: the calls "safely no-op
 until the backing service exists, and 'just work' once it does — no contract
 change." This is the model the registry generalises.

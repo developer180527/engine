@@ -1,19 +1,22 @@
 local M = {}
 function M:onStart()
   self.n = 0
-  for _, v in ipairs({1, "x", true, {}, function() end}) do
-    try("getTransform", self.entity.getTransform, v)
-    try("destroy", self.entity.destroy, v)
-    try("setTransform", self.entity.setTransform, self.entity, v)
-    try("setParent", self.entity.setParent, self.entity, v)
-    try("setVelocity", self.entity.setVelocity, self.entity, v, v, v)
-    try("raycast", Physics.raycast, v, v, v)
-    try("find", World.find, v)
-    try("create", World.create, v)
-    try("mouseDown", Input.mouseDown, v)
-    try("loadMesh", Assets.loadMesh, v)
-    try("unloadMesh", Assets.unloadMesh, v)
-    try("sceneUnload", Scene.unload, v)
+  for _, v in ipairs({1, "x", true, {}, function() end, 1.5}) do
+    try("getComponent", eng.getComponent, v, "core.Transform")
+    try("getComponent2", eng.getComponent, self.entity, v)
+    try("destroyEntity", eng.destroyEntity, v)
+    try("setComponent", eng.setComponent, self.entity, "core.Transform", v)
+    try("setEntityParent", eng.setEntityParent, self.entity, v)
+    try("setVelocity", eng.setVelocity, self.entity, v)
+    try("raycast", eng.raycast, v)
+    try("findEntity", eng.findEntity, v)
+    try("createEntity", eng.createEntity, v)
+    try("getActionState", eng.getActionState, v)
+    try("loadMesh", eng.loadMesh, v)
+    try("unloadMesh", eng.unloadMesh, v)
+    try("unloadScene", eng.unloadScene, v)
+    try("createQuery", eng.createQuery, v)
+    try("registerComponent", eng.registerComponent, v)
   end
 end
 function M:onUpdate(dt)

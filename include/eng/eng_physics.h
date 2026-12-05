@@ -30,7 +30,8 @@ typedef struct EngRayHit {
     EngBool hit;
 } EngRayHit;
 /* count rays, count hits: hits[i] answers rays[i]. A ray of zero length or
- * direction misses. */
+ * direction misses. ENG_ERROR_INVALID_ARGUMENT, and no ray cast, when any has
+ * a NaN or an infinity. */
 ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count, EngRayHit* hits);
 
 /* ── Contacts ──
@@ -74,6 +75,18 @@ ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const 
 ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz);
 /* An upward speed, applied if the character is grounded. Same refusal. */
 ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed);
+
+/* A body's velocity, in world units a second, and an impulse added to it.
+ * Ordered with the step's other commands: a read later in the same update
+ * sees the value from before. An entity with no body is not an error: there
+ * is nothing to move. */
+ENG_API EngResult engSetVelocity(EngWorld* world, EngEntity entity, EngVec3 velocity);
+ENG_API EngResult engApplyImpulse(EngWorld* world, EngEntity entity, EngVec3 impulse);
+/* Moves an entity to `position`, its body too, with its velocity cleared: the
+ * way to move what physics owns (writing core.Transform there does nothing,
+ * the step writes it back). An entity with no body just has its Transform set.
+ * ENG_ERROR_REFUSED for an entity the engine keeps. */
+ENG_API EngResult engTeleport(EngWorld* world, EngEntity entity, EngVec3 position);
 
 ENG_EXTERN_C_END
 #endif /* ENG_PHYSICS_H */

@@ -2,7 +2,7 @@
 -- Loads queued from every place a script runs: start, update, collisions,
 -- destroy, coroutines and error handlers, with full collections in between.
 local M = {}
-local function flood(tag, n) for i = 1, n do Assets.loadMeshAsync(tag .. i .. ".mesh"); Assets.loadTextureAsync(tag .. ".tex") end end
+local function flood(tag, n) for i = 1, n do eng.requestMesh(tag .. i .. ".mesh"); eng.requestTexture(tag .. ".tex") end end
 function M:onStart() flood("start", 2000) end
 function M:onUpdate(dt)
   flood("update", 500)

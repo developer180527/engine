@@ -1,7 +1,7 @@
 local M = {}
 function M:onStart()
   self.n = 0
-  self.entity:destroy()
+  eng.destroyEntity(self.entity)
 end
 function M:onUpdate(dt)
   self.n = self.n + 1

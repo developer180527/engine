@@ -5,7 +5,6 @@
 #include "runtime/runtime_context.h"   // only for the SDK's direct form, below
 #include "runtime/scripting/script_host.h"
 #include "runtime/scripting/script_watchdog.h"
-#include "runtime/scripting/lua_bindings.h"
 #include "components/script_component.h"
 #include "components/contact_stream.h"
 #include "core/memory/mem.h"
@@ -22,13 +21,15 @@
 // Script file convention — returns a table of methods (a "behavior"):
 //   local M = {}
 //   function M:onStart()        self.speed = 5 end
-//   function M:onUpdate(dt)     ... self.entity:getTransform() ... end
+//   function M:onUpdate(dt)     ... eng.getComponent(self.entity, "core.Transform") ... end
 //   function M:onDestroy()      ... end
 //   return M
 //
 // Each entity with a ScriptComponent gets an instance table (state lives on
-// self; self.entity is the entity handle). Modules are cached by path and
-// cleared on Stop, so editing a script and pressing Play reloads it.
+// self; self.entity is its EngEntity, an integer). What a script calls is
+// `eng`, the C API (src/capi/eng_lua.cpp), installed through the host's
+// ScriptHost::LuaLibrary. Every Play has a Lua state of its own: nothing a
+// script kept, a global or an entity handle, outlives the Play it was made in.
 class LuaScriptPlugin final : public IEnginePlugin {
 public:
     const char* name()    const override { return "Scripting"; }
@@ -51,6 +52,21 @@ public:
             m_host        = ec.scriptHost;
         }
         if (!m_host) { LOG_ERROR("Script", "the scripting provider was created with no ScriptHost"); return; }
+        m_host->setFileRoots(m_projectRoot, m_assetsRoot);   // what scripts may open
+        if (!openState()) return;
+        m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
+        LOG_SUCCESS("Script", "%s online%s", LUA_RELEASE,
+                    m_host->luaLibrary().install ? "" : " — with no `eng`: this host did not give scripts the C API (engInternalHostLua)");
+    }
+
+    void onDetach() override {
+        if (m_L && m_host) m_host->setStartScripts(nullptr);
+        closeState();
+    }
+
+    // A Lua state, with the safe libraries and `eng`, and what all scripts
+    // share locked.
+    bool openState() {
         // Lua allocates EVERYTHING through one realloc-style callback — the
         // cleanest hook of the third parties. Scripting heap.
         m_L = lua_newstate(
@@ -60,7 +76,7 @@ public:
                 return mem::realloc(p, nsize);
             },
             nullptr);
-        if (!m_L) { LOG_ERROR("Script", "Failed to create Lua state"); return; }
+        if (!m_L) { LOG_ERROR("Script", "Failed to create Lua state"); return false; }
         // Found again from any coroutine: Lua copies this pointer to each.
         *static_cast<ScriptWatchdog**>(lua_getextraspace(m_L)) = &m_watchdog;
         lua_setinterrupthandler(onInterrupt);
@@ -69,16 +85,11 @@ public:
             return 0;   // Lua abort()s after this returns
         });
         openSafeLibs(m_L);
-        m_host->setFileRoots(m_projectRoot, m_assetsRoot);   // what scripts may open
-        LuaBindings::install(m_L, m_host);
         m_host->installLuaLibrary(m_L);   // `eng`, the C API, when the host gives it
         lockShared(m_L);
-        m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
-        LOG_SUCCESS("Script", "%s online — bindings installed", LUA_RELEASE);
+        return true;
     }
-
-    void onDetach() override {
-        if (m_L && m_host) m_host->setStartScripts(nullptr);
+    void closeState() {
         ScriptWatchdog::Guard guard(m_watchdog, timeLimit());   // finalizers are script code
         clearInstances(); clearModules();
         if (m_L) { lua_close(m_L); m_L = nullptr; }
@@ -131,6 +142,8 @@ public:
         }
         m_autorunEntities.clear();
         m_host->stopLuaLibrary();   // what `eng` took of this world is let go
+        closeState();               // the next Play starts from nothing a script kept
+        openState();
         // World/services unbind runtime-side after this broadcast completes.
     }
 
@@ -242,18 +255,16 @@ private:
     }
 
     // ── What every script shares is read-only (WO-108) ──────────────────
-    // All scripts run in one Lua state, so one that wrote `Log = nil`,
-    // `Log.info = f`, `math.floor = nil`, `rawset(World, ...)` or into an
-    // entity's metatable broke every other script. Our Lua guards tables
-    // (lua_guardtable, third_party/lua/ENGINE_CHANGES.md): every write to one,
-    // raw included, is checked, and reads cost what they did. After this:
-    //   - each library and engine table (math, string, Log, World...) is
-    //     read-only;
-    //   - the globals keep the engine's names (print, pairs, Log...), which a
+    // All scripts of a Play run in one Lua state, so one that wrote `eng = nil`,
+    // `eng.log = f`, `math.floor = nil` or `rawset(eng, ...)` broke every
+    // other script. Our Lua guards tables (lua_guardtable,
+    // third_party/lua/ENGINE_CHANGES.md): every write to one, raw included, is
+    // checked, and reads cost what they did. After this:
+    //   - each library and engine table (math, string, eng) is read-only;
+    //   - the globals keep the engine's names (print, pairs, eng...), which a
     //     script cannot replace or remove; any other global is the scripts'
     //     own, made and shared as before;
-    //   - the globals', the strings' and the entities' metatables are locked
-    //     (__metatable), and the entities' methods are read-only.
+    //   - the globals' and the strings' metatables are locked (__metatable).
     // A first version read the globals and the libraries through __index
     // views: 38 % slower on a loop of library calls (21 % for the globals
     // alone). Guarded tables cost nothing there, and 1 % on a loop of writes
@@ -287,12 +298,6 @@ private:
             lua_pop(L, 1);
         }
         lua_pop(L, 1);
-        // The entities' metatable and their methods (LuaBindings::install).
-        if (luaL_getmetatable(L, LuaBindings::kEntityMT) == LUA_TTABLE) {
-            if (lua_getfield(L, -1, "__index") == LUA_TTABLE) lua_guardtable(L, -1);
-            lua_pop(L, 1);
-            lua_guardtable(L, -1);
-        }
         lua_settop(L, g - 1);
     }
 
@@ -345,7 +350,7 @@ private:
         ScriptWatchdog::Guard guard(m_watchdog, timeLimit());
         int moduleRef = loadModule(path);
         if (moduleRef == LUA_NOREF) return;
-        // instance = setmetatable({ entity = <ud> }, { __index = module })
+        // instance = setmetatable({ entity = <EngEntity> }, { __index = module })
         lua_newtable(m_L);                              // instance
         lua_rawgeti(m_L, LUA_REGISTRYINDEX, moduleRef); // module
         lua_newtable(m_L);                              // mt
@@ -353,8 +358,8 @@ private:
         lua_setfield(m_L, -2, "__index");               // mt.__index = module
         lua_setmetatable(m_L, -3);                      // setmetatable(instance, mt)
         lua_pop(m_L, 1);                                // pop module
-        LuaBindings::pushEntity(m_L, e, m_host);       // entity userdata (epoch-stamped)
-        lua_setfield(m_L, -2, "entity");                // instance.entity = ud
+        lua_pushinteger(m_L, (lua_Integer)e.id());      // its EngEntity
+        lua_setfield(m_L, -2, "entity");
         int instRef = luaL_ref(m_L, LUA_REGISTRYINDEX); // pop instance
         m_instances.push_back({ (flecs::entity_t)e.id(), instRef, moduleRef, false });
         dispatch(m_instances.back(), "onStart", false, 0.0f);
@@ -432,7 +437,7 @@ private:
         lua_pushcfunction(m_L, callMethod);
         lua_rawgeti(m_L, LUA_REGISTRYINDEX, inst.ref);
         lua_pushlightuserdata(m_L, const_cast<char*>(method));
-        LuaBindings::pushEntity(m_L, m_host->world()->entity(otherId), m_host);
+        lua_pushinteger(m_L, (lua_Integer)otherId);    // its EngEntity
         finishDispatch(inst, method, 3);
     }
 

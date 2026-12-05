@@ -322,5 +322,16 @@ ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream)
 ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream,
                                  EngChange* out, uint32_t* count);
 
+/* ── Time ── the frame a running simulation is on: its length, the seconds
+ * since the simulation started, and how many frames it has run.
+ * ENG_ERROR_UNSUPPORTED with none running. */
+typedef struct EngTime {
+    uint32_t struct_size;
+    float delta_seconds;
+    double elapsed_seconds;
+    uint64_t frame;
+} EngTime;
+ENG_API EngResult engGetTime(EngWorld* world, EngTime* out);
+
 ENG_EXTERN_C_END
 #endif /* ENG_WORLD_H */

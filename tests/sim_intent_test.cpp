@@ -32,6 +32,7 @@
 
 #include <flecs.h>
 
+#include "capi/eng_internal.h"
 #include "components/entity_id.h"
 #include "components/name.h"
 #include "core/transform.h"
@@ -101,6 +102,7 @@ static std::vector<Intent> runCadence(int framesPerTick, int nTicks,
     engine.inputManager().initWithSource(std::move(src));
     engine.inputManager().loadConfigText(kConfig);
 
+    engInternalHostLua(&engine);   // `eng` in its scripts
     engine.attachPlugins();
     flecs::world& w = engine.simWorld();
     w.entity().set<Transform>({{0,0,0},{0,0,0,1},{1,1,1}})
@@ -279,6 +281,7 @@ int main() {
             raw->addDevice({1, hid::DeviceClass::Mouse, 0x1234, 0x5678, 42, "mouse"});
             engine.inputManager().initWithSource(std::move(src));
             engine.inputManager().loadConfigText(kConfig);
+            engInternalHostLua(&engine);   // `eng` in its scripts
             engine.attachPlugins();
             engine.simWorld().entity()
                 .set<Transform>({{0,0,0},{0,0,0,1},{1,1,1}})
@@ -353,6 +356,7 @@ int main() {
         if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) {
             CHECK(false, "engine init");
         } else {
+            engInternalHostLua(&engine);   // `eng` in its scripts
             engine.attachPlugins();
 
             // Session 1 — an earlier game or scene, declaring its own action.
@@ -397,12 +401,12 @@ int main() {
     }
 
     // ── 7. A Lua-only game can give its actions bits ───────────────────────
-    // e:intentDown(name) tests a DECLARED action's bit, and until
-    // Input.declareAction a script had no way to declare one — a Lua-only game
-    // got false from every intentDown. The script declares "Ok" only if
-    // "Jump" came back as bit 0, so the RETURN value is checked from C++ too.
+    // An intent's held/pressed bits are a DECLARED action's, and until a script
+    // could declare one (now eng.declareIntentAction) a Lua-only game got no
+    // bits at all. The script declares "Ok" only if "Jump" came back as the
+    // first bit (1), so the RETURN value is checked from C++ too.
     {
-        std::printf("\n-- 7. Input.declareAction from Lua --\n");
+        std::printf("\n-- 7. eng.declareIntentAction from Lua --\n");
         namespace fs = std::filesystem;
         const fs::path dir = hermeticRoot() / "scripts" / "autorun";
         std::error_code ec;
@@ -411,8 +415,8 @@ int main() {
             std::ofstream o(dir / "declare_actions.lua");
             o << "local M = {}\n"
                  "function M:onStart()\n"
-                 "  if Input.declareAction('Jump') == 0 then\n"
-                 "    Input.declareAction('Ok')\n"
+                 "  if eng.declareIntentAction('Jump') == 1 then\n"
+                 "    eng.declareIntentAction('Ok')\n"
                  "  end\n"
                  "end\n"
                  "return M\n";
@@ -427,12 +431,13 @@ int main() {
             CHECK(false, "engine init");
         } else {
             engine.plugins().add(std::make_shared<LuaScriptPlugin>());
+            engInternalHostLua(&engine);   // `eng` in its scripts
             engine.attachPlugins();
             engine.startSimulation(EngineRuntime::SimMode::InPlace);
             CHECK(engine.actionSet().indexOf("Jump") == 0
                   && engine.actionSet().indexOf("Ok") == 1,
                   "a script's onStart declares an action through "
-                  "Input.declareAction and gets its bit back (Jump %d, Ok %d)",
+                  "eng.declareIntentAction and gets its bit back (Jump %d, Ok %d)",
                   engine.actionSet().indexOf("Jump"),
                   engine.actionSet().indexOf("Ok"));
             engine.stopSimulation();

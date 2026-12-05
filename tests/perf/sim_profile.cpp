@@ -34,6 +34,7 @@
 #include <ozz/animation/offline/animation_builder.h>
 #include <ozz/animation/offline/raw_animation.h>
 
+#include "capi/eng_internal.h"
 #include "animation/ozz_bridge.h"
 #include "components/animator.h"
 #include "components/character_controller.h"
@@ -118,9 +119,9 @@ int main(int argc, char** argv) {
         "function M:onStart() self.t = 0 end\n"
         "function M:onUpdate(dt)\n"
         "  self.t = self.t + dt\n"
-        "  local tr = self.entity:getTransform()\n"
+        "  local tr = eng.getComponent(self.entity, 'core.Transform')\n"
         "  tr.position.y = 1 + math.sin(self.t)\n"
-        "  self.entity:setTransform(tr)\n"
+        "  eng.setComponent(self.entity, 'core.Transform', tr)\n"
         "end\n"
         "return M\n"; }
 
@@ -134,6 +135,7 @@ int main(int argc, char** argv) {
     if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) { std::printf("init failed\n"); return 1; }
     engine.plugins().add(std::make_shared<JoltPlugin>());
     engine.plugins().add(std::make_shared<LuaScriptPlugin>());
+    engInternalHostLua(&engine);   // `eng` in its scripts
     engine.attachPlugins();
     flecs::world& w = engine.simWorld();
 

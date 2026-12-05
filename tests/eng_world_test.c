@@ -116,6 +116,24 @@ int main(void) {
                     && engAddComponent(world, es[i], health, NULL, 0) == ENG_OK;
     }
     CHECK(made, "%d entities with a Transform and a Health", N);
+    {   /* a pose that is NaN, infinite or beyond 1e9 is refused, and changes nothing (BUG-0237) */
+        const float bad[3] = { 0.0f / 0.0f, 1.0f / 0.0f, 2e9f };
+        int refused = 1;
+        for (int i = 0; i < 3; ++i) {
+            EngTransform t = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
+            t.rotation.w = bad[i];
+            refused = refused && engSetComponent(world, es[2], transform, &t, sizeof t) == ENG_ERROR_INVALID_ARGUMENT;
+        }
+        EngTransform now;
+        engGetComponent(world, es[2], transform, &now, sizeof now);
+        EngEntity fresh = 0;
+        EngTransform nan = { { 0.0f / 0.0f, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
+        engCreateEntity(world, NULL, &fresh);
+        CHECK(refused && now.position.x == 2.0f && now.rotation.w == 1.0f
+                  && engAddComponent(world, fresh, transform, &nan, sizeof nan) == ENG_ERROR_INVALID_ARGUMENT,
+              "a NaN, infinite or huge pose is refused by set and add: %s", engGetLastErrorMessage());
+        engDestroyEntity(world, fresh);
+    }
     Health h;
     CHECK(engGetComponent(world, es[3], health, &h, sizeof h) == ENG_OK && h.current == 100.0f && h.maximum == 100.0f,
           "added with no value: the registered defaults");

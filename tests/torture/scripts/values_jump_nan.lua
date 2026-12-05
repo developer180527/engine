@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  local b = World.find('Body'); if b then local n = 0/0; try('nan', b.jump, b, n, n, n) end
+  local b = eng.findEntity('Body'); if b ~= 0 then local n = 0/0; try('nan', eng.jumpCharacter, b, n) end
 end
 return M

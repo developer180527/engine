@@ -6,7 +6,7 @@
 // The ScriptHost routes physics/audio calls to these. They are NULL until a
 // concrete backend registers one (Jolt for physics, miniaudio for audio).
 // Declared now so the scripting contract is stable: scripts may call
-// Physics.applyImpulse / Audio.play today; the calls safely no-op until the
+// eng.applyImpulse / eng.playSound today; the calls safely no-op until the
 // backing service exists, and "just work" once it does — no contract change.
 
 // Result of a world raycast. `entity` is the flecs entity id of the body hit

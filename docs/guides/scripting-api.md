@@ -3,340 +3,133 @@ status: unreviewed
 ---
 # Scripting API Reference
 
-**Last updated:** June 8, 2026
+Scripts have one API, `eng`: the engine's C API (`include/eng/`), generated
+into Lua from the headers (`scripts/gen_lua_eng.py`). What C can do, a script
+can, except the program's own lifecycle, raw pointers and other threads
+(EXCLUDED in the generator gives each reason).
 
-## Script Lifecycle
+## Script lifecycle
 
-Every script file returns a table of methods (a "behavior"):
+A script returns a table of methods. Each entity with a `ScriptComponent` gets
+its own instance (state lives on `self`); `self.entity` is its entity.
 
 ```lua
 local M = {}
-function M:onStart()    end   -- called once when entity enters simulation
-function M:onUpdate(dt) end   -- called every frame (dt in seconds)
-function M:onDestroy()  end   -- called when entity is removed or simulation stops
-function M:onCollisionEnter(other) end  -- physics contact began
-function M:onCollisionExit(other)  end  -- physics contact ended
+function M:onStart()    end              -- once, when the Play starts
+function M:onUpdate(dt) end              -- every frame (dt in seconds)
+function M:onPostPhysics(dt) end         -- after the physics step
+function M:onCollisionEnter(other) end   -- other: an entity
+function M:onCollisionExit(other)  end
+function M:onDestroy()  end              -- removed, or the Play stops
 return M
 ```
 
-Each entity with a `ScriptComponent` gets its own **instance table** (state lives on `self`).
-`self.entity` is the entity handle. Modules are cached by path and cleared on Stop, so editing
-a script and pressing Play reloads it.
+Every `.lua` in `scripts/autorun/` runs at Play on a headless entity named
+`[autorun] <file>`.
 
-## API Reference
+## Names and conventions
 
-### Entity (self.entity)
+- `engCreateEntity` is `eng.createEntity`; `ENG_ACCESS_READ` is `eng.ACCESS_READ`.
+- **Entities are integers.** 0 means none (`eng.findEntity("X") == 0` when not found).
+- **A failed call returns `nil, reason, code`.** `assert(eng.loadMesh(p))` raises with the reason.
+  A wrong argument (a string for a number, NaN, infinity), or a path outside the project, raises.
+- **Out parameters are returned**, in order: `local dx, dy = eng.readLookDelta()`.
+- **Structs are tables**: vectors `{x=, y=, z=}`, quaternions `{x=, y=, z=, w=}`.
+- **Components are tables**, by name or handle: `eng.getComponent(e, "core.Transform")`.
+  `eng.setComponent` writes only the fields given.
+- **What a callback adds, destroys or reparents is seen in the next callback**, as with a C system.
+- **Each Play has a fresh Lua state.** No handle, query or global outlives its Play.
 
-Methods called on the entity handle attached to each script instance.
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `name` | `entity:name()` | `string` | Entity's display name (from Name component) |
-| `isAlive` | `entity:isAlive()` | `bool` | Is this entity still alive in the ECS? |
-| `destroy` | `entity:destroy()` | `void` | Destroy this entity (deferred until end of frame) |
-| `getTransform` | `entity:getTransform()` | `table\|nil` | Get position/rotation/scale (see below) |
-| `setTransform` | `entity:setTransform(t)` | `void` | Set position/rotation/scale |
-| `setParent` | `entity:setParent(other)` | `void` | Make this entity a child of `other` |
-| `clearParent` | `entity:clearParent()` | `void` | Remove parent (become root) |
-| `applyImpulse` | `entity:applyImpulse(x,y,z)` | `void` | Apply physics impulse (requires physics service) |
-| `setVelocity` | `entity:setVelocity(x,y,z)` | `void` | Set linear velocity (requires physics service) |
-| `move` | `entity:move(vx,vz)` | `void` | Character controller: move on XZ plane |
-| `jump` | `entity:jump([speed])` | `void` | Character controller: jump (default speed=5) |
-| `isGrounded` | `entity:isGrounded()` | `bool` | Character controller: touching ground? |
-
-#### Transform table format
+## A tour
 
 ```lua
-{
-    position = { x = 0, y = 0, z = 0 },
-    rotation = { x = 0, y = 0, z = 0, w = 1 },  -- quaternion
-    scale    = { x = 1, y = 1, z = 1 }
-}
-```
+local M = {}
 
-Example:
-```lua
-function M:onUpdate(dt)
-    local tr = self.entity:getTransform()
-    tr.position.y = tr.position.y + dt * 2  -- move up
-    self.entity:setTransform(tr)
-end
-```
-
----
-
-### Input
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `keyDown` | `Input.keyDown(key)` | `bool` | Is key held down this frame? |
-| `keyPressed` | `Input.keyPressed(key)` | `bool` | Was key just pressed this frame? (edge trigger) |
-| `axis` | `Input.axis(name)` | `float` | Named axis value (-1 to 1) |
-| `mouseDown` | `Input.mouseDown(button)` | `bool` | Is mouse button held? (0=left, 1=right, 2=middle) |
-| `mouseDelta` | `Input.mouseDelta()` | `dx, dy` | Mouse movement since last frame (two return values) |
-
-**Key names**: Single letters (`"W"`, `"A"`, `"S"`, `"D"`), digits (`"0"`-`"9"`), and named keys:
-`Space`, `Escape`, `Enter`/`Return`, `Tab`, `Backspace`, `Delete`, `Right`, `Left`, `Down`, `Up`,
-`LeftShift`, `LeftControl`/`LeftCtrl`, `LeftAlt`, `RightShift`, `RightControl`, `RightAlt`.
-
-Case-insensitive: `"w"` and `"W"` both work.
-
-```lua
-function M:onUpdate(dt)
-    if Input.keyDown("W") then
-        -- move forward
-    end
-    if Input.keyPressed("Space") then
-        self.entity:jump()
-    end
-    local dx, dy = Input.mouseDelta()
-end
-```
-
----
-
-### Log
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `info` | `Log.info(msg)` | Info message (white in console) |
-| `warn` | `Log.warn(msg)` | Warning (yellow in console) |
-| `error` | `Log.error(msg)` | Error (red in console) |
-
-```lua
-Log.info("Player spawned at " .. tr.position.x .. ", " .. tr.position.y)
-```
-
----
-
-### Time
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `dt` | `Time.dt()` | `float` | Delta time in seconds since last frame |
-| `elapsed` | `Time.elapsed()` | `double` | Total elapsed time since simulation start |
-| `frame` | `Time.frame()` | `int` | Frame counter since simulation start |
-
----
-
-### World
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `find` | `World.find(name)` | `entity\|nil` | Find entity by name (searches Name component first, then flecs builtin) |
-| `create` | `World.create(name)` | `entity` | Create a new entity with Name + Transform |
-
-```lua
 function M:onStart()
-    local player = World.find("Player")
-    if player and player:isAlive() then
-        Log.info("Found player: " .. player:name())
-    end
-    
-    local marker = World.create("Waypoint")
-    local tr = marker:getTransform()
-    tr.position = { x = 10, y = 0, z = 5 }
-    marker:setTransform(tr)
-end
-```
-
----
-
-### Physics
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `raycast` | `Physics.raycast(origin, dir, [maxDist])` | `table` | Cast a ray, get hit info |
-
-**Raycast result table**:
-```lua
-{
-    hit = true,           -- bool: did we hit anything?
-    distance = 5.3,       -- float: distance along ray
-    point = {x,y,z},      -- world-space hit point
-    normal = {x,y,z},     -- surface normal at hit
-    entity = <entity>      -- entity that was hit (or nil)
-}
-```
-
-```lua
-local origin = { x = 0, y = 10, z = 0 }
-local dir    = { x = 0, y = -1, z = 0 }
-local result = Physics.raycast(origin, dir, 100)
-if result.hit then
-    Log.info("Hit " .. result.entity:name() .. " at distance " .. result.distance)
-end
-```
-
-All physics methods are **safe no-ops** if no physics service is registered. They return
-false/zero/empty until a physics backend (Jolt) is attached.
-
----
-
-### Audio
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `play` | `Audio.play(path)` | `int` | Play a sound, returns handle (0 on failure) |
-| `playAt` | `Audio.playAt(path,x,y,z)` | `int` | Play a 3D positioned sound |
-
-All audio methods are **safe no-ops** until an audio service (miniaudio) is attached.
-
----
-
-### Assets
-
-Runtime asset loading via cooked binary files. Handles are integers; 0 = invalid.
-
-#### Sync Loading
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `loadMesh` | `Assets.loadMesh(path)` | `int` | Load cooked mesh. Returns handle or 0 |
-| `loadTexture` | `Assets.loadTexture(path)` | `int` | Load cooked texture. Returns handle or 0 |
-
-Sync loads do file I/O + GPU handle creation on the calling thread. Use for critical/small
-assets or preload phases.
-
-#### Async Loading
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `loadMeshAsync` | `Assets.loadMeshAsync(path)` | `void` | Queue for background loading |
-| `loadTextureAsync` | `Assets.loadTextureAsync(path)` | `void` | Queue for background loading |
-| `queryMesh` | `Assets.queryMesh(path)` | `int` | Poll: handle if ready, 0 if still loading |
-| `queryTexture` | `Assets.queryTexture(path)` | `int` | Poll: handle if ready, 0 if still loading |
-| `isLoading` | `Assets.isLoading(path)` | `bool` | Is this asset still in-flight? |
-
-```lua
-function M:onStart()
-    Assets.loadMeshAsync("meshs/big_level.cooked")
+    self.target = eng.findEntity("Target")
+    self.boom = eng.createEntity("Boom")
+    eng.addComponent(self.boom, "core.Transform", {position = {x = 0, y = 2, z = 0}})
+    eng.log(eng.LOG_INFO, "Game", "started")
 end
 
 function M:onUpdate(dt)
-    local h = Assets.queryMesh("meshs/big_level.cooked")
-    if h > 0 then
-        Log.info("Level loaded! handle=" .. h)
-    end
+    local t = eng.getComponent(self.entity, "core.Transform")
+    eng.setComponent(self.entity, "core.Transform", {position = {x = t.position.x + dt, y = t.position.y, z = t.position.z}})
+
+    local move = eng.getActionState("Move")            -- input.json's actions
+    local jump = eng.getActionState("Jump")
+    if jump and jump.pressed then eng.applyImpulse(self.entity, {x = 0, y = 5, z = 0}) end
+
+    local hit = eng.raycast{origin = t.position, direction = {x = 0, y = -1, z = 0}, max_distance = 10}
+    if hit.hit then eng.log(eng.LOG_INFO, "Game", "ground " .. hit.distance .. " below") end
+
+    local time = eng.getTime()                         -- delta_seconds, elapsed_seconds, frame
 end
+return M
 ```
 
-#### Unloading
+## By area
 
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `unloadMesh` | `Assets.unloadMesh(handle)` | `bool` | Unload mesh + release GPU buffers |
-| `unloadTexture` | `Assets.unloadTexture(handle)` | `bool` | Unload texture + release GPU texture |
-| `unloadMaterial` | `Assets.unloadMaterial(handle)` | `bool` | Unload material (no GPU resources) |
+| Area | Calls |
+|------|-------|
+| Entities | `createEntity(name?)`, `destroyEntity`, `isEntityAlive`, `findEntity`, `getEntityName`, `setEntityName`, `setEntityParent(child, parent or 0)`, `getEntityParent`, `cloneEntity`, `getEntityStableId`, `findEntityByStableId` |
+| Components | `getComponent`, `setComponent`, `addComponent(e, c, values?)`, `removeComponent`, `hasComponent`, `findComponent`, `registerComponent{name=, fields=}` |
+| Queries, changes | `createQuery{{"core.Camera"}, {"x", eng.ACCESS_WITH}}`, `queryEntities`, `destroyQuery`, `subscribeChanges`, `readChanges`, `unsubscribeChanges` |
+| Input (actions only) | `getActionState(action)` → `{held, pressed, released, x, y}`, `readLookDelta`, `getLookTotal`, `declareIntentAction`, `setLocalController`, `getIntent`, `setCursorCaptured`, `isCursorCaptured` |
+| Physics | `raycast{origin, direction, max_distance}`, `getContacts`, `getEntityContacts`, `setVelocity`, `applyImpulse`, `teleport`, `moveCharacter(e, vx, vz)`, `jumpCharacter(e, speed)` |
+| Time | `getTime()` → `{delta_seconds, elapsed_seconds, frame}` |
+| Assets | `loadMesh`, `loadTexture`, `unloadMesh`, `unloadTexture`, `requestMesh`/`requestTexture` then `getLoadedMesh`/`getLoadedTexture` (0 while loading), `isAssetLoading`, `getAssetCounts`, `loadMaterial`, `unloadMaterial`, `getPrimitiveMesh` |
+| Scenes | `loadScene`, `unloadScene`, `preloadScene`, `isSceneReady`, `getSceneEntityCount`, `getLoadedSceneCount` |
+| Audio, animation | `playSound`, `playSoundAt(path, at)`, `stopSound`, `playAnimation(e, clip, fade)`, `setAnimationLooping`, `getAnimationDuration` |
+| Navigation, debug | `navFindPath`, `navProject`, `navReady`, `drawLine`, `drawSphere`, `drawBox` |
+| Blobs | `createBlob(bytes)`, `getBlob`, `setBlob` |
+| Window, engine | `getPrimaryWindow`, `setWindowTitle`, `setWindowMode`… (the program's window), `requestQuit`, `setFrameCap`, `log(level, category, msg)`, `getApiVersion` |
 
-Returns `false` if the handle was invalid or already freed.
+Asset and scene paths name the cooked file under the project's cache
+(`"models/crate.cmesh"`, `"levels/one.scene"`); audio paths are the project's.
 
-#### Counts
+## From the old API
 
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `meshCount` | `Assets.meshCount()` | `int` | Number of live meshes (excludes freed slots) |
-| `textureCount` | `Assets.textureCount()` | `int` | Number of live textures |
-| `materialCount` | `Assets.materialCount()` | `int` | Number of live materials |
+The hand-written tables were removed on 2026-12-05 with no compatibility layer.
+A script that used them is rewritten:
 
-**Path resolution**: All paths are relative to `.cache/`. `Assets.loadMesh("meshs/abc123.cooked")`
-resolves to `<projectRoot>/.cache/meshs/abc123.cooked`. An absolute path, `..` or `:` is
-an error, here and in `Scene` and `Audio`.
+| Old | `eng` |
+|-----|-------|
+| `self.entity:name()`, `isAlive()`, `destroy()` | `eng.getEntityName(e)`, `eng.isEntityAlive(e)`, `eng.destroyEntity(e)` |
+| `e:getTransform()` / `e:setTransform(t)` | `eng.getComponent(e, "core.Transform")` / `eng.setComponent(e, "core.Transform", t)` |
+| `e:get/set/add/has/remove(name, …)` | `eng.getComponent`, `setComponent`, `addComponent`, `hasComponent(e, eng.findComponent(name))`, `removeComponent(e, eng.findComponent(name))` |
+| `e:setParent(p)` / `e:clearParent()` | `eng.setEntityParent(e, p)` / `eng.setEntityParent(e, 0)` |
+| `e:applyImpulse(x,y,z)`, `e:setVelocity(x,y,z)` | `eng.applyImpulse(e, {x=,y=,z=})`, `eng.setVelocity(e, {x=,y=,z=})` |
+| `e:move(vx,vz)`, `e:jump(s)`, `e:isGrounded()` | `eng.moveCharacter(e, vx, vz)`, `eng.jumpCharacter(e, s)`, `eng.getComponent(e, "core.CharacterState").grounded ~= 0` |
+| `World.find(n)`, `World.create(n)` | `eng.findEntity(n)` (0, not nil, when absent), `eng.createEntity(n)` |
+| `Input.keyDown/keyPressed/mouseDown` | an action in input.json: `eng.getActionState("Jump").held` / `.pressed` |
+| `Input.axis(name)`, `Input.mouseDelta()` | `eng.getActionState("Move").x/.y`, `eng.readLookDelta()` |
+| `Time.dt()`, `elapsed()`, `frame()` | `eng.getTime().delta_seconds`, `.elapsed_seconds`, `.frame` |
+| `Log.info/warn/error(s)` | `eng.log(eng.LOG_INFO / LOG_WARN / LOG_ERROR, "Category", s)` |
+| `Physics.raycast(ox,oy,oz, dx,dy,dz, d)` | `eng.raycast{origin={…}, direction={…}, max_distance=d}`; `entity` is an integer |
+| `Audio.play(p)`, `playAt(p,x,y,z)` | `eng.playSound(p)`, `eng.playSoundAt(p, {x=,y=,z=})` |
+| `Assets.loadMesh/loadTexture(p)` | `eng.loadMesh(p)` / `eng.loadTexture(p)`: nil, reason when absent, not 0 |
+| `Assets.loadMeshAsync(p)` + `queryMesh(p)` | `eng.requestMesh(p)` + `eng.getLoadedMesh(p)` |
+| `Assets.isLoading(p)`, `meshCount()`… | `eng.isAssetLoading(p)`, `eng.getAssetCounts().meshes` … |
+| `Scene.load/unload/preload/isReady(p)` | `eng.loadScene`, `unloadScene`, `preloadScene`, `isSceneReady` |
+| `Scene.entityCount(h)`, `activeCount()` | `eng.getSceneEntityCount(h)`, `eng.getLoadedSceneCount()` |
+| `eng.entity(h)`, `eng.handle(e)` | not needed: an entity is an integer everywhere |
 
-**Time limit**: one call into a script may run for 2 seconds, then the script is stopped.
-`"scripting": {"timeLimitSeconds": 5}` in `project.json` changes it; 0 turns it off.
+## Safety and sandboxing
 
----
-
-### Scene
-
-Binary scene loading built on top of Assets. One call loads an entire entity hierarchy.
-
-| Method | Signature | Returns | Description |
-|--------|-----------|---------|-------------|
-| `load` | `Scene.load(path)` | `int` | Load binary scene, spawn entities. Returns scene handle or 0 |
-| `unload` | `Scene.unload(handle)` | `bool` | Destroy all entities + unload their assets |
-| `preload` | `Scene.preload(path)` | `void` | Async pre-load all referenced assets (no entities spawned) |
-| `isReady` | `Scene.isReady(path)` | `bool` | Are all preloaded assets ready? |
-| `entityCount` | `Scene.entityCount(handle)` | `int` | How many entities this scene spawned |
-| `activeCount` | `Scene.activeCount()` | `int` | How many scenes are currently loaded |
-
-```lua
-function M:onStart()
-    -- Preload next level while playing current
-    Scene.preload("scenes/level2.cooked")
-end
-
-function M:onUpdate(dt)
-    if Scene.isReady("scenes/level2.cooked") then
-        -- Unload current
-        Scene.unload(self.currentScene)
-        -- Load next (instant — assets already cached)
-        self.currentScene = Scene.load("scenes/level2.cooked")
-        Log.info("Level 2 loaded: " .. Scene.entityCount(self.currentScene) .. " entities")
-    end
-end
-```
-
----
-
-## `eng`: the C API
-
-`eng` is the engine's C API (`include/eng/`), named as in C without the prefix:
-`engCreateEntity` is `eng.createEntity`, `ENG_ACCESS_READ` is `eng.ACCESS_READ`. A
-failed call returns `nil, reason, code`; a wrong argument or a path outside the
-project raises. Components are tables (`eng.getComponent(e, "core.Transform")`),
-queries list entities (`eng.queryEntities(eng.createQuery{{"core.Camera"}})`).
-Entities are integers; `eng.entity(h)` and `eng.handle(self.entity)` convert.
-What a callback adds or destroys is seen in the next one. Not in scripts: the
-engine's and worlds' lifecycle, events, systems, jobs (`scripts/gen_lua_eng.py`,
-EXCLUDED, gives each reason).
-
-## Autorun Scripts
-
-Any `.lua` file in `scripts/autorun/` runs automatically when Play is pressed. No entity
-attachment needed.
-
-- Headless entities are created automatically with `[autorun] <filename>` as the name
-- Full lifecycle: `onStart()`, `onUpdate(dt)`, `onDestroy()`
-- Destroyed on Stop, reloaded on next Play
-- Use cases: test suites, global managers, debug overlays, gameplay controllers
-
-```
-scripts/
-  autorun/
-    test_assets.lua     -- runs automatically
-    test_scenes.lua     -- runs automatically
-    game_manager.lua    -- runs automatically
-  spin.lua              -- requires manual entity attachment
-  player.lua            -- requires manual entity attachment
-```
-
----
-
-## Safety & Sandboxing
-
-- **Sandbox**: Only `base`, `table`, `string`, `math`, `coroutine` libraries are loaded.
-  `io`, `os`, `package`, `debug` are **never** opened.
-- **Stripped globals**: `dofile`, `loadfile`, `load`, `require`, `collectgarbage` are removed.
-- **Files**: a script's module, and every path it gives `Assets`, `Scene` or `Audio`, must be
-  an ordinary file inside the project: absolute paths, `..`, `:`, and Windows device names
-  (`NUL`, `COM1`...) are refused, links are followed and must stay inside, and a device, a pipe
-  or a folder is refused. With no project a script opens nothing. Script files load as text,
-  never as bytecode.
-- **What scripts share is read-only**: `Log`, `World`, `math`, `string` and the other library
-  and engine tables cannot be changed, by any write, `rawset` included; the engine's globals
-  (`print`, `pairs`, `Log`...) cannot be replaced; the metatables of strings, entities and the
-  globals are locked. A script still makes globals of its own, and other scripts see them.
-- **Time limit**: a call that runs longer than `scripting.timeLimitSeconds` (2 s by default)
-  is stopped, with its script, even if the script catches the stop.
-- **Weak tables**: weak values (`__mode = "v"`) work; weak keys alone (`"k"`) are kept as strong
-  keys. `__gc` finalizers are refused.
-- **Epoch stamps**: Entity references carry a session epoch. Stale refs from a prior Play
-  session raise a Lua error instead of aliasing a different entity.
-- **Error isolation**: A script that errors in `onUpdate` is flagged `errored` and never
-  re-dispatched. Other scripts continue running.
-- **Deferred structural changes**: All entity create/destroy/reparent calls happen inside
-  `defer_begin`/`defer_end` blocks, preventing iterator invalidation.
-
----
+- **Libraries**: only `base`, `table`, `string`, `math`, `coroutine`. No `io`, `os`, `package`,
+  `debug`, `dofile`, `loadfile`, `load`, `require`, `collectgarbage`.
+- **Files**: a script's module, and every path it gives `eng`, must be an ordinary file inside
+  the project: absolute paths, `..`, `:`, and Windows device names (`NUL`, `COM1`…) raise, links
+  must stay inside, and a device, a pipe or a folder is refused. Script files load as text, never
+  as bytecode.
+- **What scripts share is read-only**: `eng`, `math`, `string` and the other library tables
+  cannot be changed, `rawset` included; the engine's globals (`print`, `pairs`, `eng`…) cannot be
+  replaced; the strings' and the globals' metatables are locked. A script still makes globals of
+  its own, and other scripts see them.
+- **Time limit**: a call that runs longer than `scripting.timeLimitSeconds` (2 s by default) is
+  stopped, with its script, even if the script catches the stop.
+- **Weak tables**: weak values (`__mode = "v"`) work; weak keys alone are kept as strong keys.
+  `__gc` finalizers are refused.
+- **Errors**: a script that errors in a callback is flagged and not called again; the others run.
+- **The engine's own entities** (components, systems, the flecs root) are refused to every call.

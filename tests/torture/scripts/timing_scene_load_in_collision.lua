@@ -1,4 +1,4 @@
 --@body
 local M = {}
-function M:onCollisionEnter(o) try("load", Scene.load, "nope.scene"); try("preload", Scene.preload, "../../etc/passwd") end
+function M:onCollisionEnter(o) try("load", eng.loadScene, "nope.scene"); try("preload", eng.preloadScene, "../../etc/passwd") end
 return M

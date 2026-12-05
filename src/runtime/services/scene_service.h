@@ -87,6 +87,7 @@ public:
 
     // ── Query ──
     uint32_t sceneEntityCount(uint32_t sceneHandle) const;
+    bool isLoaded(uint32_t sceneHandle) const { return m_scenes.count(sceneHandle) != 0; }
     uint32_t activeSceneCount() const;
 
     // ── Configuration ──

@@ -1,7 +1,7 @@
 local M = {}
 function M:onStart()
   self.n = 0
-  local a, b = World.create("ca"), World.create("cb"); try("a->b", a.setParent, a, b); try("b->a", b.setParent, b, a)
+  local a, b = eng.createEntity("ca"), eng.createEntity("cb"); try("a->b", eng.setEntityParent, a, b); try("b->a", eng.setEntityParent, b, a)
 end
 function M:onUpdate(dt)
   self.n = self.n + 1

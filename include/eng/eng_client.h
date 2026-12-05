@@ -43,6 +43,23 @@ ENG_API EngBool engClientHas(const char* function_name);
 typedef EngResult (*EngClientFn_engPlayAnimation)(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds);
 typedef EngResult (*EngClientFn_engSetAnimationLooping)(EngWorld* world, EngEntity entity, EngBool looping);
 typedef EngResult (*EngClientFn_engGetAnimationDuration)(EngWorld* world, EngEntity entity, float* out_seconds);
+typedef EngResult (*EngClientFn_engLoadMesh)(EngWorld* world, const char* path, uint32_t* out_mesh);
+typedef EngResult (*EngClientFn_engLoadTexture)(EngWorld* world, const char* path, uint32_t* out_texture);
+typedef EngResult (*EngClientFn_engUnloadMesh)(EngWorld* world, uint32_t mesh);
+typedef EngResult (*EngClientFn_engUnloadTexture)(EngWorld* world, uint32_t texture);
+typedef EngResult (*EngClientFn_engUnloadMaterial)(EngWorld* world, uint32_t material);
+typedef EngResult (*EngClientFn_engRequestMesh)(EngWorld* world, const char* path);
+typedef EngResult (*EngClientFn_engRequestTexture)(EngWorld* world, const char* path);
+typedef EngResult (*EngClientFn_engGetLoadedMesh)(EngWorld* world, const char* path, uint32_t* out_mesh);
+typedef EngResult (*EngClientFn_engGetLoadedTexture)(EngWorld* world, const char* path, uint32_t* out_texture);
+typedef EngBool (*EngClientFn_engIsAssetLoading)(EngWorld* world, const char* path);
+typedef EngResult (*EngClientFn_engGetAssetCounts)(EngWorld* world, EngAssetCounts* out);
+typedef EngResult (*EngClientFn_engLoadScene)(EngWorld* world, const char* path, EngScene* out);
+typedef EngResult (*EngClientFn_engUnloadScene)(EngWorld* world, EngScene scene);
+typedef EngResult (*EngClientFn_engPreloadScene)(EngWorld* world, const char* path);
+typedef EngBool (*EngClientFn_engIsSceneReady)(EngWorld* world, const char* path);
+typedef EngResult (*EngClientFn_engGetSceneEntityCount)(EngWorld* world, EngScene scene, uint32_t* out);
+typedef uint32_t (*EngClientFn_engGetLoadedSceneCount)(EngWorld* world);
 typedef EngResult (*EngClientFn_engPlaySound)(EngWorld* world, const char* path, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engPlaySoundAt)(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engStopSound)(EngWorld* world, EngSound sound);
@@ -85,6 +102,9 @@ typedef EngResult (*EngClientFn_engGetContacts)(EngWorld* world, const EngContac
 typedef EngResult (*EngClientFn_engGetEntityContacts)(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count);
 typedef EngResult (*EngClientFn_engMoveCharacter)(EngWorld* world, EngEntity character, float vx, float vz);
 typedef EngResult (*EngClientFn_engJumpCharacter)(EngWorld* world, EngEntity character, float speed);
+typedef EngResult (*EngClientFn_engSetVelocity)(EngWorld* world, EngEntity entity, EngVec3 velocity);
+typedef EngResult (*EngClientFn_engApplyImpulse)(EngWorld* world, EngEntity entity, EngVec3 impulse);
+typedef EngResult (*EngClientFn_engTeleport)(EngWorld* world, EngEntity entity, EngVec3 position);
 typedef EngResult (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
 typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out);
@@ -140,11 +160,29 @@ typedef EngResult (*EngClientFn_engDestroySystem)(EngWorld* world, EngSystem sys
 typedef EngResult (*EngClientFn_engSubscribeChanges)(EngWorld* world, EngComponent component, EngChangeStream* out);
 typedef EngResult (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStream stream);
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
+typedef EngResult (*EngClientFn_engGetTime)(EngWorld* world, EngTime* out);
 
 static struct {
     EngClientFn_engPlayAnimation engPlayAnimation;
     EngClientFn_engSetAnimationLooping engSetAnimationLooping;
     EngClientFn_engGetAnimationDuration engGetAnimationDuration;
+    EngClientFn_engLoadMesh engLoadMesh;
+    EngClientFn_engLoadTexture engLoadTexture;
+    EngClientFn_engUnloadMesh engUnloadMesh;
+    EngClientFn_engUnloadTexture engUnloadTexture;
+    EngClientFn_engUnloadMaterial engUnloadMaterial;
+    EngClientFn_engRequestMesh engRequestMesh;
+    EngClientFn_engRequestTexture engRequestTexture;
+    EngClientFn_engGetLoadedMesh engGetLoadedMesh;
+    EngClientFn_engGetLoadedTexture engGetLoadedTexture;
+    EngClientFn_engIsAssetLoading engIsAssetLoading;
+    EngClientFn_engGetAssetCounts engGetAssetCounts;
+    EngClientFn_engLoadScene engLoadScene;
+    EngClientFn_engUnloadScene engUnloadScene;
+    EngClientFn_engPreloadScene engPreloadScene;
+    EngClientFn_engIsSceneReady engIsSceneReady;
+    EngClientFn_engGetSceneEntityCount engGetSceneEntityCount;
+    EngClientFn_engGetLoadedSceneCount engGetLoadedSceneCount;
     EngClientFn_engPlaySound engPlaySound;
     EngClientFn_engPlaySoundAt engPlaySoundAt;
     EngClientFn_engStopSound engStopSound;
@@ -187,6 +225,9 @@ static struct {
     EngClientFn_engGetEntityContacts engGetEntityContacts;
     EngClientFn_engMoveCharacter engMoveCharacter;
     EngClientFn_engJumpCharacter engJumpCharacter;
+    EngClientFn_engSetVelocity engSetVelocity;
+    EngClientFn_engApplyImpulse engApplyImpulse;
+    EngClientFn_engTeleport engTeleport;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
     EngClientFn_engGetMonitors engGetMonitors;
     EngClientFn_engGetMonitorInfo engGetMonitorInfo;
@@ -242,6 +283,7 @@ static struct {
     EngClientFn_engSubscribeChanges engSubscribeChanges;
     EngClientFn_engUnsubscribeChanges engUnsubscribeChanges;
     EngClientFn_engReadChanges engReadChanges;
+    EngClientFn_engGetTime engGetTime;
 } eng_client_procs;
 
 static EngGetProcFn eng_client_get_proc;
@@ -298,6 +340,23 @@ static EngResult eng_client_absent(const char* message, volatile long* said) {
 ENG_API EngResult engPlayAnimation(EngWorld* world, EngEntity entity, const char* clip, float fade_seconds) { ENG_CLIENT_ABSENT(engPlayAnimation, absent) return eng_client_procs.engPlayAnimation(world, entity, clip, fade_seconds); }
 ENG_API EngResult engSetAnimationLooping(EngWorld* world, EngEntity entity, EngBool looping) { ENG_CLIENT_ABSENT(engSetAnimationLooping, absent) return eng_client_procs.engSetAnimationLooping(world, entity, looping); }
 ENG_API EngResult engGetAnimationDuration(EngWorld* world, EngEntity entity, float* out_seconds) { ENG_CLIENT_ABSENT(engGetAnimationDuration, absent) return eng_client_procs.engGetAnimationDuration(world, entity, out_seconds); }
+ENG_API EngResult engLoadMesh(EngWorld* world, const char* path, uint32_t* out_mesh) { ENG_CLIENT_ABSENT(engLoadMesh, absent) return eng_client_procs.engLoadMesh(world, path, out_mesh); }
+ENG_API EngResult engLoadTexture(EngWorld* world, const char* path, uint32_t* out_texture) { ENG_CLIENT_ABSENT(engLoadTexture, absent) return eng_client_procs.engLoadTexture(world, path, out_texture); }
+ENG_API EngResult engUnloadMesh(EngWorld* world, uint32_t mesh) { ENG_CLIENT_ABSENT(engUnloadMesh, absent) return eng_client_procs.engUnloadMesh(world, mesh); }
+ENG_API EngResult engUnloadTexture(EngWorld* world, uint32_t texture) { ENG_CLIENT_ABSENT(engUnloadTexture, absent) return eng_client_procs.engUnloadTexture(world, texture); }
+ENG_API EngResult engUnloadMaterial(EngWorld* world, uint32_t material) { ENG_CLIENT_ABSENT(engUnloadMaterial, absent) return eng_client_procs.engUnloadMaterial(world, material); }
+ENG_API EngResult engRequestMesh(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engRequestMesh, absent) return eng_client_procs.engRequestMesh(world, path); }
+ENG_API EngResult engRequestTexture(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engRequestTexture, absent) return eng_client_procs.engRequestTexture(world, path); }
+ENG_API EngResult engGetLoadedMesh(EngWorld* world, const char* path, uint32_t* out_mesh) { ENG_CLIENT_ABSENT(engGetLoadedMesh, absent) return eng_client_procs.engGetLoadedMesh(world, path, out_mesh); }
+ENG_API EngResult engGetLoadedTexture(EngWorld* world, const char* path, uint32_t* out_texture) { ENG_CLIENT_ABSENT(engGetLoadedTexture, absent) return eng_client_procs.engGetLoadedTexture(world, path, out_texture); }
+ENG_API EngBool engIsAssetLoading(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engIsAssetLoading, 0) return eng_client_procs.engIsAssetLoading(world, path); }
+ENG_API EngResult engGetAssetCounts(EngWorld* world, EngAssetCounts* out) { ENG_CLIENT_ABSENT(engGetAssetCounts, absent) return eng_client_procs.engGetAssetCounts(world, out); }
+ENG_API EngResult engLoadScene(EngWorld* world, const char* path, EngScene* out) { ENG_CLIENT_ABSENT(engLoadScene, absent) return eng_client_procs.engLoadScene(world, path, out); }
+ENG_API EngResult engUnloadScene(EngWorld* world, EngScene scene) { ENG_CLIENT_ABSENT(engUnloadScene, absent) return eng_client_procs.engUnloadScene(world, scene); }
+ENG_API EngResult engPreloadScene(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engPreloadScene, absent) return eng_client_procs.engPreloadScene(world, path); }
+ENG_API EngBool engIsSceneReady(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engIsSceneReady, 0) return eng_client_procs.engIsSceneReady(world, path); }
+ENG_API EngResult engGetSceneEntityCount(EngWorld* world, EngScene scene, uint32_t* out) { ENG_CLIENT_ABSENT(engGetSceneEntityCount, absent) return eng_client_procs.engGetSceneEntityCount(world, scene, out); }
+ENG_API uint32_t engGetLoadedSceneCount(EngWorld* world) { ENG_CLIENT_ABSENT(engGetLoadedSceneCount, 0) return eng_client_procs.engGetLoadedSceneCount(world); }
 ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySound, absent) return eng_client_procs.engPlaySound(world, path, out_or_null); }
 ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySoundAt, absent) return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
 ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { ENG_CLIENT_ABSENT(engStopSound, absent) return eng_client_procs.engStopSound(world, sound); }
@@ -347,6 +406,9 @@ ENG_API EngResult engGetContacts(EngWorld* world, const EngContact** out, uint32
 ENG_API EngResult engGetEntityContacts(EngWorld* world, EngEntity entity, const EngContact** out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetEntityContacts, absent) return eng_client_procs.engGetEntityContacts(world, entity, out, count); }
 ENG_API EngResult engMoveCharacter(EngWorld* world, EngEntity character, float vx, float vz) { ENG_CLIENT_ABSENT(engMoveCharacter, absent) return eng_client_procs.engMoveCharacter(world, character, vx, vz); }
 ENG_API EngResult engJumpCharacter(EngWorld* world, EngEntity character, float speed) { ENG_CLIENT_ABSENT(engJumpCharacter, absent) return eng_client_procs.engJumpCharacter(world, character, speed); }
+ENG_API EngResult engSetVelocity(EngWorld* world, EngEntity entity, EngVec3 velocity) { ENG_CLIENT_ABSENT(engSetVelocity, absent) return eng_client_procs.engSetVelocity(world, entity, velocity); }
+ENG_API EngResult engApplyImpulse(EngWorld* world, EngEntity entity, EngVec3 impulse) { ENG_CLIENT_ABSENT(engApplyImpulse, absent) return eng_client_procs.engApplyImpulse(world, entity, impulse); }
+ENG_API EngResult engTeleport(EngWorld* world, EngEntity entity, EngVec3 position) { ENG_CLIENT_ABSENT(engTeleport, absent) return eng_client_procs.engTeleport(world, entity, position); }
 ENG_API EngResult engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { ENG_CLIENT_ABSENT(engGetWindowCapabilities, absent) return eng_client_procs.engGetWindowCapabilities(engine, out); }
 ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitors, absent) return eng_client_procs.engGetMonitors(engine, out, count); }
 ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { ENG_CLIENT_ABSENT(engGetMonitorInfo, absent) return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
@@ -402,6 +464,7 @@ ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system) { ENG_CLIE
 ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out) { ENG_CLIENT_ABSENT(engSubscribeChanges, absent) return eng_client_procs.engSubscribeChanges(world, component, out); }
 ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { ENG_CLIENT_ABSENT(engUnsubscribeChanges, absent) return eng_client_procs.engUnsubscribeChanges(world, stream); }
 ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { ENG_CLIENT_ABSENT(engReadChanges, absent) return eng_client_procs.engReadChanges(world, stream, out, count); }
+ENG_API EngResult engGetTime(EngWorld* world, EngTime* out) { ENG_CLIENT_ABSENT(engGetTime, absent) return eng_client_procs.engGetTime(world, out); }
 #undef ENG_CLIENT_ABSENT
 
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null) {
@@ -415,6 +478,23 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engPlayAnimation)
     ENG_CLIENT_LOAD(engSetAnimationLooping)
     ENG_CLIENT_LOAD(engGetAnimationDuration)
+    ENG_CLIENT_LOAD(engLoadMesh)
+    ENG_CLIENT_LOAD(engLoadTexture)
+    ENG_CLIENT_LOAD(engUnloadMesh)
+    ENG_CLIENT_LOAD(engUnloadTexture)
+    ENG_CLIENT_LOAD(engUnloadMaterial)
+    ENG_CLIENT_LOAD(engRequestMesh)
+    ENG_CLIENT_LOAD(engRequestTexture)
+    ENG_CLIENT_LOAD(engGetLoadedMesh)
+    ENG_CLIENT_LOAD(engGetLoadedTexture)
+    ENG_CLIENT_LOAD(engIsAssetLoading)
+    ENG_CLIENT_LOAD(engGetAssetCounts)
+    ENG_CLIENT_LOAD(engLoadScene)
+    ENG_CLIENT_LOAD(engUnloadScene)
+    ENG_CLIENT_LOAD(engPreloadScene)
+    ENG_CLIENT_LOAD(engIsSceneReady)
+    ENG_CLIENT_LOAD(engGetSceneEntityCount)
+    ENG_CLIENT_LOAD(engGetLoadedSceneCount)
     ENG_CLIENT_LOAD(engPlaySound)
     ENG_CLIENT_LOAD(engPlaySoundAt)
     ENG_CLIENT_LOAD(engStopSound)
@@ -457,6 +537,9 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetEntityContacts)
     ENG_CLIENT_LOAD(engMoveCharacter)
     ENG_CLIENT_LOAD(engJumpCharacter)
+    ENG_CLIENT_LOAD(engSetVelocity)
+    ENG_CLIENT_LOAD(engApplyImpulse)
+    ENG_CLIENT_LOAD(engTeleport)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)
     ENG_CLIENT_LOAD(engGetMonitors)
     ENG_CLIENT_LOAD(engGetMonitorInfo)
@@ -512,6 +595,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSubscribeChanges)
     ENG_CLIENT_LOAD(engUnsubscribeChanges)
     ENG_CLIENT_LOAD(engReadChanges)
+    ENG_CLIENT_LOAD(engGetTime)
 #undef ENG_CLIENT_LOAD
     return eng_client_get_proc ? ENG_OK : ENG_ERROR_ABI_MISMATCH;
 }

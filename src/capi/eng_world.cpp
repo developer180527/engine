@@ -455,6 +455,10 @@ struct EngWorld : englive::Quarantined {
     // refused) and is freed only when the last of them has unloaded.
     uint32_t        kitRefs = 0;
     flecs::world*   w = nullptr;   // null: the world has ended
+    // Parents set while the world is deferred, not yet in flecs, for
+    // engSetEntityParent's cycle and depth checks when no script host keeps
+    // them (BUG-0236). Dropped once nothing is deferred.
+    PendingParents  pendingParents;
     CapiComponents* table = nullptr;
     const uint32_t  mark = newMark();   // in each query, system and stream handle
     std::vector<QueryEntry> queries;
@@ -594,7 +598,18 @@ CapiComponents* tableOf(flecs::world& w) {
         // The engine components this version exposes as bytes
         // (eng_components.h). Defaults are each type's own.
         auto& comps = w.get_mut<CapiComponents>().comps;
-        comps.push_back(engineEntry<Transform>(w, "core.Transform", nullptr));
+        // A pose of NaN, an infinity or beyond 1e9 poisons every matrix
+        // below it and the physics: refused, as the scripts' calls were
+        // (BUG-0128, BUG-0237).
+        comps.push_back(engineEntry<Transform>(w, "core.Transform", [](uint8_t* b) -> std::string {
+            float f[10];
+            std::memcpy(f, b, sizeof f);
+            static_assert(sizeof(EngTransform) == sizeof f, "position, rotation, scale: ten floats");
+            for (float v : f)
+                if (!std::isfinite(v) || std::fabs(v) > ScriptHost::kMaxMagnitude)
+                    return "a position, rotation or scale that is NaN, infinite or beyond 1e9";
+            return {};
+        }));
         comps.push_back(engineEntry<Camera>(w, "core.Camera", [](uint8_t* b) -> std::string {
             auto* c = reinterpret_cast<EngCamera*>(b);
             if (c->projection > ENG_PROJECTION_ORTHOGRAPHIC)
@@ -1389,13 +1404,29 @@ EngResult engSetEntityName(EngWorld* w, EngEntity e, const char* name) {
     });
 }
 
+// The parents queued in this deferred scope: the running Play's script
+// host keeps those of its scripts' callbacks (BUG-0167); anyone else's are the
+// world's own. Without them a cycle or an over-deep chain made of queued
+// parents reached flecs, which aborts (BUG-0236).
+static PendingParents* pendingOf(EngWorld* w) {
+    if (w->rt)
+        if (ScriptHost* h = w->rt->ctx().scriptHost; h && h->world() == w->w) return h->pendingParents();
+    if (!w->w->is_deferred()) w->pendingParents.clear();
+    return &w->pendingParents;
+}
+
 EngResult engSetEntityParent(EngWorld* w, EngEntity child, EngEntity parent) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, child); r != ENG_OK) return r;
         flecs::entity c(*w->w, child);
-        if (!parent) { c.remove(flecs::ChildOf, flecs::Wildcard); return ENG_OK; }
+        PendingParents* pending = pendingOf(w);
+        if (!parent) {
+            c.remove(flecs::ChildOf, flecs::Wildcard);
+            if (w->w->is_deferred()) pending->set(child, 0);
+            return ENG_OK;
+        }
         if (EngResult r = checkOwnEntity(w, parent); r != ENG_OK) return r;
-        if (!safeReparent(c, flecs::entity(*w->w, parent)))
+        if (!safeReparent(c, flecs::entity(*w->w, parent), pending))
             return fail(ENG_ERROR_REFUSED, "parenting " + std::to_string(child) + " to " + std::to_string(parent) +
                                            " was refused: it would make a cycle, or a chain too deep");
         return ENG_OK;

@@ -20,6 +20,7 @@
 #include <string>
 #include <thread>
 
+#include "capi/eng_internal.h"
 #include "components/script_component.h"
 #include "core/transform.h"
 #include "components/name.h"
@@ -53,6 +54,7 @@ static double play(const fs::path& root, const std::string& limit, const std::st
     EngineRuntime e;
     if (!e.init(cfg, std::make_unique<HeadlessPlatform>())) return -1;
     e.plugins().add(std::make_shared<LuaScriptPlugin>());
+    engInternalHostLua(&e);   // `eng` in its scripts
     e.attachPlugins();
     for (int i = 0; i < count; ++i)
         e.ctx().ecs.entity().set<Name>({"E" + std::to_string(i)}).set<Transform>({})
@@ -126,7 +128,7 @@ int main() {
     const std::string slow = "local M = {}\nfunction M:onUpdate()\n"
         "  if self.ran then return end self.ran = true\n"
         "  local x = 0 for i = 1, N do x = x + i % 7 end\n"
-        "  World.create('Done')\nend\nreturn M\n";
+        "  eng.createEntity('Done')\nend\nreturn M\n";
     const auto slowFor = [&](long n) { std::string s = slow; s.replace(s.find("N do"), 1, std::to_string(n)); return s; };
     long n = 1000000;   // calibrated to 0.7 s or more
     bool done = false;
@@ -153,7 +155,7 @@ int main() {
     // Bytecode: Lua does not check it, so a crafted chunk crashed the game.
     { std::string chunk;
       lua_State* L = luaL_newstate();
-      luaL_loadstring(L, "local M = {}\nfunction M:onStart() World.create('Done') end\nreturn M\n");
+      luaL_loadstring(L, "local M = {}\nfunction M:onStart() eng.createEntity('Done') end\nreturn M\n");
       lua_dump(L, dumpTo, &chunk, 1);
       lua_close(L);
       play(root / "f", "", chunk, 1, 3, &done);

@@ -9,10 +9,10 @@ local paths = {
 }
 function M:onUpdate(dt)
   for _, p in ipairs(paths) do
-    try("mesh", Assets.loadMeshAsync, p); try("tex", Assets.loadTextureAsync, p)
-    try("query", Assets.queryMesh, p); try("preload", Scene.preload, p); try("ready", Scene.isReady, p)
+    try("mesh", eng.requestMesh, p); try("tex", eng.requestTexture, p)
+    try("query", eng.getLoadedMesh, p); try("preload", eng.preloadScene, p); try("ready", eng.isSceneReady, p)
   end
-  try("number", Assets.loadMeshAsync, 12345); try("table", Assets.loadMeshAsync, {})
-  try("nil", Assets.loadMeshAsync, nil)
+  try("number", eng.requestMesh, 12345); try("table", eng.requestMesh, {})
+  try("nil", eng.requestMesh, nil)
 end
 return M

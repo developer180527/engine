@@ -32,6 +32,7 @@
 
 #include <flecs.h>
 
+#include "capi/eng_internal.h"
 #include "components/collision_events.h"
 #include "components/name.h"
 #include "components/rigid_body.h"
@@ -83,7 +84,7 @@ static void joltAndLua() {
         "function M:onStart() self.enters = 0 end\n"
         "function M:onCollisionEnter(other)\n"
         "  self.enters = self.enters + 1\n"
-        "  if self.enters == 1 then self.entity:setVelocity(0, 8, 0) end\n"
+        "  if self.enters == 1 then eng.setVelocity(self.entity, {x = 0, y = 8, z = 0}) end\n"
         "end\n"
         "return M\n"; }
 
@@ -94,6 +95,7 @@ static void joltAndLua() {
     CHECK(engine.init(cfg, std::make_unique<HeadlessPlatform>()), "a headless runtime");
     engine.plugins().add(std::make_shared<JoltPlugin>());
     engine.plugins().add(std::make_shared<LuaScriptPlugin>());
+    engInternalHostLua(&engine);   // `eng` in its scripts
     engine.attachPlugins();
     flecs::world& w = engine.simWorld();
 
@@ -218,6 +220,7 @@ static void orderAcrossSubsteps() {
     EngineRuntime engine;
     CHECK(engine.init(cfg, std::make_unique<HeadlessPlatform>()), "a headless runtime");
     engine.plugins().add(std::make_shared<TwoSubsteps>());
+    engInternalHostLua(&engine);   // `eng` in its scripts
     engine.attachPlugins();
     flecs::world& w = engine.simWorld();
     RigidBody rb{}; rb.bodyType = PhysicsBodyType::Dynamic;

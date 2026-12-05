@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  for i = 1, 2000 do Assets.loadMeshAsync("m"..self.n.."_"..i); Assets.loadTextureAsync("t"..i); Scene.preload("s"..self.n.."_"..i) end
+  for i = 1, 2000 do eng.requestMesh("m"..self.n.."_"..i); eng.requestTexture("t"..i); eng.preloadScene("s"..self.n.."_"..i) end
 end
 return M

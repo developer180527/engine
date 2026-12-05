@@ -7,7 +7,7 @@ function M:onUpdate(dt)
   local weak = setmetatable({}, {__mode = "v"})
   for i = 1, 20000 do
     weak[i] = {i, tostring(i), {}}
-    if i % 20 == 0 then Assets.loadMeshAsync("gc" .. i .. ".mesh") end
+    if i % 20 == 0 then eng.requestMesh("gc" .. i .. ".mesh") end
     if i % 5000 == 0 then collectgarbage("collect") end
   end
   collectgarbage("collect")

@@ -1,6 +1,6 @@
 local M = {}
 function M:onUpdate(dt)
-  local b = World.find('Body')
-  if b then try('huge', b.setVelocity, b, 3e38, -3e38, 3e38) end
+  local b = eng.findEntity('Body')
+  if b ~= 0 then try('huge', eng.setVelocity, b, {x = 3e38, y = -3e38, z = 3e38}) end
 end
 return M

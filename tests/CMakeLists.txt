@@ -946,21 +946,26 @@ engine_test(transform_authority_test)
 engine_test(camera_look_test)
 # Stage 5: the intent layer. Its headline property needs a real engine driven
 # at two frame cadences, so this is not a pure-unit test.
-engine_test(sim_intent_test)
+engine_test(sim_intent_test LIB engine_capi)
+target_include_directories(sim_intent_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # WO-043: a fixed step's input window comes from the frame's pump time, not a
 # clock read inside the step; a catch-up frame shares its input across steps.
 engine_test(sim_clock_test)
 # WO-048: contacts reach scripts (onCollisionEnter/Exit), and publishing them
 # makes no archetype change per tick.
-engine_test(collision_events_test)
-engine_test(script_time_limit_test)
+engine_test(collision_events_test LIB engine_capi)
+target_include_directories(collision_events_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+engine_test(script_time_limit_test LIB engine_capi)
+target_include_directories(script_time_limit_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # What scripts share is read-only, and they open files inside the project only,
 # never a device or a pipe (WO-108).
-engine_test(script_sandbox_test)
+engine_test(script_sandbox_test LIB engine_capi)
+target_include_directories(script_sandbox_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Scripts against physics and the hierarchy: a raycast's length is finite, and
 # a script's cycle check sees a parent set outside the scripts between two of
 # their scopes in one tick (BUG-0167, BUG-0168).
-engine_test(script_physics_scope_test)
+engine_test(script_physics_scope_test LIB engine_capi)
+target_include_directories(script_physics_scope_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # The physics verbs executed from the command record, in a fixed phase order,
 # and the script surface submitting them rather than calling the backend.
 engine_test(sim_command_exec_test)
@@ -1894,7 +1899,8 @@ set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)
 # Hostile Lua scripts, one process each (scripts/script_torture.py). POSIX only:
 # the runner reads a process's memory with ps.
 add_executable(script_torture_host torture/script_torture_host.cpp)
-target_link_libraries(script_torture_host PRIVATE engine_runtime)
+target_link_libraries(script_torture_host PRIVATE engine_capi)
+target_include_directories(script_torture_host PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(script_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 if(NOT WIN32 AND Python3_EXECUTABLE)
     set(_torture_args --check)

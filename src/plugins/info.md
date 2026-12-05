@@ -70,14 +70,19 @@ Both run through the same `PluginRegistry` broadcasts.
   used to make `scripts/autorun` a relative path, so any program started from a
   folder holding one ran it (WO-070; `eng_step_test` §2b).
 - What all scripts share is guarded in our Lua (`lockShared`, `lua_guardtable`): the
-  library and engine tables are read-only, the engine's globals cannot be replaced, and the
-  metatables of strings, entities and the globals are locked (WO-108). Every file a script
+  library tables and `eng` are read-only, the engine's globals cannot be replaced, and the
+  metatables of strings and the globals are locked (WO-108). Every file a script
   names is checked by `ScriptHost::refuseFile` (`script_paths.h`) where its service looks.
 - `eng` in every script is the C API (`src/capi/eng_lua.cpp`, DR-0028): `eng.createEntity` is
   `engCreateEntity`, generated from `include/eng` (`scripts/gen_lua_eng.py`; ctest `lua_eng_current`
   fails on a function neither bound nor excluded with a reason). Installed through
-  `ScriptHost::setLuaLibrary` before `lockShared`, so it is read-only; its world is taken at the first
-  call of a Play and let go at the stop.
+  `ScriptHost::setLuaLibrary` (the host calls `engInternalHostLua` before attaching plugins) before
+  `lockShared`, so it is read-only; its world is taken at the first call of a Play and let go at the
+  stop. It is the only API: the hand-written tables (`World`, `Input`, `self.entity:`…) were retired
+  on 2026-12-05. Entities are integers, so each Play gets a fresh Lua state (closed and reopened at
+  the stop): no handle outlives its Play, as the old entities' epoch stamps ensured.
+- `eng.setEntityParent` checks cycles against the parents the scripts queued in this scope
+  (`ScriptHost::pendingParents`), as kits' calls do against the world's own (BUG-0236).
 - Lua scripts load as text only: Lua does not check bytecode (BUG-0164; WO-068
   will let the shipped game load its own cooked chunks). A call the time limit
   stopped stops its script even if the script caught the stop (BUG-0165). Weak
@@ -144,7 +149,7 @@ to its destination. Velocity is cleared in both branches, and the character
 branch subtracts `footOffset` because a `CharacterVirtual`'s reference point is
 the feet.
 
-Reaches Lua (`entity:teleport`) and the C++ `ScriptHost`. **Not the frozen C
+Reaches Lua (`eng.teleport`, `engTeleport`) and the C++ `ScriptHost`. **Not the frozen C
 ABI** — `EngineApiPhysicsV1` is layout-frozen, so a native kit cannot teleport
 until `EngineApiPhysics2V1` is appended in stage 3b.
 

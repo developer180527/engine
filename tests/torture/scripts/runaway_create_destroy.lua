@@ -5,6 +5,6 @@ function M:onStart()
 end
 function M:onUpdate(dt)
   self.n = self.n + 1
-  for i = 1, 5000 do World.create("cd"..i):destroy() end
+  for i = 1, 5000 do eng.destroyEntity(eng.createEntity("cd"..i)) end
 end
 return M

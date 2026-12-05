@@ -52,7 +52,8 @@ set_tests_properties(seam_cost PROPERTIES LABELS perf TIMEOUT 300)
 # profiler compiled in (see the file's header); in a default build it still
 # runs, as a smoke test that the harness itself works.
 add_executable(sim_profile sim_profile.cpp)
-target_link_libraries(sim_profile PRIVATE engine_runtime)
+target_link_libraries(sim_profile PRIVATE engine_capi)   # `eng` in its script
+target_include_directories(sim_profile PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(sim_profile PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME sim_profile COMMAND sim_profile 1 60)
 set_tests_properties(sim_profile PROPERTIES LABELS perf TIMEOUT 300)

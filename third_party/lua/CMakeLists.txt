@@ -21,3 +21,12 @@ elseif(UNIX)
 endif()
 
 # Lua is C; C++ consumers include <lua.hpp> which wraps headers in extern "C".
+
+# ThreadSanitizer on macOS does not follow _longjmp, Lua's POSIX error jump:
+# each error a script raised and caught left TSan's shadow stack a frame
+# deeper, and after some thousands TSan itself crashed (SEGV/BUS inside its
+# runtime, in pure Lua: `pcall(error, "x")` in a loop). setjmp/longjmp, which
+# it does follow, in that lane only; the others keep Lua's default.
+if(ENGINE_SANITIZE MATCHES "thread")
+    target_compile_options(lua PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/tsan_longjmp.h")
+endif()

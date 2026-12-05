@@ -10,6 +10,7 @@
 // 3. What the lock costs a script's own global: a write to one is checked
 //    against the engine's names, once (BUG-0176: three lookups, 5.6 times as
 //    long on a loop of global writes; now about 2.2).
+#include "capi/eng_internal.h"
 #include "core/os/os_system.h"
 #include "components/name.h"
 #include "components/script_component.h"
@@ -87,6 +88,7 @@ static std::set<std::string> play(const fs::path& root, const std::vector<std::s
     EngineRuntime e;
     if (!e.init(cfg, std::make_unique<HeadlessPlatform>())) return made;
     e.plugins().add(std::make_shared<LuaScriptPlugin>());
+    engInternalHostLua(&e);   // `eng` in its scripts
     e.attachPlugins();
     int i = 0;
     for (const std::string& s : scripts)
@@ -142,17 +144,17 @@ int main() {
         CHECK(!refuse(root, root, ".cache").empty(), "a folder is refused");
         CHECK(refuse(root, c, "in.cmesh").empty(), "a link that stays inside the project is fine");
 
-        // Through Lua: refused calls raise; a pipe, as a module or a load, no
+        // Through Lua: a refused path raises; a pipe, as a module or a load, no
         // longer blocks the game.
         write(root / "assets/scripts/files.lua",
               "local M = {}\n"
               "local function refused(f, p) return not pcall(f, p) end\n"
               "function M:onStart()\n"
-              "  if refused(Assets.loadMesh, 'pipe.cmesh') then World.create('PipeRefused') end\n"
-              "  if refused(Assets.loadTexture, 'zero.cmesh') then World.create('ZeroRefused') end\n"
-              "  if refused(Scene.load, 'out.cmesh') then World.create('OutRefused') end\n"
-              "  if refused(Audio.play, 'NUL.wav') then World.create('DeviceRefused') end\n"
-              "  if not refused(Assets.queryMesh, 'real.cmesh') then World.create('RealAllowed') end\n"
+              "  if refused(eng.loadMesh, 'pipe.cmesh') then eng.createEntity('PipeRefused') end\n"
+              "  if refused(eng.loadTexture, 'zero.cmesh') then eng.createEntity('ZeroRefused') end\n"
+              "  if refused(eng.loadScene, 'out.cmesh') then eng.createEntity('OutRefused') end\n"
+              "  if refused(eng.playSound, 'NUL.wav') then eng.createEntity('DeviceRefused') end\n"
+              "  if not refused(eng.isAssetLoading, 'real.cmesh') then eng.createEntity('RealAllowed') end\n"
               "end\nreturn M\n");
 #endif
     }
@@ -169,23 +171,23 @@ int main() {
     std::printf("-- 2. what scripts share\n");
     write(root / "assets/scripts/bad.lua",
           "local M = {}\n"
-          "local function try(f) local ok = pcall(f) if ok then World.create('BadWrote') end end\n"
+          "local function try(f) local ok = pcall(f) if ok then eng.createEntity('BadWrote') end end\n"
           "function M:onStart()\n"
           "  Mine = 41\n"                                            // its own, removed below
-          "  try(function() Log = nil end)\n"
-          "  try(function() Log.info = nil end)\n"
-          "  try(function() World.find = nil end)\n"
+          "  try(function() eng = nil end)\n"
+          "  try(function() eng.log = nil end)\n"
+          "  try(function() eng.findEntity = nil end)\n"
           "  try(function() math.floor = nil end)\n"
           "  try(function() string.format = nil end)\n"
           "  try(function() pairs = nil end)\n"
-          "  try(function() rawset(Log, 'info', 1) end)\n"
-          "  try(function() rawset(_G, 'World', 1) end)\n"
+          "  try(function() rawset(eng, 'log', 1) end)\n"
+          "  try(function() rawset(_G, 'eng', 1) end)\n"
           "  try(function() setmetatable(_G, {}) end)\n"
           "  try(function() getmetatable('').__index = nil end)\n"
-          "  try(function() getmetatable(self.entity).__index = nil end)\n"
-          "  try(function() self.entity.__index.getTransform = nil end)\n"
+          "  try(function() eng.LOG_INFO = 9 end)\n"
+          "  try(function() rawset(eng, 'getComponent', nil) end)\n"
           "  try(function() local n = 0 for k, v in pairs(math) do n = n + 1 end if n < 10 then error('x') end math.pi = 3 end)\n"
-          "  try(function() setmetatable(Log, nil) end)\n"
+          "  try(function() setmetatable(eng, nil) end)\n"
           "  try(function() table.insert(math, 1) end)\n"
           "  try(function() rawset(math, 'floor', 1) end)\n"
           "  try(function() rawset(_G, 'pairs', 1) end)\n"
@@ -196,23 +198,23 @@ int main() {
           "local M = {}\n"
           "function M:onUpdate()\n"
           "  if self.done then return end self.done = true\n"
-          "  local ok = type(Log.info) == 'function' and World.find('S1') ~= nil and math.floor(1.5) == 1\n"
+          "  local ok = type(eng.log) == 'function' and eng.findEntity('S1') ~= 0 and math.floor(1.5) == 1\n"
           "    and string.format('%d', 3) == '3' and ('x'):rep(2) == 'xx' and type(pairs) == 'function'\n"
-          "    and self.entity:getTransform() ~= nil\n"
-          "  if ok then World.create('GoodWorks') end\n"
+          "    and eng.getComponent(self.entity, 'core.Transform') ~= nil and eng.LOG_INFO == 2\n"
+          "  if ok then eng.createEntity('GoodWorks') end\n"
           "  local n = 0 for k in pairs(math) do if k == 'floor' then n = n + 1 end end\n"
-          "  if n == 1 then World.create('PairsLists') end\n"
-          "  if getmetatable('') == 'locked' and getmetatable(self.entity) == 'locked' and getmetatable(_G) == 'locked'\n"
-          "    and not pcall(setmetatable, Log, {}) and self.entity.__index == nil then World.create('Locked') end\n"
+          "  if n == 1 then eng.createEntity('PairsLists') end\n"
+          "  if getmetatable('') == 'locked' and getmetatable(_G) == 'locked'\n"
+          "    and not pcall(setmetatable, eng, {}) then eng.createEntity('Locked') end\n"
           "  Shared = 1 Shared = Shared + 1 rawset(_G, 'Shared2', 3)\n"
-          "  if Shared == 2 and Shared2 == 3 and Mine == nil then World.create('OwnGlobals') end\n"
+          "  if Shared == 2 and Shared2 == 3 and Mine == nil then eng.createEntity('OwnGlobals') end\n"
           "end\nreturn M\n");
     {
         const auto made = play(root, {"assets/scripts/bad.lua", "assets/scripts/good.lua"}, 3);
         CHECK(!made.count("BadWrote"), "every write to what scripts share is refused");
-        CHECK(made.count("GoodWorks"), "and another script finds Log, World, the libraries and its entity working");
+        CHECK(made.count("GoodWorks"), "and another script finds eng, the libraries and its entity working");
         CHECK(made.count("PairsLists"), "pairs still lists a library");
-        CHECK(made.count("Locked"), "the strings', entities' and libraries' metatables are locked");
+        CHECK(made.count("Locked"), "the strings' and the globals' metatables are locked, and eng's cannot be set");
         CHECK(made.count("OwnGlobals"), "a script still makes globals of its own");
     }
 
