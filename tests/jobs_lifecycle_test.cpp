@@ -25,8 +25,24 @@
 //   pump_throw           a throwing callback reaches the caller; nothing replays
 //   init_fail            thread creation failing part way leaves no thread behind
 //   stats_reset          stats() count from init, not from the first init
+// Second review of 2026-12-05 (BUG-0217..):
+//   foreign_steal_shutdown  a job a foreign thread took from the pool finishes
+//                        before shutdown() returns, and what it queues for main
+//                        is not left queued
+//   foreign_pfor_shutdown   the same for a foreign parallelFor's own ranges
+//   foreign_inline_shutdown the same for a job a foreign thread runs itself
+//                        because its queue was full
+//   io_race_shutdown     no I/O-lane job runs after shutdown() returns
+//   reposter_rounds      a callback whose destructor re-queues one, 20 deep, is
+//                        not left queued by shutdown() or drainMain(), and one
+//                        left queued at exit does not hang the exit
+//   alloc_fail           run() and runIo() with the heap exhausted run the work
+//                        on the caller; nothing is dereferenced, lost or leaked
+//   pfor_chunk_overflow  a count near 2^32 with a huge grain queues no more
+//                        tickets than there are ranges
 #include "core/frame_arena.h"
 #include "core/jobs/jobs.h"
+#include "core/jobs/jobs_shared.h"
 #include "engine/engine_api.h"
 
 #include <atomic>
@@ -357,6 +373,215 @@ void statsReset() {
     jobs::shutdown();
 }
 
+// ── second review ───────────────────────────────────────────────────────────
+// One worker, kept busy, so the only thread that can take the next job is a
+// thread the pool did not start, waiting on it.
+void foreignStealShutdown() {
+    jobs::init(1);
+    std::atomic<bool> hold{true}, held{false}, started{false}, finished{false};
+    jobs::run("occupy", [&] { held = true; while (hold) std::this_thread::yield(); });
+    while (!held) std::this_thread::yield();
+    std::atomic<jobs::detail::JobRef*> ref{nullptr};
+    jobs::JobHandle h = jobs::run("long", [&] {
+        started = true;
+        sleepMs(200);
+        finished = true;
+        jobs::onMain([] { std::printf("  FAIL  a stale callback from the last pool ran\\n"); std::_Exit(5); });
+    });
+    ref = h.ref;
+    std::thread foreign([&] { jobs::JobHandle mine = h; jobs::wait(mine); });
+    while (!started) std::this_thread::yield();
+    hold = false;
+    jobs::shutdown();
+    const bool doneAtReturn = finished.load();
+    CHECK(doneAtReturn, "a job a foreign thread took had finished when shutdown() returned");
+    CHECK(!jobs::mainPending(), "and the callback it queued is not left for the next pump");
+    foreign.join();
+    h = {};
+    jobs::pumpMain();
+}
+
+void foreignPforShutdown() {
+    jobs::init(1);
+    const std::thread::id mainId = std::this_thread::get_id();
+    std::atomic<bool> started{false};
+    std::atomic<int> done{0};
+    std::thread foreign([&] {
+        const std::thread::id me = std::this_thread::get_id();
+        jobs::parallelFor("foreign.long", 8, 1, [&](uint32_t b, uint32_t e) {
+            for (uint32_t i = b; i < e; ++i) {
+                if (std::this_thread::get_id() == me) { started = true; sleepMs(300); }
+                else sleepMs(10);
+                ++done;
+            }
+        });
+    });
+    while (!started) std::this_thread::yield();
+    jobs::shutdown();
+    const int atReturn = done.load();
+    CHECK(atReturn == 8, "a foreign parallelFor's ranges had all finished when shutdown() returned (%d of 8)",
+          atReturn);
+    foreign.join();
+    (void)mainId;
+}
+
+void foreignInlineShutdown() {
+    jobs::init(1);
+    std::atomic<bool> hold{true}, held{false}, started{false}, finished{false};
+    jobs::run("occupy", [&] { held = true; while (hold) std::this_thread::yield(); });
+    while (!held) std::this_thread::yield();
+    // Nothing takes from the foreign thread's injection queue while the worker
+    // is held and the main thread is not waiting, so it fills: 1024 entries.
+    std::thread foreign([&] {
+        for (int i = 0; i < 1024; ++i) jobs::run("filler", [] {});
+        jobs::run("long", [&] { started = true; sleepMs(200); finished = true; });   // runs right here
+    });
+    while (!started) std::this_thread::yield();
+    hold = false;
+    jobs::shutdown();
+    const bool doneAtReturn = finished.load();
+    CHECK(doneAtReturn, "a job a foreign thread ran itself, its queue full, had finished when shutdown() returned");
+    foreign.join();
+}
+
+void ioRaceShutdown() {
+    std::atomic<bool> stop{false}, down{true};
+    std::atomic<uint64_t> submitted{0}, ran{0}, late{0};
+    std::vector<std::thread> producers;
+    for (int t = 0; t < 4; ++t)
+        producers.emplace_back([&] {
+            const std::thread::id me = std::this_thread::get_id();
+            while (!stop.load()) {
+                jobs::JobHandle h = jobs::runIo("io", [&] {
+                    std::this_thread::sleep_for(std::chrono::microseconds(300));
+                    if (std::this_thread::get_id() != me && down.load()) ++late;
+                    ++ran;
+                });
+                ++submitted;
+                if (submitted.load() % 3 == 0) jobs::wait(h);
+            }
+        });
+    for (int cycle = 0; cycle < 60; ++cycle) {
+        down = false;
+        jobs::init(2);
+        std::this_thread::sleep_for(std::chrono::microseconds((cycle * 53) % 3000));
+        jobs::shutdown();
+        down = true;
+    }
+    stop = true;
+    for (auto& t : producers) t.join();
+    CHECK(late.load() == 0, "no I/O-lane job ran after shutdown() returned (%llu did)",
+          (unsigned long long)late.load());
+    CHECK(ran.load() == submitted.load(), "every runIo() ran once (%llu of %llu)",
+          (unsigned long long)ran.load(), (unsigned long long)submitted.load());
+}
+
+std::atomic<int> g_chainLeft{0}, g_chainRan{0};
+struct Chain {
+    int n;
+    explicit Chain(int k) : n(k) {}
+    ~Chain() {
+        if (n <= 0) return;
+        --g_chainLeft;
+        auto next = std::make_shared<Chain>(n - 1);
+        jobs::onMain([next] { ++g_chainRan; });
+    }
+};
+void postChain(int depth) {
+    auto c = std::make_shared<Chain>(depth);
+    jobs::onMain([c] { ++g_chainRan; });
+}
+
+void reposterRounds() {
+    jobs::init(2);
+    postChain(20);
+    jobs::shutdown();
+    CHECK(!jobs::mainPending(), "shutdown() leaves no callback queued when each one's destructor queues "
+          "another, 20 deep");
+    g_chainRan = 0;
+    jobs::pumpMain();
+    CHECK(g_chainRan == 0, "and the next pump runs none of them (%d ran)", g_chainRan.load());
+
+    postChain(20);
+    jobs::drainMain(2);
+    CHECK(!jobs::mainPending(), "drainMain() leaves none queued either");
+
+    // And one left queued at exit: destroying it then queues another into the
+    // queue being destroyed (the process hung). The watchdog says so.
+    postChain(3);
+}
+
+void allocFail() {
+    using jobs::detail::AllocSite;
+    jobs::init(2);
+    // Each case on a new thread: its block cache is empty, so run() reaches
+    // the heap.
+    {
+        std::atomic<int> ran{0};
+        std::thread([&] {
+            jobs::detail::failNextAllocsForTest(AllocSite::Block, 1);
+            jobs::JobHandle h = jobs::run("no block", [&] { ++ran; });
+            jobs::wait(h);
+        }).join();
+        CHECK(ran == 1, "run() with no memory for its job block still runs the job (%d)", ran.load());
+    }
+    {
+        std::atomic<int> ran{0};
+        auto token = std::make_shared<int>(0);
+        std::weak_ptr<int> w = token;
+        struct Big { char bytes[256]; };
+        std::thread([&, t = std::move(token)]() mutable {
+            jobs::detail::failNextAllocsForTest(AllocSite::Callable, 1);
+            Big big{};
+            jobs::JobHandle h = jobs::run("no callable", [&ran, big, t = std::move(t)] { ran += 1 + big.bytes[0]; });
+            jobs::wait(h);
+        }).join();
+        CHECK(ran == 1, "run() with no memory for a large callable still runs it (%d)", ran.load());
+        CHECK(w.expired(), "and its captures are destroyed");
+    }
+    {
+        std::atomic<int> ran{0};
+        auto token = std::make_shared<int>(0);
+        std::weak_ptr<int> w = token;
+        bool threw = false;
+        jobs::detail::failNextAllocsForTest(AllocSite::IoQueue, 1);
+        try {
+            jobs::wait(jobs::runIo("no queue", [&ran, t = std::move(token)] { ++ran; }));
+        } catch (const std::bad_alloc&) { threw = true; }
+        CHECK(!threw && ran == 1, "runIo() that cannot queue runs the job on its caller (threw %d, ran %d)",
+              (int)threw, ran.load());
+        CHECK(w.expired(), "and nothing of it is leaked");
+    }
+    jobs::shutdown();
+    jobs::init(2);   // a new pool: its I/O lane has no threads yet
+    {
+        std::atomic<int> ran{0};
+        bool threw = false;
+        jobs::detail::failNextAllocsForTest(AllocSite::IoThread, 100);
+        try {
+            jobs::wait(jobs::runIo("no thread", [&] { ++ran; }));
+        } catch (const std::exception&) { threw = true; }
+        jobs::detail::failNextAllocsForTest(AllocSite::IoThread, 0);
+        CHECK(!threw && ran == 1, "runIo() that cannot start a lane thread runs the job on its caller "
+              "(threw %d, ran %d)", (int)threw, ran.load());
+        jobs::wait(jobs::runIo("later", [&] { ++ran; }));
+        CHECK(ran == 2, "and the lane starts once threads can be had (%d)", ran.load());
+    }
+    jobs::shutdown();
+}
+
+void pforChunkOverflow() {
+    jobs::init(8);
+    sleepMs(20);
+    const uint64_t before = jobs::stats().jobsRun;
+    std::atomic<int> ranges{0};
+    jobs::parallelFor("huge.grain", UINT32_MAX, 1u << 31, [&](uint32_t, uint32_t) { ++ranges; sleepMs(50); });
+    const uint64_t tickets = jobs::stats().jobsRun - before;
+    CHECK(ranges == 2, "2^32-1 items at a grain of 2^31 are two ranges (%d)", ranges.load());
+    CHECK(tickets <= 1, "and at most one ticket ran on a worker (%llu did)", (unsigned long long)tickets);
+    jobs::shutdown();
+}
+
 struct Mode { const char* name; void (*fn)(); };
 const Mode kModes[] = {
     {"submit_vs_shutdown", submitVsShutdown}, {"shutdown_in_job", shutdownInJob},
@@ -367,6 +592,10 @@ const Mode kModes[] = {
     {"arena_warn_race", arenaWarnRace},       {"pump_reentrant", pumpReentrant},
     {"pump_throw", pumpThrow},                {"init_fail", initFail},
     {"stats_reset", statsReset},
+    {"foreign_steal_shutdown", foreignStealShutdown}, {"foreign_pfor_shutdown", foreignPforShutdown},
+    {"io_race_shutdown", ioRaceShutdown},     {"reposter_rounds", reposterRounds},
+    {"foreign_inline_shutdown", foreignInlineShutdown},
+    {"alloc_fail", allocFail},                {"pfor_chunk_overflow", pforChunkOverflow},
 };
 }  // namespace
 

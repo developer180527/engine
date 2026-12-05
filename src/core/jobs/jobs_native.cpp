@@ -276,6 +276,23 @@ struct Admission {
     Admission& operator=(const Admission&) = delete;
 };
 
+// POOL WORK ON A THREAD WITH NO SLOT. An admission ends before the job runs,
+// so on its own it let shutdown() return while a foreign thread was still
+// running a job it had taken from the queues (BUG-0217), or the ranges of its
+// own parallelFor (BUG-0218): code the runtime was about to unload, and
+// callbacks queued for the next pool. Counted from inside the admission, so
+// shutdown(), which waits for g_users to reach zero first, sees every count
+// taken before STOPPING; after it nothing is admitted, so nothing new starts.
+// shutdown() waits for zero after its last drain.
+std::atomic<int>         g_foreignJobs{0};
+struct ForeignJob {
+    bool on;
+    explicit ForeignJob(bool counted) : on(counted) { if (on) g_foreignJobs.fetch_add(1, std::memory_order_seq_cst); }
+    ~ForeignJob() { if (on) g_foreignJobs.fetch_sub(1, std::memory_order_release); }
+    ForeignJob(const ForeignJob&) = delete;
+    ForeignJob& operator=(const ForeignJob&) = delete;
+};
+
 // A job threw out of run(). There is nowhere to deliver it (wait() returns
 // void, and most handles are discarded), so it is a bug in the job: said by
 // name, then the same end an escaping exception would have had. Called from a
@@ -540,6 +557,7 @@ struct BlockAlloc {
                 return (T*)p;
             }
         }
+        if (detail::allocFailureInjected(detail::AllocSite::Block)) return nullptr;
         return (T*)mem::alloc(bytes < sizeof(void*) ? sizeof(void*) : bytes, alignof(T) < 16 ? 16 : alignof(T), mem::Tag::Jobs);
     }
     void deallocate(T* p, size_t n) {
@@ -648,8 +666,9 @@ bool tryRunOne() {
     Admission adm(slot);
     if (!adm.ok) return false;
     Task* t = findTask(slot);
-    adm.leave();   // the job is this thread's now; running it touches no queue
     if (!t) return false;
+    ForeignJob running(slot < 0);   // taken while admitted: shutdown() waits for it
+    adm.leave();                    // the job is this thread's now; running it touches no queue
     runTask(t, slot);
     return true;
 }
@@ -783,6 +802,22 @@ void shutdown() {
     // A job that was running when the workers looked may have queued one more
     // after they left: it runs here, so no job is ever dropped.
     while (detail::tryRunOne()) {}
+    // Threads with no slot finish the pool jobs they took (BUG-0217, BUG-0218).
+    // Nothing is left queued, and none of them can queue more, so this ends
+    // when their jobs do. A job that waits for the main thread never ends:
+    // said once, by count, after a second.
+    {
+        const auto since = std::chrono::steady_clock::now();
+        bool said = false;
+        while (int n = g_foreignJobs.load(std::memory_order_acquire)) {
+            if (!said && std::chrono::steady_clock::now() - since > std::chrono::seconds(1)) {
+                LOG_WARN("Jobs", "shutdown() is waiting for %d pool job(s) running on threads the pool did "
+                         "not start; a job that waits for the main thread will never finish", n);
+                said = true;
+            }
+            std::this_thread::yield();
+        }
+    }
     {   // the block depot goes back to the heap
         g_depot.lock.lock();
         while (g_depot.head) { void* n = *(void**)g_depot.head; mem::free(g_depot.head); g_depot.head = n; }
@@ -823,10 +858,25 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
         return {};
     }
 
-    RunJob* job = new (BlockAlloc<RunJob>().allocate(1)) RunJob();
+    // NO MEMORY: the heap could not grow (mem::alloc returns null). The work
+    // still runs, on its caller, as with a full queue; the callable is intact
+    // until take() succeeds. It used to be constructed at address zero (BUG-0220).
+    void* block = BlockAlloc<RunJob>().allocate(1);
+    RunJob* job = block ? new (block) RunJob() : nullptr;
+    if (job && !job->fn.take(callable, size, align, ops)) {
+        job->~RunJob();
+        BlockAlloc<RunJob>().deallocate(job, 1);
+        job = nullptr;
+    }
+    if (!job) {
+        if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
+        else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
+        adm.leave();
+        runCallableInline(callable, ops);
+        return {};
+    }
     job->exec    = &RunJob::execute;
     job->destroy = &RunJob::free;
-    job->fn.take(callable, size, align, ops);
     job->retain();              // the handle's; the queue holds the first
     JobHandle h(job, 0);
 
@@ -837,6 +887,7 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
         // a producer that outruns the pool is slowed down, which is the point.
         if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
         else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
+        ForeignJob running(slot < 0);
         adm.leave();
         InJob in;
         RunJob::execute(job);
@@ -869,7 +920,9 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     // so threads that finish early have something left to take.
     const uint32_t even = count / (g_slotCount * 8u);
     job.chunk = even > g ? even : g;
-    const uint32_t chunks = (count + job.chunk - 1) / job.chunk;
+    // Not (count + chunk - 1) / chunk: near 2^32 the sum wrapped, chunks came
+    // out 0, and every thread got a ticket for ranges that did not exist (BUG-0222).
+    const uint32_t chunks = 1u + (count - 1u) / job.chunk;
 
     // One ticket per other thread that could usefully join, never more than
     // there are ranges beyond the caller's own.
@@ -894,7 +947,9 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     if (pushed < (int)want) job.tickets.fetch_sub((int)want - pushed, std::memory_order_relaxed);
     if (pushed > 0) wake(pushed);
     // A thread with no slot is done with the queues: its tickets are in them,
-    // and shutdown() runs everything queued before it frees anything.
+    // and shutdown() runs everything queued before it frees anything. Its own
+    // ranges are pool work too, so shutdown() waits for them (BUG-0218).
+    ForeignJob running(slot < 0 && pushed > 0);
     adm.leave();
 
     { InJob in; job.claim(); }

@@ -647,7 +647,9 @@ engine_test(jobs_lifecycle_test ARGS submit_vs_shutdown TIMEOUT 120)
 set_tests_properties(jobs_lifecycle_test PROPERTIES TIMEOUT 120)
 foreach(_mode shutdown_in_job shutdown_in_io shutdown_off_main onmain_foreign_stopped
               pump_foreign_stopped onmain_after_shutdown clear_deadlock scratch_inline
-              arena_warn_race pump_reentrant pump_throw init_fail stats_reset)
+              arena_warn_race pump_reentrant pump_throw init_fail stats_reset
+              foreign_steal_shutdown foreign_pfor_shutdown foreign_inline_shutdown io_race_shutdown reposter_rounds
+              alloc_fail pfor_chunk_overflow)
     add_test(NAME jobs_lifecycle_${_mode} COMMAND jobs_lifecycle_test ${_mode})
     set_tests_properties(jobs_lifecycle_${_mode} PROPERTIES LABELS unit TIMEOUT 120)
 endforeach()
@@ -1879,6 +1881,9 @@ if(NOT WIN32 AND Python3_EXECUTABLE)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
                      $<TARGET_FILE:script_torture_host> ${_torture_args})
     set_tests_properties(script_torture PROPERTIES LABELS unit TIMEOUT 600 PROCESSORS 4)
+    if(ENGINE_SANITIZE)   # one script may take LONGEST_SANITIZED (480 s) by itself
+        set_tests_properties(script_torture PROPERTIES TIMEOUT 1200)
+    endif()
 endif()
 
 # Hostile C and C++ against the C API, one process each (scripts/native_torture.py).

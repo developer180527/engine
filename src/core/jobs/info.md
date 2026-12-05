@@ -29,18 +29,21 @@ case 2 holds the promise that any thread may call `jobs::run`.
 
 ## `run()` is not always asynchronous
 
-A full queue refuses the push and the submitter runs the job itself
-(`Stats::inlineRuns`); with no pool (headless tools, early boot, or once
+A full queue, or a heap with no room for the job, and the submitter runs it
+itself (`Stats::inlineRuns`; `runIo` likewise); with no pool (headless tools, early boot, or once
 `shutdown()` has begun) everything runs inline, as a job: its own scratch scope,
 and a throw ends the process with or without a pool. A caller that must not re-enter itself defers around it, as
 `JoltJobsAdapter` does (BUG-0055).
 
-## Starting and stopping (BUG-0204..0215)
+## Starting and stopping (BUG-0204..0222)
 
 `init()` is all or nothing. `shutdown()` runs only on the `init()` thread outside
 a job. A thread with no slot registers (`Admission`) before it touches the
-queues, so shutdown never frees what it is using. Unpumped main-thread callbacks
-are dropped last; with no pool, `engineJobsOnMain` off the main thread waits for
+queues, so shutdown never frees what it is using, and pool work it takes (a
+stolen job, a full-queue run, its parallelFor's ranges) is counted while it is
+admitted (`ForeignJob`): shutdown returns only when that is done. Unpumped
+main-thread callbacks are dropped last, in bounded rounds (a self-requeuer is set
+aside, never run); with no pool, `engineJobsOnMain` off the main thread waits for
 its pump. `pumpMain()` is re-entrant and a throw replays nothing.
 `jobs_lifecycle_test` holds each (`submit_vs_shutdown` is the ASan/TSan case).
 

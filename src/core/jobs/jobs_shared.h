@@ -38,8 +38,9 @@ struct InlineCallable {
     void*              fn  = nullptr;   // inl, or a heap block
     alignas(16) unsigned char inl[kInline];
 
-    // Moves the callable at src here (src is left destroyed).
-    void take(void* src, size_t size, size_t align, const CallableOps& o);
+    // Moves the callable at src here (src is left destroyed). False, with src
+    // untouched, when a callable too big for the block finds no heap.
+    bool take(void* src, size_t size, size_t align, const CallableOps& o);
     void invoke() { ops->invoke(fn); }
     // Destroys the callable (on the thread that ran it, so captures die there).
     void reset();
@@ -78,6 +79,14 @@ void startShared();                // the pool is up: the I/O lane may start thr
 void shutdownShared();             // stop the I/O lane (it drains first)
 void dropMainQueue();              // the pool is down: drop main-thread callbacks nobody pumped
 uint64_t ioJobsRun();
+
+// TESTS ONLY: make the next n allocations at one site fail, as if the engine
+// heap were exhausted. mem::alloc returns null when it cannot grow, and nothing
+// else can make that happen on demand. One relaxed load where the job system
+// reaches the heap (never on run()'s cached-block path).
+enum class AllocSite : int { Block, Callable, IoQueue, IoThread, Count };
+void failNextAllocsForTest(AllocSite site, int n);
+bool allocFailureInjected(AllocSite site);
 
 // Run pool jobs until done() is true. A waiter is waiting for something that is
 // about to happen, so with nothing to run it keeps looking for as long as an

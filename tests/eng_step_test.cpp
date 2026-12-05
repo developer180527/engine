@@ -235,7 +235,10 @@ int main() {
     // keeps inline and one it cannot: if a step copies the name, the long one
     // allocates once more each step than the short one, 100 more in 100 steps.
     // The engine's own threads (audio, jobs) add a few either way, so the
-    // margin is half of that, not zero.
+    // margin is half of that, not zero. And each name is measured three times
+    // and the least kept: one run against one run varied by 50 and more on a
+    // CI Mac (478 against 404), past the margin with no copy at all. A copy
+    // adds its 100 to every run, so the least still shows it.
 #if !(defined(ENGINE_MEM_ROUTE) && ENGINE_MEM_ROUTE == 0)
     {
         auto allocs = [] {
@@ -260,8 +263,13 @@ int main() {
             engDestroyEngine(e);
             return n;
         };
-        const uint64_t shortName = perStep("a.b");
-        const uint64_t longName  = perStep("a_kit_with_a_long_name.a_system_with_a_long_name");
+        auto least = [&](const char* name) {
+            uint64_t m = ~0ull;
+            for (int i = 0; i < 3; ++i) { const uint64_t n = perStep(name); if (n < m) m = n; }
+            return m;
+        };
+        const uint64_t shortName = least("a.b");
+        const uint64_t longName  = least("a_kit_with_a_long_name.a_system_with_a_long_name");
         CHECK(shortName != ~0ull && longName < shortName + 50,
               "a long system name costs no allocation per step (100 steps: %llu long, %llu short)",
               (unsigned long long)longName, (unsigned long long)shortName);

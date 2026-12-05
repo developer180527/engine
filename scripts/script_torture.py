@@ -28,6 +28,11 @@ SCRIPTS = ROOT / "tests" / "torture" / "scripts"
 TICKS = 120
 TIMEOUT = 30.0            # seconds with nothing logged: frozen. A busy CI machine is only slow.
 LONGEST = 240.0           # seconds, whatever it logs
+# Under a sanitizer, runaway_async_loads alone takes ~170 s on an M-series Mac
+# and passed 240 s on a 4-core CI runner beside three others (e210f76): slow,
+# not stuck, and reported as frozen. A script that stops logging is still
+# caught by TIMEOUT.
+LONGEST_SANITIZED = 480.0
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
 # Known, agreed, and not fixed yet. Take a line out with its fix. Empty since
 # WO-108's shared tables became read-only.
@@ -87,7 +92,8 @@ def run(host: str, script: pathlib.Path) -> dict:
                 peak = max(peak, rss_mb(p.pid))
                 now = time.time()
                 if (grown := log.stat().st_size) != size: size, moved = grown, now
-                if now - moved > TIMEOUT or now - t0 > LONGEST: why = "froze"
+                if now - moved > TIMEOUT: why = "froze"
+                elif now - t0 > LONGEST: why = "slow"
                 elif peak > MAX_RSS_MB: why = "memory"
                 elif log.stat().st_size > MAX_LOG: why = "log flood"
                 if why:
@@ -104,6 +110,7 @@ def run(host: str, script: pathlib.Path) -> dict:
         if m and session: seen[session - 1] = max(seen[session - 1], int(m.group(1)))
     clean = "HOST clean exit" in data
     if why == "froze": what = "FROZE"
+    elif why == "slow": what = "TOOK TOO LONG"
     elif why == "memory": what = "RAN OUT OF MEMORY"
     elif why: what = "FILLED THE DISK"
     elif p.returncode != 0 or not clean:
@@ -136,8 +143,8 @@ def main() -> int:
     ap.add_argument("-j", type=int, default=4)
     ap.add_argument("--check", action="store_true"); ap.add_argument("--asan", action="store_true")
     a = ap.parse_args()
-    global TIMEOUT
-    if a.asan: TIMEOUT = 90.0
+    global TIMEOUT, LONGEST
+    if a.asan: TIMEOUT, LONGEST = 90.0, LONGEST_SANITIZED
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
     if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING + NO_LIMIT)]
     if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]

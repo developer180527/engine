@@ -9,6 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <system_error>
 #include <vector>
 
 #include "core/frame_arena.h"
@@ -55,8 +56,13 @@ void detail::parkWaiter(bool (*done)(void*), void* ctx) {
 // ── Main-thread channel ─────────────────────────────────────────────────────
 namespace {
 using MainBatch = std::vector<std::function<void()>>;
-std::mutex g_mainMu;
-MainBatch  g_mainQueue;
+// Immortal, like the pool's globals: a callback nobody pumped before exit()
+// used to be destroyed with the queue, and one whose captures call onMain()
+// pushed into the vector being destroyed (the process hung at exit, BUG-0219).
+detail::Immortal<std::mutex> g_mainMuStore;
+detail::Immortal<MainBatch>  g_mainQueueStore;
+std::mutex& g_mainMu    = g_mainMuStore.v;
+MainBatch&  g_mainQueue = g_mainQueueStore.v;
 // An empty vector whose capacity the outermost pumpMain() reuses, so a
 // steady-state pump allocates nothing. Never holds a batch while it runs.
 MainBatch  g_mainSpare;
@@ -72,6 +78,42 @@ bool mainPending() {
     std::lock_guard<std::mutex> lk(g_mainMu);
     return !g_mainQueue.empty();
 }
+
+namespace {
+// Callbacks that re-queued one from their destructor round after round. Kept,
+// never run and never destroyed: destroying one is what queues the next.
+detail::Immortal<std::mutex>             g_mainKeptMu;
+detail::Immortal<std::vector<MainBatch>> g_mainKept;
+
+// Empties the main-thread queue and returns how many callbacks it dropped. In
+// rounds, each swapped out under the lock and destroyed outside it: captures
+// run arbitrary destructors, and one that calls onMain() deadlocked on the lock
+// its own destruction held (BUG-0208). What a round's destructors queue goes in
+// the next. Rounds are bounded, and a queue that is still not empty after them
+// is set aside whole rather than destroyed: it used to stay queued, to run at
+// the next pump, from the next pool (BUG-0219).
+size_t dropQueued() {
+    constexpr int kRounds = 8;
+    size_t dropped = 0;
+    for (int round = 0;; ++round) {
+        MainBatch q;
+        {
+            std::lock_guard<std::mutex> lk(g_mainMu);
+            q.swap(g_mainQueue);
+        }
+        if (q.empty()) return dropped;
+        dropped += q.size();
+        if (round == kRounds) {
+            LOG_WARN("Jobs", "%zu main-thread callback(s) queue another from their destructor every time "
+                     "one is dropped; kept, never run, never destroyed", q.size());
+            std::lock_guard<std::mutex> lk(g_mainKeptMu.v);
+            g_mainKept.v.push_back(std::move(q));   // the vector moves; no callback is touched
+            return dropped;
+        }
+        q.clear();
+    }
+}
+}  // namespace
 
 size_t pumpMain() {
     // Frame-loop only, main thread only.
@@ -123,19 +165,10 @@ void drainMain(int maxRounds) {
         if (pumpMain() == 0) return;
     // DROPPED, not merely reported (tests/jobs_test.cpp pumps afterwards and
     // asserts nothing is left).
-    std::vector<std::function<void()>> abandoned;
-    {
-        std::lock_guard<std::mutex> lk(g_mainMu);
-        abandoned.swap(g_mainQueue);
-    }
-    if (!abandoned.empty())
+    if (const size_t n = dropQueued())
         LOG_WARN("Jobs", "%zu main-thread callback(s) still queued after %d "
                  "drain rounds — DROPPED. Something re-queues itself every "
-                 "round; that work will not run.", abandoned.size(), maxRounds);
-    // Destroyed here, outside the lock: a callback's captures may run arbitrary
-    // destructors, and holding the queue lock through them invites a deadlock
-    // against a worker calling onMain.
-    abandoned.clear();
+                 "round; that work will not run.", n, maxRounds);
 }
 
 // ── The I/O lane ────────────────────────────────────────────────────────────
@@ -177,47 +210,92 @@ void ioMain() {
         job->release();   // the queue's reference; a handle may still hold one
     }
 }
+
+// Starts the lane's threads, under g_io.mu. As many as can be had: a thread
+// that cannot be created stops the count there, and with none at all runIo
+// runs its job on the caller and tries again next time. The vector is reserved
+// first, so a push cannot throw with a started thread in hand (its destructor
+// would end the process); one that did throw used to escape runIo (BUG-0221).
+void startIoThreads() {
+    g_io.stop = false;
+    uint32_t n = std::thread::hardware_concurrency() / 4;
+    if (n < 2) n = 2;
+    if (n > 4) n = 4;
+    try {
+        g_io.threads.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            if (detail::allocFailureInjected(detail::AllocSite::IoThread))
+                throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+            g_io.threads.push_back(engine::threads::start(engine::qos::Class::Utility, [] { ioMain(); }));
+        }
+    } catch (const std::exception& e) {
+        LOG_WARN("Jobs", "I/O lane: %zu of %u thread(s) started (%s)", g_io.threads.size(), n, e.what());
+    }
+}
 }  // namespace
 
 JobHandle runIo(const char* /*name*/, std::function<void()> fn) {
-    if (!initialized()) { fn(); return {}; }
+    // The caller runs it when the lane cannot: no pool, the pool shutting down
+    // (nothing queued after the lane closes, so shutdown() joins a lane that
+    // has finished everything it took), no lane thread, or no memory to queue.
     IoJob* job = nullptr;
-    {
+    if (initialized()) {
         std::unique_lock<std::mutex> lk(g_io.mu);
-        if (g_io.closed) {   // shutting down: the lane takes no more, the caller runs it
-            lk.unlock();
-            fn();
-            return {};
+        if (!g_io.closed) {
+            if (g_io.threads.empty()) startIoThreads();   // on first use: no files, no lane
+            if (!g_io.threads.empty()) {
+                // Owned until the queue holds it, and fn moved in only then: a
+                // failed push used to leak the job and the callable in it (BUG-0221).
+                try {
+                    std::unique_ptr<IoJob> owned(new IoJob());
+                    if (detail::allocFailureInjected(detail::AllocSite::IoQueue)) throw std::bad_alloc();
+                    g_io.queue.push_back(owned.get());
+                    job = owned.release();
+                    job->fn = std::move(fn);
+                    job->retain();   // the handle's reference
+                } catch (const std::bad_alloc&) {
+                    job = nullptr;
+                }
+            }
         }
-        if (g_io.threads.empty()) {
-            // Started on first use: a game that never reads a file has no lane.
-            g_io.stop = false;
-            uint32_t n = std::thread::hardware_concurrency() / 4;
-            if (n < 2) n = 2;
-            if (n > 4) n = 4;
-            for (uint32_t i = 0; i < n; ++i)
-                g_io.threads.push_back(engine::threads::start(engine::qos::Class::Utility, [] { ioMain(); }));
-        }
-        job = new IoJob();
-        job->fn = std::move(fn);
-        job->retain();   // the handle's reference
-        g_io.queue.push_back(job);
+    }
+    if (!job) {
+        fn();
+        return {};
     }
     g_io.cv.notify_one();
     return JobHandle(job, 1);
 }
 
-void detail::InlineCallable::take(void* src, size_t size, size_t align, const CallableOps& o) {
+bool detail::InlineCallable::take(void* src, size_t size, size_t align, const CallableOps& o) {
+    void* to = (size <= kInline && align <= 16) ? (void*)inl
+             : allocFailureInjected(AllocSite::Callable) ? nullptr
+             : mem::alloc(size, align < 16 ? 16 : align, mem::Tag::Jobs);
+    if (!to) return false;   // relocated into null, before (BUG-0220)
+    o.relocate(to, src);
     ops = &o;
-    fn  = (size <= kInline && align <= 16) ? (void*)inl
-                                           : mem::alloc(size, align < 16 ? 16 : align, mem::Tag::Jobs);
-    o.relocate(fn, src);
+    fn  = to;
+    return true;
 }
 void detail::InlineCallable::reset() {
     if (!ops) return;
     ops->destroy(fn);
     if (fn != (void*)inl) mem::free(fn);
     ops = nullptr; fn = nullptr;
+}
+
+namespace {
+std::atomic<int> g_failNext[(int)detail::AllocSite::Count];
+}
+void detail::failNextAllocsForTest(AllocSite site, int n) {
+    g_failNext[(int)site].store(n, std::memory_order_relaxed);
+}
+bool detail::allocFailureInjected(AllocSite site) {
+    std::atomic<int>& c = g_failNext[(int)site];
+    int n = c.load(std::memory_order_relaxed);
+    while (n > 0)
+        if (c.compare_exchange_weak(n, n - 1, std::memory_order_relaxed)) return true;
+    return false;
 }
 
 uint64_t detail::ioJobsRun() { return g_ioRun.load(std::memory_order_relaxed); }
@@ -242,22 +320,7 @@ void detail::shutdownShared() {
 }
 
 void detail::dropMainQueue() {
-    // Swapped out under the lock, destroyed outside it: a callback's captures
-    // run arbitrary destructors, and one that calls onMain() used to deadlock
-    // on the lock its own destruction was holding (BUG-0208). What those
-    // destructors queue is dropped by the next round. Bounded, like drainMain.
-    size_t dropped = 0;
-    for (int round = 0; round < 8; ++round) {
-        MainBatch q;
-        {
-            std::lock_guard<std::mutex> lk(g_mainMu);
-            q.swap(g_mainQueue);
-        }
-        if (q.empty()) break;
-        dropped += q.size();
-        q.clear();
-    }
-    if (dropped)
+    if (const size_t dropped = dropQueued())
         LOG_WARN("Jobs", "shutdown dropped %zu main-thread callback(s) nobody pumped", dropped);
 }
 

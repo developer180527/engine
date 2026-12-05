@@ -86,3 +86,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-116 | Fuzz the audio decoders — malformed WAV, MP3 and FLAC through createSound | 2026-12-04 |
 | WO-117 | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | 2026-12-04 |
 | WO-118 | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | 2026-12-04 |
+| WO-104 | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | 2026-12-05 |

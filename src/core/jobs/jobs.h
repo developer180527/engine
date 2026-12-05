@@ -110,7 +110,12 @@ enum class Priority : uint8_t { Frame = 0, Normal = 1, Background = 2 };
 // (std::system_error, or std::bad_alloc) reaches the caller.
 void init(uint32_t numWorkers = 0, int spinMicros = -1);
 // Runs everything queued, stops the I/O lane and the workers, frees the queues,
-// and drops main-thread callbacks nobody pumped. ONLY from the thread that
+// and drops main-thread callbacks nobody pumped. When it returns no pool job is
+// running anywhere: it also waits for jobs that threads the pool did not start
+// took from its queues, and for the ranges of their parallelFors (a job that
+// waits for the main thread never finishes; it says so after a second). A
+// callback whose destructor queues another every time is set aside after a few
+// rounds, never run. ONLY from the thread that
 // called init(), and not from inside a job: anywhere else it is refused with an
 // error and the pool stays up (a join there would wait for its own thread).
 // Other threads may keep submitting while it runs: from the moment it starts,
@@ -134,9 +139,9 @@ uint32_t workerCount();
 // larger ones go to the engine heap), so run() builds no std::function and, in
 // steady state, reaches no allocator.
 // RUNS ON THE CALLER, before run() returns, when there is no pool (or it is
-// shutting down) and when the queue it would go to is full (1024 jobs per
-// priority per thread): a producer that outruns the pool is slowed down
-// instead of failing. Either way it is a job like any other: its own scratch
+// shutting down), when the queue it would go to is full (1024 jobs per
+// priority per thread), and when the engine heap has no room for the job: a
+// producer that outruns the pool is slowed down instead of failing. Either way it is a job like any other: its own scratch
 // scope, and a throw ends the process (below).
 namespace detail {
 struct CallableOps {
@@ -169,7 +174,10 @@ JobHandle run(const char* name, F&& fn, Priority priority = Priority::Frame) {
 // (file reads, decompression, a device opening). They never run pool jobs, and
 // pool workers never run these, so a slow disk cannot take a core from the
 // frame. The threads start on the first call. wait() on the handle helps the
-// pool meanwhile.
+// pool meanwhile. It runs on the caller, the handle already complete, when the
+// lane cannot take it: no pool, the pool shutting down, no lane thread could be
+// started, or no memory to queue it. Every job the lane took has finished when
+// shutdown() returns.
 JobHandle runIo(const char* name, std::function<void()> fn);
 
 // ── Data parallelism ────────────────────────────────────────────────────────

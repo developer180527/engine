@@ -83,10 +83,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-77 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-104](WO-104-libgui-in-the-engine-build.md) | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | 2026-12-05 | CI run 47488184528 (f4f683b), libgui_abi_test and editor_libgui_render_test green on all 8 editor legs (Linux x64 GCC/Clang, Linux arm64, Windows x64/arm64 MSVC, macOS arm64, GLFW Linux/Windows); cmake/EngineLibgui.cmake; tests/editor_libgui_conformance_test.cpp (local, GPU) |
+78 older finished orders are listed in [DONE.md](DONE.md).
