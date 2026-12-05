@@ -13,12 +13,14 @@
 }
 [[maybe_unused]] static void check_EngActionState(lua_State* L, int idx, EngActionState& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"held", "pressed", "released", "x", "y"};
+    luaeng::checkKeys(L, idx, "EngActionState", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngActionState);
-    if (lua_getfield(L, idx, "held") != LUA_TNIL) v.held = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "held") != LUA_TNIL) v.held = luaeng::checkBool(L, "held") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "pressed") != LUA_TNIL) v.pressed = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "pressed") != LUA_TNIL) v.pressed = luaeng::checkBool(L, "pressed") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "released") != LUA_TNIL) v.released = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "released") != LUA_TNIL) v.released = luaeng::checkBool(L, "released") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -34,12 +36,14 @@
 }
 [[maybe_unused]] static void check_EngAssetCounts(lua_State* L, int idx, EngAssetCounts& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"meshes", "textures", "materials"};
+    luaeng::checkKeys(L, idx, "EngAssetCounts", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngAssetCounts);
-    if (lua_getfield(L, idx, "meshes") != LUA_TNIL) v.meshes = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "meshes") != LUA_TNIL) v.meshes = luaeng::checkInt<uint32_t>(L, "meshes");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "textures") != LUA_TNIL) v.textures = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "textures") != LUA_TNIL) v.textures = luaeng::checkInt<uint32_t>(L, "textures");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "materials") != LUA_TNIL) v.materials = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "materials") != LUA_TNIL) v.materials = luaeng::checkInt<uint32_t>(L, "materials");
     lua_pop(L, 1);
 }
 
@@ -57,7 +61,9 @@
 }
 [[maybe_unused]] static void check_EngCamera(lua_State* L, int idx, EngCamera& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "projection") != LUA_TNIL) v.projection = (EngProjection)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"projection", "fov_degrees", "ortho_size", "near_plane", "far_plane", "clear_color", "is_primary"};
+    luaeng::checkKeys(L, idx, "EngCamera", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "projection") != LUA_TNIL) v.projection = luaeng::checkInt<EngProjection>(L, "projection");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "fov_degrees") != LUA_TNIL) v.fov_degrees = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -67,9 +73,9 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "far_plane") != LUA_TNIL) v.far_plane = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "clear_color") != LUA_TNIL) { luaL_checktype(L, -1, LUA_TTABLE); for (int i = 0; i < 4; ++i) { if (lua_rawgeti(L, -1, i + 1) != LUA_TNIL) v.clear_color[i] = (float)luaeng::checkFloat(L, lua_gettop(L)); lua_pop(L, 1); } }
+    if (lua_getfield(L, idx, "clear_color") != LUA_TNIL) { luaL_checktype(L, -1, LUA_TTABLE); if (lua_rawlen(L, -1) > 4) luaL_error(L, "'clear_color' holds at most 4 values"); for (int i = 0; i < 4; ++i) { if (lua_rawgeti(L, -1, i + 1) != LUA_TNIL) v.clear_color[i] = (float)luaeng::checkFloat(L, lua_gettop(L)); lua_pop(L, 1); } }
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "is_primary") != LUA_TNIL) v.is_primary = (uint8_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "is_primary") != LUA_TNIL) v.is_primary = luaeng::checkInt<uint8_t>(L, "is_primary");
     lua_pop(L, 1);
 }
 
@@ -80,9 +86,11 @@
 }
 [[maybe_unused]] static void check_EngChange(lua_State* L, int idx, EngChange& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "entity") != LUA_TNIL) v.entity = (EngEntity)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"entity", "kind"};
+    luaeng::checkKeys(L, idx, "EngChange", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "entity") != LUA_TNIL) v.entity = luaeng::checkInt<EngEntity>(L, "entity");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "kind") != LUA_TNIL) v.kind = (EngChangeKind)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "kind") != LUA_TNIL) v.kind = luaeng::checkInt<EngChangeKind>(L, "kind");
     lua_pop(L, 1);
 }
 
@@ -98,6 +106,8 @@
 }
 [[maybe_unused]] static void check_EngCharacterController(lua_State* L, int idx, EngCharacterController& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"radius", "height", "max_slope_degrees", "step_height", "mass", "gravity_scale", "foot_offset"};
+    luaeng::checkKeys(L, idx, "EngCharacterController", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "radius") != LUA_TNIL) v.radius = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = (float)luaeng::checkFloat(L, lua_gettop(L));
@@ -120,7 +130,9 @@
 }
 [[maybe_unused]] static void check_EngCharacterState(lua_State* L, int idx, EngCharacterState& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "grounded") != LUA_TNIL) v.grounded = (uint8_t)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"grounded"};
+    luaeng::checkKeys(L, idx, "EngCharacterState", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "grounded") != LUA_TNIL) v.grounded = luaeng::checkInt<uint8_t>(L, "grounded");
     lua_pop(L, 1);
 }
 
@@ -133,13 +145,15 @@
 }
 [[maybe_unused]] static void check_EngCollisionEvents(lua_State* L, int idx, EngCollisionEvents& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "tick") != LUA_TNIL) v.tick = (uint64_t)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"tick", "first", "entered", "exited"};
+    luaeng::checkKeys(L, idx, "EngCollisionEvents", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "tick") != LUA_TNIL) v.tick = luaeng::checkInt<uint64_t>(L, "tick");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "first") != LUA_TNIL) v.first = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "first") != LUA_TNIL) v.first = luaeng::checkInt<uint32_t>(L, "first");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "entered") != LUA_TNIL) v.entered = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "entered") != LUA_TNIL) v.entered = luaeng::checkInt<uint32_t>(L, "entered");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "exited") != LUA_TNIL) v.exited = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "exited") != LUA_TNIL) v.exited = luaeng::checkInt<uint32_t>(L, "exited");
     lua_pop(L, 1);
 }
 
@@ -151,6 +165,8 @@
 }
 [[maybe_unused]] static void check_EngVec3(lua_State* L, int idx, EngVec3& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"x", "y", "z"};
+    luaeng::checkKeys(L, idx, "EngVec3", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = (float)luaeng::checkFloat(L, lua_gettop(L));
@@ -170,9 +186,11 @@
 }
 [[maybe_unused]] static void check_EngContact(lua_State* L, int idx, EngContact& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "self") != LUA_TNIL) v.self = (EngEntity)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"self", "other", "point", "normal", "speed", "kind"};
+    luaeng::checkKeys(L, idx, "EngContact", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "self") != LUA_TNIL) v.self = luaeng::checkInt<EngEntity>(L, "self");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "other") != LUA_TNIL) v.other = (EngEntity)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "other") != LUA_TNIL) v.other = luaeng::checkInt<EngEntity>(L, "other");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "point") != LUA_TNIL) v.point = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -180,7 +198,7 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "speed") != LUA_TNIL) v.speed = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "kind") != LUA_TNIL) v.kind = (EngContactKind)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "kind") != LUA_TNIL) v.kind = luaeng::checkInt<EngContactKind>(L, "kind");
     lua_pop(L, 1);
 }
 
@@ -192,11 +210,13 @@
 }
 [[maybe_unused]] static void check_EngDisplayMode(lua_State* L, int idx, EngDisplayMode& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "width_pixels") != LUA_TNIL) v.width_pixels = (uint32_t)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"width_pixels", "height_pixels", "refresh_millihertz"};
+    luaeng::checkKeys(L, idx, "EngDisplayMode", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "width_pixels") != LUA_TNIL) v.width_pixels = luaeng::checkInt<uint32_t>(L, "width_pixels");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "height_pixels") != LUA_TNIL) v.height_pixels = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "height_pixels") != LUA_TNIL) v.height_pixels = luaeng::checkInt<uint32_t>(L, "height_pixels");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "refresh_millihertz") != LUA_TNIL) v.refresh_millihertz = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "refresh_millihertz") != LUA_TNIL) v.refresh_millihertz = luaeng::checkInt<uint32_t>(L, "refresh_millihertz");
     lua_pop(L, 1);
 }
 
@@ -220,28 +240,30 @@
 }
 [[maybe_unused]] static void check_EngEvent(lua_State* L, int idx, EngEvent& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"type", "window", "monitor", "time_seconds", "x", "y", "width", "height", "a", "b", "c", "value", "value_x", "value_y", "text"};
+    luaeng::checkKeys(L, idx, "EngEvent", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngEvent);
-    if (lua_getfield(L, idx, "type") != LUA_TNIL) v.type = (EngEventType)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "type") != LUA_TNIL) v.type = luaeng::checkInt<EngEventType>(L, "type");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "window") != LUA_TNIL) v.window = (EngWindow)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "window") != LUA_TNIL) v.window = luaeng::checkInt<EngWindow>(L, "window");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "monitor") != LUA_TNIL) v.monitor = (EngMonitor)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "monitor") != LUA_TNIL) v.monitor = luaeng::checkInt<EngMonitor>(L, "monitor");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "time_seconds") != LUA_TNIL) v.time_seconds = (double)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = luaeng::checkInt<int32_t>(L, "x");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = luaeng::checkInt<int32_t>(L, "y");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = luaeng::checkInt<uint32_t>(L, "width");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = luaeng::checkInt<uint32_t>(L, "height");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "a") != LUA_TNIL) v.a = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "a") != LUA_TNIL) v.a = luaeng::checkInt<int32_t>(L, "a");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "b") != LUA_TNIL) v.b = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "b") != LUA_TNIL) v.b = luaeng::checkInt<int32_t>(L, "b");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "c") != LUA_TNIL) v.c = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "c") != LUA_TNIL) v.c = luaeng::checkInt<int32_t>(L, "c");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "value") != LUA_TNIL) v.value = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -249,7 +271,7 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "value_y") != LUA_TNIL) v.value_y = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "text") == LUA_TSTRING) { size_t n = 0; const char* s = lua_tolstring(L, -1, &n); if (n >= sizeof(v.text)) n = sizeof(v.text) - 1; std::memcpy(v.text, s, n); v.text[n] = 0; }
+    if (lua_getfield(L, idx, "text") != LUA_TNIL) luaeng::checkText(L, "text", v.text, sizeof(v.text));
     lua_pop(L, 1);
 }
 
@@ -265,6 +287,8 @@
 }
 [[maybe_unused]] static void check_EngIntent(lua_State* L, int idx, EngIntent& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"move_x", "move_y", "look_dx", "look_dy", "held", "pressed", "released"};
+    luaeng::checkKeys(L, idx, "EngIntent", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngIntent);
     if (lua_getfield(L, idx, "move_x") != LUA_TNIL) v.move_x = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -274,11 +298,11 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "look_dy") != LUA_TNIL) v.look_dy = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "held") != LUA_TNIL) v.held = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "held") != LUA_TNIL) v.held = luaeng::checkInt<uint32_t>(L, "held");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "pressed") != LUA_TNIL) v.pressed = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "pressed") != LUA_TNIL) v.pressed = luaeng::checkInt<uint32_t>(L, "pressed");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "released") != LUA_TNIL) v.released = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "released") != LUA_TNIL) v.released = luaeng::checkInt<uint32_t>(L, "released");
     lua_pop(L, 1);
 }
 
@@ -296,7 +320,9 @@
 }
 [[maybe_unused]] static void check_EngLight(lua_State* L, int idx, EngLight& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "type") != LUA_TNIL) v.type = (EngLightType)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"type", "color", "intensity", "range", "spot_inner_degrees", "spot_outer_degrees", "cast_shadows", "use_temperature", "temperature_kelvin"};
+    luaeng::checkKeys(L, idx, "EngLight", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "type") != LUA_TNIL) v.type = luaeng::checkInt<EngLightType>(L, "type");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "color") != LUA_TNIL) v.color = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -308,9 +334,9 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "spot_outer_degrees") != LUA_TNIL) v.spot_outer_degrees = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "cast_shadows") != LUA_TNIL) v.cast_shadows = (uint8_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "cast_shadows") != LUA_TNIL) v.cast_shadows = luaeng::checkInt<uint8_t>(L, "cast_shadows");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "use_temperature") != LUA_TNIL) v.use_temperature = (uint8_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "use_temperature") != LUA_TNIL) v.use_temperature = luaeng::checkInt<uint8_t>(L, "use_temperature");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "temperature_kelvin") != LUA_TNIL) v.temperature_kelvin = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -323,9 +349,11 @@
 }
 [[maybe_unused]] static void check_EngMeshRenderer(lua_State* L, int idx, EngMeshRenderer& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "mesh") != LUA_TNIL) v.mesh = (uint32_t)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"mesh", "material_override"};
+    luaeng::checkKeys(L, idx, "EngMeshRenderer", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "mesh") != LUA_TNIL) v.mesh = luaeng::checkInt<uint32_t>(L, "mesh");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "material_override") != LUA_TNIL) v.material_override = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "material_override") != LUA_TNIL) v.material_override = luaeng::checkInt<uint32_t>(L, "material_override");
     lua_pop(L, 1);
 }
 
@@ -343,16 +371,18 @@
 }
 [[maybe_unused]] static void check_EngMonitorInfo(lua_State* L, int idx, EngMonitorInfo& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"is_primary", "x", "y", "width", "height", "content_scale", "hdr_headroom", "current_mode", "name"};
+    luaeng::checkKeys(L, idx, "EngMonitorInfo", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngMonitorInfo);
-    if (lua_getfield(L, idx, "is_primary") != LUA_TNIL) v.is_primary = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "is_primary") != LUA_TNIL) v.is_primary = luaeng::checkBool(L, "is_primary") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = luaeng::checkInt<int32_t>(L, "x");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = luaeng::checkInt<int32_t>(L, "y");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = luaeng::checkInt<uint32_t>(L, "width");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = luaeng::checkInt<uint32_t>(L, "height");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "content_scale") != LUA_TNIL) v.content_scale = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -360,7 +390,7 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "current_mode") != LUA_TNIL) check_EngDisplayMode(L, lua_gettop(L), v.current_mode);
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "name") == LUA_TSTRING) { size_t n = 0; const char* s = lua_tolstring(L, -1, &n); if (n >= sizeof(v.name)) n = sizeof(v.name) - 1; std::memcpy(v.name, s, n); v.name[n] = 0; }
+    if (lua_getfield(L, idx, "name") != LUA_TNIL) luaeng::checkText(L, "name", v.name, sizeof(v.name));
     lua_pop(L, 1);
 }
 
@@ -373,6 +403,8 @@
 }
 [[maybe_unused]] static void check_EngQuat(lua_State* L, int idx, EngQuat& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"x", "y", "z", "w"};
+    luaeng::checkKeys(L, idx, "EngQuat", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = (float)luaeng::checkFloat(L, lua_gettop(L));
@@ -391,11 +423,13 @@
 }
 [[maybe_unused]] static void check_EngQueryTerm(lua_State* L, int idx, EngQueryTerm& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "component") != LUA_TNIL) v.component = (EngComponent)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"component", "access", "size"};
+    luaeng::checkKeys(L, idx, "EngQueryTerm", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "component") != LUA_TNIL) v.component = luaeng::checkInt<EngComponent>(L, "component");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "access") != LUA_TNIL) v.access = (EngAccess)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "access") != LUA_TNIL) v.access = luaeng::checkInt<EngAccess>(L, "access");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "size") != LUA_TNIL) v.size = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "size") != LUA_TNIL) v.size = luaeng::checkInt<uint32_t>(L, "size");
     lua_pop(L, 1);
 }
 
@@ -407,6 +441,8 @@
 }
 [[maybe_unused]] static void check_EngRay(lua_State* L, int idx, EngRay& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"origin", "direction", "max_distance"};
+    luaeng::checkKeys(L, idx, "EngRay", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "origin") != LUA_TNIL) v.origin = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "direction") != LUA_TNIL) v.direction = luaeng::checkVec3(L, lua_gettop(L));
@@ -425,7 +461,9 @@
 }
 [[maybe_unused]] static void check_EngRayHit(lua_State* L, int idx, EngRayHit& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "entity") != LUA_TNIL) v.entity = (EngEntity)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"entity", "point", "normal", "distance", "hit"};
+    luaeng::checkKeys(L, idx, "EngRayHit", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "entity") != LUA_TNIL) v.entity = luaeng::checkInt<EngEntity>(L, "entity");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "point") != LUA_TNIL) v.point = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -433,7 +471,7 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "distance") != LUA_TNIL) v.distance = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "hit") != LUA_TNIL) v.hit = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "hit") != LUA_TNIL) v.hit = luaeng::checkBool(L, "hit") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
 }
 
@@ -451,9 +489,11 @@
 }
 [[maybe_unused]] static void check_EngRigidBody(lua_State* L, int idx, EngRigidBody& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    if (lua_getfield(L, idx, "body_type") != LUA_TNIL) v.body_type = (EngBodyType)luaL_checkinteger(L, -1);
+    static const char* const kKeys[] = {"body_type", "shape", "mass", "restitution", "friction", "use_gravity", "half_extent", "radius", "half_height"};
+    luaeng::checkKeys(L, idx, "EngRigidBody", kKeys, sizeof kKeys / sizeof kKeys[0]);
+    if (lua_getfield(L, idx, "body_type") != LUA_TNIL) v.body_type = luaeng::checkInt<EngBodyType>(L, "body_type");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "shape") != LUA_TNIL) v.shape = (EngBodyShape)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "shape") != LUA_TNIL) v.shape = luaeng::checkInt<EngBodyShape>(L, "shape");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "mass") != LUA_TNIL) v.mass = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -461,7 +501,7 @@
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "friction") != LUA_TNIL) v.friction = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "use_gravity") != LUA_TNIL) v.use_gravity = (uint8_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "use_gravity") != LUA_TNIL) v.use_gravity = luaeng::checkInt<uint8_t>(L, "use_gravity");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "half_extent") != LUA_TNIL) v.half_extent = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -483,16 +523,18 @@
 }
 [[maybe_unused]] static void check_EngStepInfo(lua_State* L, int idx, EngStepInfo& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"simulation_steps", "frame", "delta_seconds", "interpolation_alpha", "windows_presented", "frame_rate", "next_frame_seconds"};
+    luaeng::checkKeys(L, idx, "EngStepInfo", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngStepInfo);
-    if (lua_getfield(L, idx, "simulation_steps") != LUA_TNIL) v.simulation_steps = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "simulation_steps") != LUA_TNIL) v.simulation_steps = luaeng::checkInt<uint32_t>(L, "simulation_steps");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "frame") != LUA_TNIL) v.frame = (uint64_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "frame") != LUA_TNIL) v.frame = luaeng::checkInt<uint64_t>(L, "frame");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "delta_seconds") != LUA_TNIL) v.delta_seconds = (double)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "interpolation_alpha") != LUA_TNIL) v.interpolation_alpha = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "windows_presented") != LUA_TNIL) v.windows_presented = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "windows_presented") != LUA_TNIL) v.windows_presented = luaeng::checkInt<uint32_t>(L, "windows_presented");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "frame_rate") != LUA_TNIL) v.frame_rate = (double)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -508,12 +550,14 @@
 }
 [[maybe_unused]] static void check_EngTime(lua_State* L, int idx, EngTime& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"delta_seconds", "elapsed_seconds", "frame"};
+    luaeng::checkKeys(L, idx, "EngTime", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngTime);
     if (lua_getfield(L, idx, "delta_seconds") != LUA_TNIL) v.delta_seconds = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "elapsed_seconds") != LUA_TNIL) v.elapsed_seconds = (double)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "frame") != LUA_TNIL) v.frame = (uint64_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "frame") != LUA_TNIL) v.frame = luaeng::checkInt<uint64_t>(L, "frame");
     lua_pop(L, 1);
 }
 
@@ -525,6 +569,8 @@
 }
 [[maybe_unused]] static void check_EngTransform(lua_State* L, int idx, EngTransform& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"position", "rotation", "scale"};
+    luaeng::checkKeys(L, idx, "EngTransform", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "position") != LUA_TNIL) v.position = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "rotation") != LUA_TNIL) v.rotation = luaeng::checkQuat(L, lua_gettop(L));
@@ -545,20 +591,22 @@
 }
 [[maybe_unused]] static void check_EngWindowCapabilities(lua_State* L, int idx, EngWindowCapabilities& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"max_windows", "can_exclusive_fullscreen", "can_borderless_fullscreen", "can_resize", "can_position", "can_list_monitors", "can_capture_cursor"};
+    luaeng::checkKeys(L, idx, "EngWindowCapabilities", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngWindowCapabilities);
-    if (lua_getfield(L, idx, "max_windows") != LUA_TNIL) v.max_windows = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "max_windows") != LUA_TNIL) v.max_windows = luaeng::checkInt<uint32_t>(L, "max_windows");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_exclusive_fullscreen") != LUA_TNIL) v.can_exclusive_fullscreen = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_exclusive_fullscreen") != LUA_TNIL) v.can_exclusive_fullscreen = luaeng::checkBool(L, "can_exclusive_fullscreen") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_borderless_fullscreen") != LUA_TNIL) v.can_borderless_fullscreen = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_borderless_fullscreen") != LUA_TNIL) v.can_borderless_fullscreen = luaeng::checkBool(L, "can_borderless_fullscreen") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_resize") != LUA_TNIL) v.can_resize = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_resize") != LUA_TNIL) v.can_resize = luaeng::checkBool(L, "can_resize") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_position") != LUA_TNIL) v.can_position = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_position") != LUA_TNIL) v.can_position = luaeng::checkBool(L, "can_position") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_list_monitors") != LUA_TNIL) v.can_list_monitors = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_list_monitors") != LUA_TNIL) v.can_list_monitors = luaeng::checkBool(L, "can_list_monitors") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "can_capture_cursor") != LUA_TNIL) v.can_capture_cursor = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "can_capture_cursor") != LUA_TNIL) v.can_capture_cursor = luaeng::checkBool(L, "can_capture_cursor") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
 }
 
@@ -580,32 +628,34 @@
 }
 [[maybe_unused]] static void check_EngWindowInfo(lua_State* L, int idx, EngWindowInfo& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"mode", "monitor", "x", "y", "width", "height", "width_pixels", "height_pixels", "content_scale", "hdr_headroom", "is_focused", "is_minimised", "is_visible"};
+    luaeng::checkKeys(L, idx, "EngWindowInfo", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngWindowInfo);
-    if (lua_getfield(L, idx, "mode") != LUA_TNIL) v.mode = (EngWindowMode)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "mode") != LUA_TNIL) v.mode = luaeng::checkInt<EngWindowMode>(L, "mode");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "monitor") != LUA_TNIL) v.monitor = (EngMonitor)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "monitor") != LUA_TNIL) v.monitor = luaeng::checkInt<EngMonitor>(L, "monitor");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "x") != LUA_TNIL) v.x = luaeng::checkInt<int32_t>(L, "x");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = (int32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "y") != LUA_TNIL) v.y = luaeng::checkInt<int32_t>(L, "y");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "width") != LUA_TNIL) v.width = luaeng::checkInt<uint32_t>(L, "width");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "height") != LUA_TNIL) v.height = luaeng::checkInt<uint32_t>(L, "height");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "width_pixels") != LUA_TNIL) v.width_pixels = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "width_pixels") != LUA_TNIL) v.width_pixels = luaeng::checkInt<uint32_t>(L, "width_pixels");
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "height_pixels") != LUA_TNIL) v.height_pixels = (uint32_t)luaL_checkinteger(L, -1);
+    if (lua_getfield(L, idx, "height_pixels") != LUA_TNIL) v.height_pixels = luaeng::checkInt<uint32_t>(L, "height_pixels");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "content_scale") != LUA_TNIL) v.content_scale = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "hdr_headroom") != LUA_TNIL) v.hdr_headroom = (float)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "is_focused") != LUA_TNIL) v.is_focused = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "is_focused") != LUA_TNIL) v.is_focused = luaeng::checkBool(L, "is_focused") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "is_minimised") != LUA_TNIL) v.is_minimised = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "is_minimised") != LUA_TNIL) v.is_minimised = luaeng::checkBool(L, "is_minimised") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
-    if (lua_getfield(L, idx, "is_visible") != LUA_TNIL) v.is_visible = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;
+    if (lua_getfield(L, idx, "is_visible") != LUA_TNIL) v.is_visible = luaeng::checkBool(L, "is_visible") ? ENG_TRUE : ENG_FALSE;
     lua_pop(L, 1);
 }
 
@@ -615,6 +665,8 @@
 }
 [[maybe_unused]] static void check_EngWorldDesc(lua_State* L, int idx, EngWorldDesc& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
+    static const char* const kKeys[] = {"fixed_step_seconds"};
+    luaeng::checkKeys(L, idx, "EngWorldDesc", kKeys, sizeof kKeys / sizeof kKeys[0]);
     v.struct_size = (uint32_t)sizeof(EngWorldDesc);
     if (lua_getfield(L, idx, "fixed_step_seconds") != LUA_TNIL) v.fixed_step_seconds = (double)luaeng::checkFloat(L, lua_gettop(L));
     lua_pop(L, 1);
@@ -672,7 +724,7 @@ static int l_engLoadTexture(lua_State* L) {
 }
 
 static int l_engUnloadMesh(lua_State* L) {
-    const uint32_t mesh = (uint32_t)luaL_checkinteger(L, 1);
+    const uint32_t mesh = luaeng::checkIntArg<uint32_t>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engUnloadMesh(w, mesh);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -681,7 +733,7 @@ static int l_engUnloadMesh(lua_State* L) {
 }
 
 static int l_engUnloadTexture(lua_State* L) {
-    const uint32_t texture = (uint32_t)luaL_checkinteger(L, 1);
+    const uint32_t texture = luaeng::checkIntArg<uint32_t>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engUnloadTexture(w, texture);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -690,7 +742,7 @@ static int l_engUnloadTexture(lua_State* L) {
 }
 
 static int l_engUnloadMaterial(lua_State* L) {
-    const uint32_t material = (uint32_t)luaL_checkinteger(L, 1);
+    const uint32_t material = luaeng::checkIntArg<uint32_t>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engUnloadMaterial(w, material);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -764,7 +816,7 @@ static int l_engLoadScene(lua_State* L) {
 }
 
 static int l_engUnloadScene(lua_State* L) {
-    const EngScene scene = (EngScene)luaL_checkinteger(L, 1);
+    const EngScene scene = luaeng::checkIntArg<EngScene>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engUnloadScene(w, scene);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -789,7 +841,7 @@ static int l_engIsSceneReady(lua_State* L) {
 }
 
 static int l_engGetSceneEntityCount(lua_State* L) {
-    const EngScene scene = (EngScene)luaL_checkinteger(L, 1);
+    const EngScene scene = luaeng::checkIntArg<EngScene>(L, 1);
     uint32_t out{};
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engGetSceneEntityCount(w, scene, &out);
@@ -826,7 +878,7 @@ static int l_engPlaySoundAt(lua_State* L) {
 }
 
 static int l_engStopSound(lua_State* L) {
-    const EngSound sound = (EngSound)luaL_checkinteger(L, 1);
+    const EngSound sound = luaeng::checkIntArg<EngSound>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engStopSound(w, sound);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -846,7 +898,7 @@ static int l_engGetApiVersion(lua_State* L) {
 }
 
 static int l_engGetPrimitiveMesh(lua_State* L) {
-    const EngPrimitive primitive = (EngPrimitive)luaL_checkinteger(L, 1);
+    const EngPrimitive primitive = luaeng::checkIntArg<EngPrimitive>(L, 1);
     uint32_t out_mesh{};
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engGetPrimitiveMesh(w, primitive, &out_mesh);
@@ -899,7 +951,7 @@ static int l_engDrawBox(lua_State* L) {
 }
 
 static int l_engLog(lua_State* L) {
-    const EngLogLevel level = (EngLogLevel)luaL_checkinteger(L, 1);
+    const EngLogLevel level = luaeng::checkIntArg<EngLogLevel>(L, 1);
     const char* category = luaL_checkstring(L, 2);
     const char* message = luaL_checkstring(L, 3);
     engLog(level, category, message);
@@ -1091,7 +1143,7 @@ static int l_engGetWindowCapabilities(lua_State* L) {
 }
 
 static int l_engGetMonitorInfo(lua_State* L) {
-    const EngMonitor monitor = (EngMonitor)luaL_checkinteger(L, 1);
+    const EngMonitor monitor = luaeng::checkIntArg<EngMonitor>(L, 1);
     EngMonitorInfo out{};
     out.struct_size = (uint32_t)sizeof(EngMonitorInfo);
     EngEngine* const e = luaeng::engine(L);
@@ -1111,7 +1163,7 @@ static int l_engGetPrimaryWindow(lua_State* L) {
 }
 
 static int l_engSetPrimaryWindow(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetPrimaryWindow(e, window);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1120,7 +1172,7 @@ static int l_engSetPrimaryWindow(lua_State* L) {
 }
 
 static int l_engGetWindowInfo(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
     EngWindowInfo out{};
     out.struct_size = (uint32_t)sizeof(EngWindowInfo);
     EngEngine* const e = luaeng::engine(L);
@@ -1131,9 +1183,9 @@ static int l_engGetWindowInfo(lua_State* L) {
 }
 
 static int l_engSetWindowMode(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const EngWindowMode mode = (EngWindowMode)luaL_checkinteger(L, 2);
-    const EngMonitor monitor = (EngMonitor)luaL_checkinteger(L, 3);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const EngWindowMode mode = luaeng::checkIntArg<EngWindowMode>(L, 2);
+    const EngMonitor monitor = luaeng::checkIntArg<EngMonitor>(L, 3);
     EngDisplayMode exclusive_mode_or_null_v{};
     const EngDisplayMode* exclusive_mode_or_null = lua_isnoneornil(L, 4) ? nullptr : &exclusive_mode_or_null_v;
     if (exclusive_mode_or_null) check_EngDisplayMode(L, 4, exclusive_mode_or_null_v);
@@ -1145,7 +1197,7 @@ static int l_engSetWindowMode(lua_State* L) {
 }
 
 static int l_engSetWindowTitle(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
     const char* title = luaL_checkstring(L, 2);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowTitle(e, window, title);
@@ -1155,9 +1207,9 @@ static int l_engSetWindowTitle(lua_State* L) {
 }
 
 static int l_engSetWindowSize(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const uint32_t width = (uint32_t)luaL_checkinteger(L, 2);
-    const uint32_t height = (uint32_t)luaL_checkinteger(L, 3);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const uint32_t width = luaeng::checkIntArg<uint32_t>(L, 2);
+    const uint32_t height = luaeng::checkIntArg<uint32_t>(L, 3);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowSize(e, window, width, height);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1166,9 +1218,9 @@ static int l_engSetWindowSize(lua_State* L) {
 }
 
 static int l_engSetWindowPosition(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const int32_t x = (int32_t)luaL_checkinteger(L, 2);
-    const int32_t y = (int32_t)luaL_checkinteger(L, 3);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const int32_t x = luaeng::checkIntArg<int32_t>(L, 2);
+    const int32_t y = luaeng::checkIntArg<int32_t>(L, 3);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowPosition(e, window, x, y);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1177,11 +1229,11 @@ static int l_engSetWindowPosition(lua_State* L) {
 }
 
 static int l_engSetWindowSizeLimits(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const uint32_t min_width = (uint32_t)luaL_checkinteger(L, 2);
-    const uint32_t min_height = (uint32_t)luaL_checkinteger(L, 3);
-    const uint32_t max_width = (uint32_t)luaL_checkinteger(L, 4);
-    const uint32_t max_height = (uint32_t)luaL_checkinteger(L, 5);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const uint32_t min_width = luaeng::checkIntArg<uint32_t>(L, 2);
+    const uint32_t min_height = luaeng::checkIntArg<uint32_t>(L, 3);
+    const uint32_t max_width = luaeng::checkIntArg<uint32_t>(L, 4);
+    const uint32_t max_height = luaeng::checkIntArg<uint32_t>(L, 5);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowSizeLimits(e, window, min_width, min_height, max_width, max_height);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1190,9 +1242,9 @@ static int l_engSetWindowSizeLimits(lua_State* L) {
 }
 
 static int l_engSetWindowAspect(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const uint32_t numerator = (uint32_t)luaL_checkinteger(L, 2);
-    const uint32_t denominator = (uint32_t)luaL_checkinteger(L, 3);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const uint32_t numerator = luaeng::checkIntArg<uint32_t>(L, 2);
+    const uint32_t denominator = luaeng::checkIntArg<uint32_t>(L, 3);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowAspect(e, window, numerator, denominator);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1201,8 +1253,8 @@ static int l_engSetWindowAspect(lua_State* L) {
 }
 
 static int l_engSetWindowFlags(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
-    const EngWindowFlags flags = (EngWindowFlags)luaL_checkinteger(L, 2);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
+    const EngWindowFlags flags = luaeng::checkIntArg<EngWindowFlags>(L, 2);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engSetWindowFlags(e, window, flags);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1211,7 +1263,7 @@ static int l_engSetWindowFlags(lua_State* L) {
 }
 
 static int l_engShowWindow(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
     const EngBool visible = lua_toboolean(L, 2) ? ENG_TRUE : ENG_FALSE;
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engShowWindow(e, window, visible);
@@ -1221,7 +1273,7 @@ static int l_engShowWindow(lua_State* L) {
 }
 
 static int l_engFocusWindow(lua_State* L) {
-    const EngWindow window = (EngWindow)luaL_checkinteger(L, 1);
+    const EngWindow window = luaeng::checkIntArg<EngWindow>(L, 1);
     EngEngine* const e = luaeng::engine(L);
     const EngResult r = engFocusWindow(e, window);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1309,7 +1361,7 @@ static int l_engFindComponent(lua_State* L) {
 
 static int l_engRemoveComponent(lua_State* L) {
     const EngEntity entity = luaeng::checkEntity(L, 1);
-    const EngComponent component = (EngComponent)luaL_checkinteger(L, 2);
+    const EngComponent component = luaeng::checkIntArg<EngComponent>(L, 2);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engRemoveComponent(w, entity, component);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1319,14 +1371,14 @@ static int l_engRemoveComponent(lua_State* L) {
 
 static int l_engHasComponent(lua_State* L) {
     const EngEntity entity = luaeng::checkEntity(L, 1);
-    const EngComponent component = (EngComponent)luaL_checkinteger(L, 2);
+    const EngComponent component = luaeng::checkIntArg<EngComponent>(L, 2);
     EngWorld* const w = luaeng::world(L);
     lua_pushboolean(L, engHasComponent(w, entity, component) != ENG_FALSE);
     return 1;
 }
 
 static int l_engDestroyQuery(lua_State* L) {
-    const EngQuery query = (EngQuery)luaL_checkinteger(L, 1);
+    const EngQuery query = luaeng::checkIntArg<EngQuery>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engDestroyQuery(w, query);
     if (r != ENG_OK) return luaeng::failed(L, r);
@@ -1335,7 +1387,7 @@ static int l_engDestroyQuery(lua_State* L) {
 }
 
 static int l_engSubscribeChanges(lua_State* L) {
-    const EngComponent component = (EngComponent)luaL_checkinteger(L, 1);
+    const EngComponent component = luaeng::checkIntArg<EngComponent>(L, 1);
     EngChangeStream out{};
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engSubscribeChanges(w, component, &out);
@@ -1345,7 +1397,7 @@ static int l_engSubscribeChanges(lua_State* L) {
 }
 
 static int l_engUnsubscribeChanges(lua_State* L) {
-    const EngChangeStream stream = (EngChangeStream)luaL_checkinteger(L, 1);
+    const EngChangeStream stream = luaeng::checkIntArg<EngChangeStream>(L, 1);
     EngWorld* const w = luaeng::world(L);
     const EngResult r = engUnsubscribeChanges(w, stream);
     if (r != ENG_OK) return luaeng::failed(L, r);

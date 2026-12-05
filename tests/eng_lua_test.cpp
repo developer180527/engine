@@ -10,6 +10,9 @@
 //      host gives scripts no engine, and what a Play took is let go at its stop
 //   5. a refused path costs nothing that stays: the reason was a std::string
 //      alive across Lua's longjmp, and every refusal leaked it (BUG-0232)
+//   6. eng.registerComponent holds no string Lua may free: a name a metatable
+//      gives is a fresh string nothing keeps, and the collector ran before the
+//      engine read it (BUG-0238)
 #include "capi/eng_internal.h"
 #include "components/name.h"
 #include "components/script_component.h"
@@ -130,6 +133,15 @@ int main() {
         "  ok('teleport', eng.teleport(tp, {x = 7, y = 8, z = 9}) == true)\n"
         "  ok('a velocity that is not finite raises', not pcall(eng.setVelocity, tp, {x = 0/0, y = 0, z = 0}))\n"
         "  ok('an impulse on a dead entity is refused', eng.applyImpulse(d, {x = 1, y = 0, z = 0}) == nil)\n"
+        "  local r1 = eng.teleport(tp, {x = 2e9, y = 0, z = 0})\n"
+        "  ok('a misspelt core field raises', not pcall(eng.setComponent, tp, 'core.Transform', {positon = {x = 1}}))\n"
+        "  local lt = eng.createEntity('Lamp')\n"
+        "  ok('a value a core field cannot hold raises', not pcall(eng.addComponent, lt, 'core.Light', {cast_shadows = 256})\n"
+        "     and not eng.hasComponent(lt, eng.findComponent('core.Light')))\n"
+        "  ok('a position beyond 1e9 is refused, not done in silence', r1 == nil\n"
+        "     and eng.getComponent(tp, 'core.Transform').position.x == 7)\n"
+        "  ok('a velocity beyond 1e9 is refused', eng.setVelocity(tp, {x = 0, y = 3e38, z = 0}) == nil)\n"
+        "  ok('an impulse beyond 1e9 is refused', eng.applyImpulse(tp, {x = -5e9, y = 0, z = 0}) == nil)\n"
         "end\n"
         "return M\n");
 
@@ -150,6 +162,33 @@ int main() {
         "  if self.n < 3 then return end\n"
         "  for i = 1, 2000 do pcall(eng.loadMesh, '../outside/of/the/project/mesh.cmesh')\n"
         "                     pcall(eng.playSound, '../outside/of/the/project/sound.wav') end\n"
+        "end\n"
+        "return M\n");
+
+    // 6. Every name comes from an __index metamethod: a long string, made
+    // fresh, held by nothing once the binding pops it. The field's `type`
+    // lookup makes enough garbage for the collector to run (scripts have no
+    // collectgarbage) and fills the freed memory with strings of the
+    // same size, so a binding holding the old pointer registers those instead.
+    write(root / "assets/scripts/names.lua", std::string(kPrelude) +
+        "local M = {}\n"
+        "local keep = {}\n"
+        "local function fill() for i = 1, 400000 do local _ = {i, i} end\n"
+        "  for i = 1, 64 do keep[#keep + 1] = 'test.' .. string.rep('h', 100) end\n"
+        "  for i = 1, 64 do keep[#keep + 1] = 'f' .. string.rep('g', 100) end end\n"
+        "local field = {__index = function(t, k)\n"
+        "  if k == 'name' then return 'f' .. string.rep('v', 100) end\n"
+        "  if k == 'type' then fill(); return eng.FIELD_I32 end end}\n"
+        "function M:onStart()\n"
+        "  local desc = setmetatable({fields = {setmetatable({}, field)}},\n"
+        "    {__index = function(t, k) if k == 'name' then return 'test.' .. string.rep('n', 100) end end})\n"
+        "  local c, why = eng.registerComponent(desc)\n"
+        "  if not c then eng.createEntity('why:' .. tostring(why)) end\n"
+        "  ok('registered', math.type(c) == 'integer' and c ~= 0)\n"
+        "  ok('under the name it was given', eng.findComponent('test.' .. string.rep('n', 100)) == c)\n"
+        "  ok('not under what took its memory', eng.findComponent('test.' .. string.rep('h', 100)) == 0)\n"
+        "  local e = eng.createEntity('NamesHost')\n"
+        "  ok('its field has the name it was given', eng.addComponent(e, c, {['f' .. string.rep('v', 100)] = 3}) == true)\n"
         "end\n"
         "return M\n");
 
@@ -179,7 +218,10 @@ int main() {
                           "no engine here: window calls raise", "no lifecycle: no engDestroyWorld", "getTime",
                           "a mesh not there is nil, why, NOT_FOUND", "a mesh out of the project raises",
                           "nothing loading", "getAssetCounts", "no scenes", "teleport",
-                          "a velocity that is not finite raises", "an impulse on a dead entity is refused"})
+                          "a velocity that is not finite raises", "an impulse on a dead entity is refused",
+                          "a position beyond 1e9 is refused, not done in silence", "a velocity beyond 1e9 is refused",
+                          "an impulse beyond 1e9 is refused", "a misspelt core field raises",
+                          "a value a core field cannot hold raises"})
         check(made, l);
     bool moved = false;
     e.simWorld().each([&](const Name& n, const Transform& t) {
@@ -213,6 +255,18 @@ int main() {
     made = names(e);
     check(made, "a second Play takes the new world");
     check(made, "the first Play's query was dropped");
+    e.stopSimulation();
+
+    std::printf("-- 6. registerComponent's names outlive Lua's collector (BUG-0238)\n");
+    e.ctx().ecs.each([](flecs::entity en, ScriptComponent& sc) { sc.scriptPath = "assets/scripts/names.lua"; (void)en; });
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+    e.tick(1.0f / 60.0f);
+    made = names(e);
+    for (const char* l : {"registered", "under the name it was given", "not under what took its memory",
+                          "its field has the name it was given"})
+        check(made, l);
+    for (const auto& n : made)
+        if (n.rfind("why:", 0) == 0) std::printf("        (%s)\n", n.c_str());
     e.stopSimulation();
 
     std::printf("-- 5. a refused path leaves nothing behind (BUG-0232)\n");

@@ -283,7 +283,7 @@ def wrapper(ret: str, name: str, params: str, types: Types) -> str:
             call.append(pname)
             arg += 1
         elif t in types.ints:
-            body.append(f"    const {t} {pname} = ({t})luaL_checkinteger(L, {arg});")
+            body.append(f"    const {t} {pname} = luaeng::checkIntArg<{t}>(L, {arg});")
             call.append(pname)
             arg += 1
         elif t in FLOATS:
@@ -373,9 +373,16 @@ def struct_pusher(name: str, types: Types) -> str:
 
 
 def struct_checker(name: str, types: Types) -> str:
-    """Reads a table into the struct: a field not given keeps its value."""
+    """Reads a table into the struct: a field not given keeps its value. A key
+    the struct does not have, or a value its field cannot hold, raises, as a
+    registered component's does (BUG-0240): a misspelt field changed nothing
+    and the call said it had."""
+    keys = [f for t, f, arr in types.structs[name] if f != "struct_size" and not f.startswith("reserved")]
+    key_list = ", ".join(f'"{k}"' for k in keys)
     lines = [f"[[maybe_unused]] static void check_{name}(lua_State* L, int idx, {name}& v) {{",
-             "    luaL_checktype(L, idx, LUA_TTABLE);"]
+             "    luaL_checktype(L, idx, LUA_TTABLE);",
+             f"    static const char* const kKeys[] = {{{key_list}}};",
+             f'    luaeng::checkKeys(L, idx, "{name}", kKeys, sizeof kKeys / sizeof kKeys[0]);']
     for t, f, arr in types.structs[name]:
         if f == "struct_size":
             lines.append(f"    v.struct_size = (uint32_t)sizeof({name});")
@@ -384,19 +391,20 @@ def struct_checker(name: str, types: Types) -> str:
             continue
         get = f'lua_getfield(L, idx, "{f}")'
         if arr and t == "char":
-            lines.append(f"    if ({get} == LUA_TSTRING) {{ size_t n = 0; const char* s = lua_tolstring(L, -1, &n);"
-                         f" if (n >= sizeof(v.{f})) n = sizeof(v.{f}) - 1; std::memcpy(v.{f}, s, n); v.{f}[n] = 0; }}")
+            lines.append(f"    if ({get} != LUA_TNIL) luaeng::checkText(L, \"{f}\", v.{f}, sizeof(v.{f}));")
         elif arr:   # {a, b, c, ...}: the values given; the rest keep theirs
-            conv = "luaL_checkinteger" if t in types.ints else "luaeng::checkFloat"
+            conv = (f"luaeng::checkInt<{t}>(L, \"{f}\")" if t in types.ints
+                    else f"({t})luaeng::checkFloat(L, lua_gettop(L))")
             lines.append(f"    if ({get} != LUA_TNIL) {{ luaL_checktype(L, -1, LUA_TTABLE);"
+                         f" if (lua_rawlen(L, -1) > {arr}) luaL_error(L, \"'{f}' holds at most {arr} values\");"
                          f" for (int i = 0; i < {arr}; ++i) {{ if (lua_rawgeti(L, -1, i + 1) != LUA_TNIL)"
-                         f" v.{f}[i] = ({t}){conv}(L, lua_gettop(L)); lua_pop(L, 1); }} }}")
+                         f" v.{f}[i] = {conv}; lua_pop(L, 1); }} }}")
         elif t in types.ints:
-            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = ({t})luaL_checkinteger(L, -1);")
+            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = luaeng::checkInt<{t}>(L, \"{f}\");")
         elif t in FLOATS:
             lines.append(f"    if ({get} != LUA_TNIL) v.{f} = ({t})luaeng::checkFloat(L, lua_gettop(L));")
         elif t == "EngBool":
-            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = lua_toboolean(L, -1) ? ENG_TRUE : ENG_FALSE;")
+            lines.append(f"    if ({get} != LUA_TNIL) v.{f} = luaeng::checkBool(L, \"{f}\") ? ENG_TRUE : ENG_FALSE;")
         elif t == "EngVec3":
             lines.append(f"    if ({get} != LUA_TNIL) v.{f} = luaeng::checkVec3(L, lua_gettop(L));")
         elif t == "EngQuat":

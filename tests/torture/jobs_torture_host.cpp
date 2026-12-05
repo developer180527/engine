@@ -254,9 +254,15 @@ CASE(run_huge_captures) {
 }},
 CASE(run_capture_destructors_submit) {
     g_count = 0;
-    struct Noisy { ~Noisy() { jobs::run("from dtor", [] { ++g_count; }); jobs::onMain([] { ++g_count; }); } };
+    // The job a destructor submits can run before that destructor reaches
+    // onMain: 10000 counted jobs did not mean 10000 queued callbacks, and the
+    // drain missed the last (1 run in 5). So wait for the destructors too;
+    // the sleep holds that window open on every run.
+    static std::atomic<int> dtors;
+    dtors = 0;
+    struct Noisy { ~Noisy() { jobs::run("from dtor", [] { ++g_count; }); sleepMs(1); jobs::onMain([] { ++g_count; }); ++dtors; } };
     for (int i = 0; i < 10000; ++i) jobs::run("noisy", [n = std::make_shared<Noisy>()] { (void)n; });
-    until([] { return g_count.load() >= 10000; });
+    until([] { return dtors.load() == 10000 && g_count.load() >= 10000; });
     jobs::drainMain(64);
     expect("destructors of 10000 captures each submitted a job and a callback", g_count == 20000);
 }},

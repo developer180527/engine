@@ -144,6 +144,60 @@ void pushQuat(lua_State* L, const EngQuat& q) {
     lua_pushnumber(L, q.w); lua_setfield(L, -2, "w");
 }
 
+// ── What the generated readers check (eng_lua.gen.inc, BUG-0240) ─────────────
+// An integer the C type holds, or a Lua error: a handle or a count cut down to
+// fit named a different object, or a different value, with no word.
+template <class T> bool fits(lua_Integer v) {
+    if constexpr (sizeof(T) >= sizeof(lua_Integer)) return true;   // 64-bit: every Lua integer, as the C API's own casts
+    else return v >= (lua_Integer)std::numeric_limits<T>::min() && v <= (lua_Integer)std::numeric_limits<T>::max();
+}
+// The value on top, a field of a struct.
+template <class T> T checkInt(lua_State* L, const char* field) {
+    int ok = 0;
+    const lua_Integer v = lua_type(L, -1) == LUA_TNUMBER ? lua_tointegerx(L, -1, &ok) : 0;
+    if (!ok) luaL_error(L, "'%s' needs a whole number", field);
+    if (!fits<T>(v)) luaL_error(L, "'%s' cannot hold %I", field, (LUAI_UACINT)v);
+    return (T)v;
+}
+// An argument.
+template <class T> T checkIntArg(lua_State* L, int arg) {
+    const lua_Integer v = luaL_checkinteger(L, arg);
+    if (!fits<T>(v)) luaL_argerror(L, arg, "a whole number out of range for it");
+    return (T)v;
+}
+bool checkBool(lua_State* L, const char* field) {
+    if (!lua_isboolean(L, -1)) luaL_error(L, "'%s' needs true or false", field);
+    return lua_toboolean(L, -1) != 0;
+}
+// The string on top into a char array, NUL included; longer text raises
+// rather than being cut.
+void checkText(lua_State* L, const char* field, char* out, size_t cap) {
+    size_t n = 0;
+    const char* s = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &n) : nullptr;
+    if (!s) luaL_error(L, "'%s' needs text", field);
+    if (n >= cap || std::memchr(s, 0, n)) luaL_error(L, "'%s' holds at most %d bytes of text", field, (int)cap - 1);
+    std::memcpy(out, s, n);
+    out[n] = 0;
+}
+// Every key of the table at idx is one of `keys`: a misspelt field raises
+// instead of being ignored. Raw: no script code runs.
+void checkKeys(lua_State* L, int idx, const char* what, const char* const* keys, size_t n) {
+    idx = lua_absindex(L, idx);
+    luaL_checkstack(L, 3, nullptr);
+    lua_pushnil(L);
+    while (lua_next(L, idx)) {
+        lua_pop(L, 1);   // the value; the key stays for lua_next
+        bool known = false;
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            const char* k = lua_tostring(L, -1);
+            for (size_t i = 0; i < n && !known; ++i) known = std::strcmp(keys[i], k) == 0;
+        }
+        if (!known)
+            luaL_error(L, "%s has no field '%s'", what,
+                       lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : luaL_typename(L, -1));
+    }
+}
+
 // A file a script names: inside the project, an ordinary file (script_paths.h).
 // The reason is pushed and its std::string gone before luaL_argerror jumps.
 bool refused(lua_State* L, ScriptHost::FileKind kind, std::string_view p) {
@@ -467,12 +521,17 @@ uint32_t fieldBytes(uint32_t type, uint32_t& align) {
         default: align = 8; return 8;   // I64, U64, F64, ENTITY, ASSET, BLOB
     }
 }
+// Every name stays on the stack until engRegisterComponent has copied it: the
+// table does not keep a string alive when a metatable's __index made it, and
+// the field lookups after it run script code that can collect it (BUG-0238).
 ENG_LUA_MANUAL(engRegisterComponent)
 int l_registerComponent(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
+    lua_settop(L, 1);
     lua_getfield(L, 1, "name");
-    const char* name = luaL_checkstring(L, -1);   // the table keeps it alive
-    lua_pop(L, 1);
+    const char* name = luaL_checkstring(L, 2);    // slot 2, kept
+    lua_newtable(L);                              // slot 3: the field names, kept
+    const int anchors = 3;
     lua_getfield(L, 1, "fields");
     luaL_checktype(L, -1, LUA_TTABLE);
     const int fields = lua_gettop(L);
@@ -487,7 +546,7 @@ int l_registerComponent(lua_State* L) {
         f = EngFieldDesc{};
         lua_getfield(L, -1, "name");
         f.name = luaL_checkstring(L, -1);
-        lua_pop(L, 1);
+        lua_rawseti(L, anchors, i);               // kept until the call returns
         lua_getfield(L, -1, "type");
         f.type = (EngFieldType)luaL_checkinteger(L, -1);
         lua_pop(L, 1);

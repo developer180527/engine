@@ -76,6 +76,15 @@ dbg::DebugDraw* drawOf(EngWorld* w) {
 }
 dbg::Color color(EngVec3 c) { return dbg::packRGBA(c.x, c.y, c.z); }
 bool finite(EngVec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+// What the simulation takes: finite, and within ScriptHost::kMaxMagnitude
+// (1e9). The host refuses anything else with a log line and no result, so a
+// call that passed only `finite` reported ENG_OK for a move that never
+// happened (BUG-0239). Refused here, where the caller hears about it.
+bool usable(float v) { return std::isfinite(v) && std::fabs(v) <= ScriptHost::kMaxMagnitude; }
+bool usable(EngVec3 v) { return usable(v.x) && usable(v.y) && usable(v.z); }
+std::string notUsable(const char* what) {
+    return std::string(what) + " is not finite or is beyond 1e9";
+}
 
 // A character to steer: alive, with a CharacterController, in a running
 // simulation.
@@ -236,8 +245,9 @@ EngResult engRaycast(EngWorld* w, const EngRay* rays, uint32_t count, EngRayHit*
         // A NaN or infinity is the caller's mistake, not a miss; an infinite
         // length reached the physics (BUG-0235, as BUG-0128 was for scripts).
         for (uint32_t i = 0; i < count; ++i)
-            if (!finite(rays[i].origin) || !finite(rays[i].direction) || !std::isfinite(rays[i].max_distance))
-                return fail(ENG_ERROR_INVALID_ARGUMENT, "ray " + std::to_string(i) + " has a number that is not finite");
+            if (!usable(rays[i].origin) || !finite(rays[i].direction) || !std::isfinite(rays[i].max_distance))
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "ray " + std::to_string(i) +
+                            " has a number that is not finite, or an origin beyond 1e9");
         ScriptHost* h = hostOf(w);
         for (uint32_t i = 0; i < count; ++i) {
             const EngRay& ray = rays[i];
@@ -304,7 +314,7 @@ EngResult engGetEntityContacts(EngWorld* w, EngEntity e, const EngContact** out,
 
 EngResult engMoveCharacter(EngWorld* w, EngEntity e, float vx, float vz) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!std::isfinite(vx) || !std::isfinite(vz)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the velocity is not finite");
+        if (!usable(vx) || !usable(vz)) return fail(ENG_ERROR_INVALID_ARGUMENT, notUsable("the velocity"));
         ScriptHost* h = nullptr;
         if (EngResult r = character(w, e, &h); r != ENG_OK) return r;
         h->charMove(flecs::entity(*engInternalWorldFlecs(w), e), vx, vz);
@@ -314,7 +324,7 @@ EngResult engMoveCharacter(EngWorld* w, EngEntity e, float vx, float vz) {
 
 EngResult engJumpCharacter(EngWorld* w, EngEntity e, float speed) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!std::isfinite(speed)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the speed is not finite");
+        if (!usable(speed)) return fail(ENG_ERROR_INVALID_ARGUMENT, notUsable("the speed"));
         ScriptHost* h = nullptr;
         if (EngResult r = character(w, e, &h); r != ENG_OK) return r;
         h->charJump(flecs::entity(*engInternalWorldFlecs(w), e), speed);
@@ -662,7 +672,7 @@ namespace {
 template <class Do>
 EngResult body(EngWorld* w, EngEntity e, EngVec3 v, const char* what, Do act) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
-        if (!finite(v)) return fail(ENG_ERROR_INVALID_ARGUMENT, std::string("the ") + what + " is not finite");
+        if (!usable(v)) return fail(ENG_ERROR_INVALID_ARGUMENT, notUsable((std::string("the ") + what).c_str()));
         if (EngResult r = engInternalCheckEntity(w, e); r != ENG_OK) return r;
         ScriptHost* h = nullptr;
         if (EngResult r = running(w, &h); r != ENG_OK) return r;
