@@ -87,3 +87,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-117 | The cooker says what went wrong — unreadable sources, unreadable settings, hostile cache names, its own log | 2026-12-04 |
 | WO-118 | Two machines cook the same bytes — macOS and Linux cook one corpus and compare, every night | 2026-12-04 |
 | WO-104 | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | 2026-12-05 |
+| WO-098 | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | 2026-12-05 |

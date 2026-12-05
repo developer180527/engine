@@ -30,6 +30,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
+| [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | blocked by WO-067 | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -84,10 +85,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-78 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-098](WO-098-golden-images-for-the-bgfx-renderer.md) | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | 2026-12-05 | CI run 47533963086 (e76aa1c), render_golden_test Passed, not Skipped, on every leg |
+79 older finished orders are listed in [DONE.md](DONE.md).
