@@ -17,7 +17,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
   - **Three levels:** an abandoned town, a way through (sewers or woods), the base; at the base, survivors and the helicopter end the game
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
-  - **Shipped:** `engine_build` packages it, and the package runs from a folder outside the repository
+  - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
 
 ## Next up
@@ -36,6 +36,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | **active** 1/7 | — |
+| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | L | blocked by WO-124, WO-125 | — |
 
 ## P2 — the planned programmes, in dependency order.
 

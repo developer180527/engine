@@ -30,14 +30,14 @@ The engine has never carried a game from start to finish. A real one is the only
 - [ ] **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
 - [ ] **Three levels:** an abandoned town, a way through (sewers or woods), the base; at the base, survivors and the helicopter end the game
 - [ ] **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
-- [ ] **Shipped:** `engine_build` packages it, and the package runs from a folder outside the repository
+- [ ] **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
 - [ ] **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
 
 ## Contract
 Nothing: a sample, not a contract; it holds the C API to its own.
 
 ## Not in scope
-Third person, animation blending and state machines, networking, a level editor. Each is its own order when the game asks for it.
+Third person, animation blending and state machines, networking. Building areas in the editor is WO-126. Each is its own order when the game asks for it.
 
 ## Log
 - 2026-12-06 grey box, part one (`sample_last_rotor`, code-first): a walled town square of primitives; the first-person controller (intents: look, Move, Jump, Sprint); a pistol (12 rounds, reload, raycast from the eye); zombies on capsules that see the player, chase straight at him and strike; health, death, Space to retry. `--autoplay --headless --frames N` runs a bot: 3 kills in 10 s. Still open in this box then: nav paths, the HUD (the window title stands in).
@@ -55,3 +55,4 @@ Third person, animation blending and state machines, networking, a level editor.
 - Friction, fixed 2026-12-06: the title camera faced west when its maths said east. The renderer drew every rotation mirrored from physics (BUG-0255), so the player also spawned facing the west wall while the gun fired east. Seven of the town's eight houses, three of its four walls and all but one zombie were never drawn: an instanced run drew its first object only (BUG-0256).
 - 2026-12-06 the title stands over a picture (an abandoned room, `assets/title.jpg`), cover-fit under the fades; the death screen says GAME OVER.
 - Friction, fixed 2026-12-06: a game could not show a picture in its UI. libgui draws user textures, but nothing made one. `engUiCreateImage` / `engUiDestroyImage` take decoded RGBA8 (the game decodes; the runtime reads only cooked files).
+- 2026-12-06 `title.jpg` is a copyrighted photograph (Bertrand Carrière / Agence VU), kept as a development placeholder until the owner finds a free one. `assets/LICENSES.md` says so, and the Shipped box needs it replaced. Building the game's areas in the editor instead of in code is WO-126.

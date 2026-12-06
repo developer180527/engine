@@ -625,7 +625,7 @@ def check_bugs() -> list[Finding]:
 # The docs reached 39,000 lines (2026-12): nobody could read them, so nobody
 # could tell which were true. Over the limit, remove something finished
 # (docs/README.md, Keeping it small) instead of raising it.
-DOC_LIMIT = 11500
+DOC_LIMIT = 12000   # raised from 11500 by the owner, 2026-12-06, for WO-126
 PAGE_LIMIT = 520
 GENERATED_PAGES = ("docs/work/BOARD.md", "docs/process/decisions/README.md", "ENGINE_STATUS.md")
 _LINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)\)")
