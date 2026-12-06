@@ -27,7 +27,7 @@ tests:
   - tests/material_name_test.cpp
   - tests/input_test.cpp
   - tests/input_config_test.cpp
-  - tests/nav_test.cpp
+  - tests/nav_test.cpp                # a saved mesh: loads the same, refuses and survives a fuzz
   - tests/prev_snapshot_test.cpp
   - tests/sim_purity_check.cpp
   - tests/soak_engine.cpp
@@ -219,6 +219,15 @@ full tick regardless of plugin order — then the interpolation snapshot,
 `beginTick`, and the update/physics/post broadcasts. `stopSimulation` calls
 `m_eventSweeper.reset()` alongside the other cached-query releases before the
 sim world is destroyed (query-outlives-world crash class).
+
+A simulation starts with the scene's navigation mesh (`loadNavMesh`, before
+the kits start): the first `core.NavMesh` with a mesh is decoded and checked
+(`NavService::valid`: every count, size and index Detour follows, since the
+bytes come from a file) and becomes the world's, so `engNavReady` is true with
+no `engNavBuild`; a mesh stale against the static bodies loads with a
+warning. The bake is `nav_bake.h`, shared with the editor: static, non-sensor
+bodies at the root. NavService answers no path for a point beyond its search
+box's reach of the mesh, before Detour turns it into a tile index (BUG-0264).
 
 Services (`scripting/script_services.h`: IPhysicsService, IAnimService) take
 an explicit `(flecs::world&, flecs::entity_t)` rather than a world-bundling

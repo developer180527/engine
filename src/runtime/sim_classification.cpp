@@ -42,6 +42,7 @@
 #include "components/spinner.h"
 #include "scene/unresolved_mesh.h"
 #include "components/mesh_placeholder.h"
+#include "components/nav_mesh.h"
 #include "components/prefab_link.h"
 #include "core/transform.h"
 #include "components/contact_stream.h"
@@ -71,6 +72,15 @@ void hRigidBody(flecs::entity, const void* p, Digest& d) {
     d.boolean(r.fitToMesh);
     hashVec3(r.center, d);
     d.boolean(r.sensor);
+}
+
+// The mesh paths are found on: two runs on different meshes walk apart.
+void hNavMesh(flecs::entity, const void* p, Digest& d) {
+    const auto& n = *static_cast<const NavMesh*>(p);
+    d.f32(n.agentRadius); d.f32(n.agentHeight); d.f32(n.agentMaxClimb); d.f32(n.agentMaxSlope); d.f32(n.cellSize);
+    d.str(n.mesh);
+    d.u64(n.sourceHash);
+    d.u32((uint32_t)n.polygons);
 }
 
 void hCharacterController(flecs::entity, const void* p, Digest& d) {
@@ -167,6 +177,7 @@ void registerClassification(flecs::world& w) {
     declare<EntityId>(w,            hEntityId);
     declare<Spinner>(w,             hSpinner);
     declare<StableIdSequence>(w,    hStableIdSequence);
+    declare<NavMesh>(w,             hNavMesh);
 
     // ── Not simulation state, each with its reason ──────────────────────────
     exempt<StableIdIndex>(w,

@@ -914,6 +914,9 @@ private:
             item("Create Prefab", cmd::CreatePrefab, editable && !ed.selected.has<PrefabPart>());
             item("Apply to Prefab", cmd::ApplyPrefab, instance);
             item("Revert to Prefab", cmd::RevertPrefab, instance);
+            u.menu_separator();
+            // The scene's navigation mesh from its static bodies (WO-125).
+            item("Bake Navigation", cmd::BakeNavigation, !ed.playing());
         }
         if (auto [open, _m] = u.menu("Window"); open) {
             for (const Tab& t : tabs()) {

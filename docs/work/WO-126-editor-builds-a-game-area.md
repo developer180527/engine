@@ -20,7 +20,7 @@ In this order; each needs the ones before it.
 - [x] **Laying out:** grid, angle and surface snapping; duplicate in place and in a row; drop a mesh or prefab where the cursor points (a prefab once there are prefabs)
 - [ ] **Prefabs:** an entity tree placed many times; an edit to the prefab reaches every copy, and a copy can override fields. A door, a ladder, a key and a zombie spawn first
 - [x] **Triggers and links:** a sensor volume that reports enter and leave through the C API; a component field naming another entity (this key opens that door), picked in the inspector and kept through save, load, duplicate and prefabs
-- [ ] **Navigation:** WO-125's editor box (bake, draw, stale mark)
+- [x] **Navigation:** WO-125's editor box (bake, draw, stale mark)
 - [ ] **The next area:** an exit names the next scene; reaching it loads that scene, and health, ammunition and kills carry across
 - [ ] **Play from here:** start at the editor camera or a chosen spawn; Stop returns to the edit as it was
 - [ ] **Proven:** one area (a locked door, its key, a ladder, three spawns, an exit) built in the editor with no new game code; the autoplay test kills, takes the key, opens the door and loads the next area
@@ -54,3 +54,4 @@ Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic st
   - Links: a kit component's `ENG_FIELD_ENTITY` field is picked in the inspector by dropping a hierarchy row on it, one undo step (`editor/core/entity_link.h`), and kept through save, load, duplicate and prefabs (`editor_link_test`, `editor_libgui_panels_test`). Found: undo and redo of a kit component dropped its entity references (BUG-0263).
   - The packed golden changed with the new field; the old one is kept as `every_component.before_sensor.packed.cooked`.
   - Not done: an engine component that names another entity (none needs one yet); a picker other than the drop (a list of named entities); undo of a kit component's other fields.
+- 2026-12-07 navigation: WO-125's editor box, logged there. Bake Navigation keeps the mesh in the scene (`core.NavMesh`), draws it, marks it stale, and Play starts with it (`editor_nav_test`). Found: BUG-0264.

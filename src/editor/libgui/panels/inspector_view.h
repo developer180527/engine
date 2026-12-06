@@ -16,6 +16,7 @@
 #include "editor/libgui/panels/asset_drag.h"
 #include "editor/libgui/panels/inspector_edits.h"
 #include "editor/core/entity_link.h"
+#include "editor/core/nav_tools.h"
 #include "editor/panels/inspector_panel/model.h"
 
 #include "animation/clip_library.h"
@@ -84,6 +85,7 @@ public:
                 light();
                 rigidBody();
                 characterController();
+                navigation();
                 script();
                 animation();
                 reflectedComponents();
@@ -451,6 +453,42 @@ private:
         slider("Restitution", rb.restitution, 0.0f, 1.0f, "rigidBody", "Edit RigidBody");
         slider("Friction", rb.friction, 0.0f, 1.0f, "rigidBody", "Edit RigidBody");
         removeWithUndo<RigidBody>("rigidBody", "RigidBody");
+    }
+
+    // The scene's navigation mesh (WO-125): its agent, whether it is stale,
+    // and Bake, which rebakes it from the static bodies, one undo step.
+    void navigation() {
+        if (!m_e.has<NavMesh>()) return;
+        auto _s = section("Navigation");
+        NavMesh& nm = m_e.get_mut<NavMesh>();
+        const char* k = "navMesh";
+        drag("Agent Radius", nm.agentRadius, 0.01f, 0.05f, 10.0f, k, "Edit Navigation");
+        drag("Agent Height", nm.agentHeight, 0.01f, 0.1f, 20.0f, k, "Edit Navigation");
+        drag("Max Climb", nm.agentMaxClimb, 0.01f, 0.0f, 10.0f, k, "Edit Navigation");
+        slider("Max Slope", nm.agentMaxSlope, 1.0f, 89.0f, k, "Edit Navigation");
+        drag("Cell Size", nm.cellSize, 0.01f, 0.05f, 5.0f, k, "Edit Navigation");
+        if (nm.mesh.empty()) m_ui->label_muted("not baked");
+        else {
+            const std::string text = std::to_string(nm.polygons) + " polygons";
+            m_ui->label(text.c_str());
+            flecs::world w = m_e.world();
+            if (navt::stale(w, nm)) m_ui->label_muted("stale: the static bodies or agent changed since");
+        }
+        if (note("Bake", m_ui->button("Bake")).clicked) {
+            EngineContext& ctx = *m_ctx;
+            std::string why;
+            const navbake::BoundsFn bounds = [&ctx](uint32_t mesh, float lo[3], float hi[3]) {
+                bx::Vec3 a{0, 0, 0}, b{0, 0, 0};
+                if (!ctx.assets.meshBounds(MeshHandle{mesh}, a, b)) return false;
+                lo[0] = a.x; lo[1] = a.y; lo[2] = a.z;
+                hi[0] = b.x; hi[1] = b.y; hi[2] = b.z;
+                return true;
+            };
+            flecs::world w = m_e.world();
+            if (!navt::bake(w, ctx.editor, bounds, &why)) LOG_WARN("Nav", "Bake: %s", why.c_str());
+            return;   // the component was replaced
+        }
+        removeWithUndo<NavMesh>(k, "Navigation");
     }
 
     void characterController() {

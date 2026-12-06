@@ -12,6 +12,8 @@
 #include "components/mesh_renderer.h"
 #include "components/rigid_body.h"
 #include "components/transform_hierarchy.h"
+#include "runtime/nav_bake.h"
+#include "scene/dynamic_schema.h"   // base64
 #include "runtime/runtime.h"
 
 #include "render/renderer_null.h"   // the ctor's default renderer
@@ -168,66 +170,42 @@ void EngineRuntime::attachPlugins() {
 // which the kit-facing header surface must not).
 ClipLibrary& EngineRuntime::clipLibrary() { return *m_clipLibrary; }
 
+navbake::BoundsFn EngineRuntime::meshBoundsFn() const {
+    return [this](uint32_t mesh, float lo[3], float hi[3]) { return meshBounds(mesh, lo, hi); };
+}
+
 uint32_t EngineRuntime::fitBodiesToMeshes(flecs::world& world, flecs::entity_t only) {
-    uint32_t changed = 0;
-    auto fit = [&](flecs::entity e, RigidBody& rb, const MeshRenderer& mr) {
-        float lo[3], hi[3];
-        if (!rb.fitToMesh || !mr.mesh.valid() || !meshBounds(mr.mesh.id, lo, hi)) return;
-        RigidBody f = rb;
-        if (!fitRigidBodyToBounds(f, {lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]})) return;
-        if (std::memcmp(&f, &rb, sizeof f) == 0) return;
-        rb = f;
-        e.modified<RigidBody>();
-        ++changed;
-    };
-    if (only) {
-        flecs::entity e(world, only);
-        RigidBody* rb = e.is_alive() ? e.try_get_mut<RigidBody>() : nullptr;
-        const MeshRenderer* mr = rb ? e.try_get<MeshRenderer>() : nullptr;
-        if (rb && mr) fit(e, *rb, *mr);
-        return changed;
-    }
-    std::vector<flecs::entity> bodies;   // modified() is not for inside the iteration
-    world.query_builder<const RigidBody, const MeshRenderer>().build().each(
-        [&](flecs::entity e, const RigidBody&, const MeshRenderer&) { bodies.push_back(e); });
-    for (flecs::entity e : bodies) fit(e, e.get_mut<RigidBody>(), e.get<MeshRenderer>());
-    return changed;
+    return navbake::fitBodies(world, meshBoundsFn(), only);
 }
 
 EngineRuntime::NavBake EngineRuntime::bakeNavMesh(flecs::world& world, const nav::BuildConfig& cfg) {
+    switch (navbake::bake(world, cfg, meshBoundsFn(), m_nav)) {
+    case navbake::Result::Baked: return NavBake::Baked;
+    case navbake::Result::NoGeometry: return NavBake::NoGeometry;
+    default: return NavBake::Failed;
+    }
+}
+
+bool EngineRuntime::loadNavMesh(flecs::world& world) {
     m_nav.clear();
-    fitBodiesToMeshes(world);   // the sizes physics makes, whether or not it has yet
-    std::vector<float> verts;
-    std::vector<int> tris;
-    // A box's 8 corners in the body's frame (center offset, unscaled), through
-    // the entity's world matrix: scale, rotation and place, as physics has it.
-    auto box = [&](const float wm[16], bx::Vec3 c, bx::Vec3 h) {
-        const int base = (int)(verts.size() / 3);
-        for (int i = 0; i < 8; ++i) {
-            const bx::Vec3 local = {c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z)};
-            const bx::Vec3 p = bx::mul(local, wm);
-            verts.insert(verts.end(), {p.x, p.y, p.z});
-        }
-        // Wound counter-clockwise seen from outside (Recast keeps the faces
-        // that point up as walkable, the rest as walls).
-        static const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6},   // -z, +z
-                                         {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7},   // -y, +y
-                                         {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};  // -x, +x
-        for (const auto& f : faces) tris.insert(tris.end(), {base + f[0], base + f[1], base + f[2]});
-    };
-    world.query_builder<const RigidBody>().build().each([&](flecs::entity e, const RigidBody& rb) {
-        if (rb.bodyType != PhysicsBodyType::Static || e.target(flecs::ChildOf)) return;   // physics makes no body for a child
-        float wm[16];
-        getWorldMatrix(e, wm);
-        switch (rb.shape) {
-        case PhysicsShape::Sphere: box(wm, rb.center, {rb.radius, rb.radius, rb.radius}); break;
-        case PhysicsShape::Capsule: box(wm, rb.center, {rb.radius, rb.halfHeight + rb.radius, rb.radius}); break;
-        default: box(wm, rb.center, rb.halfExtent); break;
-        }
+    flecs::entity found;
+    const NavMesh* nm = nullptr;
+    world.each([&](flecs::entity e, const NavMesh& n) {
+        if (!found && !n.mesh.empty()) { found = e; nm = &n; }
     });
-    if (tris.empty()) return NavBake::NoGeometry;
-    return m_nav.build(verts.data(), (int)(verts.size() / 3), tris.data(), (int)(tris.size() / 3), cfg) ? NavBake::Baked
-                                                                                                          : NavBake::Failed;
+    if (!found) return false;
+    std::vector<uint8_t> bytes;
+    std::string why;
+    if (!EntitySerde::dyn::unbase64(nm->mesh, bytes) || !m_nav.load(bytes.data(), bytes.size(), &why)) {
+        LOG_ERROR("Nav", "the scene's navigation mesh was not loaded: %s; bake it again",
+                  why.empty() ? "not base64" : why.c_str());
+        return false;
+    }
+    if (navbake::sourceHash(world, navbake::configOf(*nm)) != nm->sourceHash)
+        LOG_WARN("Nav", "the scene's navigation mesh is older than its static bodies or settings: bake it again "
+                        "(Edit > Bake Navigation)");
+    LOG_INFO("Nav", "navigation mesh from the scene: %d polygons", m_nav.polygons());
+    return true;
 }
 
 bool EngineRuntime::openProject(const std::filesystem::path& root) {

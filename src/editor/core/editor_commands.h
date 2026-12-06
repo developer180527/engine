@@ -25,6 +25,7 @@ inline constexpr const char* PlayPause   = "play.toggle";
 // every instance then has; the selected instance back to its prefab, keeping
 // only its place and name. No default keys.
 inline constexpr const char* CreatePrefab = "prefab.create";
+inline constexpr const char* BakeNavigation = "nav.bake";   // WO-125
 inline constexpr const char* ApplyPrefab  = "prefab.apply";
 inline constexpr const char* RevertPrefab = "prefab.revert";
 // The transform gizmo's tool and space (WO-105). Plain keys: a front end does
@@ -68,6 +69,7 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::CreatePrefab, "Create Prefab",     {}});
     m.define({cmd::ApplyPrefab,  "Apply to Prefab",   {}});
     m.define({cmd::RevertPrefab, "Revert to Prefab",  {}});
+    m.define({cmd::BakeNavigation, "Bake Navigation", {}});
     m.define({cmd::GizmoTranslate, "Move Tool",    {on(OnAll, Key::T)}});
     m.define({cmd::GizmoRotate,    "Rotate Tool",  {on(OnAll, Key::R)}});
     m.define({cmd::GizmoScale,     "Scale Tool",   {on(OnAll, Key::Y)}});

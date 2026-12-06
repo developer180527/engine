@@ -14,10 +14,9 @@ covers:
 **The hand-editable source format for a scene, field by field, with what happens
 when you get it wrong.**
 
-A `.scene` file is JSON. It is the *source* format; `engine_cook` turns it into a
-binary `.cooked` scene that the runtime loads. Both the editor and a person with a
-text editor write these files, and the cooker cannot tell which — that is the
-point.
+A `.scene` file is JSON, the *source* format; `engine_cook` turns it into the
+`.cooked` scene the runtime loads. The editor and a person with a text editor
+both write it, and the cooker cannot tell which — that is the point.
 
 **One reader.** Since WO-091 the editor and the shipped player read a scene the
 same way: through the schema registry (`src/scene/entity_serializer.h`,
@@ -25,10 +24,8 @@ same way: through the schema registry (`src/scene/entity_serializer.h`,
 below holds in both. Before, the cooker had rules of its own, and two of them
 differed from the editor's (a non-object component value, and a missing `id`).
 
-This document exists because [`tool-ecosystem.md`](../architecture/tool-ecosystem.md)
-§4 claims a complete game can be built with the SDK, the CLI tools and a text
-editor. That claim rests entirely on this format being writable by hand, and until
-now it was undocumented — the only way to learn it was to read the cooker.
+[`tool-ecosystem.md`](../architecture/tool-ecosystem.md) §4 claims a game can be
+built with the SDK, the CLI tools and a text editor: that rests on this format.
 
 > **How this file is kept honest.** Two mechanisms, and it is worth knowing which
 > does what, because neither does the other's job:
@@ -42,24 +39,21 @@ now it was undocumented — the only way to learn it was to read the cooker.
 >   cooking a scene full of deliberately bad values, loading it through the
 >   player's own loader, and asserting the outcomes this document promises.
 >
-> The second exists because writing this file turned up a claim that was wrong
-> (see "the one that is not a silent default"). A schema reference nobody checks
-> is worse than none, because people trust it.
+> The second exists because writing this file turned up a wrong claim ("the one
+> that is not a silent default"): a reference nobody checks is worse than none.
 
 ---
 
 ## Where scenes live, and where they go
 
-The cooker scans two directories, both optional, and cooks every file ending
-`.scene`:
+The cooker cooks every `.scene` in two directories, both optional:
 
 ```
 <project>/scenes/
 <project>/<assetRoot>/scenes/      # assetRoot comes from project.json, usually "assets"
 ```
 
-Output goes to `<project>/.cache/scenes/<stem>.cooked`. So
-`assets/scenes/main.scene` becomes `.cache/scenes/main.cooked`.
+Output goes to `<project>/.cache/scenes/<stem>.cooked`.
 
 `project.json`'s `lastScene` names the scene to open, as a project-relative path:
 
@@ -73,8 +67,7 @@ The player uses only its **stem**: it loads
 directory part is not used to find the cooked output. Two scenes with the same
 filename in different directories collide in `.cache/scenes/`: name them apart.
 
-Nothing else in the directory matters. Subdirectories are **not** scanned — the
-walk is one level deep per directory.
+Subdirectories are **not** scanned: the walk is one level deep.
 
 ---
 
@@ -133,20 +126,17 @@ objects are skipped silently.
 
 ### Hierarchy, and the trap in it
 
-Parent links are resolved by matching `parentId` against another entity's `id`
-**in the same file**. An unresolvable `parentId` is ignored — the entity simply
-has no parent, with no diagnostic.
+A `parentId` is matched against another entity's `id` **in the same file**; one
+that matches nothing is ignored, with no diagnostic.
 
 An entity that omits `id` (or gives one that is not a non-negative integer) is
 given a **fresh** id at load, distinct from every other. So it cannot be anyone's
 parent: a `parentId` can only name an id that was written. **Every entity you
 intend to be a parent needs an explicit, non-zero `id`.** Two entities writing the
 same `id` are both loaded; the second is given a fresh one, with a warning, and a
-`parentId` naming that id links to the first. If you are not using hierarchy at
-all, omit both keys.
+`parentId` naming that id links to the first. With no hierarchy, omit both keys.
 
-Cycles and excessive depth are guarded at load, so a self-parenting or looping
-file will not hang the runtime.
+Cycles and excessive depth are guarded at load: a looping file will not hang.
 
 ---
 
@@ -158,14 +148,12 @@ An entity with a `"prefab"` key is a placed copy of a prefab file:
 {"id": 123, "prefab": {"path": "assets/prefabs/Door.prefab"}, "prefabOverrides": {...}}
 ```
 
-Loading and cooking turn it into the prefab's entities, with the copy's
-changes applied on top. Per prefab entity, `prefabOverrides.entities` gives
-`set` and `remove`. `set` holds the changed fields of a component (or a
-whole component the prefab's entity lacks). `remove` names components the
-copy removed. `removed` names the prefab's entities the copy deleted. The
-root's `transform` and `name` are always the copy's own. If the file is
-missing, the entry loads as it is and is saved back unchanged. The format,
-in full: [prefab-format](../contracts/prefab-format.md).
+Loading and cooking turn it into the prefab's entities with the copy's changes
+on top: per prefab entity, `prefabOverrides.entities` gives `set` (changed fields,
+or a whole component the prefab lacks) and `remove` (components removed);
+`removed` names prefab entities the copy deleted. The root's `transform` and
+`name` are the copy's own. A missing file loads and saves back unchanged. In
+full: [prefab-format](../contracts/prefab-format.md).
 
 ## What attaches a component
 
@@ -483,14 +471,26 @@ kept and saved back unchanged.
 
 ### `spinner`
 
-A constant turn, applied every simulation step: yaw about the entity's local Y,
-then pitch about its local X. Loaded and saved since 2026-11-28; before that a
-scene's `spinner` was kept as unknown data and the entity did not turn.
+A constant turn each simulation step: yaw about local Y, then pitch about local X.
 
 | Field | Type | Default |
 |---|---|---|
 | `speedYaw` | float, radians per second | `0.0` |
 | `speedPitch` | float, radians per second | `0.0` |
+
+### `navMesh`
+
+The scene's navigation mesh, on an entity of its own named `Navigation`, made by
+the editor's Edit > Bake Navigation from the static bodies (sensors left out). A
+simulation starts with it, so `engNavReady` is true with no `engNavBuild`. The
+agent fields are as `EngNavBuildDesc`. A mesh baked from other bodies or
+settings than the scene's now is stale: it still loads, with a warning.
+
+| Field | Type | Default |
+|---|---|---|
+| `agentRadius`, `agentHeight`, `agentMaxClimb`, `agentMaxSlope`, `cellSize` | float | `0.3`, `1.8`, `0.4`, `45`, `0.3` |
+| `mesh` | string: Detour tile data as base64, checked before use; written only when baked | `""` |
+| `sourceHash`, `polygons` | integer: what it was baked from, and its size | `0` |
 
 ---
 

@@ -115,6 +115,9 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     m_scriptHost->beginSession();   // invalidate entity refs from prior runs
     // Lazily dlopen the project's kits and attach them — they join the registry
     // BEFORE the broadcast so their onSimulationStart fires with everyone else.
+    // The scene's navigation mesh, before a kit runs: one that bakes its own
+    // (engNavBuild) replaces it, and one that asks for paths finds it (WO-125).
+    loadNavMesh(simWorld());
     m_kits.start(m_project, m_plugins, *m_ctx);
     m_plugins.broadcastSimStart(simWorld());
     // Kits have now registered their component schemas (attach/sim-start) —

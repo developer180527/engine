@@ -13,6 +13,7 @@ tests:
   - tests/editor_gizmo_test.cpp   # the transform gizmo: pick, drag, snap, local/world, parent, undo
   - tests/editor_layout_test.cpp  # laying out: pick, rest on a surface, grid snap, Duplicate in place and in a row
   - tests/editor_prefab_test.cpp  # prefabs: create, place, apply, revert, a duplicated instance, save and reopen
+  - tests/editor_nav_test.cpp     # Bake Navigation: one undo step, stale, saved, loaded by Play
 ---
 # Editor
 
@@ -91,6 +92,15 @@ opening it, as one undo step. An instance is rebuilt by saving its tree,
 collapsing that against the old file and expanding it against the new one.
 Its ids survive, so the undo stack still names them. The format is
 `assets/prefab.h`.
+
+## Navigation (WO-125)
+Edit > Bake Navigation (and the inspector's Bake) bakes the scene's static
+bodies into a `NavMesh` on an entity named "Navigation", made by the first
+bake, one undo step (`core/nav_tools.h`; what counts: `runtime/nav_bake.h`).
+The mesh is saved and cooked with the scene and loaded when Play starts.
+While that entity is selected the Scene View draws the mesh's edges: blue, or
+orange when stale (a static body or the agent changed since; moving a
+dynamic body does not). Nothing rebakes by itself (`editor_nav_test`).
 
 ## Play Mode
 Play calls `m_rt.startSimulation(SimMode::Snapshot)` — the runtime snapshots

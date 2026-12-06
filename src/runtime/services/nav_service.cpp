@@ -72,11 +72,16 @@ struct NavService::Impl {
     dtNavMesh*      mesh  = nullptr;
     dtNavMeshQuery* query = nullptr;
     dtQueryFilter   filter;
+    // A loaded mesh's bytes, which Detour links in place and does not own
+    // (a baked one's are Detour's: DT_TILE_FREE_DATA). Freed after the mesh,
+    // through Detour's allocator, which is the engine's (mem::Tag::Nav).
+    unsigned char* loaded = nullptr;
 
     ~Impl() { reset(); }
     void reset() {
         if (query) { dtFreeNavMeshQuery(query); query = nullptr; }
         if (mesh)  { dtFreeNavMesh(mesh);       mesh  = nullptr; }
+        if (loaded) { dtFree(loaded); loaded = nullptr; }
     }
 };
 
@@ -226,8 +231,181 @@ bool NavService::build(const float* verts, int vertCount,
     return ok;
 }
 
+// ── A saved mesh, checked (WO-125) ───────────────────────────────────────────
+// Detour's addTile reads the header's counts and points into the bytes after
+// it with no size check, and its queries follow polygon, detail and tree
+// indices without bounds: a mesh read from a scene file is checked here, every
+// field Detour reads, before it is handed over. Only what the bake makes is
+// accepted: one tile, no off-mesh links.
+namespace {
+size_t align4(size_t n) { return (n + 3) & ~size_t(3); }
+bool finite3(const float* v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
+}  // namespace
+
+bool NavService::valid(const uint8_t* data, size_t size, std::string* why) {
+    auto no = [&](const char* w) { if (why) *why = w; return false; };
+    const size_t headerSize = align4(sizeof(dtMeshHeader));
+    if (!data || size < headerSize) return no("shorter than its header");
+    dtMeshHeader h;
+    std::memcpy(&h, data, sizeof h);
+    static_assert(DT_VERTS_PER_POLYGON == 6, "the corner check below assumes Detour's six");
+    if (h.magic != DT_NAVMESH_MAGIC) return no("not a navigation mesh (magic)");
+    if (h.version != DT_NAVMESH_VERSION) return no("a navigation mesh of another version: bake it again");
+    constexpr int kMax = 1 << 24;
+    const int counts[] = {h.polyCount, h.vertCount, h.maxLinkCount, h.detailMeshCount, h.detailVertCount,
+                          h.detailTriCount, h.bvNodeCount, h.offMeshConCount};
+    for (int c : counts) if (c < 0 || c > kMax) return no("a count out of range");
+    if (h.polyCount == 0 || h.vertCount < 3) return no("no polygons");
+    if (h.offMeshConCount != 0 || h.offMeshBase != h.polyCount) return no("off-mesh links, which a bake never makes");
+    if (h.detailMeshCount != h.polyCount) return no("detail meshes and polygons differ in number");
+    if (h.x != 0 || h.y != 0 || h.layer != 0) return no("not the one tile a bake makes");
+    if (!finite3(h.bmin) || !finite3(h.bmax) || !std::isfinite(h.walkableHeight) || !std::isfinite(h.walkableRadius) ||
+        !std::isfinite(h.walkableClimb) || !(h.bvQuantFactor > 0.0f) || !std::isfinite(h.bvQuantFactor))
+        return no("bounds or agent not finite");
+    // A query quantizes a box inside the bounds to 16 bits (queryPolygonsInTile):
+    // the bounds must be the right way round and fit, as a bake's do.
+    for (int a = 0; a < 3; ++a)
+        if (!(h.bmin[a] <= h.bmax[a]) || !((h.bmax[a] - h.bmin[a]) * h.bvQuantFactor < 65534.0f))
+            return no("bounds too large for the tile's grid");
+    // Detour's tile size is the bounds' width and depth, a divisor (calcTileLoc).
+    if (!(h.bmax[0] - h.bmin[0] >= 0.01f) || !(h.bmax[2] - h.bmin[2] >= 0.01f)) return no("a tile under a centimetre across");
+    const size_t vertsSize = align4(sizeof(float) * 3 * (size_t)h.vertCount);
+    const size_t polysSize = align4(sizeof(dtPoly) * (size_t)h.polyCount);
+    const size_t linksSize = align4(sizeof(dtLink) * (size_t)h.maxLinkCount);
+    const size_t detailMeshesSize = align4(sizeof(dtPolyDetail) * (size_t)h.detailMeshCount);
+    const size_t detailVertsSize = align4(sizeof(float) * 3 * (size_t)h.detailVertCount);
+    const size_t detailTrisSize = align4(4 * (size_t)h.detailTriCount);
+    const size_t bvtreeSize = align4(sizeof(dtBVNode) * (size_t)h.bvNodeCount);
+    const size_t total = headerSize + vertsSize + polysSize + linksSize + detailMeshesSize + detailVertsSize +
+                         detailTrisSize + bvtreeSize;
+    if (total != size) return no("its size is not what its counts say");
+
+    // Read in place, copied out field by field: the bytes need not be aligned.
+    const uint8_t* at = data + headerSize;
+    const uint8_t* verts = at;           at += vertsSize;
+    const uint8_t* polys = at;           at += polysSize + linksSize;
+    const uint8_t* details = at;         at += detailMeshesSize;
+    const uint8_t* detailVerts = at;     at += detailVertsSize;
+    const uint8_t* detailTris = at;      at += detailTrisSize;
+    const uint8_t* bv = at;
+    for (int i = 0; i < h.vertCount; ++i) {
+        float v[3]; std::memcpy(v, verts + 12 * (size_t)i, 12);
+        if (!finite3(v)) return no("a vertex not finite");
+    }
+    for (int i = 0; i < h.detailVertCount; ++i) {
+        float v[3]; std::memcpy(v, detailVerts + 12 * (size_t)i, 12);
+        if (!finite3(v)) return no("a detail vertex not finite");
+    }
+    for (int i = 0; i < h.polyCount; ++i) {
+        dtPoly p;
+        std::memcpy(&p, polys + sizeof(dtPoly) * (size_t)i, sizeof p);
+        if (p.vertCount < 3 || p.vertCount > DT_VERTS_PER_POLYGON) return no("a polygon with a bad corner count");
+        if (p.getType() != DT_POLYTYPE_GROUND) return no("a polygon that is not ground");
+        for (int j = 0; j < p.vertCount; ++j) {
+            if (p.verts[j] >= h.vertCount) return no("a polygon corner out of range");
+            const unsigned short n = p.neis[j];
+            if (n & DT_EXT_LINK) { if ((n & ~DT_EXT_LINK) > 7) return no("an outer edge out of range"); }
+            else if (n > h.polyCount) return no("a neighbour out of range");
+        }
+        dtPolyDetail d;
+        std::memcpy(&d, details + sizeof(dtPolyDetail) * (size_t)i, sizeof d);
+        if ((size_t)d.vertBase + d.vertCount > (size_t)h.detailVertCount ||
+            (size_t)d.triBase + d.triCount > (size_t)h.detailTriCount)
+            return no("a detail mesh out of range");
+        // Detour finds the nearest point on a polygon from its detail edges,
+        // and reads through a null pointer when it finds none: each polygon
+        // needs a triangle, each triangle three corners, and some edge on the
+        // polygon's boundary, as every bake gives it.
+        if (d.triCount == 0) return no("a polygon with no detail triangles");
+        bool boundary = false;
+        for (unsigned k = 0; k < d.triCount; ++k) {
+            const uint8_t* t = detailTris + 4 * ((size_t)d.triBase + k);
+            for (int c = 0; c < 3; ++c)
+                if (t[c] >= p.vertCount + d.vertCount) return no("a detail triangle out of range");
+            if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) return no("a detail triangle with a repeated corner");
+            for (int edge = 0; edge < 3; ++edge)
+                boundary |= (dtGetDetailTriEdgeFlags(t[3], edge) & DT_DETAIL_EDGE_BOUNDARY) != 0;
+        }
+        if (!boundary) return no("a polygon with no boundary edge");
+    }
+    // The tree: a leaf names a polygon; an inner node skips forward past its
+    // children, never past the end.
+    for (int i = 0; i < h.bvNodeCount; ++i) {
+        dtBVNode n;
+        std::memcpy(&n, bv + sizeof(dtBVNode) * (size_t)i, sizeof n);
+        if (n.i >= 0 ? n.i >= h.polyCount : (int64_t)i - (int64_t)n.i > (int64_t)h.bvNodeCount)
+            return no("a tree node out of range");
+    }
+    return true;
+}
+
+bool NavService::load(const uint8_t* data, size_t size, std::string* why) {
+    m_impl->reset();
+    if (!valid(data, size, why)) return false;
+    // max_align_t's alignment (navAllocDt), which Detour's structs need.
+    m_impl->loaded = static_cast<unsigned char*>(dtAlloc(size, DT_ALLOC_PERM));
+    if (!m_impl->loaded) { if (why) *why = "out of memory"; return false; }
+    std::memcpy(m_impl->loaded, data, size);
+    m_impl->mesh = dtAllocNavMesh();
+    if (!m_impl->mesh || dtStatusFailed(m_impl->mesh->init(m_impl->loaded, (int)size, 0))) {
+        m_impl->reset();
+        if (why) *why = "Detour refused it";
+        return false;
+    }
+    m_impl->query = dtAllocNavMeshQuery();
+    if (!m_impl->query || dtStatusFailed(m_impl->query->init(m_impl->mesh, 2048))) {
+        m_impl->reset();
+        if (why) *why = "the query did not start";
+        return false;
+    }
+    return true;
+}
+
+std::vector<uint8_t> NavService::save() const {
+    if (!ready()) return {};
+    const dtMeshTile* t = static_cast<const dtNavMesh*>(m_impl->mesh)->getTile(0);
+    if (!t || !t->data || t->dataSize <= 0) return {};
+    return std::vector<uint8_t>(t->data, t->data + t->dataSize);
+}
+
+int NavService::polygons() const {
+    if (!ready()) return 0;
+    const dtMeshTile* t = static_cast<const dtNavMesh*>(m_impl->mesh)->getTile(0);
+    return t && t->header ? t->header->polyCount : 0;
+}
+
+void NavService::edges(std::vector<float>& out) const {
+    out.clear();
+    if (!ready()) return;
+    const dtMeshTile* t = static_cast<const dtNavMesh*>(m_impl->mesh)->getTile(0);
+    if (!t || !t->header) return;
+    for (int i = 0; i < t->header->polyCount; ++i) {
+        const dtPoly& p = t->polys[i];
+        for (int j = 0; j < p.vertCount; ++j) {
+            const unsigned short n = p.neis[j];
+            if (n && !(n & DT_EXT_LINK) && n - 1 < i) continue;   // drawn from the other side
+            const float* a = &t->verts[p.verts[j] * 3];
+            const float* b = &t->verts[p.verts[(j + 1) % p.vertCount] * 3];
+            out.insert(out.end(), {a[0], a[1], a[2], b[0], b[1], b[2]});
+        }
+    }
+}
+
+// Whether `p` is finite and within the search box's reach of the mesh: no
+// point elsewhere can find a polygon, and Detour turns a point into a tile
+// index with a float-to-int conversion that is undefined past INT_MAX or for
+// NaN (BUG-0264). Within the reach, the index stays small: valid() keeps the
+// tile at least a centimetre across.
+static bool reachable(const dtNavMesh* mesh, const float p[3]) {
+    const dtMeshHeader* h = mesh->getTile(0)->header;
+    if (!h) return false;
+    for (int a = 0; a < 3; ++a)
+        if (!(p[a] >= h->bmin[a] - kSearchExt[a] && p[a] <= h->bmax[a] + kSearchExt[a])) return false;
+    return true;
+}
+
 bool NavService::projectPoint(const float p[3], float out[3]) const {
-    if (!ready()) return false;
+    if (!ready() || !reachable(m_impl->mesh, p)) return false;
     dtPolyRef ref = 0;
     const dtStatus s = m_impl->query->findNearestPoly(p, kSearchExt,
                                                       &m_impl->filter, &ref, out);
@@ -236,7 +414,7 @@ bool NavService::projectPoint(const float p[3], float out[3]) const {
 
 int NavService::findPath(const float start[3], const float end[3],
                          float* out, int maxPoints) const {
-    if (!ready() || maxPoints < 1) return 0;
+    if (!ready() || maxPoints < 1 || !reachable(m_impl->mesh, start) || !reachable(m_impl->mesh, end)) return 0;
     auto* q = m_impl->query;
     const dtQueryFilter& f = m_impl->filter;
 

@@ -24,7 +24,8 @@
 // for a field added to one (2026-12-04, every_component.before_foot_offset...),
 // and for core.RigidBody's fitToMesh and center (2026-12-06, ...before_fit_to_mesh),
 // and for core.PrefabInstance and core.PrefabPart (2026-12-07, ...before_prefab),
-// and for core.RigidBody's sensor (2026-12-07, ...before_sensor).
+// and for core.RigidBody's sensor (2026-12-07, ...before_sensor),
+// and for core.NavMesh (2026-12-07, ...before_navmesh).
 //
 // On each platform:
 //   1. WRITE: cooking the fixture here gives the golden bytes exactly. A struct
@@ -80,6 +81,7 @@ const fs::path kCbor     = kFixtures / "every_component.cbor.cooked";
 const fs::path kPackedBeforeFitToMesh = kFixtures / "every_component.before_fit_to_mesh.packed.cooked";
 const fs::path kPackedBeforePrefab = kFixtures / "every_component.before_prefab.packed.cooked";
 const fs::path kPackedBeforeSensor = kFixtures / "every_component.before_sensor.packed.cooked";
+const fs::path kPackedBeforeNavMesh = kFixtures / "every_component.before_navmesh.packed.cooked";
 const fs::path kPackedBeforeFootOffset = kFixtures / "every_component.before_foot_offset.packed.cooked";
 const fs::path kPackedBeforeSpinner = kFixtures / "every_component.before_spinner.packed.cooked";
 
@@ -289,6 +291,7 @@ int main(int argc, char** argv) {
     checkRead("packed, cooked before fitToMesh was saved", kPackedBeforeFitToMesh, {"packed"});
     checkRead("packed, cooked before prefabs were registered", kPackedBeforePrefab, {"packed"});
     checkRead("packed, cooked before core.RigidBody saved sensor", kPackedBeforeSensor, {"packed"});
+    checkRead("packed, cooked before core.NavMesh was registered", kPackedBeforeNavMesh, {"packed"});
     checkRead("cbor", kCbor, {"cbor in place", "cbor through the tree"});
 
     std::printf("\n-- what the layout assumes, on this compiler --\n");

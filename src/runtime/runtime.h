@@ -349,14 +349,20 @@ public:
     // so a host without the mesh reads the same sizes. One entity, or (0)
     // all of them. Returns how many changed.
     uint32_t fitBodiesToMeshes(flecs::world& world, flecs::entity_t only = 0);
+    // meshBounds as a function, for navbake.
+    std::function<bool(uint32_t, float*, float*)> meshBoundsFn() const;   // navbake::BoundsFn
 
     // Bakes the navigation mesh from the world's STATIC bodies, as physics
-    // makes them (fitted to their meshes first, scaled, at their world pose):
-    // a box as itself, a sphere or capsule as the box around it in its own
-    // frame. Replaces the mesh there was. NoGeometry: no static body; Failed:
+    // makes them, sensors left out (runtime/nav_bake.h says what counts).
+    // Replaces the mesh there was. NoGeometry: no static body; Failed:
     // Recast made nothing walkable (the log says why). Both leave no mesh.
     enum class NavBake { Baked, NoGeometry, Failed };
     NavBake bakeNavMesh(flecs::world& world, const nav::BuildConfig& cfg);
+    // The world's navigation mesh from the scene's NavMesh (WO-125): what a
+    // simulation starts with, before any kit runs. False, and no mesh, when
+    // the scene has none or it does not load (logged); a mesh older than the
+    // static bodies loads, with a warning.
+    bool loadNavMesh(flecs::world& world);
     nav::NavService& navMesh() { return m_nav; }
 
     // Plugins — register via plugins().add(...) after init(), then call

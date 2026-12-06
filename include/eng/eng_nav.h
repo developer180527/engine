@@ -3,10 +3,12 @@
  * eng_nav.h: paths over the world's navigation mesh, for agents that walk
  * around what is in the way.
  *
- * With no navigation mesh (none baked, or a host without one) there is no
- * path: engNavReady is false, a path has no points, and a point does not
- * project. Steer straight at the target then. The paths are asked while a
- * simulation runs. */
+ * A scene baked in the editor (Edit > Bake Navigation) carries its mesh, and a
+ * simulation starts with it: engNavReady is true with no engNavBuild. With no
+ * navigation mesh (none baked, or a host without one) there is no path:
+ * engNavReady is false, a path has no points, and a point does not project.
+ * Steer straight at the target then. The paths are asked while a simulation
+ * runs; a point far off the mesh, or not a number, has none. */
 #ifndef ENG_NAV_H
 #define ENG_NAV_H
 #include "eng_base.h"
@@ -26,8 +28,9 @@ typedef struct EngNavBuildDesc {
 } EngNavBuildDesc;
 
 /* Bakes the world's navigation mesh from its static bodies, as physics makes
- * them (a body fitting its mesh is sized first): a box as itself, a sphere or
- * capsule as the box around it. Replaces the mesh there was; call it again
+ * them (a body fitting its mesh is sized first), sensors left out: a box as
+ * itself, a sphere or capsule as the box around it. Replaces the mesh there
+ * was, the scene's included; call it again
  * when the static world changes. Takes a while for a large world: once, when
  * a level is built. ENG_ERROR_NOT_FOUND with no static body;
  * ENG_ERROR_REFUSED when nothing was walkable (the log says why); either

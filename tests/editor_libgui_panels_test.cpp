@@ -20,6 +20,8 @@
 #include "editor/core/session.h"
 // s_robotoRegularTtf, the editor's face, comes in with project_hub.h (editor_ui.h)
 #include "components/animator.h"
+#include "components/nav_mesh.h"
+#include "components/rigid_body.h"
 #include "components/script_component.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
@@ -352,6 +354,30 @@ int main() {
         CHECK(ed.undoStack.stepsDone() == n3 + 1, "as one undo step");
         s.runCommand(cmd::Undo);
         CHECK(t.get<Animator>().clipPath.empty(), "which undoes");
+
+        // Navigation: the inspector's Bake bakes the static bodies into it.
+        {
+            RigidBody ground;
+            ground.bodyType = PhysicsBodyType::Static;
+            ground.fitToMesh = false;
+            ground.halfExtent = {5, 0.25f, 5};
+            const flecs::entity floor = ecs.entity().set<Name>({"Floor"}).set<Transform>({}).set<RigidBody>(ground);
+            const flecs::entity nav = ecs.entity().set<Name>({"Navigation"}).set<Transform>({}).set<NavMesh>({});
+            ed.selected = nav;
+            p.frame(3);
+            LibguiRect rb{};
+            CHECK(p.inspector.fieldRect("Navigation.Bake", rb) && rb.w > 0, "a NavMesh's Bake button is shown");
+            const int n4 = ed.undoStack.stepsDone();
+            p.click(cx(rb), cy(rb));
+            p.frame(2);
+            CHECK(!nav.get<NavMesh>().mesh.empty() && nav.get<NavMesh>().polygons > 0 && ed.undoStack.stepsDone() == n4 + 1,
+                  "Bake: a mesh of %d polygons, one undo step", nav.get<NavMesh>().polygons);
+            s.runCommand(cmd::Undo);
+            CHECK(nav.get<NavMesh>().mesh.empty(), "which undoes");
+            nav.destruct();
+            floor.destruct();
+            ed.selected = t;
+        }
 
         // A field naming another entity: a hierarchy row dropped on it.
         {

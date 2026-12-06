@@ -3,8 +3,16 @@
 // the straight line from A to B, then proves Detour routes the path AROUND it
 // (through the gap) instead of through it. Pure CPU — no GPU, no engine boot —
 // so it's a fast, deterministic regression for the whole Recast+Detour pipeline.
+//
+// A saved mesh (WO-125): save() then load() gives the same paths, bit for bit;
+// load() refuses anything that is not a mesh (every truncation, a bad count, a
+// bad magic), and 30 000 mutated copies never crash it or the queries after it
+// (run under ASan in the sanitizer lane).
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "runtime/services/nav_service.h"
@@ -88,6 +96,18 @@ int main() {
     const float dx = path[0] - start[0], dz = path[2] - start[2];
     CHECK(std::sqrt(dx*dx + dz*dz) < 2.0f, "path starts near the requested start");
 
+    // A point far off the mesh, or not a number, is no path and no point
+    // (BUG-0264): Detour turns a point into a tile index with a float-to-int
+    // conversion that is undefined past INT_MAX, so engNavFindPath with a
+    // coordinate of 1e12, or NaN, was undefined behaviour (UBSan in the lane).
+    {
+        const float faraway[3] = {1e12f, 0, 0}, notANumber[3] = {NAN, 0, 0};
+        float far[3];
+        CHECK(nav.findPath(faraway, end, scratch, 8) == 0 && nav.findPath(start, notANumber, scratch, 8) == 0 &&
+                  !nav.projectPoint(faraway, far) && !nav.projectPoint(notANumber, far),
+              "a point far away, or NaN: no path and no point");
+    }
+
     // ── Recast and Detour must allocate through the ENGINE, not malloc ──────
     // Both libraries default to plain malloc — DetourAlloc.cpp is literally
     // `return malloc(size)` — and neither was hooked until 2026-08-29, so every
@@ -117,6 +137,57 @@ int main() {
     CHECK(navStats.currentBytes > 1024,
           "the routed total is a real navmesh, not one incidental allocation "
           "(%llu bytes)", (unsigned long long)navStats.currentBytes);
+
+    // ── A saved mesh (WO-125) ──────────────────────────────────────────────
+    std::printf("-- saved and loaded --\n");
+    const std::vector<uint8_t> bytes = nav.save();
+    CHECK(bytes.size() > 64 && nav::NavService::valid(bytes.data(), bytes.size()), "saved: %zu bytes, valid", bytes.size());
+    nav::NavService again;
+    std::string why;
+    CHECK(again.load(bytes.data(), bytes.size(), &why) && again.ready(), "loaded again (%s)", why.c_str());
+    CHECK(again.polygons() == nav.polygons() && nav.polygons() > 0, "the same polygons (%d)", again.polygons());
+    float path2[32 * 3];
+    const int n2 = again.findPath(start, end, path2, 32);
+    CHECK(n2 == n && std::memcmp(path, path2, sizeof(float) * 3 * (size_t)n) == 0, "the same path, bit for bit (%d points)", n2);
+    CHECK(again.save() == bytes, "saved again: the same bytes");
+    std::vector<float> lines;
+    again.edges(lines);
+    CHECK(!lines.empty() && lines.size() % 6 == 0, "its edges as lines (%zu)", lines.size() / 6);
+
+    std::printf("-- refused --\n");
+    nav::NavService bad;
+    CHECK(!bad.load(nullptr, 0) && !bad.ready(), "nothing");
+    int truncatedTaken = 0;
+    for (size_t len = 0; len < bytes.size(); ++len) truncatedTaken += bad.load(bytes.data(), len);
+    CHECK(truncatedTaken == 0 && !bad.ready(), "every truncation (%zu of them)", bytes.size());
+    std::vector<uint8_t> b2 = bytes;
+    b2[0] ^= 0xff;
+    CHECK(!bad.load(b2.data(), b2.size(), &why), "a bad magic: %s", why.c_str());
+    b2 = bytes;
+    int32_t huge = 1 << 30;
+    std::memcpy(b2.data() + 6 * 4, &huge, 4);   // dtMeshHeader::polyCount
+    CHECK(!bad.load(b2.data(), b2.size(), &why), "a count out of range: %s", why.c_str());
+    CHECK(again.ready(), "a refusal elsewhere leaves a loaded mesh alone");
+
+    // Mutations: a few bytes changed at random, anywhere. Whatever load takes,
+    // the queries on it stay inside it.
+    uint64_t rng = 0x243f6a8885a308d3ull;
+    auto next = [&] { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return rng; };
+    int taken = 0;
+    for (int i = 0; i < 30000; ++i) {
+        std::vector<uint8_t> m = bytes;
+        const int flips = 1 + (int)(next() % 4);
+        for (int f = 0; f < flips; ++f) m[next() % m.size()] = (uint8_t)next();
+        nav::NavService probe;
+        if (!probe.load(m.data(), m.size())) continue;
+        ++taken;
+        float out[16 * 3], snapped[3];
+        probe.findPath(start, end, out, 16);
+        probe.projectPoint(query, snapped);
+        std::vector<float> e;
+        probe.edges(e);
+    }
+    CHECK(true, "30 000 mutated meshes: none crashed (%d loaded, each asked a path)", taken);
 
     if (g_failures) { std::printf("nav_test: FAIL — %d failure(s)\n", g_failures); return 1; }
     std::printf("nav_test: PASS — navmesh routes around obstacles\n");

@@ -37,6 +37,7 @@
 #include "components/mesh_placeholder.h"
 #include "components/animator.h"
 #include "components/spinner.h"
+#include "components/nav_mesh.h"
 #include "components/prefab_link.h"
 #include "render/asset_registry.h"
 #include "assets/asset_ref.h"
@@ -809,6 +810,17 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
     r.add(SchemaBuilder<PrefabPart>("core.PrefabPart", "prefabPart")
         .integer("root",                 &PrefabPart::root)
         .integer("source",               &PrefabPart::source)
+        .build());
+    // The scene's navigation mesh (WO-125): its agent, and what the bake made.
+    r.add(SchemaBuilder<NavMesh>("core.NavMesh", "navMesh")
+        .f32("agentRadius",              &NavMesh::agentRadius)
+        .f32("agentHeight",              &NavMesh::agentHeight)
+        .f32("agentMaxClimb",            &NavMesh::agentMaxClimb)
+        .f32("agentMaxSlope",            &NavMesh::agentMaxSlope)
+        .f32("cellSize",                 &NavMesh::cellSize)
+        .string("mesh",                  &NavMesh::mesh, /*omitEmpty*/ true)
+        .integer("sourceHash",           &NavMesh::sourceHash)
+        .integer("polygons",             &NavMesh::polygons)
         .build());
     // The SAVED form's revision, not the kit ABI's: SkinnedMesh's kit revision 1
     // (WO-053) changed what the runtime-only palette slot means and how many

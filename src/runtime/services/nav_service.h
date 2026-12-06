@@ -5,7 +5,10 @@
 // once, then answers path queries every tick. Kits never see Recast/Detour —
 // they go through the nav C-API group. One navmesh per world for now (solo
 // tile); tiled/streaming comes when level size demands it.
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace nav {
 
@@ -41,6 +44,22 @@ public:
 
     bool ready() const;
     void clear();
+
+    // The mesh as bytes (Detour's tile data), to keep with a scene and load
+    // again; empty with no mesh. Native-endian, which is little-endian on
+    // every target (packed_scene.h).
+    std::vector<uint8_t> save() const;
+    // A mesh saved by save(), replacing any: the bytes are UNTRUSTED (a scene
+    // file), so every count, size and index Detour would follow is checked
+    // first. False, with the reason, and no mesh, for anything that is not one.
+    bool load(const uint8_t* data, size_t size, std::string* why = nullptr);
+    // Whether `data` is a mesh load() takes: the checks alone.
+    static bool valid(const uint8_t* data, size_t size, std::string* why = nullptr);
+    // Its polygons; 0 with none.
+    int polygons() const;
+    // Each polygon's edges as line segments, xyz xyz, each shared edge once:
+    // for drawing it.
+    void edges(std::vector<float>& out) const;
 
     // Straight-path waypoints from start to end, world-space, written as
     // xyz triples into out (capacity maxPoints). Returns the waypoint count

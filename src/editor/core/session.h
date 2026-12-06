@@ -20,6 +20,7 @@
 #include "core/logger.h"
 #include "editor/core/editor_commands.h"
 #include "editor/core/layout.h"
+#include "editor/core/nav_tools.h"
 #include "editor/core/prefab_tools.h"
 #include "editor/core/redraw.h"
 #include "editor/core/shortcuts.h"
@@ -190,6 +191,14 @@ public:
                                                     : pfe::revert(env, &why);
             if (!ok) LOG_WARN("Prefab", "%.*s: %s", (int)id.size(), id.data(), why.c_str());
         }
+        // The scene's navigation mesh from its static bodies, kept in the
+        // scene (WO-125). Not while playing: it is the edit's.
+        else if (id == cmd::BakeNavigation) {
+            if (playing()) return true;
+            std::string why;
+            if (!navt::bake(m_rt.ctx().ecs, m_editor, m_rt.meshBoundsFn(), &why))
+                LOG_WARN("Nav", "Bake Navigation: %s", why.c_str());
+        }
         else if (cmd::isGizmoCommand(id)) {
             if (playing()) return true;   // the play boundary: no authoring tool changes while playing
             if (id == cmd::GizmoTranslate) m_gizmo.operation = GizmoOp::Translate;
@@ -289,10 +298,30 @@ public:
     // simulation stepped while playing. gizmoInUse: a drag in progress.
     void tickWorld(float dt, const float view[16], const float proj[16], bool gizmoInUse) {
         resizeSceneTarget();
+        if (!playing()) drawNavigation();
         m_rt.tick(dt, view, proj, gizmoInUse);
         // Paused skips this: pause is "don't call tickSimulation".
         if (playing()) m_rt.tickSimulation(dt);
     }
+    // The navigation mesh, while its entity is selected: its polygons' edges
+    // a little above the ground, blue, or orange when stale (navt::stale).
+    // True if drawn.
+    bool drawNavigation() {
+        const flecs::entity e = m_editor.selected;
+        const NavMesh* nm = e.is_alive() ? e.try_get<NavMesh>() : nullptr;
+        if (!nm) return false;
+        const std::vector<float>& lines = m_navOutline.of(*nm);
+        if (lines.empty()) return false;
+        m_navStale = navt::stale(m_rt.ctx().ecs, *nm);
+        const dbg::Color c = m_navStale ? dbg::packRGBA(1.0f, 0.55f, 0.1f) : dbg::packRGBA(0.2f, 0.75f, 1.0f);
+        dbg::DebugDraw& d = m_rt.debugDraw();
+        constexpr float kLift = 0.05f;   // above the floor it lies on
+        for (size_t i = 0; i + 5 < lines.size(); i += 6)
+            d.line({lines[i], lines[i + 1] + kLift, lines[i + 2]}, {lines[i + 3], lines[i + 4] + kLift, lines[i + 5]}, c);
+        return true;
+    }
+    bool navigationStale() const { return m_navStale; }
+
     // The Game View: the primary camera of the world being shown (the
     // simulation's while it runs), drawn into the game target with its grade.
     // False: no camera to draw from.
@@ -426,4 +455,6 @@ private:
     int m_desiredSceneW = 1280, m_desiredSceneH = 720;
     int m_lastDesiredW = 0, m_lastDesiredH = 0, m_desiredStableFrames = 0;
     lay::DuplicateRow m_duplicateRow;   // Duplicate's "in a row" (WO-126)
+    navt::Outline m_navOutline;     // the selected navigation mesh, decoded once per bake
+    bool m_navStale = false;
 };
