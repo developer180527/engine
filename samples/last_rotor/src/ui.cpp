@@ -1,10 +1,10 @@
 // ── ui.cpp — the title, the HUD, the pause menu and the game over ───────────
 //
 // Painted with libgui's C API on the UI the engine hands the game (eng_ui.h).
-// Which screen is up decides the rest: the title and the pause menu pause the
-// simulation (engSetSimulationPaused) and free the mouse; play captures it. A
-// frame is built only when what it shows changed or libgui asks for one
-// (engUiNeedsFrame), so a still HUD costs nothing.
+// Which screen is up decides the rest: the title, the pause menu and the game
+// over pause the simulation (engSetSimulationPaused) and free the mouse; play
+// captures it. A frame is built only when what it shows changed or libgui
+// asks for one (engUiNeedsFrame), so a still HUD costs nothing.
 //
 // The menus are the game's own: a column of words, one selected. Up and Down
 // (or W and S, or Tab) move the selection, Enter or Space takes it, the mouse

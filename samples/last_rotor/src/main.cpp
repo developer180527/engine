@@ -49,7 +49,10 @@ void showStatus(Loop& l, EngEngine* engine) {
 void applyScreen(Game& g) {
     EngWorld* w = g.world.get();
     const Screen s = g.ui.screen;
-    const bool paused = s == Screen::Title || s == Screen::Paused;
+    // The game over pauses too: the zombies stop when the player dies, so a
+    // running simulation only redrew one picture (5 % of a core). Try again
+    // resumes it, since the respawn happens in a step.
+    const bool paused = s == Screen::Title || s == Screen::Paused || (s == Screen::Dead && !g.restart);
     if ((engIsSimulationPaused(w) == ENG_TRUE) != paused) {
         // Before the first step there is no simulation to pause: the first
         // frame's step runs, and the next frame pauses it.
