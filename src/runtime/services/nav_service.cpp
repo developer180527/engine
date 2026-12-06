@@ -145,6 +145,7 @@ bool NavService::build(const float* verts, int vertCount,
     unsigned char*        areas = new unsigned char[triCount];
     unsigned char*        navData = nullptr;
     bool ok = false;
+    int polys = 0;   // for the log, after the poly mesh is freed
 
     auto fail = [&](const char* why) {
         LOG_ERROR("Nav", "build failed: %s", why);
@@ -179,6 +180,7 @@ bool NavService::build(const float* verts, int vertCount,
         if (!rcBuildPolyMeshDetail(&ctx, *pmesh, *chf, cfg.detailSampleDist,
                                    cfg.detailSampleMaxError, *dmesh)) { fail("detail"); break; }
 
+        polys = pmesh->npolys;
         // Tag every walkable poly with our single walk flag for the filter.
         for (int i = 0; i < pmesh->npolys; ++i)
             if (pmesh->areas[i] == RC_WALKABLE_AREA) pmesh->flags[i] = kFlagWalk;
@@ -220,8 +222,7 @@ bool NavService::build(const float* verts, int vertCount,
     delete[] areas;
     if (navData) dtFree(navData);
     if (!ok) m_impl->reset();
-    else LOG_SUCCESS("Nav", "navmesh baked — %d polys from %d tris",
-                     m_impl->mesh ? 1 : 0, triCount);
+    else LOG_SUCCESS("Nav", "navmesh baked — %d polys from %d tris", polys, triCount);
     return ok;
 }
 

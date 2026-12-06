@@ -137,7 +137,18 @@ int main(int argc, char** argv) {
                            look(g.look.bulb, {4.0f, 3.0f, 1.6f}, 0.3f, 0, "a bulb")))
             code = 1;
 
-        if (code == 0 && buildLevel(g) && spawnPlayer(g)) {
+        // The zombies' paths: a mesh baked from the level's static blocks, for
+        // a capsule the size of theirs (core.CharacterController's defaults).
+        auto bakeNav = [&] {
+            EngNavBuildDesc nd = ENG_INIT(EngNavBuildDesc);
+            nd.agent_radius = 0.3f;
+            nd.agent_height = 1.8f;
+            nd.agent_max_climb = 0.3f;
+            nd.agent_max_slope = 45;
+            nd.cell_size = 0.25f;
+            return ok(engNavBuild(w, &nd), "the navigation mesh");
+        };
+        if (code == 0 && buildLevel(g) && bakeNav() && spawnPlayer(g)) {
             respawnZombies(g);
             addPlayerSystems(g);
             addZombieSystems(g);

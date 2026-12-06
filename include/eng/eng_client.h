@@ -95,6 +95,7 @@ typedef EngResult (*EngClientFn_engGetLookTotal)(EngWorld* world, double* out_x,
 typedef EngResult (*EngClientFn_engSetCursorCaptured)(EngWorld* world, EngBool captured);
 typedef EngBool (*EngClientFn_engIsCursorCaptured)(EngWorld* world);
 typedef EngProc (*EngClientFn_engGetProc)(const char* function_name);
+typedef EngResult (*EngClientFn_engNavBuild)(EngWorld* world, const EngNavBuildDesc* desc);
 typedef EngBool (*EngClientFn_engNavReady)(EngWorld* world);
 typedef EngResult (*EngClientFn_engNavFindPath)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count);
 typedef EngResult (*EngClientFn_engNavProject)(EngWorld* world, EngVec3 point, EngVec3* out);
@@ -228,6 +229,7 @@ static struct {
     EngClientFn_engSetCursorCaptured engSetCursorCaptured;
     EngClientFn_engIsCursorCaptured engIsCursorCaptured;
     EngClientFn_engGetProc engGetProc;
+    EngClientFn_engNavBuild engNavBuild;
     EngClientFn_engNavReady engNavReady;
     EngClientFn_engNavFindPath engNavFindPath;
     EngClientFn_engNavProject engNavProject;
@@ -419,6 +421,7 @@ ENG_API EngResult engGetLookTotal(EngWorld* world, double* out_x, double* out_y)
 ENG_API EngResult engSetCursorCaptured(EngWorld* world, EngBool captured) { ENG_CLIENT_ABSENT(engSetCursorCaptured, absent) return eng_client_procs.engSetCursorCaptured(world, captured); }
 ENG_API EngBool engIsCursorCaptured(EngWorld* world) { ENG_CLIENT_ABSENT(engIsCursorCaptured, 0) return eng_client_procs.engIsCursorCaptured(world); }
 ENG_API EngProc engGetProc(const char* function_name) { ENG_CLIENT_ABSENT(engGetProc, 0) return eng_client_procs.engGetProc(function_name); }
+ENG_API EngResult engNavBuild(EngWorld* world, const EngNavBuildDesc* desc) { ENG_CLIENT_ABSENT(engNavBuild, absent) return eng_client_procs.engNavBuild(world, desc); }
 ENG_API EngBool engNavReady(EngWorld* world) { ENG_CLIENT_ABSENT(engNavReady, 0) return eng_client_procs.engNavReady(world); }
 ENG_API EngResult engNavFindPath(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3* points, uint32_t capacity, uint32_t* out_count) { ENG_CLIENT_ABSENT(engNavFindPath, absent) return eng_client_procs.engNavFindPath(world, from, to, points, capacity, out_count); }
 ENG_API EngResult engNavProject(EngWorld* world, EngVec3 point, EngVec3* out) { ENG_CLIENT_ABSENT(engNavProject, absent) return eng_client_procs.engNavProject(world, point, out); }
@@ -560,6 +563,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSetCursorCaptured)
     ENG_CLIENT_LOAD(engIsCursorCaptured)
     ENG_CLIENT_LOAD(engGetProc)
+    ENG_CLIENT_LOAD(engNavBuild)
     ENG_CLIENT_LOAD(engNavReady)
     ENG_CLIENT_LOAD(engNavFindPath)
     ENG_CLIENT_LOAD(engNavProject)

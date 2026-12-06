@@ -529,7 +529,7 @@ int main() {
         CHECK(engNavProject(world, {3, 1, 3}, &snapped) == ENG_OK && snapped.y < 1.0f, "a point above the floor projects onto it");
         CHECK(engNavFindPath(world, {0, 0, 0}, {1, 0, 1}, nullptr, 4, &m) == ENG_ERROR_INVALID_ARGUMENT,
               "points NULL with a capacity: refused");
-        host->setNavService(nullptr);
+        host->setNavService(&rt->navMesh());   // the engine's own again
     }
 
     std::printf("-- built-in meshes --\n");
@@ -677,6 +677,66 @@ int main() {
         RigidBody bad;
         CHECK(!fitRigidBodyToBounds(bad, {1, 1, 1}, {-1, -1, -1}) && bad.halfExtent.x == 0.5f,
               "empty bounds fit nothing, and change nothing");
+    }
+
+    std::printf("-- a navigation mesh baked from the world --\n");
+    {
+        // engNavBuild (WO-124): nothing in the engine baked a mesh, so every
+        // game's paths were empty. Here a floor and a wall across most of it,
+        // a gap at x 202 to 210, the wall a cube fitted to its mesh and scaled.
+        uint32_t cube = 0;
+        engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cube);
+        const EngComponent mr = engFindComponent(world, "core.MeshRenderer");
+        const EngComponent rbc = engFindComponent(world, "core.RigidBody");
+        auto solid = [&](EngVec3 at, EngVec3 scale, bool isStatic) {
+            EngEntity e = 0;
+            engCreateEntity(world, "solid", &e);
+            const EngTransform st = {at, {0, 0, 0, 1}, scale};
+            engAddComponent(world, e, transform, &st, sizeof st);
+            const EngMeshRenderer r{cube, 0};
+            engAddComponent(world, e, mr, &r, sizeof r);
+            engAddComponent(world, e, rbc, nullptr, 0);   // a new one: fits the cube
+            EngRigidBody b{};
+            engGetComponent(world, e, rbc, &b, sizeof b);
+            b.body_type = isStatic ? ENG_BODY_STATIC : ENG_BODY_DYNAMIC;
+            engSetComponent(world, e, rbc, &b, sizeof b);
+            return e;
+        };
+        solid({200, -0.5f, 0}, {10, 0.5f, 10}, true);    // the floor, its top at 0
+        solid({196, 1.5f, 0}, {6, 1.5f, 0.5f}, true);    // the wall, x 190 to 202
+        solid({206, 1, 0}, {4, 1, 0.5f}, false);         // dynamic, in the gap: not an obstacle
+        CHECK(engNavBuild(world, nullptr) == ENG_OK && engNavReady(world) == ENG_TRUE, "baked with the defaults, and ready");
+        EngVec3 pts[32];
+        uint32_t n = 0;
+        CHECK(engNavFindPath(world, {192, 0, -8}, {208, 0, 8}, pts, 32, &n) == ENG_OK && n >= 3,
+              "a path across the wall: %u points", n);
+        bool throughGap = false, throughWall = false;
+        for (uint32_t i = 0; i + 1 < n; ++i) {
+            if (pts[i].x >= 201.5f && std::fabs(pts[i].z) < 1.5f) throughGap = true;
+            // A leg that crosses z 0 must cross it in the gap.
+            if ((pts[i].z < 0) != (pts[i + 1].z < 0)) {
+                const float t = pts[i].z / (pts[i].z - pts[i + 1].z);
+                if (pts[i].x + t * (pts[i + 1].x - pts[i].x) < 202.0f) throughWall = true;
+            }
+        }
+        CHECK(throughGap && !throughWall && n && std::fabs(pts[n - 1].x - 208) < 0.5f && std::fabs(pts[n - 1].z - 8) < 0.5f,
+              "around the wall, through the gap, ending at the target (%g, %g)", n ? pts[n - 1].x : 0.f, n ? pts[n - 1].z : 0.f);
+        EngVec3 on{};
+        CHECK(engNavProject(world, {195, 1, -5}, &on) == ENG_OK && std::fabs(on.y) < 0.35f, "the floor's top projects at 0 (%g)", on.y);
+
+        EngNavBuildDesc nd = ENG_INIT(EngNavBuildDesc);
+        nd.agent_radius = 0.4f; nd.agent_height = 1.8f; nd.agent_max_climb = 0.4f; nd.agent_max_slope = 45; nd.cell_size = 0.25f;
+        CHECK(engNavBuild(world, &nd) == ENG_OK && engNavReady(world) == ENG_TRUE, "baked again for a wider agent");
+        EngNavBuildDesc bad = nd;
+        bad.agent_radius = 0;
+        CHECK(engNavBuild(world, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a radius of 0: refused");
+        bad = nd; bad.agent_max_slope = 90;
+        CHECK(engNavBuild(world, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a slope of 90: refused");
+        bad = nd; bad.cell_size = std::nanf("");
+        CHECK(engNavBuild(world, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a cell that is not a number: refused");
+        bad = nd; bad.struct_size = 8;
+        CHECK(engNavBuild(world, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a desc shorter than the first: refused");
+        CHECK(engNavReady(world) == ENG_TRUE, "a refused bake leaves the mesh there was");
     }
 
     std::printf("-- a headless engStep paces to the simulation --\n");

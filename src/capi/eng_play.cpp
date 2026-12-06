@@ -400,6 +400,38 @@ EngResult engStopSound(EngWorld* w, EngSound sound) {
 // ── Navigation ───────────────────────────────────────────────────────────────
 static_assert(sizeof(EngVec3) == 3 * sizeof(float), "EngVec3 is three packed floats, as a waypoint is");
 
+EngResult engNavBuild(EngWorld* w, const EngNavBuildDesc* desc) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        nav::BuildConfig cfg;
+        if (desc) {
+            constexpr size_t kFirst = offsetof(EngNavBuildDesc, cell_size) + sizeof(float);
+            if (desc->struct_size < kFirst) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc's struct_size is too small (start it with ENG_INIT)");
+            EngNavBuildDesc d{};
+            std::memcpy(&d, desc, std::min<size_t>(desc->struct_size, sizeof d));
+            auto within = [](float v, float lo, float hi, bool loOpen) { return std::isfinite(v) && (loOpen ? v > lo : v >= lo) && v < hi; };
+            if (!within(d.agent_radius, 0, 100, true)) return fail(ENG_ERROR_INVALID_ARGUMENT, "agent_radius is not more than 0 (and under 100)");
+            if (!within(d.agent_height, 0, 100, true)) return fail(ENG_ERROR_INVALID_ARGUMENT, "agent_height is not more than 0 (and under 100)");
+            if (!within(d.agent_max_climb, 0, 100, false)) return fail(ENG_ERROR_INVALID_ARGUMENT, "agent_max_climb is not 0 or more (and under 100)");
+            if (!within(d.agent_max_slope, 0, 90, true)) return fail(ENG_ERROR_INVALID_ARGUMENT, "agent_max_slope is not between 0 and 90 degrees");
+            if (!within(d.cell_size, 0.01f, 100, false)) return fail(ENG_ERROR_INVALID_ARGUMENT, "cell_size is not 0.01 or more (and under 100)");
+            cfg.agentRadius = d.agent_radius;
+            cfg.agentHeight = d.agent_height;
+            cfg.agentMaxClimb = d.agent_max_climb;
+            cfg.agentMaxSlope = d.agent_max_slope;
+            cfg.cellSize = d.cell_size;
+            cfg.cellHeight = std::min(cfg.cellHeight, d.cell_size);
+        }
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!rt) return fail(ENG_ERROR_UNSUPPORTED, "this world has no engine to hold a navigation mesh");
+        switch (rt->bakeNavMesh(*engInternalWorldFlecs(w), cfg)) {
+        case EngineRuntime::NavBake::Baked: return ENG_OK;
+        case EngineRuntime::NavBake::NoGeometry: return fail(ENG_ERROR_NOT_FOUND, "the world has no static body to walk on");
+        default: return fail(ENG_ERROR_REFUSED, "the bake made nothing walkable (see the log)");
+        }
+    });
+}
+
 EngBool engNavReady(EngWorld* w) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
         ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;

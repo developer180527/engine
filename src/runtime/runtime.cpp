@@ -11,6 +11,7 @@
 // Renderer / PrimitiveLibrary (audit A.1).
 #include "components/mesh_renderer.h"
 #include "components/rigid_body.h"
+#include "components/transform_hierarchy.h"
 #include "runtime/runtime.h"
 
 #include "render/renderer_null.h"   // the ctor's default renderer
@@ -191,6 +192,42 @@ uint32_t EngineRuntime::fitBodiesToMeshes(flecs::world& world, flecs::entity_t o
         [&](flecs::entity e, const RigidBody&, const MeshRenderer&) { bodies.push_back(e); });
     for (flecs::entity e : bodies) fit(e, e.get_mut<RigidBody>(), e.get<MeshRenderer>());
     return changed;
+}
+
+EngineRuntime::NavBake EngineRuntime::bakeNavMesh(flecs::world& world, const nav::BuildConfig& cfg) {
+    m_nav.clear();
+    fitBodiesToMeshes(world);   // the sizes physics makes, whether or not it has yet
+    std::vector<float> verts;
+    std::vector<int> tris;
+    // A box's 8 corners in the body's frame (center offset, unscaled), through
+    // the entity's world matrix: scale, rotation and place, as physics has it.
+    auto box = [&](const float wm[16], bx::Vec3 c, bx::Vec3 h) {
+        const int base = (int)(verts.size() / 3);
+        for (int i = 0; i < 8; ++i) {
+            const bx::Vec3 local = {c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z)};
+            const bx::Vec3 p = bx::mul(local, wm);
+            verts.insert(verts.end(), {p.x, p.y, p.z});
+        }
+        // Wound counter-clockwise seen from outside (Recast keeps the faces
+        // that point up as walkable, the rest as walls).
+        static const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6},   // -z, +z
+                                         {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7},   // -y, +y
+                                         {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};  // -x, +x
+        for (const auto& f : faces) tris.insert(tris.end(), {base + f[0], base + f[1], base + f[2]});
+    };
+    world.query_builder<const RigidBody>().build().each([&](flecs::entity e, const RigidBody& rb) {
+        if (rb.bodyType != PhysicsBodyType::Static || e.target(flecs::ChildOf)) return;   // physics makes no body for a child
+        float wm[16];
+        getWorldMatrix(e, wm);
+        switch (rb.shape) {
+        case PhysicsShape::Sphere: box(wm, rb.center, {rb.radius, rb.radius, rb.radius}); break;
+        case PhysicsShape::Capsule: box(wm, rb.center, {rb.radius, rb.halfHeight + rb.radius, rb.radius}); break;
+        default: box(wm, rb.center, rb.halfExtent); break;
+        }
+    });
+    if (tris.empty()) return NavBake::NoGeometry;
+    return m_nav.build(verts.data(), (int)(verts.size() / 3), tris.data(), (int)(tris.size() / 3), cfg) ? NavBake::Baked
+                                                                                                          : NavBake::Failed;
 }
 
 bool EngineRuntime::openProject(const std::filesystem::path& root) {

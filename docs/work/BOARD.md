@@ -12,8 +12,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — 0/7 done. Still open:
-  - **Grey box, no downloads:** a first-person controller (move, look, jump, sprint), a hitscan weapon with ammo and reload, zombies that path to the player (nav) and attack, health and death
+- [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — 1/7 done. Still open:
   - **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
   - **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
   - **Three levels:** an abandoned town, a way through (sewers or woods), the base; at the base, survivors and the helicopter end the game
@@ -36,7 +35,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
-| [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | **active** 0/7 | — |
+| [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | **active** 1/7 | — |
 
 ## P2 — the planned programmes, in dependency order.
 

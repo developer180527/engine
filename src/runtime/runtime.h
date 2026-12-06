@@ -325,6 +325,15 @@ public:
     // all of them. Returns how many changed.
     uint32_t fitBodiesToMeshes(flecs::world& world, flecs::entity_t only = 0);
 
+    // Bakes the navigation mesh from the world's STATIC bodies, as physics
+    // makes them (fitted to their meshes first, scaled, at their world pose):
+    // a box as itself, a sphere or capsule as the box around it in its own
+    // frame. Replaces the mesh there was. NoGeometry: no static body; Failed:
+    // Recast made nothing walkable (the log says why). Both leave no mesh.
+    enum class NavBake { Baked, NoGeometry, Failed };
+    NavBake bakeNavMesh(flecs::world& world, const nav::BuildConfig& cfg);
+    nav::NavService& navMesh() { return m_nav; }
+
     // Plugins — register via plugins().add(...) after init(), then call
     // attachPlugins() once. detachAll happens automatically in shutdown().
     PluginRegistry&  plugins()      { return m_plugins; }

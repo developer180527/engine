@@ -13,6 +13,8 @@ touches:
   - samples/last_rotor
   - src/physics/jolt_provider.cpp
   - src/runtime/input/input_manager.cpp
+  - src/runtime/runtime.cpp
+  - src/runtime/services/nav_service.cpp
 source: the owner, 2026-12-05 (first person: a third-person character needs animation blending, not built yet)
 ---
 ## Why
@@ -25,7 +27,7 @@ The engine has never carried a game from start to finish. A real one is the only
 - Art and sound are CC0, committed with `assets/LICENSES.md`, about 20 MB in all; each download is approved by the owner first.
 
 ## Done when
-- [ ] **Grey box, no downloads:** a first-person controller (move, look, jump, sprint), a hitscan weapon with ammo and reload, zombies that path to the player (nav) and attack, health and death
+- [x] **Grey box, no downloads:** a first-person controller (move, look, jump, sprint), a hitscan weapon with ammo and reload, zombies that path to the player (nav) and attack, health and death
 - [ ] **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
 - [ ] **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
 - [ ] **Three levels:** an abandoned town, a way through (sewers or woods), the base; at the base, survivors and the helicopter end the game
@@ -40,10 +42,11 @@ Nothing: a sample, not a contract; it holds the C API to its own.
 Third person, animation blending and state machines, networking, a level editor. Each is its own order when the game asks for it.
 
 ## Log
-- 2026-12-06 grey box, part one (`sample_last_rotor`, code-first): a walled town square of primitives; the first-person controller (intents: look, Move, Jump, Sprint); a pistol (12 rounds, reload, raycast from the eye); zombies on capsules that see the player, chase straight at him and strike; health, death, Space to retry. `--autoplay --headless --frames N` runs a bot: 3 kills in 10 s. Still open in this box: nav paths (no mesh code-first, `engNavReady` false), the HUD (the window title stands in).
+- 2026-12-06 grey box, part one (`sample_last_rotor`, code-first): a walled town square of primitives; the first-person controller (intents: look, Move, Jump, Sprint); a pistol (12 rounds, reload, raycast from the eye); zombies on capsules that see the player, chase straight at him and strike; health, death, Space to retry. `--autoplay --headless --frames N` runs a bot: 3 kills in 10 s. Still open in this box then: nav paths, the HUD (the window title stands in).
 - Friction, fixed: BUG-0248 (no input actions without a project), BUG-0249 (rays and characters passed through characters).
 - Friction, fixed 2026-12-06: `eng::Engine` takes `EngineOptions` (project, pacing) and has `openWindow` and `run(lambda)`; a body fits its mesh (`fit_to_mesh`, BUG-0250), primitives exist headless; a child's Transform is documented as parent-relative; headless `engStep` paces to the simulation (BUG-0251).
 - Friction, fixed 2026-12-06: `engCreateMaterial` makes a standard material from a colour, roughness and metallic, with no project and no simulation, headless too; `engUnloadMaterial` releases it without a simulation. The grey box is coloured with it (asphalt, brick, plaster, rust, wood, sick skin, rags, glowing bulbs).
 - Review 2026-12-06: `engUnloadMaterial` could free a UI panel's or a model's material, whose slot the next `engCreateMaterial` then shared (BUG-0252); `eng::Engine::run` did not compile with a named lambda (BUG-0253).
 - 2026-12-06 kept honest, part one: ctest `last_rotor_autoplay` (label unit, so every CI leg, sanitizers included) runs the bot headless for 600 fixed frames and fails unless the player ends alive with at least 2 killed (`--expect-kills`); 3 on an M4 Pro, the second by 2 s. The box stays open until the run also opens a door and loads the next level, which do not exist yet.
+- 2026-12-06 grey box, nav: `engNavBuild` bakes the town square's mesh from its static blocks after it is built (93 polygons, for the zombies' capsule), and the zombies walk its paths round houses and wrecks; none falls back to steering straight. Nothing had ever baked a mesh (BUG-0254). The grey box is done; the HUD is the UI box's.
 - Friction, open: a code-first program has no "world started" moment, so intents are declared on the first step.
