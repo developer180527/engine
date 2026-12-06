@@ -17,6 +17,7 @@
 // No provider header beyond engine_physics_provider.h, and no Jolt.
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -29,6 +30,7 @@
 #include "components/character_controller.h"
 #include "components/character_state.h"
 #include "components/collision_events.h"
+#include "components/mesh_renderer.h"
 #include "components/rigid_body.h"
 #include "components/transform_hierarchy.h"
 #include "core/debug_draw.h"                   // the engine's line collector, not a renderer's
@@ -48,7 +50,7 @@ public:
         : m_t(provider), m_version(version) {}
     PhysicsPlugin(const EnginePhysicsProviderV1* provider, const char* version,
                   const providers::ProviderContext& c)
-        : m_t(provider), m_version(version), m_debugDraw(c.debugDraw) {}
+        : m_t(provider), m_version(version), m_debugDraw(c.debugDraw), m_meshBounds(c.meshBounds) {}
     ~PhysicsPlugin() override { endWorld(); releaseKeepAlive(); }
 
     const char* name()    const override { return "Physics"; }
@@ -304,6 +306,7 @@ protected:
 private:
     EnginePhysicsHostServices m_host = physics::hostServices();   // outlives every instance
     dbg::DebugDraw* m_debugDraw = nullptr;                      // ProviderContext
+    std::function<bool(uint32_t, float*, float*)> m_meshBounds;  // ProviderContext: RigidBody::fitToMesh
     bool m_drawBodies = false;
     bool m_simRunning = false;
     bool m_hasContent = false;     // a body or character was ever created this Play
@@ -407,6 +410,32 @@ private:
                          "in query order.", (unsigned long long)e.id());
             return;
         }
+        const RigidBody& fitted = fitBody(e, rb);
+        spawnSized(e, t, fitted);
+    }
+
+    // A body that fits its mesh is sized from the mesh's bounds, and the sizes
+    // found are written back to its RigidBody: a host that cannot see the mesh
+    // (a server without the asset) then makes the same body from the saved
+    // sizes. No mesh, or no bounds: the sizes as they are.
+    const RigidBody& fitBody(flecs::entity e, const RigidBody& rb) {
+        if (!rb.fitToMesh || !m_meshBounds) return rb;
+        const MeshRenderer* mr = e.try_get<MeshRenderer>();
+        float lo[3], hi[3];
+        if (!mr || !mr->mesh.valid() || !m_meshBounds(mr->mesh.id, lo, hi)) return rb;
+        RigidBody fit = rb;
+        if (!fitRigidBodyToBounds(fit, {lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]})) return rb;
+        RigidBody* own = e.try_get_mut<RigidBody>();
+        if (!own) return rb;
+        if (std::memcmp(own, &fit, sizeof fit) != 0) {
+            *own = fit;
+            const changes::Marks<RigidBody> marks(e.world());
+            if (marks.on()) marks.entity(e.id());
+        }
+        return *own;
+    }
+
+    void spawnSized(flecs::entity e, const Transform& t, const RigidBody& rb) {
         // The entity's scale applies to the shape, so physics matches what is
         // drawn (a plane scaled (10,1,10) is not a 1x1x1 box).
         const float sx = std::max(t.scale.x, 0.001f), sy = std::max(t.scale.y, 0.001f), sz = std::max(t.scale.z, 0.001f);
@@ -444,6 +473,7 @@ private:
         d.position[0] = wm[12]; d.position[1] = wm[13]; d.position[2] = wm[14];
         d.rotation[0] = wr.x; d.rotation[1] = wr.y; d.rotation[2] = wr.z; d.rotation[3] = wr.w;
         d.userId = e.id();
+        d.center[0] = rb.center.x * sx; d.center[1] = rb.center.y * sy; d.center[2] = rb.center.z * sz;
         EnginePhysicsBodyId id = 0;
         if (m_t->createBody(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
             m_bodies[e.id()] = id;

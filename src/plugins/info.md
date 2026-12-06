@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-05
+verified: 2026-12-06
 covers:
   - src/plugins/
 tests:
@@ -31,8 +31,8 @@ WO-085). Jolt and miniaudio are linked through their provider's INTERFACE
 target, not by the runtime itself.
 
 **Providers are kept apart** (WO-087). The registry creates each with one
-`providers::ProviderContext`: the project's roots, the runtime's ScriptHost and
-the engine's debug-draw collector. Beyond that a provider uses only core's
+`providers::ProviderContext`: the project's roots, the runtime's ScriptHost,
+the engine's debug-draw collector and mesh bounds (`EngineRuntime::meshBounds`). Beyond that a provider uses only core's
 services (mem, jobs, the log). Audit rules PROV-01 and PROV-02 check that no
 provider includes another provider's files or the runtime's internals.
 `JoltPlugin::setDrawBodies` draws body bounds into the engine's collector,

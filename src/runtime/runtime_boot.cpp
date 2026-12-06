@@ -495,13 +495,12 @@ bool EngineRuntime::initSystems(const EngineConfig& cfg) {
     m_ctx = std::make_unique<RuntimeContext>(RuntimeContext{
         m_ecs, m_assets, m_textures,
         m_materials, m_project});
-    // Primitive meshes are GPU buffers — skipped headless. This guard is a
-    // WORK-SKIP, not a safety guard, and the distinction changed in G1a: it used
-    // to say "touching bgfx null-derefs the allocator", which is no longer true
-    // (gpu::copy returns null with no device, render/gpu.h). Calling this
-    // headless would now be harmless — it would just build nothing, slowly. It
-    // stays because servers and CLI tools have no use for a cube.
-    if (!m_headless) m_primitives.init(m_assets);
+    // Primitive meshes, headless too (WO-124): with no device they have no GPU
+    // buffers (gpu::copy returns null, render/gpu.h) but they have handles and
+    // bounds, so a body that fits its mesh is the same size on a server as in
+    // a window, and a code-first program gets the same handles either way.
+    // Three small meshes, built once.
+    m_primitives.init(m_assets);
     m_ctx->assetLib      = &m_assetLib;
     m_ctx->primitives    = &m_primitives;
     m_ctx->assetService  = m_assetService.get();

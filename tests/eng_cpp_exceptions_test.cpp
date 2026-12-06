@@ -44,7 +44,7 @@ struct ThrowingKit {
 template <class Make>
 static void systemCase(const char* name, Make make) {
     if (!wanted(name)) return;
-    auto engine = eng::Engine::create("eng_cpp_exceptions_test");
+    auto engine = eng::Engine::create({"eng_cpp_exceptions_test"});
     auto owned = eng::OwnedWorld::create(*engine);
     eng::World w = **owned;
     auto score = w.component<Score>();
@@ -88,11 +88,34 @@ static void kitCase(const char* name, EngResult engineWant, EngResult worldWant)
     g_throwAt = "";
 }
 
+// eng::Engine::run (WO-124): the frame is a lambda, called until it quits; one
+// that throws is logged, ends the run, and the run says so.
+static void runCase() {
+    if (!wanted("engine_run")) return;
+    {
+        auto engine = eng::Engine::create({"eng_cpp_exceptions_test run", nullptr, ENG_PACING_HOST});
+        int frames = 0;
+        const eng::Result<void> r = engine->run([&](eng::Engine& e) {
+            if (++frames == 3) e.requestQuit();
+        });
+        CHECK(r.ok() && frames == 3 && !engine->running(), "run: three frames, then the quit the frame asked for (%d)", frames);
+    }
+    {
+        auto engine = eng::Engine::create({"eng_cpp_exceptions_test throw", nullptr, ENG_PACING_HOST});
+        int frames = 0;
+        const eng::Result<void> r = engine->run([&](eng::Engine&) {
+            if (++frames == 2) throw std::runtime_error("a game's bug");
+        });
+        CHECK(!r.ok() && r.code() == ENG_ERROR_INTERNAL && frames == 2 && !engine->running(),
+              "a frame that throws ends the run, which returns the error (%d frames)", frames);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) g_only = argv[1];
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("eng_cpp_exceptions_test: a kit's exception through eng.hpp\n");
-    auto engine = eng::Engine::create("eng_cpp_exceptions_test");
+    auto engine = eng::Engine::create({"eng_cpp_exceptions_test"});
     auto owned = eng::OwnedWorld::create(*engine);
     CHECK(engine.ok() && owned.ok(), "an engine and a world");
     eng::World w = **owned;
@@ -132,6 +155,7 @@ int main(int argc, char** argv) {
     systemCase("system_throws_inside_each", [](eng::World w, eng::Query<eng::Write<Score>>& q, const eng::SystemOptions& o, int& calls) {
         return eng::System::every(w, o, [&calls, &q](const eng::Step&) { ++calls; q.each([](auto&) { throw std::runtime_error("inside"); }); });
     });
+    runCase();
     kitCase("kit_make", ENG_ERROR_INTERNAL, ENG_OK);
     kitCase("kit_start", ENG_OK, ENG_ERROR_INTERNAL);
     kitCase("kit_stop", ENG_OK, ENG_OK);

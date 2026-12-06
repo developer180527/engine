@@ -153,6 +153,10 @@ public:
     // shared, and this used to destroy it on the first unload.
     bool unloadTexture(TextureHandle h);
     bool unloadMaterial(MaterialHandle h);
+    // A material made in code (engCreateMaterial) on the standard shader: no
+    // name, so materialNameOf is "" and unloadMaterial releases it. Invalid,
+    // having logged naming `what`, when the registry is full.
+    MaterialHandle addStandardMaterial(const float baseColor[4], float roughness, float metallic, const char* what);
 
     // ----- Query -----
 

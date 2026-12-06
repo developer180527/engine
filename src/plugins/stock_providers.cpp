@@ -82,6 +82,9 @@ providers::ProviderContext providerContextFor(EngineRuntime& engine) {
     }
     pc.scriptHost = engine.ctx().scriptHost;
     pc.debugDraw  = &engine.debugDraw();
+    // Primitives exist headless too, so a body fits the same with or without
+    // a renderer (WO-124).
+    pc.meshBounds = [&engine](uint32_t id, float lo[3], float hi[3]) { return engine.meshBounds(id, lo, hi); };
     return pc;
 }
 

@@ -9,6 +9,8 @@
 //   runtime_sim.cpp    — play sessions, fixed-timestep loop, system tick
 // NO <bgfx/bgfx.h> in any of them — GPU work goes exclusively through
 // Renderer / PrimitiveLibrary (audit A.1).
+#include "components/mesh_renderer.h"
+#include "components/rigid_body.h"
 #include "runtime/runtime.h"
 
 #include "render/renderer_null.h"   // the ctor's default renderer
@@ -164,6 +166,32 @@ void EngineRuntime::attachPlugins() {
 // Out-of-line: ClipLibrary is forward-declared in the header (it pulls Assimp,
 // which the kit-facing header surface must not).
 ClipLibrary& EngineRuntime::clipLibrary() { return *m_clipLibrary; }
+
+uint32_t EngineRuntime::fitBodiesToMeshes(flecs::world& world, flecs::entity_t only) {
+    uint32_t changed = 0;
+    auto fit = [&](flecs::entity e, RigidBody& rb, const MeshRenderer& mr) {
+        float lo[3], hi[3];
+        if (!rb.fitToMesh || !mr.mesh.valid() || !meshBounds(mr.mesh.id, lo, hi)) return;
+        RigidBody f = rb;
+        if (!fitRigidBodyToBounds(f, {lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]})) return;
+        if (std::memcmp(&f, &rb, sizeof f) == 0) return;
+        rb = f;
+        e.modified<RigidBody>();
+        ++changed;
+    };
+    if (only) {
+        flecs::entity e(world, only);
+        RigidBody* rb = e.is_alive() ? e.try_get_mut<RigidBody>() : nullptr;
+        const MeshRenderer* mr = rb ? e.try_get<MeshRenderer>() : nullptr;
+        if (rb && mr) fit(e, *rb, *mr);
+        return changed;
+    }
+    std::vector<flecs::entity> bodies;   // modified() is not for inside the iteration
+    world.query_builder<const RigidBody, const MeshRenderer>().build().each(
+        [&](flecs::entity e, const RigidBody&, const MeshRenderer&) { bodies.push_back(e); });
+    for (flecs::entity e : bodies) fit(e, e.get_mut<RigidBody>(), e.get<MeshRenderer>());
+    return changed;
+}
 
 bool EngineRuntime::openProject(const std::filesystem::path& root) {
     namespace fs = std::filesystem;

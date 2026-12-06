@@ -13,12 +13,11 @@ namespace rotor {
 
 namespace {
 
-void part(Game& g, eng::Entity parent, uint32_t mesh, V3 at, V3 scale) {
-    if (!mesh) return;
+void part(Game& g, eng::Entity parent, uint32_t mesh, uint32_t material, V3 at, V3 scale) {
     eng::Result<eng::Entity> e = g.world.createEntity();
     if (!e) return;
     e->add(g.transform, EngTransform{ev(at), {0, 0, 0, 1}, ev(scale)});
-    e->add(g.renderer, EngMeshRenderer{mesh, 0});
+    e->add(g.renderer, EngMeshRenderer{mesh, material});
     e->setParent(parent);
 }
 
@@ -95,10 +94,10 @@ EngEntity spawnZombie(Game& g, V3 at) {
     if (!ok(e->add(g.controller), "a zombie's capsule")) return 0;
     ok(e->add(g.zombie, z), "rotor.Zombie");
     // Hunched body, head, and arms reaching forward (-Z is its front).
-    part(g, *e, g.mesh.cube, {0, 0.75f, 0}, {0.26f, 0.75f, 0.18f});
-    part(g, *e, g.mesh.sphere, {0, 1.62f, -0.06f}, {0.17f, 0.17f, 0.17f});
-    part(g, *e, g.mesh.cube, {-0.3f, 1.3f, -0.32f}, {0.06f, 0.06f, 0.32f});
-    part(g, *e, g.mesh.cube, {0.3f, 1.25f, -0.3f}, {0.06f, 0.06f, 0.32f});
+    part(g, *e, g.mesh.cube, g.look.rags, {0, 0.75f, 0}, {0.26f, 0.75f, 0.18f});
+    part(g, *e, g.mesh.sphere, g.look.skin, {0, 1.62f, -0.06f}, {0.17f, 0.17f, 0.17f});
+    part(g, *e, g.mesh.cube, g.look.skin, {-0.3f, 1.3f, -0.32f}, {0.06f, 0.06f, 0.32f});
+    part(g, *e, g.mesh.cube, g.look.skin, {0.3f, 1.25f, -0.3f}, {0.06f, 0.06f, 0.32f});
     g.zombies.push_back(e->id());
     return e->id();
 }

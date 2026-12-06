@@ -308,7 +308,22 @@ public:
     GameUi*          gameUi();
     RuntimeContext&  ctx()          { return *m_ctx; }
     ProjectContext&  project()      { return m_project; }
+    static constexpr float kSimDt = 1.0f / 60.0f;   // fixed simulation step
     assetlib::AssetRegistry& assetLib() { return m_assetLib; }
+    // A mesh's local bounds by handle id, GPU buffers or not (a body that fits
+    // its mesh, RigidBody::fitToMesh). False for a mesh with none.
+    bool meshBounds(uint32_t mesh, float lo[3], float hi[3]) const {
+        bx::Vec3 a{0, 0, 0}, b{0, 0, 0};
+        if (!m_assets.meshBounds(MeshHandle{mesh}, a, b)) return false;
+        lo[0] = a.x; lo[1] = a.y; lo[2] = a.z;
+        hi[0] = b.x; hi[1] = b.y; hi[2] = b.z;
+        return true;
+    }
+    // Sizes every body that fits its mesh (RigidBody::fitToMesh) from that
+    // mesh now, as physics does when it makes one: the editor, before a save,
+    // so a host without the mesh reads the same sizes. One entity, or (0)
+    // all of them. Returns how many changed.
+    uint32_t fitBodiesToMeshes(flecs::world& world, flecs::entity_t only = 0);
 
     // Plugins — register via plugins().add(...) after init(), then call
     // attachPlugins() once. detachAll happens automatically in shutdown().
@@ -598,7 +613,6 @@ private:
     input::InputManager m_input;        // action layer over raw input
     std::unique_ptr<InputLatencyChannel> m_inputLatency;   // profiler channel
     std::unique_ptr<FrameStatsChannel>   m_frameStats;     // profiler channel
-    static constexpr float kSimDt = 1.0f / 60.0f;   // fixed simulation step
     float m_simAccumulator = 0.0f;
     uint64_t m_inputTickEndNs = 0;     // the last fixed step's input boundary (sim_clock.h)
     dbg::DebugDraw      m_debugDraw;     // per-frame debug lines (engineDraw*)

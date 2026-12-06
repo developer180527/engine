@@ -58,7 +58,12 @@ ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buff
                                    uint32_t capacity, uint32_t* out_length);
 /* NULL or "" removes the name. */
 ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null);
-/* parent_or_0 = 0 clears the parent. A cycle, or a chain too deep, is refused. */
+/* A child's core.Transform is relative to its parent: it is drawn at the
+ * parent's pose times its own, and moves with the parent. Parenting keeps the
+ * numbers, not the place: a child given a parent (or freed of one) jumps,
+ * unless its Transform is set to the pose relative to the new parent first.
+ * Physics makes no body or character for a child (it would have two owners).
+ * parent_or_0 = 0 clears the parent. A cycle, or a chain too deep, is refused. */
 ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0);
 ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child);
 /* What save files refer to. It survives sessions; an EngEntity does not.

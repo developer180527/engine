@@ -14,6 +14,7 @@
 #include "capi/eng_live.h"
 
 #include "core/logger.h"
+#include "core/os/os_system.h"
 #include "plugins/stock_plugins.h"
 #include "project/project_context.h"
 #include "runtime/input/input_system.h"
@@ -127,6 +128,9 @@ struct EngEngine : englive::Quarantined {
     std::chrono::steady_clock::time_point created = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point last;
     bool     firstStep = true;
+    // Headless pacing: when the next frame is due, on a grid of steps so a
+    // sleep that overshoots is made up by the next one.
+    std::chrono::steady_clock::time_point headlessDue;
     uint64_t frame = 0;
     EngWorld* world = nullptr;   // eng_world.cpp's, while a handle is held
 
@@ -635,9 +639,29 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
         e->firstStep = false;
         const EngResult r = engStepWithDelta(e, dt, out);
         // ENG_PACING_ENGINE: wait out the rest of the frame, here at its end so
-        // the host's next pump sees fresh input (WO-061). Not headless.
+        // the host's next pump sees fresh input (WO-061).
         // With ENG_PACING_HOST the host is told when instead.
-        if (r != ENG_OK || e->headless) return r;
+        if (r != ENG_OK) return r;
+        if (e->headless) {
+            // Headless, the engine paces to the simulation (WO-124): a frame
+            // ends when the next step is due, so each frame is a step in real
+            // time, as a server's loop wants. Spinning instead gave frames so
+            // short that a thousand of them made almost no step, at a whole
+            // core. Host pacing never waits.
+            if (e->pacing == ENG_PACING_ENGINE) {
+                using namespace std::chrono;
+                const auto step = duration_cast<steady_clock::duration>(duration<double>(EngineRuntime::kSimDt));
+                const auto at = steady_clock::now();
+                // Behind by more than a few steps (a stall, a long first
+                // frame): start the grid again rather than race to catch up.
+                if (e->headlessDue.time_since_epoch().count() == 0 || at - e->headlessDue > 4 * step)
+                    e->headlessDue = at;
+                e->headlessDue += step;
+                const auto left = duration_cast<nanoseconds>(e->headlessDue - steady_clock::now());
+                if (left.count() > 0) engine::os::sleepFor((int64_t)left.count());
+            }
+            return r;
+        }
         double next = 0;
         if (e->pacing == ENG_PACING_ENGINE) e->rt->paceFrame();
         else if (out)                       next = e->rt->planNextFrame().seconds();

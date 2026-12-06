@@ -82,11 +82,14 @@ struct Player {
     bool dead = false;
 };
 
-struct Meshes { uint32_t cube = 0, plane = 0, sphere = 0; };   // 0 headless: nothing drawn
+struct Meshes { uint32_t cube = 0, plane = 0, sphere = 0; };   // headless too: nothing drawn, bounds kept
+// Colours made in code (engCreateMaterial): no project needed, headless too.
+struct Looks { uint32_t asphalt = 0, brick = 0, plaster = 0, rust = 0, wood = 0, skin = 0, rags = 0, bulb = 0; };
 
 struct Game {
     eng::World world;
     Meshes mesh;
+    Looks look;
     eng::Component<EngTransform> transform;
     eng::Component<EngCamera> camera;
     eng::Component<EngLight> light;
@@ -108,7 +111,7 @@ struct Game {
 // level.cpp: the grey box, its lights and the spawn points.
 bool buildLevel(Game& g);
 // Static geometry: a cube of half-size `half` at `at`, with a matching body.
-EngEntity block(Game& g, V3 at, V3 half, const char* name = nullptr);
+EngEntity block(Game& g, V3 at, V3 half, uint32_t material, const char* name = nullptr);
 
 // player.cpp
 bool spawnPlayer(Game& g);

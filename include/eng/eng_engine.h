@@ -132,7 +132,10 @@ ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused
 /* One frame: fixed-step simulation, frame systems, then rendering. Events are
  * delivered by engPumpEvents and engWaitEvents only. With ENG_PACING_HOST it
  * never waits; with ENG_PACING_ENGINE it sleeps at the end of the frame, no
- * faster than about the display's refresh rate (not headless). While the
+ * faster than about the display's refresh rate. Headless, ENG_PACING_ENGINE
+ * paces to the simulation instead: a frame ends when the next step (1/60 s)
+ * is due, so a loop of engStep runs the simulation in real time; to run it
+ * faster than real time, use engStepWithDelta. While the
  * window cannot be seen, that sleep is a wait for OS events (they are held for
  * your next pump, none is lost) or for the next simulation step. While the
  * window cannot be shown (minimised)

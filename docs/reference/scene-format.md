@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-04
+verified: 2026-12-06
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -375,6 +375,8 @@ missing.
 | `halfExtent` | 3 floats (box) | `[0.5, 0.5, 0.5]` |
 | `radius` | float (sphere/capsule) | `0.5` |
 | `halfHeight` | float (capsule) | `0.5` |
+| `fitToMesh` | bool: sized from its mesh when made; written only when true | `false` |
+| `center` | 3 floats: the shape's middle; written only when not zero | `[0, 0, 0]` |
 
 ### `script`
 

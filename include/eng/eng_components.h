@@ -4,7 +4,8 @@
  *
  * Find one by name with engFindComponent and use it like any component:
  *
- *   "core.Transform"            EngTransform (eng_base.h)
+ *   "core.Transform"            EngTransform (eng_base.h): relative to the
+ *                               entity's parent, if it has one (eng_world.h)
  *   "core.Camera"               EngCamera
  *   "core.CharacterController"  EngCharacterController
  *   "core.CharacterState"       EngCharacterState (written by physics)
@@ -114,8 +115,8 @@ typedef struct EngMeshRenderer {
 typedef uint32_t EngPrimitive;
 enum { ENG_PRIMITIVE_CUBE = 0, ENG_PRIMITIVE_PLANE = 1, ENG_PRIMITIVE_SPHERE = 2 };
 /* The mesh handle of a built-in mesh, for EngMeshRenderer.mesh. The same for
- * the engine's life. ENG_ERROR_UNSUPPORTED in a host that draws nothing
- * (headless): it has no meshes, and *out_mesh is 0. */
+ * the engine's life, headless too: there it draws nothing but has its bounds
+ * (a body that fits its mesh is the same size). */
 ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
 
 /* A material by the name authored in its .material file ("zombie_sickly"),
@@ -124,9 +125,35 @@ ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, u
  * material; ENG_ERROR_UNSUPPORTED with no simulation running in this world. */
 ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material);
 
+/* A material made in code, on the engine's standard shader: no project, no
+ * file, headless too. Grows at the end; struct_size = sizeof(EngMaterialDesc).
+ * base_color: linear RGB, each 0 or more (more than 1 glows brighter than it
+ * is lit). roughness and metallic: 0 to 1. */
+typedef struct EngMaterialDesc {
+    uint32_t struct_size;
+    EngVec3 base_color;
+    float roughness;
+    float metallic;
+} EngMaterialDesc;
+/* A new material from desc, for EngMeshRenderer.material_override. Each call
+ * makes another: make one per look and share it. Release it with
+ * engUnloadMaterial (eng_assets.h). A scene saves a material by its authored
+ * name, and a made one has none: it is not saved. ENG_ERROR_INVALID_ARGUMENT
+ * for a value out of range or not finite; ENG_ERROR_REFUSED when the engine
+ * holds as many materials as a draw can tell apart. */
+ENG_API EngResult engCreateMaterial(EngWorld* world, const EngMaterialDesc* desc, uint32_t* out_material);
+
 /* ── core.RigidBody ── a body the physics provider moves (dynamic), moves to
  * its Transform (kinematic) or never moves (static). An entity has this or a
- * core.CharacterController, not both. 44 bytes. */
+ * core.CharacterController, not both. 56 bytes (44 before center was
+ * appended: a 44-byte struct is still accepted, and leaves center as it is).
+ *
+ * fit_to_mesh (1 in a new one, engAddComponent with NULL): when the body is
+ * made, its shape is sized from the entity's own mesh (core.MeshRenderer), as
+ * a box the mesh's bounds, a sphere that holds them, or an upright capsule as
+ * wide as its widest side, and half_extent, radius, half_height and center
+ * are written with what was found. 0, or no mesh: the sizes as set. A
+ * zero-filled struct is 0. Sizes are in the entity's scale. */
 typedef uint32_t EngBodyType;
 enum { ENG_BODY_STATIC = 0, ENG_BODY_KINEMATIC = 1, ENG_BODY_DYNAMIC = 2 };
 typedef uint32_t EngBodyShape;
@@ -138,10 +165,12 @@ typedef struct EngRigidBody {
     float restitution;       /* default 0.3 */
     float friction;          /* default 0.6 */
     uint8_t use_gravity;     /* default 1 */
-    uint8_t reserved[3];
+    uint8_t fit_to_mesh;     /* default 1: see above */
+    uint8_t reserved[2];
     EngVec3 half_extent;     /* box; default 0.5 each */
     float radius;            /* sphere and capsule; default 0.5 */
     float half_height;       /* capsule, the cylinder's half; default 0.5 */
+    EngVec3 center;          /* the shape's middle from the origin; default 0 */
 } EngRigidBody;
 
 ENG_EXTERN_C_END

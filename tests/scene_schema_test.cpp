@@ -105,6 +105,7 @@ void populate(flecs::world& w, SerdeMode mode) {
     rb.bodyType = PhysicsBodyType::Kinematic; rb.shape = PhysicsShape::Capsule;
     rb.mass = 12.0f; rb.restitution = 0.1f; rb.friction = 0.9f; rb.useGravity = false;
     rb.halfExtent = {0.25f, 1.0f, 0.75f}; rb.radius = 0.4f; rb.halfHeight = 0.8f;
+    rb.fitToMesh = false;   // authored before fitToMesh: the fixture's body has its own sizes
     a.set<RigidBody>(rb);
     ScriptComponent sc; sc.scriptPath = "scripts/door.lua";
     a.set<ScriptComponent>(sc);
@@ -549,6 +550,14 @@ int main(int argc, char** argv) {
               "\"rigidBody\": {} is kinematic, as it has always been");
         CHECK(schemas().byKey("rigidBody")->defaults.value("bodyType", -1) == 1,
               "and the schema's stated default says so (bodyType 1)");
+        // A body saved before fitToMesh keeps its sizes: one with no
+        // "fitToMesh" does not fit, and one that does not is saved as before.
+        CHECK(rb && !rb->fitToMesh && rb->center.x == 0 && rb->center.y == 0 && rb->center.z == 0,
+              "\"rigidBody\": {} does not fit its mesh, and has no center (WO-124)");
+        json saved;
+        schemas().byKey("rigidBody")->save(e, saved, ctx);
+        CHECK(!saved.contains("fitToMesh") && !saved.contains("center"),
+              "and saves back without either key, as files before them");
         const Camera* c = e.try_get<Camera>(); const Light* l = e.try_get<Light>();
         const CharacterController* cc = e.try_get<CharacterController>();
         CHECK(c && c->fov == 60.0f && c->isPrimary && c->farPlane == 1000.0f

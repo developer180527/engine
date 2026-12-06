@@ -77,6 +77,15 @@ public:
         return nullptr;  // TODO: return placeholder mesh once we build one
     }
 
+    // A mesh's local bounds, GPU buffers or not: a headless host's primitives
+    // have none (WO-124). A removed slot is reset, and has no bounds.
+    bool meshBounds(MeshHandle h, bx::Vec3& lo, bx::Vec3& hi) const {
+        if (!h.valid() || h.id >= m_meshes.size() || !m_meshes[h.id].hasBounds()) return false;
+        lo = m_meshes[h.id].boundsMin;
+        hi = m_meshes[h.id].boundsMax;
+        return true;
+    }
+
     // Number of live (non-removed) meshes, excluding reserved slot 0.
     size_t meshCount() const {
         return m_meshes.size() - 1 - m_freeSlots.size();

@@ -915,6 +915,10 @@ bool AssetService::unloadMaterial(MaterialHandle h) {
     return true;
 }
 
+MaterialHandle AssetService::addStandardMaterial(const float baseColor[4], float roughness, float metallic, const char* what) {
+    return m_materials.addMaterial(Material::standard(baseColor, roughness, metallic), what);
+}
+
 size_t AssetService::meshCount()     const { return m_meshes.meshCount(); }
 size_t AssetService::textureCount()  const { return m_textures.textureCount(); }
 size_t AssetService::materialCount() const { return m_materials.materialCount(); }

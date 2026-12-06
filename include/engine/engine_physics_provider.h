@@ -132,6 +132,8 @@ typedef struct EnginePhysicsBodyDesc {
     float    position[3];     /* world space */
     float    rotation[4];     /* x, y, z, w; world space */
     uint64_t userId;          /* the engine's id for it, handed back in every row */
+    float    center[3];       /* appended (WO-124): the shape's middle in the body's
+                                 own frame, already scaled; the pose stays the origin */
 } EnginePhysicsBodyDesc;
 
 /* One row of writeBodies. */

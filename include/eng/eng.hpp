@@ -514,6 +514,30 @@ private:
     EngWorld* m_w = nullptr;
 };
 
+// ── Exceptions (BUG-0137) ───────────────────────────────────────────────────
+namespace detail {
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+// Runs fn. False, with an error in the log naming who, if it threw.
+template <class Fn>
+bool contained(const char* kind, const char* who, Fn&& fn) noexcept {
+    char text[256];
+    try {
+        fn();
+        return true;
+    } catch (const std::exception& e) {
+        std::snprintf(text, sizeof text, "%s '%s' threw: %s", kind, who, e.what());
+    } catch (...) {
+        std::snprintf(text, sizeof text, "%s '%s' threw an exception", kind, who);
+    }
+    engLog(ENG_LOG_ERROR, "Kit", text);
+    return false;
+}
+#else
+template <class Fn>
+bool contained(const char*, const char*, Fn&& fn) noexcept { fn(); return true; }
+#endif
+}  // namespace detail
+
 // ── Owning handles, for a program (a kit gets its world from the engine) ────
 // reset() ends the object. If the engine refuses (say, from inside a system) the
 // handle is kept and the error says why: call it again later. A destructor that
@@ -521,18 +545,56 @@ private:
 // Move-assignment ends what the target held first. If the engine refuses, the
 // target still takes the new handle and the source is given the old one, to end
 // later: nothing is left without an owner (WO-112).
+// What eng::Engine::create starts (EngEngineDesc, eng_engine.h).
+struct EngineOptions {
+    const char* appName = nullptr;       // NULL: "engine"
+    const char* projectPath = nullptr;   // NULL: code-first; set: its cooked main scene runs
+    EngPacing   pacing = ENG_PACING_ENGINE;
+};
+
 class Engine {
 public:
     Engine() = default;
-    static Result<Engine> create(const char* appName = nullptr) {
+    static Result<Engine> create(const EngineOptions& o = {}) {
         EngEngineDesc d = ENG_INIT(EngEngineDesc);
         d.api_version = ENG_API_VERSION;
-        d.app_name = appName;
+        d.app_name = o.appName;
+        d.project_path = o.projectPath;
+        d.pacing = o.pacing;
         Engine e;
         const EngResult r = engCreateEngine(&d, &e.m_e);
         if (r != ENG_OK) return lastError(r);
         return e;
     }
+    // The program's window (eng_window.h): struct_size is filled in. Before the
+    // first step, or the engine starts headless and refuses one.
+    Result<EngWindow> openWindow(EngWindowDesc desc) {
+        desc.struct_size = (uint32_t)sizeof desc;
+        EngWindow w = 0;
+        const EngResult r = engCreateWindow(m_e, &desc, &w);
+        if (r != ENG_OK) return lastError(r);
+        return w;
+    }
+    // engRun with a C++ frame: fn(Engine&) once a frame, before its step, until
+    // quit. A frame that throws is logged and ends the run (requestQuit); the
+    // run's result is then that error.
+    template <class Fn>
+    Result<void> run(Fn&& fn) {
+        struct Frame { Engine* self; Fn* fn; bool threw; };
+        Frame f{this, &fn, false};
+        const EngResult r = engRun(m_e, [](void* user, EngEngine* e) {
+            Frame& fr = *static_cast<Frame*>(user);
+            if (!detail::contained("frame", "eng::Engine::run", [&] { (*fr.fn)(*fr.self); })) {
+                fr.threw = true;
+                engRequestQuit(e);
+            }
+        }, &f);
+        if (r != ENG_OK) return lastError(r);
+        if (f.threw) return Error{ENG_ERROR_INTERNAL, "a frame threw: see the log"};
+        return {};
+    }
+    bool running() const { return engIsRunning(m_e) != ENG_FALSE; }
+    Result<void> requestQuit() { return check(engRequestQuit(m_e)); }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     Engine(Engine&& o) noexcept : m_e(o.m_e) { o.m_e = nullptr; }
@@ -799,29 +861,6 @@ private:
     Error                                m_error;
 };
 
-// ── Exceptions (BUG-0137) ───────────────────────────────────────────────────
-namespace detail {
-#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
-// Runs fn. False, with an error in the log naming who, if it threw.
-template <class Fn>
-bool contained(const char* kind, const char* who, Fn&& fn) noexcept {
-    char text[256];
-    try {
-        fn();
-        return true;
-    } catch (const std::exception& e) {
-        std::snprintf(text, sizeof text, "%s '%s' threw: %s", kind, who, e.what());
-    } catch (...) {
-        std::snprintf(text, sizeof text, "%s '%s' threw an exception", kind, who);
-    }
-    engLog(ENG_LOG_ERROR, "Kit", text);
-    return false;
-}
-#else
-template <class Fn>
-bool contained(const char*, const char*, Fn&& fn) noexcept { fn(); return true; }
-#endif
-}  // namespace detail
 
 // ── Systems ─────────────────────────────────────────────────────────────────
 struct SystemOptions {

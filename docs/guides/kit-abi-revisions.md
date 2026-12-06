@@ -17,6 +17,14 @@ doing the wrong thing.
 
 Each component starts at revision 0. Only bumps are listed.
 
+## RigidBody
+
+### Revision 1 (WO-124, 2026-12-06)
+
+`fitToMesh` took a padding byte and `center` was appended (44 to 56 bytes): a
+body can be sized from its mesh. An older kit is refused by layout too. Scenes
+are still saved with revision 0; a body without the new keys reads as before.
+
 ## CharacterController
 
 ### Revision 1 (WO-111, 2026-12-04)

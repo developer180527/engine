@@ -1,7 +1,8 @@
 // ── level.cpp — the grey box: an overrun town square at night ───────────────
 //
 // Built in code from the engine's primitives until the level art and cooked
-// scenes arrive. Every solid thing is a static box body the size it is drawn.
+// scenes arrive. Every solid thing is a static box body the size it is drawn,
+// coloured by a material made in code (Looks, main.cpp).
 #include "game.h"
 
 namespace rotor {
@@ -36,54 +37,49 @@ EngEntity lamp(Game& g, V3 at, float r, float gr, float b, float intensity, floa
         l.intensity = intensity;
         l.range = range;
     });
-    if (g.mesh.sphere)   // the bulb
-        if (eng::Result<eng::Entity> bulb = g.world.createEntity("Bulb"); bulb) {
-            bulb->add(g.transform, EngTransform{ev(at), {0, 0, 0, 1}, {0.12f, 0.12f, 0.12f}});
-            bulb->add(g.renderer, EngMeshRenderer{g.mesh.sphere, 0});
-        }
+    if (eng::Result<eng::Entity> bulb = g.world.createEntity("Bulb"); bulb) {   // the bulb
+        bulb->add(g.transform, EngTransform{ev(at), {0, 0, 0, 1}, {0.12f, 0.12f, 0.12f}});
+        bulb->add(g.renderer, EngMeshRenderer{g.mesh.sphere, g.look.bulb});
+    }
     return e->id();
 }
 
 }  // namespace
 
-EngEntity block(Game& g, V3 at, V3 half, const char* name) {
+EngEntity block(Game& g, V3 at, V3 half, uint32_t material, const char* name) {
     eng::Result<eng::Entity> e = g.world.createEntity(name);
     if (!ok(e, "create a block")) return 0;
-    // The cube primitive spans -1..1, so its scale is the half size; the body's
-    // half extent is in the entity's scale, so 1 matches what is drawn.
+    // The cube primitive spans -1..1, so its scale is the half size; the body
+    // fits the mesh (fit_to_mesh, a new body's default), so it is what is drawn.
     ok(e->add(g.transform, EngTransform{ev(at), {0, 0, 0, 1}, ev(half)}), "a block's transform");
-    addDefaults(*e, g.rigidBody, [](EngRigidBody& rb) {
-        rb.body_type = ENG_BODY_STATIC;
-        rb.shape = ENG_SHAPE_BOX;
-        rb.half_extent = {1, 1, 1};
-    });
-    if (g.mesh.cube) e->add(g.renderer, EngMeshRenderer{g.mesh.cube, 0});
+    ok(e->add(g.renderer, EngMeshRenderer{g.mesh.cube, material}), "a block's mesh");
+    addDefaults(*e, g.rigidBody, [](EngRigidBody& rb) { rb.body_type = ENG_BODY_STATIC; });
     return e->id();
 }
 
 bool buildLevel(Game& g) {
     // The square: 60 x 40, walled, with the street running east to west.
-    if (!block(g, {0, -0.5f, 0}, {30, 0.5f, 20}, "Ground")) return false;
-    block(g, {0, 2, -20.5f}, {30.5f, 2, 0.5f}, "Wall North");
-    block(g, {0, 2, 20.5f}, {30.5f, 2, 0.5f}, "Wall South");
-    block(g, {-30.5f, 2, 0}, {0.5f, 2, 20}, "Wall West");
-    block(g, {30.5f, 2, 0}, {0.5f, 2, 20}, "Wall East");
+    if (!block(g, {0, -0.5f, 0}, {30, 0.5f, 20}, g.look.asphalt, "Ground")) return false;
+    block(g, {0, 2, -20.5f}, {30.5f, 2, 0.5f}, g.look.brick, "Wall North");
+    block(g, {0, 2, 20.5f}, {30.5f, 2, 0.5f}, g.look.brick, "Wall South");
+    block(g, {-30.5f, 2, 0}, {0.5f, 2, 20}, g.look.brick, "Wall West");
+    block(g, {30.5f, 2, 0}, {0.5f, 2, 20}, g.look.brick, "Wall East");
 
     // Houses along the north and south sides, a gap between each to slip through.
     const float houses[][4] = {   // x, z, half x, half z
         {-22, -14, 5, 4}, {-9, -15, 5, 3.5f}, {5, -14, 6, 4}, {20, -15, 5, 3.5f},
         {-21, 14, 6, 4}, {-6, 15, 4, 3.5f}, {9, 14, 6, 4}, {23, 15, 4, 3.5f},
     };
-    for (const auto& h : houses) block(g, {h[0], 3, h[1]}, {h[2], 3, h[3]}, "House");
+    for (const auto& h : houses) block(g, {h[0], 3, h[1]}, {h[2], 3, h[3]}, g.look.plaster, "House");
 
     // Wrecks in the street: cars, a toppled bus, crates to climb.
-    block(g, {-12, 0.7f, -2}, {2.2f, 0.7f, 1}, "Car");
-    block(g, {6, 0.7f, 3}, {1, 0.7f, 2.2f}, "Car");
-    block(g, {16, 1.4f, -1}, {6, 1.4f, 1.3f}, "Bus");
-    block(g, {-3, 0.5f, 6}, {0.5f, 0.5f, 0.5f}, "Crate");
-    block(g, {-2, 0.5f, 6.2f}, {0.5f, 0.5f, 0.5f}, "Crate");
-    block(g, {-2.5f, 1.5f, 6.1f}, {0.5f, 0.5f, 0.5f}, "Crate");
-    block(g, {24, 0.6f, 6}, {0.6f, 0.6f, 0.6f}, "Crate");
+    block(g, {-12, 0.7f, -2}, {2.2f, 0.7f, 1}, g.look.rust, "Car");
+    block(g, {6, 0.7f, 3}, {1, 0.7f, 2.2f}, g.look.rust, "Car");
+    block(g, {16, 1.4f, -1}, {6, 1.4f, 1.3f}, g.look.rust, "Bus");
+    block(g, {-3, 0.5f, 6}, {0.5f, 0.5f, 0.5f}, g.look.wood, "Crate");
+    block(g, {-2, 0.5f, 6.2f}, {0.5f, 0.5f, 0.5f}, g.look.wood, "Crate");
+    block(g, {-2.5f, 1.5f, 6.1f}, {0.5f, 0.5f, 0.5f}, g.look.wood, "Crate");
+    block(g, {24, 0.6f, 6}, {0.6f, 0.6f, 0.6f}, g.look.wood, "Crate");
 
     // Moonlight, low and cold, and a few street lamps still burning.
     if (eng::Result<eng::Entity> moon = g.world.createEntity("Moon"); moon) {

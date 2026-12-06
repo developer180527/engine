@@ -426,6 +426,23 @@ public:
             [m](T& t, packed::Reader& r, flecs::entity, SerdeContext&) {
                 float f = 0.0f; r.raw(&f, 4); if (std::isfinite(f)) t.*m = f; });
     }
+    // A flag added after scenes were saved without it: written only when it is
+    // not `unwritten`, what a scene without it reads as (WO-124).
+    SchemaBuilder& booleanAdded(const char* key, bool T::*m, bool unwritten) {
+        boolean(key, m);
+        m_fields.back().save = [key, m, unwritten](const T& t, nlohmann::json& j, flecs::entity) {
+            if (t.*m != unwritten) j[key] = t.*m; };
+        return *this;
+    }
+    // Three floats added after scenes were saved without them: not written
+    // while all zero, what a scene without them reads as.
+    template <class M> SchemaBuilder& vec3Added(const char* key, M T::*m) {
+        vec3(key, m);
+        m_fields.back().save = [key, m](const T& t, nlohmann::json& j, flecs::entity) {
+            const float* f = reinterpret_cast<const float*>(&(t.*m));
+            if (f[0] != 0.0f || f[1] != 0.0f || f[2] != 0.0f) j[key] = nlohmann::json::array({f[0], f[1], f[2]}); };
+        return *this;
+    }
     SchemaBuilder& f32(const char* key, float T::*m) {
         return add(key, FieldType::F32, 1,
             [key, m](const T& t, nlohmann::json& j, flecs::entity) { j[key] = t.*m; },

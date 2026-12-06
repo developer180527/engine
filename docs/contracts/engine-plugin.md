@@ -19,7 +19,7 @@ covers:
   - src/plugins/stock_plugins.h
   - src/plugins/stock_providers.cpp
   - src/runtime/provider_registry.h
-verified: 2026-11-27
+verified: 2026-12-06
 ---
 
 # engine-plugin — physics, scripting, audio and kits as swappable providers
@@ -68,6 +68,7 @@ that kind is then not looked up.
 
 ## What a provider is given
 One `providers::ProviderContext` at creation (WO-087): the project's roots, the
-runtime's ScriptHost, the engine's debug-draw collector. It uses that and core's
+runtime's ScriptHost, the engine's debug-draw collector, and a mesh's bounds by
+handle (a body that fits its mesh, WO-124). It uses that and core's
 services, never another provider (PROV-01) or the runtime's internals (PROV-02).
 Debug shapes from physics go to the collector, never to a renderer.

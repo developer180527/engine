@@ -110,7 +110,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("eng_cpp_test: the C++ wrapper (WO-095)\n");
 
-    auto engine = eng::Engine::create("eng_cpp_test");
+    auto engine = eng::Engine::create({"eng_cpp_test"});
     CHECK(engine.ok(), "an engine");
     auto owned = eng::OwnedWorld::create(*engine);
     CHECK(owned.ok(), "a world");

@@ -592,9 +592,24 @@ EnginePhysicsResult createBody(void* p, const EnginePhysicsBodyDesc* in, EngineP
     switch (d.shape) {
     case ENGINE_PHYSICS_SHAPE_SPHERE:  shape = JPH::SphereShapeSettings(d.radius).Create().Get(); break;
     case ENGINE_PHYSICS_SHAPE_CAPSULE: shape = JPH::CapsuleShapeSettings(d.halfHeight, d.radius).Create().Get(); break;
-    default: shape = JPH::BoxShapeSettings(JPH::Vec3(d.halfExtent[0], d.halfExtent[1], d.halfExtent[2])).Create().Get(); break;
+    default: {
+        // Jolt refuses a box thinner than its convex radius: a plane fitted to
+        // its mesh is one (WO-124), so the radius shrinks to fit.
+        const float thinnest = std::min({d.halfExtent[0], d.halfExtent[1], d.halfExtent[2]});
+        shape = JPH::BoxShapeSettings(JPH::Vec3(d.halfExtent[0], d.halfExtent[1], d.halfExtent[2]),
+                                      std::min(JPH::cDefaultConvexRadius, std::max(0.0f, thinnest)))
+                    .Create().Get();
+        break;
+    }
     }
     if (!shape) return ENGINE_PHYSICS_E_INVALID;
+    // The shape's middle off the body's origin (a mesh with its pivot at its
+    // feet): the body's pose is still the origin, so write-back is unchanged.
+    if (d.center[0] != 0.0f || d.center[1] != 0.0f || d.center[2] != 0.0f) {
+        shape = JPH::RotatedTranslatedShapeSettings(JPH::Vec3(d.center[0], d.center[1], d.center[2]),
+                                                    JPH::Quat::sIdentity(), shape).Create().Get();
+        if (!shape) return ENGINE_PHYSICS_E_INVALID;
+    }
     JPH::EMotionType motion = JPH::EMotionType::Dynamic;
     JPH::ObjectLayer layer = Layers::DYNAMIC;
     if (d.motion == ENGINE_PHYSICS_MOTION_STATIC) { motion = JPH::EMotionType::Static; layer = Layers::STATIC; }

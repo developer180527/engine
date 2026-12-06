@@ -112,6 +112,9 @@ public:
 
     void saveScene() {
         if (m_scenePath.empty()) return;
+        // Bodies that fit their mesh are saved at the mesh's size, so a host
+        // without the mesh (a server) makes the same body (WO-124).
+        m_rt.fitBodiesToMeshes(m_rt.ctx().ecs);
         const SceneAssets sa = sceneAssetsFor(m_rt.ctx().assetService, nullptr);
         SceneSerializer::save(m_scenePath, m_rt.ctx().ecs, m_rt.ctx().assets,
                               m_assetLib, m_projectRoot, &sa);

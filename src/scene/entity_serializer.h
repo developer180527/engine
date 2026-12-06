@@ -746,6 +746,7 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
     // says), though RigidBody's own default is dynamic.
     RigidBody bodyDefaults;
     bodyDefaults.bodyType = PhysicsBodyType::Kinematic;
+    bodyDefaults.fitToMesh = false;   // a body saved before fitToMesh keeps its sizes
     r.add(SchemaBuilder<RigidBody>("core.RigidBody", "rigidBody")
         .defaults(bodyDefaults)
         .enumeration("bodyType",         &RigidBody::bodyType)
@@ -757,6 +758,9 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .vec3("halfExtent",         &RigidBody::halfExtent)
         .f32("radius",                   &RigidBody::radius)
         .f32("halfHeight",               &RigidBody::halfHeight)
+        .booleanAdded("fitToMesh",       &RigidBody::fitToMesh, false)   // WO-124
+        .savedRevision(0)   // revision 1 added fields a scene without them reads as before
+        .vec3Added("center",             &RigidBody::center)
         .build());
     // The path only: instanceId and started are the script backend's, at run time.
     r.add(SchemaBuilder<ScriptComponent>("core.Script", "script")

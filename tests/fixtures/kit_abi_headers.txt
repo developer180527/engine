@@ -9,7 +9,7 @@ EntityId ef8122a68f13ea72 299ba9018f19992f 0 src/components/entity_id.h
 Light 16c6013ae58a0692 10e1513c14ae0f27 0 src/components/light.h
 MeshRenderer 5556edc270c7e50b 3fb5d8b6ff89e295 0 src/components/mesh_renderer.h
 Name 813e03702c767275 0d86c4466db4eeaf 0 src/components/name.h
-RigidBody ac70421a9af6d660 565a7048dfd4da88 0 src/components/rigid_body.h
+RigidBody 7f9348274033cd5c c33b155eb449971d 1 src/components/rigid_body.h
 RuntimeContext f81f5d3457b0c483 0c83b44367b51710 0 src/runtime/runtime_context.h
 ScriptComponent 3e9217e71c2b200e 97ebe892bcc36829 0 src/components/script_component.h
 SkinnedMesh fc80a306daec3ddf d5218477627353e0 1 src/components/skinned_mesh.h

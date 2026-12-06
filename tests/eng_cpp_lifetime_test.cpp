@@ -57,7 +57,7 @@ ENG_COMPONENT(Right, "life.Right", eng::field("target", &Right::target, ENG_FIEL
 struct ModKit { eng::Result<void> start(eng::World) { return {}; } void stop(eng::World) {} };
 
 struct Setup {
-    eng::Result<eng::Engine> engine = eng::Engine::create("eng_cpp_lifetime_test");
+    eng::Result<eng::Engine> engine = eng::Engine::create({"eng_cpp_lifetime_test"});
     eng::Result<eng::OwnedWorld> owned = eng::OwnedWorld::create(*engine);
     eng::World w = **owned;
     eng::Component<Score> score = *w.component<Score>();
@@ -263,7 +263,7 @@ int main() {
         engQueryBegin(s.w.get(), q.get(), &it);
         // The engine: refused while an iteration is open.
         EngEngine* const oldEngine = s.engine->get();
-        eng::Engine fresh = std::move(*eng::Engine::create("eng_cpp_lifetime_test fresh"));
+        eng::Engine fresh = std::move(*eng::Engine::create({"eng_cpp_lifetime_test fresh"}));
         EngEngine* const freshRaw = fresh.get();
         *s.engine = std::move(fresh);
         CHECK(s.engine->get() == freshRaw && fresh.get() == oldEngine,

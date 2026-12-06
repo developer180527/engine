@@ -78,27 +78,25 @@ int main(int argc, char** argv) {
     }
     if (headless && frames < 0) frames = 600;
 
-    EngEngineDesc desc = ENG_INIT(EngEngineDesc);
-    desc.api_version = ENG_API_VERSION;
-    desc.app_name = "The Last Rotor";
-    EngEngine* engine = nullptr;
-    if (!ok(engCreateEngine(&desc, &engine), "the engine")) return 1;
-
+    eng::Result<eng::Engine> engine = eng::Engine::create({"The Last Rotor"});
+    if (!ok(engine, "the engine")) return 1;
     Loop loop;
     if (!headless) {
-        EngWindowDesc wd = ENG_INIT(EngWindowDesc);
+        EngWindowDesc wd{};
         wd.title = "The Last Rotor";
         wd.width = 1600;
         wd.height = 900;
-        if (!ok(engCreateWindow(engine, &wd, &loop.window), "the window")) return 1;
+        eng::Result<EngWindow> window = engine->openWindow(wd);
+        if (!ok(window, "the window")) return 1;
+        loop.window = *window;
     }
-    EngWorld* world = nullptr;
-    if (!ok(engCreateWorld(engine, nullptr, &world), "the world")) return 1;
+    eng::Result<eng::OwnedWorld> world = eng::OwnedWorld::create(*engine);
+    if (!ok(world, "the world")) return 1;
 
     int code = 0;
     {
         Game g;
-        g.world = eng::World(world);
+        g.world = **world;
         g.autoplay = autoplay;
         auto find = [&](auto& out, auto r, const char* what) {
             if (!ok(r, what)) return false;
@@ -114,10 +112,27 @@ int main(int argc, char** argv) {
             !find(g.characterState, g.world.component<EngCharacterState>(), "core.CharacterState") ||
             !find(g.zombie, g.world.component<Zombie>(), "rotor.Zombie"))
             code = 1;
-        // Headless has no meshes (UNSUPPORTED): the level is bodies alone.
-        engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &g.mesh.cube);
-        engGetPrimitiveMesh(world, ENG_PRIMITIVE_PLANE, &g.mesh.plane);
-        engGetPrimitiveMesh(world, ENG_PRIMITIVE_SPHERE, &g.mesh.sphere);
+        // The same handles headless: a body is sized from its mesh either way.
+        EngWorld* w = g.world.get();
+        if (code == 0 && !(ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_CUBE, &g.mesh.cube), "the cube") &&
+                           ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_PLANE, &g.mesh.plane), "the plane") &&
+                           ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_SPHERE, &g.mesh.sphere), "the sphere")))
+            code = 1;
+        // The looks: linear colour, roughness, metallic. The bulb is past 1, so
+        // it reads as lit in the dark.
+        auto look = [&](uint32_t& out, EngVec3 color, float roughness, float metallic, const char* what) {
+            const EngMaterialDesc d{sizeof d, color, roughness, metallic};
+            return ok(engCreateMaterial(w, &d, &out), what);
+        };
+        if (code == 0 && !(look(g.look.asphalt, {0.09f, 0.09f, 0.1f}, 0.95f, 0, "asphalt") &&
+                           look(g.look.brick, {0.32f, 0.13f, 0.09f}, 0.9f, 0, "brick") &&
+                           look(g.look.plaster, {0.45f, 0.42f, 0.36f}, 0.85f, 0, "plaster") &&
+                           look(g.look.rust, {0.35f, 0.17f, 0.08f}, 0.6f, 0.7f, "rust") &&
+                           look(g.look.wood, {0.36f, 0.24f, 0.13f}, 0.8f, 0, "wood") &&
+                           look(g.look.skin, {0.32f, 0.4f, 0.26f}, 0.7f, 0, "sick skin") &&
+                           look(g.look.rags, {0.16f, 0.14f, 0.12f}, 0.95f, 0, "rags") &&
+                           look(g.look.bulb, {4.0f, 3.0f, 1.6f}, 0.3f, 0, "a bulb")))
+            code = 1;
 
         if (code == 0 && buildLevel(g) && spawnPlayer(g)) {
             respawnZombies(g);
@@ -125,14 +140,14 @@ int main(int argc, char** argv) {
             addZombieSystems(g);
             loop.game = &g;
             loop.framesLeft = frames;
-            if (!headless) engSetCursorCaptured(world, ENG_TRUE);
+            if (!headless) engSetCursorCaptured(w, ENG_TRUE);
             if (headless) {
-                // A fixed clock: the same run every time, as fast as it computes.
-                while (engIsRunning(engine) && code == 0) {
-                    frame(&loop, engine);
-                    if (engIsRunning(engine) && !ok(engStepWithDelta(engine, 1.0 / 60.0, nullptr), "a step")) code = 1;
+                // A fixed clock, faster than real time: the same run every time.
+                while (engine->running() && code == 0) {
+                    frame(&loop, engine->get());
+                    if (engine->running() && !ok(engine->step(1.0 / 60.0), "a step")) code = 1;
                 }
-            } else if (!ok(engRun(engine, frame, &loop), "the loop")) {
+            } else if (!ok(engine->run([&](eng::Engine& e) { frame(&loop, e.get()); }), "the loop")) {
                 code = 1;
             }
             std::printf("last_rotor: %s, %d killed, health %d\n", g.player.dead ? "dead" : "alive", g.player.kills,
@@ -142,7 +157,5 @@ int main(int argc, char** argv) {
         }
         g.systems.clear();   // before the world goes
     }
-    engDestroyWorld(world);
-    engDestroyEngine(engine);
     return code;
 }

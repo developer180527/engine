@@ -64,6 +64,9 @@ struct ProviderContext {
     // in order, and the capabilities its manifest names. The renderer tries
     // the list, nothing past it, and holds the device to the manifest.
     rhisel::DeviceRequest device;
+    // A mesh's local bounds by its handle id, for a body that fits its mesh
+    // (RigidBody::fitToMesh). False for a mesh with none. Empty: nothing fits.
+    std::function<bool(uint32_t mesh, float lo[3], float hi[3])> meshBounds;
 };
 
 using PluginFactory   = std::function<std::shared_ptr<IEnginePlugin>(const ProviderContext&)>;

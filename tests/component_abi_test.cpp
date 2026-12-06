@@ -148,16 +148,19 @@ int main() {
     // wrong by 4 from `shape` onward. Worth leaving in the comment: a layout
     // freeze written from reading the struct is a freeze of what someone
     // assumed, which is the failure it exists to prevent.
-    static_assert(sizeof(RigidBody) == 44, "RigidBody size");
+    // 56 since center was appended (WO-124); a 44-byte write still lands.
+    static_assert(sizeof(RigidBody) == 56, "RigidBody size");
     AT(RigidBody, bodyType,    0);
     AT(RigidBody, shape,       4);
     AT(RigidBody, mass,        8);
     AT(RigidBody, restitution,12);
     AT(RigidBody, friction,   16);
     AT(RigidBody, useGravity, 20);
-    AT(RigidBody, halfExtent, 24);   // 3 bytes of padding after the bool
+    AT(RigidBody, fitToMesh,  21);   // was padding: a zero-filled struct does not fit
+    AT(RigidBody, halfExtent, 24);   // 2 bytes of padding after the flags
     AT(RigidBody, radius,     36);
     AT(RigidBody, halfHeight, 40);
+    AT(RigidBody, center,     44);
 
     AT(MeshRenderer, mesh,             0);
     AT(MeshRenderer, materialOverride, sizeof(MeshHandle));

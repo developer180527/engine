@@ -22,7 +22,8 @@ ENG_API EngResult engLoadTexture(EngWorld* world, const char* path, uint32_t* ou
 /* ENG_ERROR_NOT_FOUND for a handle that is not loaded. */
 ENG_API EngResult engUnloadMesh(EngWorld* world, uint32_t mesh);
 ENG_API EngResult engUnloadTexture(EngWorld* world, uint32_t texture);
-/* A material from engLoadMaterial (eng_components.h). */
+/* A material from engLoadMaterial or engCreateMaterial (eng_components.h),
+ * with or without a simulation running. */
 ENG_API EngResult engUnloadMaterial(EngWorld* world, uint32_t material);
 
 /* Loaded in the background: request it, then ask each frame. *out is the

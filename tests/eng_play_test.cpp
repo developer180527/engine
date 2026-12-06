@@ -28,6 +28,7 @@
 //   - an animation plays, loops and reports its length through the host's
 //     animation service, and one that cannot play is NOT_FOUND;
 //   - a material loads by its authored name, the same handle twice.
+#include <chrono>
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
@@ -533,12 +534,9 @@ int main() {
 
     std::printf("-- built-in meshes --\n");
     {
+        // Headless too (WO-124): with no GPU device a primitive is a registry
+        // entry with bounds and no buffers, which is all a handle needs.
         uint32_t mesh = 7;
-        CHECK(engGetPrimitiveMesh(world, ENG_PRIMITIVE_SPHERE, &mesh) == ENG_ERROR_UNSUPPORTED && mesh == 0,
-              "a headless host has no meshes: unsupported, and 0");
-        // Built with no GPU device it is a registry entry and no buffers,
-        // which is all a handle needs (runtime_boot.cpp).
-        rt->primitives().init(rt->ctx().assets);
         uint32_t cube = 0, plane = 0, sphere = 0;
         CHECK(engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cube) == ENG_OK &&
                   engGetPrimitiveMesh(world, ENG_PRIMITIVE_PLANE, &plane) == ENG_OK &&
@@ -555,6 +553,140 @@ int main() {
                   flecs::entity(w, spark).get<MeshRenderer>().mesh == rt->primitives().sphere(),
               "on a MeshRenderer, it is the engine's sphere");
         CHECK(engGetPrimitiveMesh(world, 3, &mesh) == ENG_ERROR_INVALID_ARGUMENT, "a primitive that is not one: refused");
+    }
+
+    std::printf("-- a material made in code --\n");
+    {
+        // No project, no file, headless (WO-124): a colour for a primitive.
+        MaterialRegistry& mats = rt->ctx().materials;
+        const size_t before = mats.materialCount();
+        EngMaterialDesc md{sizeof md, {0.4f, 0.55f, 0.3f}, 0.9f, 0.1f};
+        uint32_t sick = 0, again = 0;
+        CHECK(engCreateMaterial(world, &md, &sick) == ENG_OK && sick != 0, "a material from a colour (%u)", sick);
+        const Material* m = mats.getMaterial(MaterialHandle{sick});
+        const float* c = m ? m->block(Material::kStdColorBlock, 4) : nullptr;
+        const float* p = m ? m->block(Material::kStdParamsBlock, 4) : nullptr;
+        CHECK(c && c[0] == 0.4f && c[1] == 0.55f && c[2] == 0.3f && c[3] == 1.0f &&
+                  p && p[Material::kStdRoughness] == 0.9f && p[Material::kStdMetallic] == 0.1f,
+              "on the standard shader, with the colour, roughness and metallic given");
+        CHECK(engCreateMaterial(world, &md, &again) == ENG_OK && again != sick && mats.materialCount() == before + 2,
+              "each call makes another");
+        CHECK(rt->assetService().materialNameOf(MaterialHandle{sick}).empty(), "with no authored name");
+
+        EngEntity zed = 0;
+        engCreateEntity(world, "zed", &zed);
+        uint32_t cube = 0;
+        engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cube);
+        const EngMeshRenderer r{cube, sick};
+        CHECK(engAddComponent(world, zed, engFindComponent(world, "core.MeshRenderer"), &r, sizeof r) == ENG_OK &&
+                  flecs::entity(w, zed).get<MeshRenderer>().materialOverride.id == sick,
+              "a primitive's material_override");
+
+        uint32_t bad = 5;
+        EngMaterialDesc no = md;
+        no.base_color.y = -0.1f;
+        CHECK(engCreateMaterial(world, &no, &bad) == ENG_ERROR_INVALID_ARGUMENT && bad == 0, "a negative colour: refused, out 0");
+        no = md; no.base_color.x = std::nanf("");
+        CHECK(engCreateMaterial(world, &no, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a colour that is not a number: refused");
+        no = md; no.roughness = 1.5f;
+        CHECK(engCreateMaterial(world, &no, &bad) == ENG_ERROR_INVALID_ARGUMENT, "roughness past 1: refused");
+        no = md; no.metallic = std::nanf("");
+        CHECK(engCreateMaterial(world, &no, &bad) == ENG_ERROR_INVALID_ARGUMENT, "metallic not a number: refused");
+        no = md; no.struct_size = 8;
+        CHECK(engCreateMaterial(world, &no, &bad) == ENG_ERROR_INVALID_ARGUMENT, "a desc shorter than the first: refused");
+        CHECK(engCreateMaterial(world, nullptr, &bad) == ENG_ERROR_INVALID_ARGUMENT &&
+                  engCreateMaterial(world, &md, nullptr) == ENG_ERROR_INVALID_ARGUMENT,
+              "no desc, or no out: refused");
+        CHECK(mats.materialCount() == before + 2, "and nothing made by a refusal");
+
+        CHECK(engUnloadMaterial(world, again) == ENG_OK && mats.getMaterial(MaterialHandle{again}) == nullptr,
+              "released with engUnloadMaterial, no simulation needed");
+        CHECK(engUnloadMaterial(world, again) == ENG_ERROR_NOT_FOUND, "released twice: not found");
+    }
+
+    std::printf("-- a body fits its mesh --\n");
+    {
+        // A body sized from its own mesh (WO-124): the cube spans -1..1, so a
+        // fitted box has half extent 1 where the default is 0.5; the sizes
+        // found are written back, so a host without the mesh agrees.
+        uint32_t cube = 0, plane = 0;
+        engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cube);
+        engGetPrimitiveMesh(world, ENG_PRIMITIVE_PLANE, &plane);
+        const EngComponent mr = engFindComponent(world, "core.MeshRenderer");
+        const EngComponent rbc = engFindComponent(world, "core.RigidBody");
+        auto slab = [&](float x, uint32_t m, EngVec3 scale, bool fit) {
+            EngEntity e = 0;
+            engCreateEntity(world, "slab", &e);
+            const EngTransform st = {{x, 0, 30}, {0, 0, 0, 1}, scale};
+            engAddComponent(world, e, transform, &st, sizeof st);
+            const EngMeshRenderer r{m, 0};
+            engAddComponent(world, e, mr, &r, sizeof r);
+            EngRigidBody b{};
+            if (fit) {
+                engAddComponent(world, e, rbc, nullptr, 0);   // a new one: fits
+                engGetComponent(world, e, rbc, &b, sizeof b);
+            } else {
+                b.mass = 1; b.half_extent = {0.5f, 0.5f, 0.5f};   // zero-filled: does not fit
+            }
+            b.body_type = ENG_BODY_STATIC;
+            fit ? engSetComponent(world, e, rbc, &b, sizeof b) : engAddComponent(world, e, rbc, &b, sizeof b);
+            return e;
+        };
+        const EngEntity fitted = slab(30, cube, {2, 0.5f, 2}, true);
+        const EngEntity asSet = slab(36, cube, {2, 0.5f, 2}, false);
+        const EngEntity flat = slab(42, plane, {4, 1, 4}, true);
+        steps(engine, 2);
+        auto topAt = [&](float x) {
+            const EngRay down = {{x, 5, 30}, {0, -1, 0}, 10};
+            EngRayHit h{};
+            engRaycast(world, &down, 1, &h);
+            return h.hit ? h.point.y : -99.0f;
+        };
+        EngRigidBody got{};
+        engGetComponent(world, fitted, rbc, &got, sizeof got);
+        CHECK(got.fit_to_mesh == 1 && got.half_extent.x == 1 && got.half_extent.y == 1 && got.half_extent.z == 1 &&
+                  got.center.x == 0 && got.center.y == 0,
+              "a new body on the cube is written back with the cube's size (%g %g %g)",
+              got.half_extent.x, got.half_extent.y, got.half_extent.z);
+        CHECK(std::fabs(topAt(30) - 0.5f) < 1e-3f, "and stops a ray where the cube is drawn, 0.5 up (%g)", topAt(30));
+        CHECK(std::fabs(topAt(36) - 0.25f) < 1e-3f, "a zero-filled body keeps the size it was given (%g)", topAt(36));
+        CHECK(topAt(42) > -0.01f && topAt(42) < 0.02f, "a plane fits as a thin slab at its surface (%g)", topAt(42));
+        (void)asSet; (void)flat;
+
+        // The fit itself, for a mesh whose pivot is not its middle.
+        RigidBody box;
+        CHECK(fitRigidBodyToBounds(box, {-1, 0, -0.5f}, {1, 1.8f, 0.5f}) && box.halfExtent.y == 0.9f &&
+                  box.center.y == 0.9f && box.center.x == 0,
+              "a box fits bounds above its pivot: half 0.9 up, middle 0.9 up");
+        RigidBody pill;
+        pill.shape = PhysicsShape::Capsule;
+        CHECK(fitRigidBodyToBounds(pill, {-0.3f, 0, -0.2f}, {0.3f, 1.8f, 0.2f}) && pill.radius == 0.3f &&
+                  std::fabs(pill.halfHeight - 0.6f) < 1e-6f && std::fabs(pill.center.y - 0.9f) < 1e-6f,
+              "a capsule is as wide as the widest side and as tall as the bounds");
+        RigidBody bad;
+        CHECK(!fitRigidBodyToBounds(bad, {1, 1, 1}, {-1, -1, -1}) && bad.halfExtent.x == 0.5f,
+              "empty bounds fit nothing, and change nothing");
+    }
+
+    std::printf("-- a headless engStep paces to the simulation --\n");
+    {
+        // ENG_PACING_ENGINE with no window (WO-124): each frame ends when the
+        // next step is due, so twenty frames are about twenty steps, in about
+        // a third of a second. Spinning, they were a few milliseconds and no step.
+        engStep(engine, nullptr);   // catches up the time since the last engStep (at most 50 ms)
+        uint32_t ran = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) {
+            EngStepInfo si = ENG_INIT(EngStepInfo);
+            engStep(engine, &si);
+            ran += si.simulation_steps;
+        }
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        // At least a step a frame, and never ahead of real time. Not "as many
+        // steps as the seconds": an OS that oversleeps (a loaded laptop slept
+        // 16.7 ms for up to 115) makes frames past the 50 ms stall clamp,
+        // and the simulation rightly falls behind the clock there.
+        CHECK(ran >= 18 && ran <= took * 60.0 + 3.0, "twenty frames: %u steps in %.3f s", ran, took);
     }
 
     std::printf("-- animation --\n");
@@ -636,6 +768,18 @@ int main() {
         CHECK(engLoadMaterial(world, "", &none) == ENG_ERROR_INVALID_ARGUMENT, "an empty name is refused");
         host->setAssetService(nullptr);
         fs::remove_all(root, ec);
+    }
+
+    std::printf("-- a made material, with no simulation --\n");
+    {
+        // A material is the engine's: made and released with no simulation
+        // running, as a game builds its looks before the first step.
+        rt->stopSimulation();
+        const EngMaterialDesc md{sizeof md, {1, 0.8f, 0.4f}, 0.5f, 0};
+        uint32_t lamp = 0;
+        CHECK(!rt->simulating(), "the simulation is stopped");
+        CHECK(engCreateMaterial(world, &md, &lamp) == ENG_OK && lamp != 0, "made (%u)", lamp);
+        CHECK(engUnloadMaterial(world, lamp) == ENG_OK, "and released");
     }
 
     engDestroySystem(world, sys);

@@ -67,6 +67,7 @@ typedef const char* (*EngClientFn_engGetLastErrorMessage)(void);
 typedef uint32_t (*EngClientFn_engGetApiVersion)(void);
 typedef EngResult (*EngClientFn_engGetPrimitiveMesh)(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh);
 typedef EngResult (*EngClientFn_engLoadMaterial)(EngWorld* world, const char* name, uint32_t* out_material);
+typedef EngResult (*EngClientFn_engCreateMaterial)(EngWorld* world, const EngMaterialDesc* desc, uint32_t* out_material);
 typedef EngResult (*EngClientFn_engDrawLine)(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawSphere)(EngWorld* world, EngVec3 center, float radius, EngVec3 color);
 typedef EngResult (*EngClientFn_engDrawBox)(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color);
@@ -199,6 +200,7 @@ static struct {
     EngClientFn_engGetApiVersion engGetApiVersion;
     EngClientFn_engGetPrimitiveMesh engGetPrimitiveMesh;
     EngClientFn_engLoadMaterial engLoadMaterial;
+    EngClientFn_engCreateMaterial engCreateMaterial;
     EngClientFn_engDrawLine engDrawLine;
     EngClientFn_engDrawSphere engDrawSphere;
     EngClientFn_engDrawBox engDrawBox;
@@ -389,6 +391,7 @@ ENG_API const char* engGetLastErrorMessage(void) {
 ENG_API uint32_t engGetApiVersion(void) { ENG_CLIENT_ABSENT(engGetApiVersion, 0) return eng_client_procs.engGetApiVersion(); }
 ENG_API EngResult engGetPrimitiveMesh(EngWorld* world, EngPrimitive primitive, uint32_t* out_mesh) { ENG_CLIENT_ABSENT(engGetPrimitiveMesh, absent) return eng_client_procs.engGetPrimitiveMesh(world, primitive, out_mesh); }
 ENG_API EngResult engLoadMaterial(EngWorld* world, const char* name, uint32_t* out_material) { ENG_CLIENT_ABSENT(engLoadMaterial, absent) return eng_client_procs.engLoadMaterial(world, name, out_material); }
+ENG_API EngResult engCreateMaterial(EngWorld* world, const EngMaterialDesc* desc, uint32_t* out_material) { ENG_CLIENT_ABSENT(engCreateMaterial, absent) return eng_client_procs.engCreateMaterial(world, desc, out_material); }
 ENG_API EngResult engDrawLine(EngWorld* world, EngVec3 from, EngVec3 to, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawLine, absent) return eng_client_procs.engDrawLine(world, from, to, color); }
 ENG_API EngResult engDrawSphere(EngWorld* world, EngVec3 center, float radius, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawSphere, absent) return eng_client_procs.engDrawSphere(world, center, radius, color); }
 ENG_API EngResult engDrawBox(EngWorld* world, EngVec3 center, EngVec3 half_extents, EngVec3 color) { ENG_CLIENT_ABSENT(engDrawBox, absent) return eng_client_procs.engDrawBox(world, center, half_extents, color); }
@@ -529,6 +532,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetApiVersion)
     ENG_CLIENT_LOAD(engGetPrimitiveMesh)
     ENG_CLIENT_LOAD(engLoadMaterial)
+    ENG_CLIENT_LOAD(engCreateMaterial)
     ENG_CLIENT_LOAD(engDrawLine)
     ENG_CLIENT_LOAD(engDrawSphere)
     ENG_CLIENT_LOAD(engDrawBox)

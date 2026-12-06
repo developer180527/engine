@@ -23,12 +23,14 @@
 #include "runtime/runtime.h"
 #include "runtime/runtime_context.h"
 #include "runtime/scripting/script_host.h"
+#include "runtime/services/asset_service.h"
 
 #include <flecs.h>
 
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <exception>
 #include <new>
@@ -508,6 +510,33 @@ EngResult engLoadMaterial(EngWorld* w, const char* name, uint32_t* out) {
     });
 }
 
+EngResult engCreateMaterial(EngWorld* w, const EngMaterialDesc* desc, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_material is NULL");
+        if (!desc) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL");
+        // The first desc ends at metallic: every caller has at least that. A
+        // field appended later is defaulted here for a caller built before it.
+        constexpr size_t kFirst = offsetof(EngMaterialDesc, metallic) + sizeof(float);
+        if (desc->struct_size < kFirst) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc's struct_size is too small (start it with ENG_INIT)");
+        EngMaterialDesc d{};
+        std::memcpy(&d, desc, std::min<size_t>(desc->struct_size, sizeof d));
+        const EngVec3 c = d.base_color;
+        if (!usable(c) || c.x < 0 || c.y < 0 || c.z < 0)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "base_color is not finite, is negative or is beyond 1e9");
+        if (!(d.roughness >= 0 && d.roughness <= 1)) return fail(ENG_ERROR_INVALID_ARGUMENT, "roughness is not within 0 to 1");
+        if (!(d.metallic >= 0 && d.metallic <= 1)) return fail(ENG_ERROR_INVALID_ARGUMENT, "metallic is not within 0 to 1");
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!rt) return fail(ENG_ERROR_UNSUPPORTED, "this world has no engine to hold a material");
+        const float color[4] = {c.x, c.y, c.z, 1.0f};
+        const MaterialHandle m = rt->assetService().addStandardMaterial(color, d.roughness, d.metallic, "engCreateMaterial");
+        if (!m.valid()) return fail(ENG_ERROR_REFUSED, "the engine holds as many materials as a draw can tell apart; unload some first");
+        *out = m.id;
+        return ENG_OK;
+    });
+}
+
 // ── Built-in meshes ──────────────────────────────────────────────────────────
 EngResult engGetPrimitiveMesh(EngWorld* w, EngPrimitive kind, uint32_t* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
@@ -587,8 +616,16 @@ EngResult engUnloadMesh(EngWorld* w, uint32_t mesh) {
 EngResult engUnloadTexture(EngWorld* w, uint32_t texture) {
     return unloadIt(w, texture, "texture", [](ScriptHost* h, uint32_t id) { return h->assetUnloadTexture(id); });
 }
+// A material is the engine's, not the simulation's: one made before Play, or
+// with no Play at all (engCreateMaterial), is released the same way.
 EngResult engUnloadMaterial(EngWorld* w, uint32_t material) {
-    return unloadIt(w, material, "material", [](ScriptHost* h, uint32_t id) { return h->assetUnloadMaterial(id); });
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!rt || !material || !rt->assetService().unloadMaterial(MaterialHandle{material}))
+            return fail(ENG_ERROR_NOT_FOUND, "material " + std::to_string(material) + " is not loaded");
+        return ENG_OK;
+    });
 }
 EngResult engRequestMesh(EngWorld* w, const char* path) {
     return requestIt(w, path, [](ScriptHost* h, const char* p) { h->assetLoadMeshAsync(p); });

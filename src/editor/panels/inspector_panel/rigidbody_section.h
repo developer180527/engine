@@ -5,6 +5,10 @@
 
 #include "editor/engine_context.h"
 #include "components/rigid_body.h"
+#include "components/mesh_renderer.h"
+#include "render/asset_registry.h"
+
+#include <cstring>
 #include "components/character_controller.h"
 #include "editor/panels/inspector_panel/utils.h"
 
@@ -41,6 +45,29 @@ inline void drawRigidBodySection(EngineContext& ctx, flecs::entity e) {
           }
         }
 
+        // Fit to mesh (WO-124): the sizes come from the entity's mesh, shown
+        // as found and not edited; off, they are yours.
+        ImGui::Text("Fit Mesh"); ImGui::SameLine(100.f);
+        { auto bk = UndoStack::snapshotComponent(e, "rigidBody");
+          if (ImGui::Checkbox("##fit", &rb.fitToMesh)) {
+              ctx.editor.undoStack.pushPropertyEdit(e, "rigidBody", bk,
+                  UndoStack::snapshotComponent(e, "rigidBody"), "Fit body to mesh");
+              ctx.editor.sceneDirty = true;
+          }
+        }
+        bool fitted = false;
+        if (rb.fitToMesh)
+            if (const MeshRenderer* mr = e.try_get<MeshRenderer>()) {
+                bx::Vec3 lo{0, 0, 0}, hi{0, 0, 0};
+                RigidBody f = rb;
+                if (ctx.assets.meshBounds(mr->mesh, lo, hi) && fitRigidBodyToBounds(f, lo, hi)) {
+                    fitted = true;
+                    if (std::memcmp(&f, &rb, sizeof f) != 0) { rb = f; ctx.editor.sceneDirty = true; }
+                }
+            }
+        if (rb.fitToMesh && !fitted) ImGui::TextDisabled("no mesh bounds: the sizes below are used");
+        ImGui::BeginDisabled(fitted);
+
         // Shape-specific parameters
         if (rb.shape == PhysicsShape::Box) {
             ImGui::Text("Half Ext"); ImGui::SameLine(100.f); ImGui::SetNextItemWidth(-1);
@@ -58,6 +85,10 @@ inline void drawRigidBodySection(EngineContext& ctx, flecs::entity e) {
             ImGui::DragFloat("##chh", &rb.halfHeight, 0.01f, 0.01f, 100.f);
             propEdit(ctx, e, "rigidBody", "Edit RigidBody");
         }
+        ImGui::Text("Center"); ImGui::SameLine(100.f); ImGui::SetNextItemWidth(-1);
+        ImGui::DragFloat3("##center", &rb.center.x, 0.01f, -100.f, 100.f);
+        propEdit(ctx, e, "rigidBody", "Edit RigidBody");
+        ImGui::EndDisabled();
 
         // Physics properties
         if (rb.bodyType == PhysicsBodyType::Dynamic) {

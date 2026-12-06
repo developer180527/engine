@@ -70,8 +70,9 @@ pieces itself, because it must never pump or wait (DR-0030):
 can be shown), then `frameEnd(present)` (`present=false` resets the frame's
 lists without presenting). `simulationTicks()` counts fixed steps.
 `primitiveMesh(name)` hands the C API a built-in mesh's handle (its
-`engGetPrimitiveMesh`) without it including `src/render`; invalid headless,
-where the primitive library is not built.
+`engGetPrimitiveMesh`) without it including `src/render`; headless too, where a
+primitive has its bounds and no GPU buffers. `assetService().addStandardMaterial`
+is `engCreateMaterial`'s: a material from a colour, no project, no simulation.
 Display modes cross the C API in pixels: the platform's `MonitorDesc::modePixelScale`
 says what one of its modes is measured in (`platform.h`).
 `eng_step_test` holds `engStepWithDelta` to the same ticks and world hash as
