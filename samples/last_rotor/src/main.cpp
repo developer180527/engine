@@ -41,7 +41,7 @@ void showStatus(Loop& l, EngEngine* engine) {
     const Player& p = l.game->player;
     char title[160];
     if (p.dead)
-        std::snprintf(title, sizeof title, "The Last Rotor  |  YOU DIED (%d killed)  |  Space to try again", p.kills);
+        std::snprintf(title, sizeof title, "The Last Rotor  |  GAME OVER (%d killed)  |  Space to try again", p.kills);
     else
         std::snprintf(title, sizeof title, "The Last Rotor  |  HP %d  |  %d / %d%s  |  killed %d",
                       (int)(p.health + 0.5f), p.magazine, p.reserve, p.reloadLeft > 0 ? "  RELOADING" : "", p.kills);

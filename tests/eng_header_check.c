@@ -48,7 +48,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngWorldDesc)
         + sizeof(EngTime)
         + sizeof(EngUiFrame)
-        + sizeof(EngUiPanelDesc)
+        + sizeof(EngUiPanelDesc) + sizeof(EngUiImageDesc)
         + sizeof(EngFieldDesc)
         + sizeof(EngComponentDesc)
         + sizeof(EngQueryTerm)

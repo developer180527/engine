@@ -39,6 +39,8 @@ public:
     uint64_t registerTexture(bgfx::TextureHandle tex);
     // Point an existing id at a new handle (a resized render target).
     void setTexture(uint64_t id, bgfx::TextureHandle tex) { m_textures[id] = tex; }
+    // Forget an id: what draws it after this draws nothing. The texture is the caller's.
+    void releaseTexture(uint64_t id) { m_textures.erase(id); }
 
     // Call once per Ui, after libgui_ui_new and before its first render():
     // switches it to the mesh form, caps a mesh chunk at what one 16-bit

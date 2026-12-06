@@ -134,6 +134,15 @@ public:
     // The panel under the pointer, or holding it in a drag; 0 for none.
     uint32_t pointerPanel() const { return m_capturePanel ? m_capturePanel : m_hoverPanel; }
 
+    // ── Images ───────────────────────────────────────────────────────────────
+    // A picture the screen and every panel can draw: width x height RGBA8,
+    // sRGB-encoded, straight alpha, rows top first, copied. Its libgui texture
+    // index, or 0 with `error` set (no renderer draws UI, or it refused).
+    // Freed by destroyImage, or with this UI.
+    uint64_t createImage(uint32_t width, uint32_t height, const void* rgba, std::string& error);
+    bool destroyImage(uint64_t image);
+    bool hasImage(uint64_t image) const;
+
 private:
     IRenderer*  m_renderer = nullptr;
     IPlatform*  m_platform = nullptr;
@@ -166,6 +175,7 @@ private:
         std::chrono::steady_clock::time_point last{};
     };
     std::vector<Panel> m_panels;
+    std::vector<uint64_t> m_images;   // libgui texture indices this UI made
     uint32_t    m_nextPanel = 1;
     uint32_t    m_hoverPanel = 0, m_capturePanel = 0;
     uint32_t    m_panelButtons = 0;   // buttons held on m_capturePanel, a bit each

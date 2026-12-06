@@ -20,6 +20,20 @@
 #include <cstdio>
 #include <cstring>
 
+// stb_image for the title's picture, static so it cannot meet another copy.
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include <stb_image.h>
+#if defined(__clang__) || defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 namespace rotor {
 
 namespace {
@@ -247,10 +261,46 @@ int menu(LibguiUi* ui, const char* id, LibguiRect area, const char* const* label
 }
 
 // ── The title ───────────────────────────────────────────────────────────────
-struct Backdrop { float w, h; };
-void paintTitle(LibguiPainter* p, LibguiRect r, const Backdrop&) {
-    // The square behind, dark at the left where the words are, and at the foot.
-    libgui_painter_rect(p, r, rgba(0, 0, 0, 0.35f), 0);
+// The picture decoded and handed to the engine once, the first time the title
+// is built. Without it (missing, or no renderer draws UI images) the title
+// stands over the square from its own camera.
+void loadTitleImage(Game& g) {
+    UiState& u = g.ui;
+    if (u.titleTried) return;
+    u.titleTried = true;
+    const char* path = LAST_ROTOR_ASSETS "/title.jpg";
+    int w = 0, h = 0, n = 0;
+    stbi_uc* px = stbi_load(path, &w, &h, &n, 4);
+    if (!px) {
+        std::fprintf(stderr, "last_rotor: the title's picture %s did not load (%s); the square stands in\n", path,
+                     stbi_failure_reason());
+        return;
+    }
+    EngUiImageDesc d = ENG_INIT(EngUiImageDesc);
+    d.width = (uint32_t)w;
+    d.height = (uint32_t)h;
+    d.pixels = px;
+    EngUiImage image = 0;
+    if (ok(engUiCreateImage(g.world.get(), &d, &image), "the title's picture")) {
+        u.titleImage = image;
+        u.titleAspect = (float)w / (float)h;
+    }
+    stbi_image_free(px);
+}
+
+struct Backdrop { EngUiImage image; float aspect; };
+void paintTitle(LibguiPainter* p, LibguiRect r, const Backdrop& b) {
+    if (b.image) {
+        // The picture covers the screen, cropped to its middle, never stretched.
+        const float screen = r.w / r.h;
+        float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
+        if (b.aspect > screen) { const float k = screen / b.aspect; u0 = (1 - k) * 0.5f; u1 = 1 - u0; }
+        else                   { const float k = b.aspect / screen; v0 = (1 - k) * 0.5f; v1 = 1 - v0; }
+        libgui_painter_image_uv(p, r, b.image, u0, v0, u1, v1, 0, rgba(1, 1, 1, 1));
+    }
+    // Dark at the left where the words are, and at the foot. A daylight
+    // photograph needs more of it than the night square does.
+    libgui_painter_rect(p, r, rgba(0, 0, 0, b.image ? 0.42f : 0.35f), 0);
     fade(p, rect(r.x, r.y, r.w * 0.75f, r.h), kBlack, 0.8f, 0, 0);
     fade(p, rect(r.x, r.y + r.h * 0.6f, r.w, r.h * 0.4f), kBlack, 0, 0.75f, 1);
     const float x = r.x + r.w * 0.08f;
@@ -273,7 +323,7 @@ void paintTitle(LibguiPainter* p, LibguiRect r, const Backdrop&) {
 }
 
 void title(LibguiUi* ui, Game& g, float w, float h) {
-    fullScreen(ui, "title.back", kBack, w, h, Backdrop{w, h}, paintTitle);
+    fullScreen(ui, "title.back", kBack, w, h, Backdrop{g.ui.titleImage, g.ui.titleAspect}, paintTitle);
     static const char* const kItems[] = {"PLAY", "QUIT"};
     const int taken = menu(ui, "title.menu", rect(w * 0.08f - 24, h * 0.22f + 258, 360, 2 * 56), kItems, 2, g.ui.sel, false);
     if (taken == 0) g.ui.screen = Screen::Playing, g.restart = true;
@@ -331,7 +381,7 @@ void paintDead(LibguiPainter* p, LibguiRect r, const DeadView& v) {
     fade(p, rect(r.x, r.y + r.h - edge, r.w, edge), kBlack, 0, 0.8f, 1);
     const float cx = r.x + r.w * 0.5f;
     float y = r.y + r.h * 0.3f;
-    spaced(p, cx, y, 96, rgba(0.88f, 0.22f, 0.17f, 1), "YOU DIED", 20, 1);
+    spaced(p, cx, y, 96, rgba(0.88f, 0.22f, 0.17f, 1), "GAME OVER", 20, 1);
     y += 128;
     char line[48];
     std::snprintf(line, sizeof line, "%d INFECTED KILLED", v.kills);
@@ -497,6 +547,10 @@ void uiFrame(Game& g) {
     if (engUiNeedsFrame(w, &needed) != ENG_OK) {
         u.available = false;   // no window, or no game UI in this build: none shown
         return;
+    }
+    if (u.screen == Screen::Title && !u.titleTried) {
+        loadTitleImage(g);
+        needed = ENG_TRUE;   // the title shows it at once
     }
     if (!needed && frameKey(g, u.width, u.height) == u.lastKey) return;
     EngUiFrame f = ENG_INIT(EngUiFrame);

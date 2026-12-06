@@ -83,6 +83,15 @@ void build(LibguiUi* ui, LibguiColor top, LibguiColor bottom) {
     libgui_end_frame(ui);
 }
 
+// The panel filled with an image the game made (createUiImage).
+void buildImage(LibguiUi* ui, uint64_t image) {
+    libgui_begin_frame(ui, 200.0f, 100.0f, 1.0f, 1.0f / 60.0f);
+    libgui_open_container(ui, libgui_id_from_name("col"), grow(1), LibguiFrame{});
+    libgui_viewport(ui, "picture", image);
+    libgui_close_container(ui);
+    libgui_end_frame(ui);
+}
+
 struct Px { int r, g, b; };
 Px at(const std::vector<uint8_t>& img, int x, int y) {
     const size_t i = ((size_t)y * kSize + x) * 4;
@@ -219,6 +228,33 @@ int main() {
     CHECK(capture(r, view, proj, img), "read back with no frame submitted since");
     t2 = at(img, px, c - 15);
     CHECK(t2.b > t2.r + 60, "a panel not rebuilt keeps its picture");
+
+    // 3b. An image the game made from pixels (engUiCreateImage): green over
+    // magenta, drawn the right way up, and gone when destroyed.
+    {
+        uint8_t pixels[2 * 2 * 4];
+        for (int i = 0; i < 2; ++i) {   // top row green, bottom row magenta
+            uint8_t* row = pixels + i * 8;
+            const uint8_t c[4] = {uint8_t(i ? 220 : 30), uint8_t(i ? 30 : 220), uint8_t(i ? 220 : 30), 255};
+            std::memcpy(row, c, 4);
+            std::memcpy(row + 4, c, 4);
+        }
+        CHECK(r.createUiImage(0, 2, pixels) == 0 && r.createUiImage(2, 2, nullptr) == 0, "no size or no pixels: no image");
+        const uint64_t image = r.createUiImage(2, 2, pixels);
+        CHECK(image != 0, "an image from pixels: libgui texture %llu", (unsigned long long)image);
+        buildImage(ui, image);
+        r.submitUi(ui);
+        CHECK(capture(r, view, proj, img), "read back with the image on the panel");
+        const Px it = at(img, px, c - 20), ib = at(img, px, c + 20);
+        std::printf("        image top %d,%d,%d  bottom %d,%d,%d\n", it.r, it.g, it.b, ib.r, ib.g, ib.b);
+        CHECK(it.g > it.r + 60 && it.g > it.b + 60, "the image's top row is at the top: green");
+        CHECK(ib.r > ib.g + 60 && ib.b > ib.g + 60, "its bottom row at the bottom: magenta");
+        r.destroyUiImage(image);
+        r.destroyUiImage(image);   // twice: nothing
+        buildImage(ui, image);     // a frame still naming it draws nothing there
+        r.submitUi(ui);
+        CHECK(capture(r, view, proj, img), "read back after the image is destroyed");
+    }
 
     // 4. Released: its texture and material go.
     world.delete_with<MeshRenderer>();

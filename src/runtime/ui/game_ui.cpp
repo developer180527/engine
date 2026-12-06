@@ -114,6 +114,7 @@ GameUi::GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_
 
 GameUi::~GameUi() {
     while (!m_panels.empty()) destroyPanel(m_panels.back().id);
+    while (!m_images.empty()) destroyImage(m_images.back());
     if (m_platform) m_platform->enableUiInput(false);
     if (!m_ui) return;
     if (m_renderer) m_renderer->releaseUi(m_ui);   // its atlas textures, before the Ui goes
@@ -502,4 +503,27 @@ bool GameUi::routePointer(const uiin::Event& e) {
     default:
         return true;
     }
+}
+
+// ── Images ──────────────────────────────────────────────────────────────────
+uint64_t GameUi::createImage(uint32_t width, uint32_t height, const void* rgba, std::string& error) {
+    if (!width || !height || !rgba) { error = "an image needs a width, a height and its pixels"; return 0; }
+    if (width > 16384 || height > 16384) { error = "an image is at most 16384 pixels a side"; return 0; }
+    if (!m_renderer || !m_drawn) { error = "no renderer draws this UI, so it shows no image"; return 0; }
+    const uint64_t id = m_renderer->createUiImage((uint16_t)width, (uint16_t)height, rgba);
+    if (!id) { error = "the renderer refused the image (see the log)"; return 0; }
+    m_images.push_back(id);
+    return id;
+}
+
+bool GameUi::destroyImage(uint64_t image) {
+    auto it = std::find(m_images.begin(), m_images.end(), image);
+    if (it == m_images.end()) return false;
+    if (m_renderer) m_renderer->destroyUiImage(image);
+    m_images.erase(it);
+    return true;
+}
+
+bool GameUi::hasImage(uint64_t image) const {
+    return image && std::find(m_images.begin(), m_images.end(), image) != m_images.end();
 }

@@ -13,7 +13,7 @@ tests:
   - tests/render_golden_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-12-05
+verified: 2026-12-06
 ---
 
 # renderer — what the runtime asks of a renderer

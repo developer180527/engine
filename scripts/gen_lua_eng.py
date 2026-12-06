@@ -54,6 +54,8 @@ EXCLUDED = {
     "engUiPushNav": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiNeedsFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiCreatePanel": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
+    "engUiCreateImage": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
+    "engUiDestroyImage": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiDestroyPanel": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiBeginPanelFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",
     "engUiEndPanelFrame": "a UI is built with libgui's widgets, which Lua has no binding for yet (WO-067)",

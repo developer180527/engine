@@ -28,7 +28,13 @@ bool Renderer::prepareUi(LibguiUi* ui) {
 }
 
 bool Renderer::prepareUiRenderer(LibguiUi* ui) {
-    if (!ui || !m_initialized) return false;
+    if (!ui || !makeUiRenderer()) return false;
+    m_ui->prepareUi(ui);
+    return true;
+}
+
+bool Renderer::makeUiRenderer() {
+    if (!m_initialized) return false;
     if (!m_ui) {
         if (m_uiRefused) return false;
         auto* r = new LibguiBgfx();
@@ -44,8 +50,38 @@ bool Renderer::prepareUiRenderer(LibguiUi* ui) {
         }
         m_ui = r;
     }
-    m_ui->prepareUi(ui);
     return true;
+}
+
+uint64_t Renderer::createUiImage(uint16_t width, uint16_t height, const void* rgba) {
+    if (!width || !height || !rgba || !makeUiRenderer()) return 0;
+    if (m_uiImages.size() >= kMaxUiImages) {
+        LOG_ERROR("Renderer", "a UI image is refused: %zu are live, the most this renderer holds", kMaxUiImages);
+        return 0;
+    }
+    const uint32_t caps = bgfx::getCaps()->limits.maxTextureSize;
+    if (width > caps || height > caps) {
+        LOG_ERROR("Renderer", "a UI image is refused: %ux%u is past this GPU's %u a side", width, height, caps);
+        return 0;
+    }
+    const uint64_t flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;   // libgui's contract: bilinear, clamped
+    bgfx::TextureHandle tex = bgfx::createTexture2D(width, height, false, 1, bgfx::TextureFormat::RGBA8, flags,
+                                                    bgfx::copy(rgba, (uint32_t)width * height * 4));
+    if (!bgfx::isValid(tex)) {
+        LOG_ERROR("Renderer", "a UI image is refused: no %ux%u texture", width, height);
+        return 0;
+    }
+    const uint64_t id = m_ui->registerTexture(tex);
+    m_uiImages[id] = gpu::fromBgfx(tex);
+    return id;
+}
+
+void Renderer::destroyUiImage(uint64_t image) {
+    auto it = m_uiImages.find(image);
+    if (it == m_uiImages.end()) return;
+    if (m_ui) m_ui->releaseTexture(image);
+    bgfx::destroy(gpu::toBgfx(it->second));   // bgfx frees it after the frame that may still draw it
+    m_uiImages.erase(it);
 }
 
 Renderer::UiPanel* Renderer::uiPanel(LibguiUi* ui) {
@@ -175,6 +211,8 @@ void Renderer::shutdownUi() {
         if (bgfx::isValid(fb)) bgfx::destroy(fb);
     }
     m_uiPanels.clear();
+    for (auto& [id, tex] : m_uiImages) bgfx::destroy(gpu::toBgfx(tex));   // the game's images it never freed
+    m_uiImages.clear();
     if (!m_ui) return;
     m_ui->shutdown();   // every Ui's atlas textures, the program, the uniforms
     delete m_ui;
@@ -185,6 +223,9 @@ void Renderer::shutdownUi() {
 
 bool Renderer::prepareUi(LibguiUi*) { return false; }
 bool Renderer::prepareUiRenderer(LibguiUi*) { return false; }
+bool Renderer::makeUiRenderer() { return false; }
+uint64_t Renderer::createUiImage(uint16_t, uint16_t, const void*) { return 0; }
+void Renderer::destroyUiImage(uint64_t) {}
 uint32_t Renderer::prepareUiPanel(LibguiUi*, uint16_t, uint16_t) { return 0; }
 Renderer::UiPanel* Renderer::uiPanel(LibguiUi*) { return nullptr; }
 void Renderer::submitUi(LibguiUi* ui) { m_uiFrame = ui; }

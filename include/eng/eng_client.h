@@ -116,6 +116,8 @@ typedef EngResult (*EngClientFn_engUiDestroyPanel)(EngWorld* world, EngUiPanel p
 typedef EngResult (*EngClientFn_engUiBeginPanelFrame)(EngWorld* world, EngUiPanel panel, EngUiFrame* out);
 typedef EngResult (*EngClientFn_engUiEndPanelFrame)(EngWorld* world, EngUiPanel panel);
 typedef EngResult (*EngClientFn_engUiPanelNeedsFrame)(EngWorld* world, EngUiPanel panel, EngBool* out_needed);
+typedef EngResult (*EngClientFn_engUiCreateImage)(EngWorld* world, const EngUiImageDesc* desc, EngUiImage* out_image);
+typedef EngResult (*EngClientFn_engUiDestroyImage)(EngWorld* world, EngUiImage image);
 typedef EngResult (*EngClientFn_engGetWindowCapabilities)(EngEngine* engine, EngWindowCapabilities* out);
 typedef EngResult (*EngClientFn_engGetMonitors)(EngEngine* engine, EngMonitor* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out);
@@ -252,6 +254,8 @@ static struct {
     EngClientFn_engUiBeginPanelFrame engUiBeginPanelFrame;
     EngClientFn_engUiEndPanelFrame engUiEndPanelFrame;
     EngClientFn_engUiPanelNeedsFrame engUiPanelNeedsFrame;
+    EngClientFn_engUiCreateImage engUiCreateImage;
+    EngClientFn_engUiDestroyImage engUiDestroyImage;
     EngClientFn_engGetWindowCapabilities engGetWindowCapabilities;
     EngClientFn_engGetMonitors engGetMonitors;
     EngClientFn_engGetMonitorInfo engGetMonitorInfo;
@@ -446,6 +450,8 @@ ENG_API EngResult engUiDestroyPanel(EngWorld* world, EngUiPanel panel) { ENG_CLI
 ENG_API EngResult engUiBeginPanelFrame(EngWorld* world, EngUiPanel panel, EngUiFrame* out) { ENG_CLIENT_ABSENT(engUiBeginPanelFrame, absent) return eng_client_procs.engUiBeginPanelFrame(world, panel, out); }
 ENG_API EngResult engUiEndPanelFrame(EngWorld* world, EngUiPanel panel) { ENG_CLIENT_ABSENT(engUiEndPanelFrame, absent) return eng_client_procs.engUiEndPanelFrame(world, panel); }
 ENG_API EngResult engUiPanelNeedsFrame(EngWorld* world, EngUiPanel panel, EngBool* out_needed) { ENG_CLIENT_ABSENT(engUiPanelNeedsFrame, absent) return eng_client_procs.engUiPanelNeedsFrame(world, panel, out_needed); }
+ENG_API EngResult engUiCreateImage(EngWorld* world, const EngUiImageDesc* desc, EngUiImage* out_image) { ENG_CLIENT_ABSENT(engUiCreateImage, absent) return eng_client_procs.engUiCreateImage(world, desc, out_image); }
+ENG_API EngResult engUiDestroyImage(EngWorld* world, EngUiImage image) { ENG_CLIENT_ABSENT(engUiDestroyImage, absent) return eng_client_procs.engUiDestroyImage(world, image); }
 ENG_API EngResult engGetWindowCapabilities(EngEngine* engine, EngWindowCapabilities* out) { ENG_CLIENT_ABSENT(engGetWindowCapabilities, absent) return eng_client_procs.engGetWindowCapabilities(engine, out); }
 ENG_API EngResult engGetMonitors(EngEngine* engine, EngMonitor* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitors, absent) return eng_client_procs.engGetMonitors(engine, out, count); }
 ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMonitorInfo* out) { ENG_CLIENT_ABSENT(engGetMonitorInfo, absent) return eng_client_procs.engGetMonitorInfo(engine, monitor, out); }
@@ -590,6 +596,8 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engUiBeginPanelFrame)
     ENG_CLIENT_LOAD(engUiEndPanelFrame)
     ENG_CLIENT_LOAD(engUiPanelNeedsFrame)
+    ENG_CLIENT_LOAD(engUiCreateImage)
+    ENG_CLIENT_LOAD(engUiDestroyImage)
     ENG_CLIENT_LOAD(engGetWindowCapabilities)
     ENG_CLIENT_LOAD(engGetMonitors)
     ENG_CLIENT_LOAD(engGetMonitorInfo)

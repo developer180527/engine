@@ -188,6 +188,9 @@ public:
     uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) override;
     void releaseUi(LibguiUi* ui) override;
     void submitUi(LibguiUi* ui) override;
+    // An RGBA8 texture, not sRGB: libgui's shader takes its values as they are.
+    uint64_t createUiImage(uint16_t width, uint16_t height, const void* rgba) override;
+    void destroyUiImage(uint64_t image) override;
 
     // Before init(): make the device with no window and no swap chain, for
     // tests and tools that only draw into the offscreen views and read them
@@ -496,5 +499,8 @@ private:
     std::vector<UiPanel> m_uiPanels;
     UiPanel* uiPanel(LibguiUi* ui);
     bool prepareUiRenderer(LibguiUi* ui);   // libgui's renderer made, and this Ui's atlas: screen or panel
+    bool makeUiRenderer();                  // libgui's renderer, made once; false if it was refused
+    static constexpr size_t kMaxUiImages = 64;
+    std::unordered_map<uint64_t, gpu::TextureHandle> m_uiImages;   // libgui's index -> the texture, owned here
     bool                m_uiRefused = false;   // init failed once: say so once
 };

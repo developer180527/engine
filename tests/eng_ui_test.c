@@ -88,6 +88,20 @@ int main(void) {
         uint32_t material = 9;
         CHECK(engUiCreatePanel(w, &pd, &panel, &material) == ENG_ERROR_UNSUPPORTED && panel == 0 && material == 0,
               "and no panel: %s", engGetLastErrorMessage());
+        {   /* an image: the same answer, and its arguments checked first */
+            static const unsigned char px[4 * 4] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+            EngUiImageDesc id = ENG_INIT(EngUiImageDesc);
+            id.width = 2; id.height = 2; id.pixels = px;
+            EngUiImage image = 9;
+            CHECK(engUiCreateImage(w, &id, &image) == ENG_ERROR_UNSUPPORTED && image == 0, "and no image: %s",
+                  engGetLastErrorMessage());
+            id.pixels = NULL;
+            CHECK(engUiCreateImage(w, &id, &image) == ENG_ERROR_INVALID_ARGUMENT, "an image with no pixels is refused");
+            EngUiImageDesc unsetImage;
+            memset(&unsetImage, 0, sizeof unsetImage);
+            CHECK(engUiCreateImage(w, &unsetImage, &image) == ENG_ERROR_INVALID_ARGUMENT, "an unset struct_size is refused");
+            CHECK(engUiDestroyImage(w, 5) == ENG_ERROR_UNSUPPORTED, "and none to destroy");
+        }
         CHECK(engUiPushNav(w, 9, ENG_TRUE) == ENG_ERROR_INVALID_ARGUMENT, "a nav that is not one is refused by name: %s",
               engGetLastErrorMessage());
         CHECK(engUiBeginFrame(w, NULL) == ENG_ERROR_INVALID_ARGUMENT, "NULL out is refused");

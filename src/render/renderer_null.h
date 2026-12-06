@@ -124,6 +124,8 @@ struct NullRenderer final : IRenderer {
     uint32_t prepareUiPanel(LibguiUi*, uint16_t, uint16_t) override { return 0; }
     void releaseUi(LibguiUi*) override {}
     void submitUi(LibguiUi*) override {}
+    uint64_t createUiImage(uint16_t, uint16_t, const void*) override { return 0; }
+    void destroyUiImage(uint64_t) override {}
 
 private:
     // Pending submissions THIS frame. Never grows across frames — that is

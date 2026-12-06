@@ -11,7 +11,11 @@ target_link_libraries(sample_last_rotor PRIVATE engine_capi)
 # has game UI; without it the game plays with no screens.
 if(ENGINE_GAME_UI)
     target_link_libraries(sample_last_rotor PRIVATE engine::libgui)
-    target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=1)
+    target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=1
+        LAST_ROTOR_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    # The title's picture is the game's to decode: the engine reads only cooked
+    # files. stb_image, header-only, compiled into ui.cpp.
+    target_include_directories(sample_last_rotor PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
 else()
     target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=0)
 endif()

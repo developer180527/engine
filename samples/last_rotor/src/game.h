@@ -100,6 +100,11 @@ struct UiState {
     float hurt = 0;           // 1 on a hit, fading: the red at the screen's edges
     float lastHealth = tune::kPlayerHealth;
     std::chrono::steady_clock::time_point lastFrame{};
+    // The title's picture (assets/title.jpg), made into a UI image once. 0:
+    // not made, or it failed, and the title shows the square instead.
+    EngUiImage titleImage = 0;
+    float titleAspect = 1;    // its width over its height
+    bool titleTried = false;
 };
 
 struct Game {

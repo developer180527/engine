@@ -201,4 +201,11 @@ struct IRenderer {
     virtual uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) = 0;
     virtual void releaseUi(LibguiUi* ui) = 0;
     virtual void submitUi(LibguiUi* ui) = 0;
+    // An image every Ui can draw (libgui_painter_image and the rest): width x
+    // height RGBA8 pixels, sRGB-encoded with straight alpha, rows top first,
+    // copied. Returns libgui's texture index for it; 0 when this renderer
+    // draws no UI or holds as many images as it allows. destroyUiImage frees
+    // one; a frame still drawing it draws nothing there.
+    virtual uint64_t createUiImage(uint16_t width, uint16_t height, const void* rgba) = 0;
+    virtual void destroyUiImage(uint64_t image) = 0;
 };

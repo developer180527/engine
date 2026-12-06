@@ -124,5 +124,29 @@ ENG_API EngResult engUiEndPanelFrame(EngWorld* world, EngUiPanel panel);
  * it, or libgui asked to be woken. */
 ENG_API EngResult engUiPanelNeedsFrame(EngWorld* world, EngUiPanel panel, EngBool* out_needed);
 
+/* ── Images: a picture the UI draws (a title's backdrop, an icon) ──
+ * Made from pixels the game decoded: the engine reads only cooked files, and
+ * a picture is the game's own. The handle is libgui's texture index, for
+ * libgui_painter_image (opaque), libgui_painter_image_alpha (straight alpha:
+ * LIBGUI_IMAGE_STRAIGHT) and the rest, on the screen or a panel. Kept until
+ * engUiDestroyImage or the engine ends. */
+typedef uint64_t EngUiImage;   /* 0: none */
+
+typedef struct EngUiImageDesc {
+    uint32_t struct_size;      /* ENG_INIT(EngUiImageDesc) */
+    uint32_t width, height;    /* pixels, 1 to the GPU's largest texture */
+    uint32_t row_bytes;        /* from one row's start to the next; 0: width * 4 */
+    const void* pixels;        /* RGBA8, sRGB-encoded, straight alpha, rows top first; copied */
+} EngUiImageDesc;
+
+/* ENG_ERROR_INVALID_ARGUMENT for no pixels, a size out of range or rows
+ * shorter than width * 4;
+ * ENG_ERROR_REFUSED when the renderer draws no UI (an offscreen device) or
+ * holds as many images as it allows (64); ENG_ERROR_UNSUPPORTED as above. */
+ENG_API EngResult engUiCreateImage(EngWorld* world, const EngUiImageDesc* desc, EngUiImage* out_image);
+/* A frame still drawing it draws nothing there. ENG_ERROR_NOT_FOUND for an
+ * image not made, or already destroyed. */
+ENG_API EngResult engUiDestroyImage(EngWorld* world, EngUiImage image);
+
 ENG_EXTERN_C_END
 #endif /* ENG_UI_H */

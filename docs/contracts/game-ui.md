@@ -37,8 +37,13 @@ the built-in plane; frames are built between `engUiBeginPanelFrame` and
 window's pointer reaches it through the primary camera's ray (the header says
 which way the plane faces). The sample's console is one.
 
+An image is a picture the UI draws (a title's backdrop, an icon):
+`engUiCreateImage` takes RGBA8 pixels the game decoded (the engine reads only
+cooked files) and returns libgui's texture index for `libgui_painter_image*`
+and `libgui_viewport`. `sample_last_rotor`'s title is one.
+
 The plan named a service, `engFindService("engine.ui.v1")`. The C API has no
-service lookup, so the contract is nine functions in the `eng` set instead;
+service lookup, so the contract is eleven functions in the `eng` set instead;
 "not found" is `ENG_ERROR_UNSUPPORTED`, by name.
 
 ## Nothing
@@ -58,6 +63,8 @@ never freed by the game. Strings and paint callbacks follow libgui's own rules.
 A panel is the engine's too, with its own `LibguiUi` (sharing the screen UI's
 fonts), texture and material; `engUiDestroyPanel` frees all three, and the
 game takes the material off its entities first. At most 4 live at once.
+An image is the engine's GPU texture, copied from the game's pixels: freed by
+`engUiDestroyImage` or with the UI. At most 64.
 `libgui_abi_version` says which libgui the engine linked; a game compares it
 with its `LIBGUI_ABI_VERSION` before using `ui`.
 

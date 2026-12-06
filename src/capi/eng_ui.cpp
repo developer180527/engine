@@ -19,6 +19,7 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -264,6 +265,57 @@ EngResult engUiPanelNeedsFrame(EngWorld* w, EngUiPanel panel, EngBool* out) {
         return ENG_OK;
 #else
         (void)panel;
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiCreateImage(EngWorld* w, const EngUiImageDesc* desc, EngUiImage* out_image) {
+    return guard([&]() -> EngResult {
+        if (out_image) *out_image = 0;
+        if (!desc || !out_image) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc and out_image are required");
+        if (desc->struct_size < sizeof(EngUiImageDesc))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "the desc's struct_size is not set (start it with ENG_INIT)");
+        if (!desc->pixels || !desc->width || !desc->height)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "an image needs a width, a height and its pixels");
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        if (desc->width > 16384 || desc->height > 16384)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "an image is at most 16384 pixels a side");
+        const size_t tight = (size_t)desc->width * 4;
+        if (desc->row_bytes && desc->row_bytes < tight)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "row_bytes is shorter than a row of width * 4 bytes");
+        // Rows with a stride are packed here: the renderer takes them tight.
+        std::vector<uint8_t> packed;
+        const void* pixels = desc->pixels;
+        if (desc->row_bytes && desc->row_bytes != tight) {
+            packed.resize(tight * desc->height);
+            for (uint32_t y = 0; y < desc->height; ++y)
+                std::memcpy(packed.data() + tight * y, (const uint8_t*)desc->pixels + (size_t)desc->row_bytes * y, tight);
+            pixels = packed.data();
+        }
+        std::string error;
+        const uint64_t id = ui->createImage(desc->width, desc->height, pixels, error);
+        if (!id) return fail(ENG_ERROR_REFUSED, error);
+        *out_image = id;
+        return ENG_OK;
+#else
+        return uiOf(w, nullptr);
+#endif
+    });
+}
+
+EngResult engUiDestroyImage(EngWorld* w, EngUiImage image) {
+    return guard([&]() -> EngResult {
+#if ENGINE_WITH_GAME_UI
+        GameUi* ui = nullptr;
+        if (EngResult r = uiOf(w, &ui); r != ENG_OK) return r;
+        if (!ui->destroyImage(image))
+            return fail(ENG_ERROR_NOT_FOUND, "no UI image " + std::to_string(image) + " (never made, or destroyed)");
+        return ENG_OK;
+#else
+        (void)image;
         return uiOf(w, nullptr);
 #endif
     });
