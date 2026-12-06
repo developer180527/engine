@@ -9,6 +9,7 @@ tests:
   - tests/editor_undo_test.cpp    # UndoStack: the editor's most consequential logic
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
   - tests/editor_session_test.cpp # EditorSession: project, Play, Save, commands, redraw reasons
+  - tests/editor_libgui_panels_test.cpp # libgui Hierarchy and Inspector, driven headless
 ---
 # Editor
 

@@ -20,6 +20,8 @@
 #include "editor/imgui/fa_solid_900.ttf.h"   // the ImGui editor's fonts: data only,
 #include "editor/imgui/roboto_regular.ttf.h" // no ImGui in them
 #include "editor/libgui/input.h"
+#include "editor/libgui/panels/hierarchy_view.h"
+#include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/theme.h"
 #include "editor/libgui/ui_draw.h"
 
@@ -231,7 +233,7 @@ private:
         const uint64_t bottom = S(0, 0.55f, L("assets"), S(0, 0.55f, L("console"), L("plugins")));
         const uint64_t middle = S(1, 0.66f, views, bottom);
         const uint64_t right = S(1, 0.62f, L("inspector"), L("stats"));
-        const uint64_t rest = S(0, 0.78f, middle, right);
+        const uint64_t rest = S(0, 0.70f, middle, right);   // wide enough for X, Y, Z in a row
         libgui_dock_set_root(m_dock, 0, S(0, 0.16f, L("hierarchy"), rest));
 
         m_viewer.user = this;
@@ -451,6 +453,12 @@ private:
     void runMenuCommand(std::string_view id) {
         if (id == cmd::Quit) { m_rt.platform().requestClose(); return; }
         if (id == cmd::PlayPause && m_s.editor().simState == SimState::Editing) { play(); return; }
+        if (id == cmd::Delete) {
+            if (m_s.editor().playing()) return;   // the play boundary: no authoring while playing
+            EngineContext ctx = m_s.buildCtx();
+            m_hierarchy.deleteSelected(ctx);
+            return;
+        }
         if (m_s.runCommand(id)) return;
         LOG_INFO("Editor", "%.*s is not on the libgui editor yet (WO-105)", (int)id.size(), id.data());
     }
@@ -489,6 +497,12 @@ private:
             } else {
                 u.label_muted("No primary camera in the scene.");
             }
+        } else if (tab == tabId("hierarchy")) {
+            EngineContext ctx = m_s.buildCtx();
+            m_hierarchy.draw(u, ctx);
+        } else if (tab == tabId("inspector")) {
+            EngineContext ctx = m_s.buildCtx();
+            m_inspector.draw(u, ctx);
         } else {
             u.label_muted("Not on libgui yet (WO-105).");
         }
@@ -498,6 +512,8 @@ private:
     EditorSession m_s;
     wsi::WindowHandle m_window = nullptr;
     EditorUiDraw m_draw;
+    edlg::HierarchyView m_hierarchy;
+    edlg::InspectorView m_inspector;
     LibguiUi* m_ui = nullptr;
     LibguiDock* m_dock = nullptr;
     LibguiTabViewer m_viewer{};

@@ -110,11 +110,13 @@ public:
         SceneSerializer::loadAsync(m_scenePath, m_rt.ctx().ecs, storage,
                                    sceneAssetsFor(m_rt.ctx().assetService, &m_loader), m_rt.ctx().primitives,
                                    ctx.projectRoot, m_rt.ctx().assetLib, &m_rt.clipLibrary());
-        // Entities with a Name exist as soon as loadAsync returns.
-        if (!selName.empty()) {
-            flecs::entity e = m_rt.ctx().ecs.lookup(selName.c_str());
-            if (e.id() != 0 && e.is_alive()) m_editor.selected = e;
-        }
+        // Entities with a Name exist as soon as loadAsync returns. The
+        // selection is saved by its Name component, so it is found by that:
+        // a scene's entities have no flecs names (BUG-0258).
+        if (!selName.empty())
+            m_rt.ctx().ecs.each([&](flecs::entity e, const Name& n) {
+                if (!m_editor.selected && n.value == selName) m_editor.selected = e;
+            });
     }
     // The open scene again, as it is on disk.
     void reloadScene() { setProject(m_rt.ctx().project); }

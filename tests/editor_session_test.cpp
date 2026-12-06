@@ -50,7 +50,13 @@ int main() {
         s.setRegistry(&rt.assetLib());
         s.setProjectRoot(rt.project().projectRoot);
         s.init();
+        // The selection a previous session saved (by its Name) is restored.
+        std::ofstream(root / "editor.json") << R"({"selectedEntity": "Sun"})";
         s.setProject(rt.project());
+        {
+            const Name* n = s.editor().selected.is_alive() ? s.editor().selected.try_get<Name>() : nullptr;
+            CHECK(n && n->value == "Sun", "the saved selection is selected again (BUG-0258)");
+        }
         int named = 0;
         rt.ctx().ecs.each([&](flecs::entity, const Name&) { ++named; });
         CHECK(named > 0 && s.projectRoot() == rt.project().projectRoot, "its scene is open: %d named entities", named);

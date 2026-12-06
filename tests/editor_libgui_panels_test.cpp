@@ -1,0 +1,250 @@
+// editor_libgui_panels_test — the libgui editor's panels, driven headless (WO-105).
+//
+// A real libgui Ui with no window and no GPU, over a real project's world (the
+// editor's EditorSession, headless). Pointer events go in the way the
+// platform would send them; what is checked is what the panel did to the
+// world and to the undo stack.
+//   - Hierarchy: every root is listed; a click selects; a row dragged onto
+//     another becomes its child, and dragged below the rows back to the root;
+//     Delete removes the selection and Undo brings it back.
+//   - Inspector: a drag on Position X moves the entity, as one undo step that
+//     puts it back exactly; a click on a slider (which jumps to the click)
+//     undoes to where it was; a checkbox is a step of its own.
+#include "editor/core/session.h"
+#include "editor/imgui/roboto_regular.ttf.h"   // data only: the editor's face
+#include "editor/libgui/panels/hierarchy_view.h"
+#include "editor/libgui/panels/inspector_view.h"
+#include "project/project_scaffold.h"
+#include "runtime/platform/headless_platform.h"
+
+#include <libgui.hpp>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+namespace { int g_failures = 0; }
+#define CHECK(cond, ...) do {                                                       \
+    if (!(cond)) { std::printf("  FAIL  " __VA_ARGS__); std::printf("  (%s:%d)\n", __FILE__, __LINE__); ++g_failures; } \
+    else { std::printf("  ok    " __VA_ARGS__); std::printf("\n"); }            \
+} while (0)
+
+namespace {
+
+// The two panels side by side in an 1100 x 800 window, one frame at a time.
+struct Panels {
+    libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
+    EditorSession& s;
+    edlg::HierarchyView hierarchy;
+    edlg::InspectorView inspector;
+
+    explicit Panels(EditorSession& session) : s(session) {}
+
+    void frame(int n = 1) {
+        using libgui::grow; using libgui::Frame; using libgui::Layout;
+        for (int i = 0; i < n; ++i) {
+            ui.begin_frame(1100, 800, 1.0f, 1.0f / 60.0f);
+            {
+                auto _r = ui.container(libgui::id("root"), Layout::row().width(grow()).height(grow()), Frame::none());
+                EngineContext ctx = s.buildCtx();
+                {
+                    auto _a = ui.container(libgui::id("left"), Layout::column().width(grow()).height(grow()),
+                                           Frame::none());
+                    hierarchy.draw(ui, ctx);
+                }
+                {
+                    auto _b = ui.container(libgui::id("right"), Layout::column().width(grow()).height(grow()),
+                                           Frame::none());
+                    inspector.draw(ui, ctx);
+                }
+            }
+            ui.end_frame();
+        }
+    }
+    // A press and release at (x, y), a frame each.
+    void click(float x, float y) {
+        ui.pointer_moved(x, y);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+        frame(2);
+    }
+    // Press at a, move to b in steps, release.
+    void drag(float ax, float ay, float bx, float by, int steps = 8) {
+        ui.pointer_moved(ax, ay);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+        frame();
+        for (int i = 1; i <= steps; ++i) {
+            ui.pointer_moved(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps);
+            frame();
+        }
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+        frame(2);
+    }
+    bool row(flecs::entity e, LibguiRect& r) const {
+        const auto it = hierarchy.rowRects().find(e.id());
+        if (it == hierarchy.rowRects().end()) return false;
+        r = it->second;
+        return true;
+    }
+};
+
+float cx(const LibguiRect& r) { return r.x + r.w * 0.5f; }
+float cy(const LibguiRect& r) { return r.y + r.h * 0.5f; }
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("editor_libgui_panels_test: Hierarchy and Inspector on libgui, headless\n");
+
+    const fs::path root = fs::temp_directory_path() / "engine_editor_libgui_panels_test";
+    fs::remove_all(root);
+    std::string error;
+    if (!project::create(root, "Panels", "basic3d", error)) {
+        std::printf("  FAIL  the project could not be made: %s\n", error.c_str());
+        return 1;
+    }
+    EngineRuntime rt;
+    EngineConfig cfg;
+    cfg.projectRoot = root;
+    cfg.defaultScene = false;
+    CHECK(rt.init(cfg, std::make_unique<HeadlessPlatform>()) && rt.hasProject(), "the project opens headless");
+    {
+        EditorSession s(rt, nullptr);
+        s.setRegistry(&rt.assetLib());
+        s.setProjectRoot(rt.project().projectRoot);
+        s.init();
+        s.setProject(rt.project());
+        flecs::world& ecs = rt.ctx().ecs;
+        EditorState& ed = s.editor();
+
+        Panels p(s);
+        CHECK(p.ui.valid(), "a libgui Ui with no window");
+        p.frame(3);
+
+        std::printf("\n-- Hierarchy --\n");
+        int roots = 0, listed = 0;
+        hier::forEachRoot(ecs, [&](flecs::entity e) {
+            ++roots;
+            LibguiRect r{};
+            if (p.row(e, r) && r.w > 0 && r.h > 0) ++listed;
+        });
+        CHECK(roots >= 2 && listed == roots, "every root entity is a row (%d of %d)", listed, roots);
+
+        // Two of the template's roots: the first to move under the second.
+        flecs::entity a, b;
+        hier::forEachRoot(ecs, [&](flecs::entity e) {
+            if (!a) a = e;
+            else if (!b) b = e;
+        });
+        LibguiRect ra{}, rb{};
+        p.row(a, ra);
+        p.click(cx(ra), cy(ra));
+        CHECK(ed.selected == a, "a click selects the row (%s)", hier::label(a).c_str());
+
+        p.row(a, ra);
+        p.row(b, rb);
+        p.drag(cx(ra), cy(ra), cx(rb), cy(rb));
+        CHECK(a.target(flecs::ChildOf) == b, "a row dragged onto another becomes its child");
+
+        p.frame();
+        p.row(a, ra);
+        const LibguiRect below = p.hierarchy.belowRect();
+        p.drag(cx(ra), cy(ra), cx(below), below.y + std::min(40.0f, below.h * 0.5f));
+        CHECK(!a.target(flecs::ChildOf), "and dragged below the rows, back to the root");
+
+        const std::string name = a.get<Name>().value;
+        ed.selected = a;
+        {
+            EngineContext ctx = s.buildCtx();
+            p.hierarchy.deleteSelected(ctx);
+        }
+        CHECK(!a.is_alive(), "Delete removes the selection");
+        s.runCommand(cmd::Undo);
+        flecs::entity back;
+        ecs.each([&](flecs::entity e, const Name& n) { if (n.value == name) back = e; });
+        CHECK(back && back.is_alive(), "and Undo brings it back (%s)", name.c_str());
+
+        std::printf("\n-- Inspector --\n");
+        flecs::entity t;
+        ecs.each([&](flecs::entity e, const Transform&) { if (!t && e.has<Name>()) t = e; });
+        ed.selected = t;
+        p.frame(3);
+        LibguiRect rx{};
+        CHECK(p.inspector.fieldRect("Transform.Position.X", rx) && rx.w > 0, "the selection's Transform is shown");
+        const float x0 = t.get<Transform>().position.x;
+        const int steps0 = ed.undoStack.stepsDone();
+        p.drag(cx(rx), cy(rx), cx(rx) + 40.0f, cy(rx));
+        const float x1 = t.get<Transform>().position.x;
+        CHECK(std::fabs(x1 - x0 - 2.0f) < 0.01f, "dragging Position X 40 px moves it 2 m (%g -> %g)", x0, x1);
+        CHECK(ed.undoStack.stepsDone() == steps0 + 1, "as one undo step (%d)", ed.undoStack.stepsDone() - steps0);
+        s.runCommand(cmd::Undo);
+        CHECK(t.get<Transform>().position.x == x0, "which puts it back exactly");
+        s.runCommand(cmd::Redo);
+        CHECK(std::fabs(t.get<Transform>().position.x - x1) < 1e-6f, "and Redo moves it again");
+
+        // A light: its Intensity slider jumps to the click, so the undo step
+        // must start from before the jump.
+        flecs::entity l;
+        ecs.each([&](flecs::entity e, const Light&) { if (!l) l = e; });
+        CHECK(l, "the template has a light");
+        if (l) {
+            ed.selected = l;
+            p.frame(3);
+            LibguiRect rs{};
+            CHECK(p.inspector.fieldRect("Light.Intensity", rs) && rs.w > 0, "its Intensity slider is shown");
+            const float i0 = l.get<Light>().intensity;
+            const int n0 = ed.undoStack.stepsDone();
+            p.click(rs.x + rs.w * 0.9f, cy(rs));
+            const float i1 = l.get<Light>().intensity;
+            CHECK(i1 != i0 && ed.undoStack.stepsDone() == n0 + 1,
+                  "a click on the slider sets it (%g -> %g), one step", i0, i1);
+            s.runCommand(cmd::Undo);
+            CHECK(l.get<Light>().intensity == i0, "and Undo returns to before the click");
+
+            // A step at once: the shadows checkbox through the same helper.
+            edlg::InspectorEdits edits;
+            EngineContext ctx = s.buildCtx();
+            const bool sh0 = l.get<Light>().castShadows;
+            edits.beginFrame();
+            edits.step(ctx, l, "light", "Toggle shadows", sh0, [](bool& v) { v = !v; },
+                       [&](const bool& v) { l.get_mut<Light>().castShadows = v; });
+            edits.endFrame(ctx);
+            CHECK(l.get<Light>().castShadows != sh0 && ed.undoStack.stepsDone() == n0 + 1, "a toggle is one step");
+            s.runCommand(cmd::Undo);
+            CHECK(l.get<Light>().castShadows == sh0, "and undoes");
+        }
+
+        // A drag in progress when the selection changes ends there, with its step.
+        ed.selected = t;
+        p.frame(2);
+        p.inspector.fieldRect("Transform.Position.Y", rx);
+        const int n1 = ed.undoStack.stepsDone();
+        p.ui.pointer_moved(cx(rx), cy(rx));
+        p.frame();
+        p.ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+        p.frame();
+        p.ui.pointer_moved(cx(rx) + 20.0f, cy(rx));
+        p.frame();
+        ed.selected = flecs::entity{};
+        p.frame();
+        p.ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+        p.frame(2);
+        CHECK(ed.undoStack.stepsDone() == n1 + 1, "a drag cut short by a new selection is still one step");
+        CHECK(!p.ui.poisoned(), "libgui reported no misuse");
+        s.shutdown();
+    }
+    rt.shutdown();
+    fs::remove_all(root);
+
+    if (g_failures) {
+        std::printf("\neditor_libgui_panels_test: %d FAILURE(S)\n", g_failures);
+        return 1;
+    }
+    std::printf("\neditor_libgui_panels_test: all passed\n");
+    return 0;
+}
