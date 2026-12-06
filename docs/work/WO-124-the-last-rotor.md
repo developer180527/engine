@@ -5,7 +5,7 @@ title: The Last Rotor — a first-person zombie escape, three levels to a helico
 program: process
 priority: P1
 size: L
-state: todo
+state: active
 depends: [WO-067]
 touches:
   - CMakeLists.txt

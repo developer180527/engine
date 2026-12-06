@@ -5,7 +5,9 @@ title: Game UI (HUD, menus, cockpit panels) on libgui, never on editor code
 program: providers
 priority: P3
 size: L
-state: active
+state: done
+done: 2026-12-06
+evidence: CI run 47548344133 (8963d1b), every leg green; ui_panel_render_test and eng_ui_test Passed on Windows arm64
 depends: [WO-104]
 contracts: [game-ui]
 touches:
@@ -20,7 +22,7 @@ A game needs UI: a HUD, menus, and for something like the Apollo LM, panels on s
 
 ## Done when
 - [x] a `game-ui` contract in `docs/contracts/` names what a game sees: begin/end frame, input routed from the window, output drawn as a view layer (into a texture is step 3b). It is three `eng` functions (`include/eng/eng_ui.h`), not an `engine.ui.v1` service: the C API has no service lookup
-- [ ] libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
+- [x] libgui builds as part of the engine (cargo through CMake) on every CI leg, behind an option, with the toolchain cost recorded — **WO-104 does this for editor builds**; what is left here is the same for a runtime-only build that a game ships
 - [x] a HUD in one sample: health, crosshair and a pause menu, driven by keyboard, mouse and gamepad — `samples/hud_game/`, tested by `game_ui_test` and `eng_ui_test`. The engine reads no gamepad yet (input_manager TODO #13), so a pad reaches the menu through `engUiPushNav`
 - [x] UI drawn into a texture that a scene uses (one world-space panel), with input reaching it through a ray from the camera — `engUiCreatePanel` and four more calls; the sample's console; `ui_panel_render_test` reads the scene back, `game_ui_test` clicks through the ray
 - [x] an idle HUD costs nothing measurable: a still HUD built only when `engUiNeedsFrame` (or its own numbers) says so is not rebuilt; the last frame is drawn again. Measured in `game_ui_test`, not `empty_game_budget_test`: that test is headless, and a headless engine has no UI. 600 idle frames: 0 built, 600 shown, 0.05 µs each against 1.07 µs built (M4 Pro). The draw remains each frame, because the scene under it is redrawn
@@ -66,3 +68,4 @@ Nothing: without game UI (headless, or built without it) `engUiBeginFrame` retur
 
 ## Progress (2026-12-05, CI)
 - Run 47533963086: every leg but Windows arm64 passed the UI tests. There bgfx picks Direct3D 12, whose embedded shaders are DXIL, which shaderc cannot make on ARM: libgui's program failed to create (BUG-0246). D3D12 now falls back to the DXBC blob, as the engine's own program does; the editor's ImGui had the same gap and the same fix. The CI box closes on the next run with that leg green.
+- Run 47548344133 (8963d1b): every leg green, the UI tests passed on Windows arm64 with BUG-0246's fallback. Done.
