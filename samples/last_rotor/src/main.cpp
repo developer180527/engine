@@ -4,6 +4,8 @@
 //   sample_last_rotor --frames 300    quit after 300 frames (a smoke run)
 //   sample_last_rotor --headless      no window, nothing drawn (with --frames)
 //   sample_last_rotor --autoplay      a bot plays: turns, walks in, shoots
+//   sample_last_rotor --expect-kills N   fail (exit 1) unless the player ends
+//                                        alive with at least N killed (ctest)
 //
 // WASD walk, mouse look, Shift sprint, Space jump, left mouse fire, R reload,
 // Escape frees the mouse. Code-first: no project yet, so the input is the
@@ -65,14 +67,15 @@ void frame(void* user, EngEngine* engine) {
 
 int main(int argc, char** argv) {
     using namespace rotor;
-    long frames = -1;
+    long frames = -1, expectKills = -1;
     bool headless = false, autoplay = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::strtol(argv[++i], nullptr, 10);
         else if (std::strcmp(argv[i], "--headless") == 0) headless = true;
         else if (std::strcmp(argv[i], "--autoplay") == 0) autoplay = true;
+        else if (std::strcmp(argv[i], "--expect-kills") == 0 && i + 1 < argc) expectKills = std::strtol(argv[++i], nullptr, 10);
         else {
-            std::fprintf(stderr, "usage: %s [--frames N] [--headless] [--autoplay]\n", argv[0]);
+            std::fprintf(stderr, "usage: %s [--frames N] [--headless] [--autoplay] [--expect-kills N]\n", argv[0]);
             return 2;
         }
     }
@@ -152,6 +155,10 @@ int main(int argc, char** argv) {
             }
             std::printf("last_rotor: %s, %d killed, health %d\n", g.player.dead ? "dead" : "alive", g.player.kills,
                         (int)g.player.health);
+            if (expectKills >= 0 && (g.player.dead || g.player.kills < expectKills)) {
+                std::fprintf(stderr, "last_rotor: expected to end alive with at least %ld killed\n", expectKills);
+                code = 1;
+            }
         } else {
             code = 1;
         }
