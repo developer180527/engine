@@ -153,6 +153,7 @@ one.
 ## Invariants
 - One `EngineRuntime` per process. Not thread-safe; tick on the main thread.
 - bgfx runs single-threaded (`renderFrame` called before `init`).
+- A frame is presented at the end of its own render (`BGFX_RESET_FLIP_AFTER_RENDER`), so the still-frame check (`still_frame.h`) needs no extra frame after the last change.
 - GPU uploads must happen on the main thread (drain queues, not workers).
 - Since G1a the asset path names no graphics API: staging and handle creation go
   through `render/gpu.h`, and `AsyncLoader`'s `MeshGPUData`/`TextureGPUData`

@@ -1,0 +1,38 @@
+Present in the frame's own command buffer
+
+Metal: flip() made a second command buffer every frame only to present the
+drawable, so each frame committed two (an IOKit submit each). The frame's
+command buffer now presents its drawables before it is committed, and flip()
+finds nothing left to present. With BGFX_RESET_FLIP_AFTER_RENDER this
+presents at the same point flip() did; without it, a frame earlier.
+
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+index 8b856dc..e64d135 100644
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -8364,6 +8364,25 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 		{
+ 			m_gpuTimer.addHandlers(m_commandBuffer, _render->m_frameNum);
+ 
++			// Present in the frame's own command buffer: flip() then finds
++			// nothing to present and commits no second command buffer.
++			for (uint32_t ii = 0, num = m_numWindows; ii < num; ++ii)
++			{
++				FrameBufferMtl& frameBuffer = getFrameBuffer(m_windows[ii]);
++
++				if (NULL != frameBuffer.m_swapChain
++				&&  frameBuffer.m_swapChain->m_drawableTexture)
++				{
++					MTL_RELEASE_DEFERRED(frameBuffer.m_swapChain->m_drawableTexture);
++
++					if (NULL != frameBuffer.m_swapChain->m_drawable)
++					{
++						m_commandBuffer->presentDrawable( (MTL::Drawable*)frameBuffer.m_swapChain->m_drawable);
++						MTL_RELEASE_DEFERRED(frameBuffer.m_swapChain->m_drawable);
++					}
++				}
++			}
++
+ 			m_cmd.kick(true, false);
+ 			m_commandBuffer = NULL;
+ 		}

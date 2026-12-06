@@ -53,19 +53,18 @@ int main() {
     std::printf("-- a new world draws, then goes still --\n");
     CHECK(r.step(), "the first frame is drawn (%s)", why(r.s));
     const int start = 1 + r.settle();
-    CHECK(start == 4, "a new world, two more starting frames, and one settling: %d drawn", start);
+    CHECK(start == 3, "a new world and two more starting frames: %d drawn", start);
     CHECK(!r.step() && !r.step() && r.s.why() == nullptr, "then nothing changes and nothing is drawn");
 
-    std::printf("-- each reason draws a frame, and one more so bgfx flips it --\n");
+    std::printf("-- each reason draws one frame, and no more --\n");
     auto drawsFor = [&](const char* what, auto change) {
         change();
         const bool drawn = r.step();
         const char* reason = why(r.s);
         // These say what happened in one frame: the next frame's are false.
         r.f.uploadDrained = r.f.externalDraws = r.f.wasUnseen = false;
-        const bool settled = r.step() && std::string(why(r.s)) == "settling";
         const bool still = !r.step();
-        CHECK(drawn && settled && still, "%s: drawn (%s), settled, then still", what, reason);
+        CHECK(drawn && still, "%s: drawn (%s), then still", what, reason);
     };
     drawsFor("a Transform set", [&] { box.set(Transform{{1, 2, 3}}); });
     drawsFor("a Transform written in place and marked", [&] {
@@ -97,14 +96,14 @@ int main() {
     for (int i = 0; i < 10; ++i) drawn += r.step() ? 1 : 0;
     CHECK(drawn == 10, "10 of 10 frames drawn while it runs");
     r.f.simStepped = false;
-    CHECK(r.step() && std::string(why(r.s)) == "settling" && !r.step(), "paused: one settling frame, then still");
+    CHECK(!r.step(), "paused: still at once");
 
     std::printf("-- a still screen is drawn once a second, whatever was missed --\n");
     const double wait = r.s.keepAliveIn(r.f.now);
     CHECK(wait > 0.9 && wait <= 1.0, "the keep-alive is due in %.3f s", wait);
     r.f.now += 1.0;
     CHECK(r.step() && std::string(why(r.s)) == "keep-alive", "after a second: drawn (%s)", why(r.s));
-    CHECK(r.step() && !r.step(), "settled, then still: the unmarked write shows within a second");
+    CHECK(!r.step(), "then still: the unmarked write showed within a second");
 
     std::printf("-- a different world at the same check starts again --\n");
     r.s.stop(w);

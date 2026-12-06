@@ -340,7 +340,13 @@ void Renderer::shutdown() {
     m_initialized = false;
 }
 
-uint32_t Renderer::resetFlags() const { return m_vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE; }
+// FLIP_AFTER_RENDER: a frame is presented at the end of its own render, not at
+// the start of the next one. The default held each picture back a frame (a
+// frame of latency), and a frame drawn before the loop went still reached the
+// screen only when another was drawn.
+uint32_t Renderer::resetFlags() const {
+    return BGFX_RESET_FLIP_AFTER_RENDER | (m_vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
+}
 
 void Renderer::setVsync(bool on) {
     if (on == m_vsync) return;

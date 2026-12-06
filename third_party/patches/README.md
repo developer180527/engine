@@ -104,14 +104,23 @@ delete the patch once a release contains it.
   clean with it (30 of 30). Rewritten for bgfx.cmake v1.172; the earlier
   version only fenced the old timer. Worth upstreaming.
 
-- **`bgfx__mtl-transient-upload-scratch.patch`** — bgfx's Metal backend
+- **`bgfx__mtl-transient-upload-ring.patch`** — bgfx's Metal backend
   uploaded each frame's transient vertex and index buffers with
   `BufferMtl::update`, which makes a new `MTLBuffer` (`newBufferWithBytes`)
-  and blits from it: a buffer allocation every frame per transient buffer, 4 %
-  of The Last Rotor's play CPU (Instruments, 2026-12-06). The patch adds
-  `BufferMtl::updateTransient`, which writes the bytes into the renderer's
-  existing uniform scratch ring and blits from there; an upload over half a
-  chunk falls back to `update`. Worth upstreaming.
+  and blits from it: an allocation and a blit pass every frame, 4 % of The
+  Last Rotor's play CPU (Instruments, 2026-12-06). The patch gives each
+  transient buffer one copy per frame in flight, in shared memory; the CPU
+  writes this frame's copy and binds it. A copy is reused only after submit's
+  `m_cmd.finish()` has waited for the frame that last read it, the guarantee
+  the scratch buffers already rely on. No allocation and no blit pass a frame.
+  Worth upstreaming.
+
+- **`bgfx__mtl-present-in-frame-command-buffer.patch`** — `flip()` made a
+  second command buffer every frame only to present the drawable, so a frame
+  committed two. The frame's own command buffer now presents before it is
+  committed, and `flip()` finds nothing left. The engine sets
+  `BGFX_RESET_FLIP_AFTER_RENDER`, so this presents at the same point. Worth
+  upstreaming.
 
 - **`assimp__obj-float-parse-exact.patch`** — assimp 6.0.6's OBJ parser
   (`ObjFileParser::parseFloatDirect`, from the string_view rewrite, #6974)

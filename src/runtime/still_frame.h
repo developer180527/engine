@@ -26,7 +26,6 @@
 // Here, not in the renderer: it knows flecs and the components (as
 // render/retained_input.h does), and the runtime owns the loop that waits.
 #include <cstdint>
-#include <cstring>
 #include <vector>
 
 #include <flecs.h>
@@ -103,10 +102,8 @@ private:
         else if (f.width != m_width || f.height != m_height) why = "the window's size changed";
         else if (f.wasUnseen)                        why = "the window is seen again";
         else if (f.now - m_lastDrawn >= kKeepAlive)  why = "keep-alive";
-        else if (m_settle)                           why = "settling";
-        // A frame reaches the screen when the NEXT one is submitted (bgfx
-        // flips the previous frame first): one more after any drawn frame.
-        m_settle = why != nullptr && std::strcmp(why, "settling") != 0;
+        // No frame after the last change to flip it: the renderer presents a
+        // frame at the end of its own render (BGFX_RESET_FLIP_AFTER_RENDER).
         if (m_startFrames > 0) --m_startFrames;
         m_uiRevision = f.uiRevision;
         m_meshRevision = f.meshRevision;
@@ -156,7 +153,6 @@ private:
     uint64_t    m_epoch = 0;
     std::vector<changes::StreamId> m_streams;
     int         m_startFrames = 0;
-    bool        m_settle = false;
     const char* m_why = nullptr;
     double      m_lastDrawn = -1e9;
     uint64_t    m_uiRevision = 0, m_meshRevision = 0, m_skeletonRevision = 0, m_materialRevision = 0;

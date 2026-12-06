@@ -1,0 +1,110 @@
+Upload transient vertex and index buffers into per-frame copies, without a blit
+
+Metal: each frame's transient VB/IB upload made a new MTL::Buffer
+(newBufferWithBytes) and blitted from it: 4% of The Last Rotor's play CPU
+(Instruments, 2026-12-06), plus a blit pass every frame. Each transient
+buffer now keeps one copy per frame in flight (BGFX_CONFIG_MAX_FRAME_LATENCY),
+in shared memory: the CPU writes this frame's copy and binds it as m_ptr. No
+allocation and no blit pass a frame. The copy for a frame index is free
+because submit's m_cmd.finish() waits for that frame, as the scratch buffers
+already rely on.
+
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+index 2e164b5..8b856dc 100644
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -24,6 +24,7 @@
+ 
+ namespace bgfx { namespace mtl
+ {
++
+ 	struct PrimInfo
+ 	{
+ 		MTL::PrimitiveType m_type;
+@@ -4358,6 +4359,32 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 		}
+ 	}
+ 
++	void BufferMtl::updateTransient(uint32_t _size, void* _data)
++	{
++		// The copy for this frame index was last read by the frame
++		// BGFX_CONFIG_MAX_FRAME_LATENCY frames ago, which submit's
++		// m_cmd.finish() has waited for (the scratch buffers rely on the same).
++		const uint32_t idx = s_renderMtl->m_bufferIndex;
++
++		if (NULL == m_ring[0])
++		{
++			m_ring[0] = m_ptr;
++		}
++
++		if (NULL == m_ring[idx])
++		{
++			m_ring[idx] = s_renderMtl->m_device->newBuffer(m_ring[0]->length(), MTL::ResourceCPUCacheModeDefaultCache);
++		}
++
++		m_ptr = m_ring[idx];
++		bx::memCopy(m_ptr->contents(), _data, _size);
++
++		if (MTL::StorageModeManaged == m_ptr->storageMode() )
++		{
++			m_ptr->didModifyRange(NS::Range::Make(0, _size) );
++		}
++	}
++
+ 	void VertexBufferMtl::create(uint32_t _size, void* _data, VertexLayoutHandle _layoutHandle, uint16_t _flags)
+ 	{
+ 		m_layoutHandle = _layoutHandle;
+@@ -6872,7 +6899,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 			{
+ 				if (0 < chunk.m_offset)
+ 				{
+-					m_indexBuffers[chunk.m_handle].update(0, bx::strideAlign(chunk.m_offset,4), chunk.m_data, true);
++					m_indexBuffers[chunk.m_handle].updateTransient(bx::strideAlign(chunk.m_offset,4), chunk.m_data);
+ 				}
+ 			}
+ 		}
+@@ -6885,7 +6912,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+ 			{
+ 				if (0 < chunk.m_offset)
+ 				{
+-					m_vertexBuffers[chunk.m_handle].update(0, bx::strideAlign(chunk.m_offset,4), chunk.m_data, true);
++					m_vertexBuffers[chunk.m_handle].updateTransient(bx::strideAlign(chunk.m_offset,4), chunk.m_data);
+ 				}
+ 			}
+ 		}
+diff --git a/src/renderer_mtl.h b/src/renderer_mtl.h
+index 47c874d..42cebf1 100644
+--- a/src/renderer_mtl.h
++++ b/src/renderer_mtl.h
+@@ -310,9 +310,23 @@ namespace bgfx { namespace mtl
+ 
+ 		void create(uint32_t _size, void* _data, uint16_t _flags, uint16_t _stride = 0, bool _vertex = false);
+ 		void update(uint32_t _offset, uint32_t _size, void* _data, bool _discard = false);
++		// A transient buffer's upload: one copy of the buffer per frame in
++		// flight, written by the CPU directly (shared memory) and bound as
++		// m_ptr for this frame. No new MTL::Buffer and no blit pass a frame.
++		void updateTransient(uint32_t _size, void* _data);
+ 
+ 		void destroy()
+ 		{
++			for (uint32_t ii = 0; ii < BX_COUNTOF(m_ring); ++ii)
++			{
++				if (m_ring[ii] == m_ptr)
++				{
++					m_ptr = NULL;
++				}
++
++				MTL_RELEASE_DEFERRED(m_ring[ii]);
++			}
++
+ 			MTL_RELEASE_DEFERRED(m_ptr);
+ 
+ 			if (NULL != m_dynamic)
+@@ -328,6 +342,7 @@ namespace bgfx { namespace mtl
+ 
+ 		MTL::Buffer*   m_ptr;
+ 		uint8_t* m_dynamic;
++		MTL::Buffer*   m_ring[BGFX_CONFIG_MAX_FRAME_LATENCY] = {};
+ 	};
+ 
+ 	typedef BufferMtl IndexBufferMtl;
