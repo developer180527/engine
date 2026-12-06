@@ -598,6 +598,31 @@ static void testCookedProgramRefsReturned(Fixture& fx) {
               "drawing holds ONE more reference, not one per draw (refs %u after %u draws)",
               lib.programRefs(cooked, 0), draws);
 
+        // BUG-0257: the named shader on a SUBMESH, the item's own material
+        // plain. A run instanced when the item's material was on the built-in
+        // program, so the range drew with the built-in instanced program and
+        // its own shader never ran. A run instances only when the material
+        // it draws with is on the built-in program.
+        {
+            Material onRange;
+            onRange.shaderName = "standard";
+            MaterialHandle rangeMat = fx.materials.addMaterial(std::move(onRange));
+            MaterialHandle plain = fx.makeMaterial();
+            Mesh* ranged = fx.makeMesh(plain);
+            ranged->submeshes.push_back(SubmeshRange{ 0, 3, rangeMat });
+            std::vector<RenderItem> four;
+            for (int i = 0; i < 4; ++i)
+                four.push_back(itemAt(ranged, fx.nextMeshKey, plain, (float)i * 2.0f, 0, 0));
+            RenderView rv; buildCamera(rv);
+            setViewItems(rv, four.data(), four.size());
+            pipe.render(rv, rc);
+            const auto& s = pipe.submitStats();
+            CHECK(s.instancedDraws == 0 && s.draws == 4 && s.submeshDraws == 4,
+                  "a range with its own shader draws one by one, not instanced (%u instanced, %u draws)",
+                  s.instancedDraws, s.draws);
+            bgfx::frame();
+        }
+
         pipe.onDetach();
         CHECK(lib.referencedPrograms() == 0,
               "after detach no cooked program is still referenced (%zu left, "

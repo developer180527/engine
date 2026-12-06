@@ -352,18 +352,6 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
             // index draws. A data-driven material supplies its OWN program, which
             // is not the instanced variant — instancing it would silently render
             // with the wrong shader, so those fall through to per-draw.
-            const Material* runMat = it.material.valid()
-                ? ctx.materials.getMaterial(it.material) : nullptr;
-            // SUBMESHED MESHES CAN NOW INSTANCE. batchRunLength requires the whole
-            // run to share the same submesh ordinal, so every instance in the run
-            // draws the same index range with the same material — which is exactly
-            // the condition instancing needs. Before submesh expansion this had to
-            // exclude them, and that single clause is why 96 of the kit's 176 meshes
-            // never instanced.
-            const bool instanceable =
-                   runLen > 1 && !skinned
-                && !(runMat && usesOwnProgram(*runMat, ctx))
-                && bgfx::isValid(m_instancedProgram);
 
             // The index range this draw covers, and the material that owns it.
             const bool whole = d.submesh == rworld::VisibleDraw::kWholeMesh
@@ -372,6 +360,20 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                                             : &it.mesh->submeshes[d.submesh];
             const MaterialHandle drawMat =
                 (sub && sub->material.valid()) ? sub->material : it.material;
+            // SUBMESHED MESHES CAN NOW INSTANCE. batchRunLength requires the whole
+            // run to share the same submesh ordinal, so every instance in the run
+            // draws the same index range with the same material — which is exactly
+            // the condition instancing needs. Before submesh expansion this had to
+            // exclude them, and that single clause is why 96 of the kit's 176 meshes
+            // never instanced. The material asked is the one the range draws
+            // with, not the item's (BUG-0257): a range with its own shader under
+            // a plain item material instanced on the built-in program.
+            const Material* runMat = drawMat.valid()
+                ? ctx.materials.getMaterial(drawMat) : nullptr;
+            const bool instanceable =
+                   runLen > 1 && !skinned
+                && !(runMat && usesOwnProgram(*runMat, ctx))
+                && bgfx::isValid(m_instancedProgram);
 
             if (instanceable) {
                 const uint16_t stride = 64;               // one mat4 per instance
