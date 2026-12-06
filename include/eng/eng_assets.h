@@ -62,6 +62,17 @@ ENG_API EngBool engIsSceneReady(EngWorld* world, const char* path);
 ENG_API EngResult engGetSceneEntityCount(EngWorld* world, EngScene scene, uint32_t* out);
 /* Scenes loaded now. 0 with no simulation running. */
 ENG_API uint32_t engGetLoadedSceneCount(EngWorld* world);
+/* The next area: every scene loaded now is unloaded, the one the simulation
+ * started with included (the editor's Play, or a game's first scene), and
+ * `path` is loaded in their place, with its navigation mesh (eng_nav.h) or
+ * none. What the game made itself stays, its player included: that is how
+ * health, ammunition and kills carry to the next area. The next scene is
+ * loaded first, so one that does not load changes nothing:
+ * ENG_ERROR_NOT_FOUND. Not while a query is being iterated (from a system
+ * without a query, or outside a query's loop): ENG_ERROR_REFUSED. *out is
+ * the new scene. While the editor's Play runs, scenes load into its world
+ * and go with it at Stop. */
+ENG_API EngResult engChangeScene(EngWorld* world, const char* path, EngScene* out);
 
 ENG_EXTERN_C_END
 #endif /* ENG_ASSETS_H */

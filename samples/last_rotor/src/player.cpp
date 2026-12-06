@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace rotor {
 
@@ -104,9 +105,65 @@ void autoplayIntent(Game& g, EngIntent& in) {
     if (p.dead) in.pressed |= g.jumpBit;
 }
 
+}  // namespace
+
+// The player's state from his body's rotor.Survivor, which whatever reads the
+// world may have written since the last step.
+void takeSurvivor(Game& g) {
+    eng::Result<Survivor> s = g.world.entity(g.player.body).get(g.survivor);
+    if (!s) return;
+    Player& p = g.player;
+    p.health = s->health;
+    p.magazine = s->magazine;
+    p.reserve = s->reserve;
+    p.kills = s->kills;
+    p.dead = s->dead != 0;
+}
+
+// And back, when it changed.
+void writeSurvivor(Game& g) {
+    const Player& p = g.player;
+    const Survivor now{p.health, p.magazine, p.reserve, p.kills, p.dead ? 1u : 0u};
+    eng::Entity body = g.world.entity(p.body);
+    eng::Result<Survivor> was = body.get(g.survivor);
+    if (was && was->health == now.health && was->magazine == now.magazine && was->reserve == now.reserve &&
+        was->kills == now.kills && was->dead == now.dead)
+        return;
+    body.set(g.survivor, now);
+}
+
+namespace {
+
+// The scene named by an Exit the player walked into in the last physics
+// step, or empty.
+std::string exitReached(Game& g) {
+    EngWorld* w = g.world.get();
+    const EngContact* c = nullptr;
+    uint32_t n = 0;
+    if (engGetContacts(w, &c, &n) != ENG_OK) return {};
+    for (uint32_t i = 0; i < n; ++i) {
+        if (c[i].kind != ENG_CONTACT_BEGAN) continue;
+        const EngEntity other = c[i].self == g.player.body ? c[i].other : c[i].other == g.player.body ? c[i].self : 0;
+        if (!other || !engIsEntityAlive(w, other)) continue;
+        eng::Entity e = g.world.entity(other);
+        if (!e.has(g.exit)) continue;
+        if (eng::Result<Exit> x = e.get(g.exit); x) {
+            x->scene[sizeof x->scene - 1] = 0;   // from a file: ended, whatever it held
+            return x->scene;
+        }
+    }
+    return {};
+}
+
 void playerStep(Game& g, const eng::Step& s) {
     if (!g.intentsDeclared) declareIntents(g);
+    takeSurvivor(g);
+    struct Write { Game& g; ~Write() { writeSurvivor(g); } } write{g};
     Player& p = g.player;
+    if (!p.dead) {
+        const std::string next = exitReached(g);
+        if (!next.empty() && changeArea(g, next.c_str())) return;
+    }
     EngIntent in = ENG_INIT(EngIntent);
     if (g.autoplay) autoplayIntent(g, in);
     else if (engGetIntent(g.world.get(), p.body, &in) != ENG_OK) return;   // none yet
@@ -146,6 +203,7 @@ bool spawnPlayer(Game& g) {
     p.body = body->id();
     ok(body->add(g.transform, EngTransform{ev(p.spawn), yawQuat(p.yaw), {1, 1, 1}}), "the player's transform");
     if (!ok(body->add(g.controller), "the player's capsule")) return false;
+    ok(body->add(g.survivor, Survivor{}), "what the player carries");
 
     eng::Result<eng::Entity> cam = g.world.createEntity("Player Camera");
     if (!ok(cam, "create the camera")) return false;

@@ -77,6 +77,7 @@ void zombieStep(Game& g, const eng::Step& s, eng::Batch<eng::WriteMarked<EngTran
                     p.health = 0;
                     p.dead = true;
                 }
+                writeSurvivor(g);   // the player's step has run: the next one takes this
             }
         }
         xf.write(i).rotation = yawQuat(z.yaw);   // the turn only: physics owns where it stands

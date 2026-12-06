@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,7 +50,8 @@ bool components(Game& g) {
            find(w, g.light, "core.Light") && find(w, g.renderer, "core.MeshRenderer") &&
            find(w, g.rigidBody, "core.RigidBody") && find(w, g.controller, "core.CharacterController") &&
            find(w, g.characterState, "core.CharacterState") && find(w, g.zombie, "rotor.Zombie") &&
-           find(w, g.playerSpawn, "rotor.PlayerSpawn") && find(w, g.zombieSpawn, "rotor.ZombieSpawn");
+           find(w, g.playerSpawn, "rotor.PlayerSpawn") && find(w, g.zombieSpawn, "rotor.ZombieSpawn") &&
+           find(w, g.exit, "rotor.Exit") && find(w, g.survivor, "rotor.Survivor");
 }
 
 // The looks: linear colour, roughness, metallic. The bulb is past 1, so it
@@ -116,6 +118,35 @@ bool bakeNav(Game& g) {
     nd.cell_size = 0.25f;
     return ok(engNavBuild(g.world.get(), &nd), "the navigation mesh");
 }
+
+}  // namespace
+
+bool changeArea(Game& g, const char* scene) {
+    if (!scene || !*scene) return false;
+    const std::string path = std::string("scenes/") + scene + ".cooked";
+    EngScene next = 0;
+    if (!ok(engChangeScene(g.world.get(), path.c_str(), &next), "the next area")) return false;
+    // Its markers. An area with no PlayerSpawn leaves him where he stood.
+    const V3 here = g.player.spawn;
+    if (!readSpawns(g)) {
+        engLog(ENG_LOG_WARN, "last_rotor", "the next area has no rotor.PlayerSpawn: the player stays where he was");
+        g.player.spawn = here;
+    }
+    // Its ground: the scene's own mesh, or one baked now.
+    if (engNavReady(g.world.get()) != ENG_TRUE) bakeNav(g);
+    Player& p = g.player;
+    ok(engTeleport(g.world.get(), p.body, ev(p.spawn)), "into the next area");
+    p.yaw = p.spawnYaw;
+    p.pitch = 0;
+    respawnZombies(g);
+    char line[160];
+    std::snprintf(line, sizeof line, "the next area: %s, %zu zombies; health %d, %d killed", scene, g.zombies.size(),
+                  (int)(p.health + 0.5f), p.kills);
+    engLog(ENG_LOG_INFO, "last_rotor", line);
+    return true;
+}
+
+namespace {
 
 struct Kit {
     using PerWorld = Game;

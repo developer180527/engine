@@ -131,8 +131,10 @@ int main() {
         "  ok('nothing loading', eng.isAssetLoading('no/such.cmesh') == false and eng.getLoadedMesh('no/such.cmesh') == 0)\n"
         "  local n = eng.getAssetCounts()\n"
         "  ok('getAssetCounts', n and math.type(n.meshes) == 'integer')\n"
-        "  ok('no scenes', eng.getLoadedSceneCount() == 0 and eng.loadScene('no/such.scene') == nil\n"
-        "     and eng.getSceneEntityCount(42) == nil and eng.isSceneReady('no/such.scene') == false)\n"
+        "  ok('the scene Play started with', eng.getLoadedSceneCount() == 1 and eng.loadScene('no/such.scene') == nil\n"
+        "     and eng.getSceneEntityCount(42) == nil and eng.isSceneReady('no/such.scene') == false\n"
+        "     and eng.changeScene('no/such.cooked') == nil and eng.getLoadedSceneCount() == 1)\n"
+        "  ok('a scene out of the project raises', not pcall(eng.changeScene, '../out.cooked'))\n"
         "  ok('teleport', eng.teleport(tp, {x = 7, y = 8, z = 9}) == true)\n"
         "  ok('a velocity that is not finite raises', not pcall(eng.setVelocity, tp, {x = 0/0, y = 0, z = 0}))\n"
         "  ok('an impulse on a dead entity is refused', eng.applyImpulse(d, {x = 1, y = 0, z = 0}) == nil)\n"
@@ -220,7 +222,7 @@ int main() {
                           "a path out of the project raises", "eng cannot be replaced",
                           "no engine here: window calls raise", "no lifecycle: no engDestroyWorld", "getTime",
                           "a mesh not there is nil, why, NOT_FOUND", "a mesh out of the project raises",
-                          "nothing loading", "getAssetCounts", "no scenes", "teleport",
+                          "nothing loading", "getAssetCounts", "the scene Play started with", "a scene out of the project raises", "teleport",
                           "a velocity that is not finite raises", "an impulse on a dead entity is refused",
                           "a position beyond 1e9 is refused, not done in silence", "a velocity beyond 1e9 is refused",
                           "an impulse beyond 1e9 is refused", "a misspelt core field raises",

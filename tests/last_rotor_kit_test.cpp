@@ -10,10 +10,12 @@
 //   - an authored area (a floor, a PlayerSpawn, a ZombieSpawn of two, placed
 //     in the edited world): no town, the player where the marker is, and the
 //     a zombie that sees him closes in along the floor.
+#include "assets/cookers/scene/scene_cooker.h"
 #include "capi/eng_internal.h"
 #include "plugins/stock_plugins.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
+#include "scene/entity_serializer.h"
 
 #include "game.h"   // the game's components, as the kit describes them
 
@@ -190,6 +192,67 @@ int main() {
     const float d = std::sqrt((zp.x - p.x) * (zp.x - p.x) + (zp.z - p.z) * (zp.z - p.z));
     // The second stands behind the first, which hides the player from it.
     CHECK(zombiesIn(eng::World(w)).chasing >= 1 && d < 2.0f, "the game's systems run: a zombie saw him, and is on him (%g m)", d);
+    engInternalReleaseKitWorld(w);
+    rt.stopSimulation();
+
+    std::printf("\n-- the next area: an exit where he starts, naming the street --\n");
+    {
+        // The street, a scene of its own, as a designer saves it: a floor at
+        // x 40, his spawn, and one zombie's.
+        const fs::path src = root / "assets" / "scenes" / "street.scene";
+        fs::create_directories(src.parent_path());
+        std::ofstream(src) << R"({"entities": [
+            {"id": 1, "name": "Street", "transform": {"position": [40, -0.5, 0], "scale": [12, 0.5, 12]},
+             "rigidBody": {"bodyType": 0}},
+            {"id": 2, "name": "Corner", "transform": {"position": [40, 0.1, 5]},
+             "rotor.PlayerSpawn": {"yaw_degrees": 180}},
+            {"id": 3, "name": "Alley", "transform": {"position": [40, 0, -8]},
+             "rotor.ZombieSpawn": {"count": 1}}]})";
+        const cooked_scene::Packer packer = EntitySerde::scenePacker();
+        CHECK(cookSceneFile(src, root / ".cache" / "scenes" / "street.cooked", nullptr, root, &packer), "the street cooks");
+
+        EngWorld* edit = engInternalAcquireKitWorld(&rt, rt.simWorld());
+        eng::World ew(edit);
+        eng::Result<eng::Component<rotor::Exit>> exitc = ew.component<rotor::Exit>();
+        const EngComponent transform = engFindComponent(edit, "core.Transform");
+        const EngComponent rbc = engFindComponent(edit, "core.RigidBody");
+        EngEntity way = 0;
+        engCreateEntity(edit, "Way Out", &way);
+        const EngTransform wt = {{2, 1, 3}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(edit, way, transform, &wt, sizeof wt);
+        engAddComponent(edit, way, rbc, nullptr, 0);
+        EngRigidBody rb{};
+        engGetComponent(edit, way, rbc, &rb, sizeof rb);
+        rb.body_type = ENG_BODY_STATIC;
+        rb.sensor = 1;
+        rb.half_extent = {1, 1, 1};
+        engSetComponent(edit, way, rbc, &rb, sizeof rb);
+        rotor::Exit x;
+        std::snprintf(x.scene, sizeof x.scene, "street");
+        CHECK(exitc && eng::Entity(edit, way).add(*exitc, x), "a sensor on his spawn, its rotor.Exit naming the street");
+        engInternalReleaseKitWorld(edit);
+    }
+    CHECK(rt.startSimulation(EngineRuntime::SimMode::Snapshot), "Play the area again");
+    w = engInternalAcquireKitWorld(&rt, rt.simWorld());
+    {
+        eng::World gw(w);
+        eng::Result<eng::Component<rotor::Survivor>> sc = gw.component<rotor::Survivor>();
+        eng::Entity body(w, engFindEntity(w, "Player"));
+        // Hurt, short of ammunition and with three kills to his name: as if
+        // he had fought through the area.
+        CHECK(sc && body.set(*sc, rotor::Survivor{42, 5, 7, 3, 0}), "what he carries, written on him");
+        steps(rt, 10);
+        const EngVec3 at2 = positionOf(w, engFindEntity(w, "Player"));
+        CHECK(engFindEntity(w, "Street") && !engFindEntity(w, "Floor") && !engFindEntity(w, "Way Out"),
+              "the street is loaded, the area and its exit are gone");
+        CHECK(std::fabs(at2.x - 40) < 0.5f && std::fabs(at2.z - 5) < 0.5f, "he stands on the street's spawn (%g, %g)", at2.x, at2.z);
+        eng::Result<rotor::Survivor> carried = sc ? body.get(*sc) : eng::Result<rotor::Survivor>{eng::Error{ENG_ERROR_NOT_FOUND, ""}};
+        CHECK(carried && carried->health == 42 && carried->magazine == 5 && carried->reserve == 7 && carried->kills == 3,
+              "with what he carried: health %g, %d / %d, %d killed", carried ? carried->health : -1.0f,
+              carried ? carried->magazine : -1, carried ? carried->reserve : -1, carried ? carried->kills : -1);
+        CHECK(zombiesIn(gw).count == 1 && engNavReady(w) == ENG_TRUE && named(w, "Player") == 1,
+              "the street's one zombie, the area's gone; a navigation mesh; one player");
+    }
     engInternalReleaseKitWorld(w);
     rt.stopSimulation();
     rt.shutdown();

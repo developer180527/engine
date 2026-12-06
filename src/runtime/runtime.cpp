@@ -208,6 +208,22 @@ bool EngineRuntime::loadNavMesh(flecs::world& world) {
     return true;
 }
 
+uint32_t EngineRuntime::changeScene(const char* cookedPath, std::string* why) {
+    auto no = [&](std::string text) -> uint32_t { if (why) *why = std::move(text); return 0; };
+    if (!m_simulating) return no("no simulation is running");
+    flecs::world& world = simWorld();
+    if (world.is_deferred()) return no("not while a query is being iterated: from a system's step, or after its loop");
+    // The next first: a scene that does not load changes nothing.
+    const std::vector<uint32_t> before = m_sceneService->handles();
+    const uint32_t next = m_sceneService->loadScene(cookedPath);
+    if (!next) return no(std::string("the scene '") + (cookedPath ? cookedPath : "") + "' did not load (see the log)");
+    for (uint32_t h : before) m_sceneService->unloadScene(h);
+    // The next scene's navigation mesh, or none: the last one's ground is gone.
+    loadNavMesh(world);
+    LOG_INFO("Scene", "changed to %s: %u entities", cookedPath, m_sceneService->sceneEntityCount(next));
+    return next;
+}
+
 bool EngineRuntime::openProject(const std::filesystem::path& root) {
     namespace fs = std::filesystem;
     if (!m_initialized) {

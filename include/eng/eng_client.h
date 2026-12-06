@@ -60,6 +60,7 @@ typedef EngResult (*EngClientFn_engPreloadScene)(EngWorld* world, const char* pa
 typedef EngBool (*EngClientFn_engIsSceneReady)(EngWorld* world, const char* path);
 typedef EngResult (*EngClientFn_engGetSceneEntityCount)(EngWorld* world, EngScene scene, uint32_t* out);
 typedef uint32_t (*EngClientFn_engGetLoadedSceneCount)(EngWorld* world);
+typedef EngResult (*EngClientFn_engChangeScene)(EngWorld* world, const char* path, EngScene* out);
 typedef EngResult (*EngClientFn_engPlaySound)(EngWorld* world, const char* path, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engPlaySoundAt)(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engStopSound)(EngWorld* world, EngSound sound);
@@ -198,6 +199,7 @@ static struct {
     EngClientFn_engIsSceneReady engIsSceneReady;
     EngClientFn_engGetSceneEntityCount engGetSceneEntityCount;
     EngClientFn_engGetLoadedSceneCount engGetLoadedSceneCount;
+    EngClientFn_engChangeScene engChangeScene;
     EngClientFn_engPlaySound engPlaySound;
     EngClientFn_engPlaySoundAt engPlaySoundAt;
     EngClientFn_engStopSound engStopSound;
@@ -387,6 +389,7 @@ ENG_API EngResult engPreloadScene(EngWorld* world, const char* path) { ENG_CLIEN
 ENG_API EngBool engIsSceneReady(EngWorld* world, const char* path) { ENG_CLIENT_ABSENT(engIsSceneReady, 0) return eng_client_procs.engIsSceneReady(world, path); }
 ENG_API EngResult engGetSceneEntityCount(EngWorld* world, EngScene scene, uint32_t* out) { ENG_CLIENT_ABSENT(engGetSceneEntityCount, absent) return eng_client_procs.engGetSceneEntityCount(world, scene, out); }
 ENG_API uint32_t engGetLoadedSceneCount(EngWorld* world) { ENG_CLIENT_ABSENT(engGetLoadedSceneCount, 0) return eng_client_procs.engGetLoadedSceneCount(world); }
+ENG_API EngResult engChangeScene(EngWorld* world, const char* path, EngScene* out) { ENG_CLIENT_ABSENT(engChangeScene, absent) return eng_client_procs.engChangeScene(world, path, out); }
 ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySound, absent) return eng_client_procs.engPlaySound(world, path, out_or_null); }
 ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySoundAt, absent) return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
 ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { ENG_CLIENT_ABSENT(engStopSound, absent) return eng_client_procs.engStopSound(world, sound); }
@@ -540,6 +543,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engIsSceneReady)
     ENG_CLIENT_LOAD(engGetSceneEntityCount)
     ENG_CLIENT_LOAD(engGetLoadedSceneCount)
+    ENG_CLIENT_LOAD(engChangeScene)
     ENG_CLIENT_LOAD(engPlaySound)
     ENG_CLIENT_LOAD(engPlaySoundAt)
     ENG_CLIENT_LOAD(engStopSound)

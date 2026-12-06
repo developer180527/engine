@@ -90,6 +90,23 @@ public:
     bool isLoaded(uint32_t sceneHandle) const { return m_scenes.count(sceneHandle) != 0; }
     uint32_t activeSceneCount() const;
 
+    // ── The simulation's world ──
+    // A snapshot simulation (the editor's Play) runs in a world of its own:
+    // scenes loaded while it runs go there, not into the edited world. Enter
+    // it at the start, with the scenes loaded before set aside; leave it at
+    // the end, which releases the assets its scenes took (their entities die
+    // with the world) and brings them back. Entering again leaves first.
+    void enterWorld(flecs::world& world);
+    void leaveWorld();
+    // Entities already in the world, made by something else (the snapshot a
+    // simulation starts from), taken as a loaded scene: unloading it destroys
+    // them. No assets: those are their maker's.
+    uint32_t adopt(const std::string& path, std::vector<uint64_t> entityIds);
+    // The scenes loaded now, oldest first.
+    std::vector<uint32_t> handles() const;
+    // Unloads every scene; how many.
+    uint32_t unloadAll();
+
     // ── Configuration ──
     void setCacheRoot(const std::filesystem::path& root) { m_cacheRoot = root; }
     const std::filesystem::path& cacheRoot() const { return m_cacheRoot; }   // resolvePath's
@@ -108,7 +125,12 @@ private:
     AssetRegistry&    m_meshes;
     TextureRegistry&  m_textures;
     MaterialRegistry& m_materials;
-    flecs::world&     m_world;
+    flecs::world*     m_world;   // where scenes go: the edited world, or a simulation's
+    struct Outer {
+        bool active = false;
+        flecs::world* world = nullptr;
+        std::unordered_map<uint32_t, LoadedScene> scenes;
+    };
     PrimitiveLibrary* m_primitives  = nullptr;
     ClipLibrary*      m_clipLibrary = nullptr;   // optional skinned wiring
     SkeletonRegistry* m_skeletons   = nullptr;
@@ -117,6 +139,7 @@ private:
 
     uint32_t m_nextHandle = 1;
     std::unordered_map<uint32_t, LoadedScene> m_scenes;
+    Outer m_outer;   // the edited world and its scenes, while a simulation's is entered
 
     // Preload tracking
     struct PreloadEntry {

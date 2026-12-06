@@ -1298,6 +1298,7 @@ engine_test(editor_prefab_test LIB engine_capi engine_cooking editor_core)
 # A field naming another entity, through undo, duplicate, prefabs, save and load (WO-126).
 engine_test(editor_link_test LIB engine_capi engine_cooking editor_core)
 engine_test(editor_nav_test LIB engine_capi engine_cooking editor_core)
+engine_test(scene_change_test LIB engine_capi engine_cooking)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
 if(ENGINE_GAME_UI)
@@ -2054,7 +2055,7 @@ set_tests_properties(eng_two_worlds_test PROPERTIES LABELS unit TIMEOUT 120)
 # sources (samples/last_rotor, configured after this file: the generator
 # expression and the dependency resolve once both exist).
 if(ENGINE_BUILD_SAMPLES)
-    engine_test(last_rotor_kit_test LIB engine_capi)
+    engine_test(last_rotor_kit_test LIB engine_capi engine_cooking)
     target_include_directories(last_rotor_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
     target_compile_definitions(last_rotor_kit_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
     add_dependencies(last_rotor_kit_test last_rotor_kit)

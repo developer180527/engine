@@ -28,6 +28,7 @@ tests:
   - tests/input_test.cpp
   - tests/input_config_test.cpp
   - tests/nav_test.cpp                # a saved mesh: loads the same, refuses and survives a fuzz
+  - tests/scene_change_test.cpp       # the next area: a scene changed in Play, in place, from a system
   - tests/prev_snapshot_test.cpp
   - tests/sim_purity_check.cpp
   - tests/soak_engine.cpp
@@ -219,6 +220,15 @@ full tick regardless of plugin order — then the interpolation snapshot,
 `beginTick`, and the update/physics/post broadcasts. `stopSimulation` calls
 `m_eventSweeper.reset()` alongside the other cached-query releases before the
 sim world is destroyed (query-outlives-world crash class).
+
+Scenes loaded while a snapshot runs go into its world: `SceneService::
+enterWorld` at the start sets the edited world's scenes aside, and the
+snapshot itself becomes a loaded scene (`adopt`); `leaveWorld` at Stop
+releases what the session's scenes took and brings them back (BUG-0265).
+`changeScene` (`engChangeScene`) is the next area: the next scene is loaded,
+then every other is unloaded, the starting one included, and the next one's
+navigation mesh loaded, or none. What the game made itself stays: its player,
+and what he carries (`scene_change_test`; the game: `last_rotor_kit_test`).
 
 A simulation starts with the scene's navigation mesh (`loadNavMesh`, before
 the kits start): the first `core.NavMesh` with a mesh is decoded and checked

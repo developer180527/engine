@@ -21,7 +21,7 @@ In this order; each needs the ones before it.
 - [ ] **Prefabs:** an entity tree placed many times; an edit to the prefab reaches every copy, and a copy can override fields. A door, a ladder, a key and a zombie spawn first
 - [x] **Triggers and links:** a sensor volume that reports enter and leave through the C API; a component field naming another entity (this key opens that door), picked in the inspector and kept through save, load, duplicate and prefabs
 - [x] **Navigation:** WO-125's editor box (bake, draw, stale mark)
-- [ ] **The next area:** an exit names the next scene; reaching it loads that scene, and health, ammunition and kills carry across
+- [x] **The next area:** an exit names the next scene; reaching it loads that scene, and health, ammunition and kills carry across
 - [ ] **Play from here:** start at the editor camera or a chosen spawn; Stop returns to the edit as it was
 - [ ] **Proven:** one area (a locked door, its key, a ladder, three spawns, an exit) built in the editor with no new game code; the autoplay test kills, takes the key, opens the door and loads the next area
 
@@ -55,3 +55,8 @@ Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic st
   - The packed golden changed with the new field; the old one is kept as `every_component.before_sensor.packed.cooked`.
   - Not done: an engine component that names another entity (none needs one yet); a picker other than the drop (a list of named entities); undo of a kit component's other fields.
 - 2026-12-07 navigation: WO-125's editor box, logged there. Bake Navigation keeps the mesh in the scene (`core.NavMesh`), draws it, marks it stale, and Play starts with it (`editor_nav_test`). Found: BUG-0264.
+- 2026-12-07 the next area.
+  - Engine: `engChangeScene(world, path, &out)` (`eng_assets.h`, Lua `eng.changeScene`). The next scene loads first, then every scene loaded now is unloaded, the one the simulation started with included: the editor's Play adopts its snapshot as a loaded scene, and a shipped game's first scene already is one. The next scene's navigation mesh is loaded, or none. What the game made itself stays. Refused inside a query's iteration. `scene_change_test`: in Play, in place, from a system, a scene that does not load.
+  - Found: a scene loaded during the editor's Play went into the edited world and stayed after Stop (BUG-0265). The scene service now follows the simulation's world.
+  - The game: `rotor.Exit` (designer-addable; `scene` names it, `street` for `assets/scenes/street.scene`) on a sensor. The player walking into it changes the area: he is put on its PlayerSpawn, its zombies rise, and its mesh is used, or one is baked. Health, ammunition and kills carry because the player is the game's, not the scene's. They are on his body as `rotor.Survivor` between steps, so a test or a save reads and writes them. `last_rotor_kit_test` gives him 42 health, 5 / 7 rounds and 3 kills, and an exit on his spawn: he stands in the street with all of it.
+  - Not done: a fade or loading screen (the change is in one step; a large scene stalls it, and `engPreloadScene` first is the way round it); the town square (code-built, not a scene) cannot be left by an exit.

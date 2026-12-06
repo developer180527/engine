@@ -72,6 +72,23 @@ struct PlayerSpawn { float yaw_degrees = 0; };
 // Placed in a scene: `count` zombies rise here at each run.
 struct ZombieSpawn { uint32_t count = 1; };
 
+// Placed in a scene, on a sensor: walking into it leaves for the next area,
+// the scene named here (street: assets/scenes/street.scene, cooked). The
+// player takes his health, ammunition and kills with him.
+struct Exit { char scene[64] = ""; };
+
+// The player's state between steps, on his body: the game takes it at the
+// start of its step and writes it at the end, so whatever reads the world (a
+// test, a save) sees it, and what it writes the game takes. Never saved with
+// a scene.
+struct Survivor {
+    float health = tune::kPlayerHealth;
+    int32_t magazine = tune::kMagazine;
+    int32_t reserve = tune::kReserveStart;
+    int32_t kills = 0;
+    uint32_t dead = 0;
+};
+
 // Runtime state, never saved with a scene.
 struct Zombie {
     float health = tune::kZombieHealth;
@@ -141,6 +158,8 @@ struct Game {
     EngEntity titleCamera = 0;   // the title's view over the square; primary while the title is up
     eng::Component<PlayerSpawn> playerSpawn;
     eng::Component<ZombieSpawn> zombieSpawn;
+    eng::Component<Exit> exit;
+    eng::Component<Survivor> survivor;
     std::vector<V3> zombieSpawns;   // one entry per zombie, read from the ZombieSpawns
     std::vector<EngEntity> zombies;   // the living, and some just killed
     uint32_t fireBit = 0, jumpBit = 0, sprintBit = 0, reloadBit = 0, interactBit = 0;
@@ -159,10 +178,20 @@ bool buildLevel(Game& g);
 // Static geometry: a cube of half-size `half` at `at`, with a matching body.
 EngEntity block(Game& g, V3 at, V3 half, uint32_t material, const char* name = nullptr);
 
+// module.cpp: the next area. The scene named by an Exit replaces the area
+// (engChangeScene); the player is put on its PlayerSpawn with what he
+// carries, and its zombies rise. False, and nothing changed, if it does not
+// load.
+bool changeArea(Game& g, const char* scene);
+
 // player.cpp
 bool spawnPlayer(Game& g);
 void addPlayerSystems(Game& g);
 void respawnPlayer(Game& g);
+// The player's state to and from his rotor.Survivor (taken at the start of his
+// step, written at its end and after a zombie's strike).
+void takeSurvivor(Game& g);
+void writeSurvivor(Game& g);
 
 // ui.cpp: the screen that is up, built when it changed. A no-op without game UI.
 void uiFrame(Game& g);
@@ -184,6 +213,14 @@ ENG_COMPONENT(rotor::PlayerSpawn, "rotor.PlayerSpawn",
               eng::field("yaw_degrees", &rotor::PlayerSpawn::yaw_degrees))
 ENG_COMPONENT(rotor::ZombieSpawn, "rotor.ZombieSpawn",
               eng::field("count", &rotor::ZombieSpawn::count))
+ENG_EDITOR_COMPONENT(rotor::Exit, "rotor.Exit",
+                     eng::field("scene", &rotor::Exit::scene))
+ENG_TRANSIENT_COMPONENT(rotor::Survivor, "rotor.Survivor",
+                        eng::field("health", &rotor::Survivor::health),
+                        eng::field("magazine", &rotor::Survivor::magazine),
+                        eng::field("reserve", &rotor::Survivor::reserve),
+                        eng::field("kills", &rotor::Survivor::kills),
+                        eng::field("dead", &rotor::Survivor::dead))
 ENG_TRANSIENT_COMPONENT(rotor::Zombie, "rotor.Zombie",
                         eng::field("health", &rotor::Zombie::health),
                         eng::field("cooldown", &rotor::Zombie::cooldown),

@@ -48,7 +48,7 @@ SceneService::SceneService(Config cfg)
     , m_meshes(cfg.meshes)
     , m_textures(cfg.textures)
     , m_materials(cfg.materials)
-    , m_world(cfg.world)
+    , m_world(&cfg.world)
     , m_primitives(cfg.primitives)
     , m_clipLibrary(cfg.clipLibrary)
     , m_skeletons(cfg.skeletons)
@@ -115,7 +115,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
     // Collision checks through the index, not findById: findById is a full
     // query, and per entity it made a scene load quadratic.
     EntityIdIndex ids;
-    ids.build(m_world);
+    ids.build(*m_world);
     ctx.idIndex = &ids;
     std::vector<EntitySerde::SerdeContext::EntityRef> refs;
     ctx.entityRefs = &refs;
@@ -152,13 +152,13 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
         }
         EntitySerde::PackedSchemas match =
             EntitySerde::matchPackedSchemas(view, EntitySerde::schemasOf(ctx));
-        EntitySerde::withComponentIds(match, m_world);   // entities made in their final table
+        EntitySerde::withComponentIds(match, *m_world);   // entities made in their final table
         created.reserve(view.entityCount());
         packed::Entity pe;
         bool bad = false;
         while (!bad && view.next(pe)) {
             flecs::entity e;
-            bad = !EntitySerde::createEntityPacked(m_world, view, pe, match, ctx,
+            bad = !EntitySerde::createEntityPacked(*m_world, view, pe, match, ctx,
                                                    EntitySerde::IdPolicy::Preserve, e);
             created.push_back({e, pe.fileId, pe.parentId});
         }
@@ -193,7 +193,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
                     EntitySerde::CookedIds cid;
                     flecs::entity e;
                     const bool ok = EntitySerde::createEntityCbor(
-                        m_world, data, size, at, ctx, EntitySerde::IdPolicy::Preserve, e, &cid);
+                        *m_world, data, size, at, ctx, EntitySerde::IdPolicy::Preserve, e, &cid);
                     created.push_back({e, cid.fileId, cid.parentId});
                     if (!ok) return false;
                 }
@@ -211,7 +211,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
         created.clear();
         loaded.meshHandles.clear();
         refs.clear();
-        ids.build(m_world);
+        ids.build(*m_world);
         nlohmann::json scene;
         if (!cooked_scene::decode(file, scene, why)) {
             LOG_ERROR("SceneService", "Failed to load scene %s: %s", cookedPath, why.c_str());
@@ -221,7 +221,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
         created.reserve(entities.size());
         for (const nlohmann::json& je : entities) {
             if (!je.is_object()) continue;   // not an entity: skipped, as the editor does
-            flecs::entity e = EntitySerde::createEntity(m_world, je, ctx,
+            flecs::entity e = EntitySerde::createEntity(*m_world, je, ctx,
                                                         EntitySerde::IdPolicy::Preserve);
             created.push_back({e, jsonread::readU64(je, "id", 0), jsonread::readU64(je, "parentId", 0)});
         }
@@ -237,7 +237,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
         if (it == byFileId.end()) continue;
         safeReparent(c.entity, it->second);   // cycle + depth guarded
     }
-    EntitySerde::resolveEntityRefs(m_world, ctx);
+    EntitySerde::resolveEntityRefs(*m_world, ctx);
 
     const uint32_t handle = m_nextHandle++;
     const size_t count = loaded.entityIds.size();
@@ -259,7 +259,7 @@ bool SceneService::unloadScene(uint32_t sceneHandle) {
 
     // Destroy entities (children are auto-destroyed by flecs ChildOf)
     for (auto eid : loaded.entityIds) {
-        flecs::entity e = m_world.entity(eid);
+        flecs::entity e = m_world->entity(eid);
         if (e.is_alive())
             e.destruct();
     }
@@ -347,4 +347,50 @@ uint32_t SceneService::sceneEntityCount(uint32_t sceneHandle) const {
 
 uint32_t SceneService::activeSceneCount() const {
     return static_cast<uint32_t>(m_scenes.size());
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// The simulation's world
+// ═══════════════════════════════════════════════════════════════════════════
+
+void SceneService::enterWorld(flecs::world& world) {
+    if (m_outer.active) leaveWorld();
+    m_outer.active = true;
+    m_outer.world = m_world;
+    m_outer.scenes.swap(m_scenes);
+    m_world = &world;
+}
+
+void SceneService::leaveWorld() {
+    if (!m_outer.active) return;
+    // Its entities die with the world: only the assets the scenes took.
+    for (auto& [h, loaded] : m_scenes)
+        for (MeshHandle mesh : loaded.meshHandles) m_assets.unloadMesh(mesh);
+    m_scenes.clear();
+    m_world = m_outer.world;
+    m_scenes.swap(m_outer.scenes);
+    m_outer = {};
+}
+
+uint32_t SceneService::adopt(const std::string& path, std::vector<uint64_t> entityIds) {
+    LoadedScene loaded;
+    loaded.path = path;
+    loaded.entityIds = std::move(entityIds);
+    const uint32_t handle = m_nextHandle++;
+    m_scenes.emplace(handle, std::move(loaded));
+    return handle;
+}
+
+std::vector<uint32_t> SceneService::handles() const {
+    std::vector<uint32_t> out;
+    out.reserve(m_scenes.size());
+    for (const auto& [h, loaded] : m_scenes) out.push_back(h);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+uint32_t SceneService::unloadAll() {
+    uint32_t n = 0;
+    for (uint32_t h : handles()) n += unloadScene(h) ? 1 : 0;
+    return n;
 }

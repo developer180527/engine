@@ -363,6 +363,12 @@ public:
     // the scene has none or it does not load (logged); a mesh older than the
     // static bodies loads, with a warning.
     bool loadNavMesh(flecs::world& world);
+    // The next area: every scene loaded now (the one the simulation started
+    // with included) is unloaded and `cookedPath` loaded in their place, with
+    // its navigation mesh, or none. What the game made itself stays: its
+    // player, and what it carries. The next is loaded first: one that does not
+    // load changes nothing. Its handle, or 0 with the reason in `why`.
+    uint32_t changeScene(const char* cookedPath, std::string* why = nullptr);
     nav::NavService& navMesh() { return m_nav; }
 
     // Plugins — register via plugins().add(...) after init(), then call

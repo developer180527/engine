@@ -741,6 +741,24 @@ EngResult engGetSceneEntityCount(EngWorld* w, EngScene scene, uint32_t* out) {
         return ENG_OK;
     });
 }
+EngResult engChangeScene(EngWorld* w, const char* path, EngScene* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        if (!rt) return fail(ENG_ERROR_UNSUPPORTED, "this world has no engine to load a scene into");
+        if (engInternalWorldFlecs(w)->is_deferred())
+            return fail(ENG_ERROR_REFUSED, "not while a query is being iterated: call it outside the batch loop");
+        std::string why;
+        const uint32_t id = rt->changeScene(path, &why);
+        if (!id) return fail(ENG_ERROR_NOT_FOUND, why);
+        *out = id;
+        return ENG_OK;
+    });
+}
 uint32_t engGetLoadedSceneCount(EngWorld* w) {
     return guard<uint32_t>(0, [&]() -> uint32_t {
         ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;

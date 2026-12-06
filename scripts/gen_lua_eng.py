@@ -117,7 +117,7 @@ PATHS = {
     ("engPlayAnimation", "clip"): "Script",
     **{(f, "path"): "Cooked" for f in ("engLoadMesh", "engLoadTexture", "engRequestMesh", "engRequestTexture",
                                        "engGetLoadedMesh", "engGetLoadedTexture", "engIsAssetLoading")},
-    **{(f, "path"): "Scene" for f in ("engLoadScene", "engPreloadScene", "engIsSceneReady")},
+    **{(f, "path"): "Scene" for f in ("engLoadScene", "engPreloadScene", "engIsSceneReady", "engChangeScene")},
 }
 
 INTS = {"uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t"}

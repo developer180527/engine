@@ -27,6 +27,7 @@
 #include "components/prev_transform.h"
 #include "components/change_stream.h"     // declared writes (WO-072)
 #include "components/camera.h"
+#include "components/entity_id.h"
 #include "core/transform.h"
 #include "scene/entity_serializer.h"
 #include "scene/extensions.h"
@@ -68,6 +69,13 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         // Play of any scene with an animated character.
         m_animatorSystem.prepareWorld(*m_gameWorld);
         SceneSerializer::loadIntoWorld(m_simSnapshot, *m_gameWorld, storage);
+        // Scenes loaded while it runs go into this world, not the edited one
+        // (BUG-0265), and the snapshot is a loaded scene of its own, so a
+        // game can unload it or change it for the next (changeScene).
+        std::vector<uint64_t> started;
+        m_gameWorld->each([&](flecs::entity e, const EntityId&) { started.push_back(e.id()); });
+        m_sceneService->enterWorld(*m_gameWorld);
+        m_sceneService->adopt("the scene Play started with", std::move(started));
     }
 
     m_simulating = true;
@@ -206,6 +214,7 @@ void EngineRuntime::stopSimulation() {
     m_stableIdCache.clear();                   // entries point into a dead world
     if (!m_gameWorld) m_ecs.remove<StableIdSequence>();   // in place: back to random ids for editing
     m_authority.reset();                       // its query outlives the world otherwise
+    if (m_gameWorld) m_sceneService->leaveWorld();   // its scenes' assets; the edited world's scenes back
     m_gameWorld.reset();
     m_simSnapshot.clear();
     m_simulating = false;
