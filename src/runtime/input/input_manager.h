@@ -208,6 +208,11 @@ public:
     // project is known at boot; hosts that open a project LATER (the editor
     // boots projectless) must call it again on project open.
     void loadProjectBindings(const std::filesystem::path& projectRoot);
+    // The default actions (the scaffold's), held in memory with no file: a
+    // code-first program has no project and so no input.json (WO-124).
+    void loadDefaultBindings();
+    // Whether the active contexts name this action.
+    bool hasAction(const char* name) const { return resolve(name) != nullptr; }
 
 private:
     struct Binding {

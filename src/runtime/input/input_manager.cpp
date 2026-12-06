@@ -27,6 +27,7 @@ constexpr const char* kDefaultConfig = R"({
         { "name": "Jump",     "type": "digital", "bindings": ["key:Space"] },
         { "name": "Sprint",   "type": "digital", "bindings": ["key:LShift"] },
         { "name": "Interact", "type": "digital", "bindings": ["key:F"] },
+        { "name": "Reload",   "type": "digital", "bindings": ["key:R"] },
         { "name": "ToggleCursor", "type": "digital", "bindings": ["key:Escape"] },
         { "name": "Move",     "type": "axis2",
           "bindings": ["key:W:+y", "key:S:-y", "key:D:+x", "key:A:-x"] },
@@ -90,6 +91,8 @@ void InputManager::loadProjectBindings(const std::filesystem::path& projectRoot)
         loadConfigText(kDefaultConfig);
     }
 }
+
+void InputManager::loadDefaultBindings() { loadConfigText(kDefaultConfig); }
 
 void InputManager::initWithSource(std::unique_ptr<IInputSource> src) {
     m_source = std::move(src);

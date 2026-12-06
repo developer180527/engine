@@ -2,7 +2,9 @@
  *
  * eng_input.h: gameplay reads ACTIONS, never keys or devices. The project's
  * input.json binds devices to actions (contexts, axes, scales); a kit asks
- * for an action by the name it has there.
+ * for an action by the name it has there. A program with no project has the
+ * defaults a new input.json gets: Fire, Aim, Jump, Sprint, Interact, Reload,
+ * ToggleCursor, Move (WASD), Look (the mouse) and Zoom (the wheel).
  *
  * Every call takes the world, the one handle a kit in a project has
  * (eng_module.h: on_load gets no engine there).

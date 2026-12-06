@@ -13,7 +13,7 @@ tests:
 covers:
   - include/engine/engine_physics_provider.h
   - src/physics/
-verified: 2026-12-04
+verified: 2026-12-06
 ---
 
 # physics-provider — physics, replaceable behind a C table
@@ -33,6 +33,9 @@ The null provider is "physics: none":
 - no contacts, every ray misses, no character group;
 - `ENGINE_PHYSICS_CAP_SIMULATES` is clear, which is how a caller tells it
   from a broken provider.
+
+A ray stops at a character's capsule (WO-124): the hit's appended `character`
+names it, `body` 0; a provider whose rays pass through leaves it 0.
 
 A provider without a character controller leaves that group's four functions
 NULL and its cap clear. A feature a provider does not have answers

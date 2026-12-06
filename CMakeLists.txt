@@ -629,6 +629,9 @@ if(ENGINE_BUILD_SAMPLES)
             RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR} C_STANDARD 99 C_STANDARD_REQUIRED ON)
     endif()
 
+    # The Last Rotor (WO-124): the game that holds the C API to its word.
+    add_subdirectory(samples/last_rotor)
+
     # ── hot_reload_game needs a linkage model Windows does not have ───────────
     # It is a MODULE library that deliberately links NOTHING and resolves every
     # engine symbol from the engine_host executable at load time. That is a Unix

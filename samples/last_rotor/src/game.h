@@ -1,0 +1,135 @@
+// ── The Last Rotor — the game's shared state (WO-124) ──────────────────────
+//
+// A first-person escape on the public C API alone: <eng/engine.h>, through the
+// engine's own C++ wrapper <eng/eng.hpp>. Nothing under src/ is included.
+//
+// Gameplay runs as FIXED_UPDATE systems and reads intents (eng_input.h), so a
+// step depends only on the world and the player's recorded input. The window
+// title stands in for the HUD until the game UI lands.
+#pragma once
+
+#include <eng/eng.hpp>
+
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace rotor {
+
+// ── Small math: Y is up, the camera looks down -Z at yaw 0 ──────────────────
+struct V3 { float x = 0, y = 0, z = 0; };
+inline V3 v3(EngVec3 v) { return {v.x, v.y, v.z}; }
+inline EngVec3 ev(V3 v) { return {v.x, v.y, v.z}; }
+inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(V3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline float lengthXZ(V3 a) { return std::sqrt(a.x * a.x + a.z * a.z); }
+inline EngQuat yawQuat(float yaw) { return {0, std::sin(yaw * 0.5f), 0, std::cos(yaw * 0.5f)}; }
+inline EngQuat pitchQuat(float pitch) { return {std::sin(pitch * 0.5f), 0, 0, std::cos(pitch * 0.5f)}; }
+// Where yaw faces on the ground, and the view direction with pitch.
+inline V3 flatForward(float yaw) { return {-std::sin(yaw), 0, -std::cos(yaw)}; }
+inline V3 flatRight(float yaw) { return {std::cos(yaw), 0, -std::sin(yaw)}; }
+inline V3 viewForward(float yaw, float pitch) {
+    return {-std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+}
+// The yaw that faces along d on the ground.
+inline float yawOf(V3 d) { return std::atan2(-d.x, -d.z); }
+
+// ── Tuning ──────────────────────────────────────────────────────────────────
+namespace tune {
+constexpr float kEyeHeight      = 1.6f;
+constexpr float kWalkSpeed      = 4.0f;
+constexpr float kSprintFactor   = 1.7f;
+constexpr float kJumpSpeed      = 5.0f;
+constexpr float kLookRadians    = 0.0025f;   // per raw mouse count
+constexpr float kPitchLimit     = 1.45f;
+constexpr int   kMagazine       = 12;
+constexpr int   kReserveStart   = 48;
+constexpr float kFireInterval   = 0.16f;
+constexpr float kReloadSeconds  = 1.4f;
+constexpr float kWeaponRange    = 60.0f;
+constexpr float kWeaponDamage   = 34.0f;
+constexpr float kPlayerHealth   = 100.0f;
+constexpr float kZombieHealth   = 100.0f;
+constexpr float kZombieSpeed    = 2.2f;
+constexpr float kZombieSight    = 18.0f;
+constexpr float kZombieReach    = 1.3f;
+constexpr float kZombieDamage   = 15.0f;
+constexpr float kZombieCooldown = 1.0f;
+}  // namespace tune
+
+// ── Components the game registers ───────────────────────────────────────────
+// Runtime state, never saved with a scene.
+struct Zombie {
+    float health = tune::kZombieHealth;
+    float cooldown = 0;     // seconds until it may strike again
+    float yaw = 0;
+    uint32_t chasing = 0;   // 1 while it has seen the player
+};
+
+// ── The game ────────────────────────────────────────────────────────────────
+struct Player {
+    EngEntity body = 0;     // the capsule (core.CharacterController); yaw on its Transform
+    EngEntity camera = 0;   // its child at eye height; pitch on its Transform
+    V3 spawn;
+    float yaw = 0, pitch = 0;
+    float health = tune::kPlayerHealth;
+    int magazine = tune::kMagazine;
+    int reserve = tune::kReserveStart;
+    float fireCooldown = 0;
+    float reloadLeft = 0;   // > 0 while reloading
+    int kills = 0;
+    bool dead = false;
+};
+
+struct Meshes { uint32_t cube = 0, plane = 0, sphere = 0; };   // 0 headless: nothing drawn
+
+struct Game {
+    eng::World world;
+    Meshes mesh;
+    eng::Component<EngTransform> transform;
+    eng::Component<EngCamera> camera;
+    eng::Component<EngLight> light;
+    eng::Component<EngMeshRenderer> renderer;
+    eng::Component<EngRigidBody> rigidBody;
+    eng::Component<EngCharacterController> controller;
+    eng::Component<EngCharacterState> characterState;
+    eng::Component<Zombie> zombie;
+
+    Player player;
+    std::vector<V3> zombieSpawns;
+    std::vector<EngEntity> zombies;   // the living, and some just killed
+    uint32_t fireBit = 0, jumpBit = 0, sprintBit = 0, reloadBit = 0, interactBit = 0;
+    bool intentsDeclared = false;
+    bool autoplay = false;   // --autoplay: a bot plays (smoke runs, the CI run)
+    std::vector<eng::System> systems;
+};
+
+// level.cpp: the grey box, its lights and the spawn points.
+bool buildLevel(Game& g);
+// Static geometry: a cube of half-size `half` at `at`, with a matching body.
+EngEntity block(Game& g, V3 at, V3 half, const char* name = nullptr);
+
+// player.cpp
+bool spawnPlayer(Game& g);
+void addPlayerSystems(Game& g);
+void respawnPlayer(Game& g);
+
+// zombies.cpp
+EngEntity spawnZombie(Game& g, V3 at);
+void addZombieSystems(Game& g);
+void respawnZombies(Game& g);
+// The weapon's ray hit this entity for `damage`: true if it was a zombie.
+bool damageZombie(Game& g, EngEntity e, float damage);
+
+// Logs a failed call once with its context; returns ok.
+bool ok(EngResult r, const char* what);
+template <class T> bool ok(const eng::Result<T>& r, const char* what) { return ok(r.code(), what); }
+
+}  // namespace rotor
+
+ENG_TRANSIENT_COMPONENT(rotor::Zombie, "rotor.Zombie",
+                        eng::field("health", &rotor::Zombie::health),
+                        eng::field("cooldown", &rotor::Zombie::cooldown),
+                        eng::field("yaw", &rotor::Zombie::yaw),
+                        eng::field("chasing", &rotor::Zombie::chasing))

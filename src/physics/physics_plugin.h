@@ -215,7 +215,7 @@ public:
         if (!m_w) return out;
         EnginePhysicsRay r{{ox, oy, oz}, {dx, dy, dz}, maxDist};
         EnginePhysicsRayHit h{};
-        if (m_t->raycast(m_w, &r, 1, sizeof r, &h, sizeof h) != ENGINE_PHYSICS_OK || !h.body) return out;
+        if (m_t->raycast(m_w, &r, 1, sizeof r, &h, sizeof h) != ENGINE_PHYSICS_OK || (!h.body && !h.character)) return out;
         out.hit = true;
         out.entity = h.userId;
         out.distance = h.distance;

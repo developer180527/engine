@@ -272,6 +272,9 @@ public:
             // Before the solver: the velocities are the ones they met with.
             // The point is the middle of the manifold, between the surfaces;
             // Jolt's normal already points from body 1 towards body 2.
+            // A character's inner body is not one of ours (user data 0): a
+            // character reports no contacts, as before it had one.
+            if (!b1.GetUserData() || !b2.GetUserData()) return;
             Pending p{b1.GetUserData(), b2.GetUserData(), true, {}, {}, 0.0f};
             JPH::Vec3 mid = JPH::Vec3::sZero();
             const JPH::uint n = m.mRelativeContactPointsOn1.size();
@@ -609,7 +612,7 @@ EnginePhysicsResult createBody(void* p, const EnginePhysicsBodyDesc* in, EngineP
     const EnginePhysicsBodyId h = w->nextBody++;
     s.mUserData = h;   // the contact listener's way back to the handle
     const bool isMovable = motion != JPH::EMotionType::Static;
-    w->ensureWorld((uint32_t)w->bodies.size() + 1, w->movable + (uint32_t)w->characters.size() + (isMovable ? 1u : 0u));
+    w->ensureWorld((uint32_t)(w->bodies.size() + w->characters.size()) + 1, w->movable + (uint32_t)w->characters.size() + (isMovable ? 1u : 0u));
     if (!w->physics) return ENGINE_PHYSICS_E_OUT_OF_MEMORY;
     const bool asleep = motion == JPH::EMotionType::Static || (d.flags & ENGINE_PHYSICS_BODY_F_START_ASLEEP);
     const JPH::BodyID id = w->physics->GetBodyInterface().CreateAndAddBody(
@@ -775,11 +778,17 @@ EnginePhysicsResult raycast(void* p, const EnginePhysicsRay* rays, uint32_t coun
         const JPH::RRayCast ray(JPH::RVec3(r.origin[0], r.origin[1], r.origin[2]), dir * r.maxDistance);
         JPH::RayCastResult res;
         if (!w->physics->GetNarrowPhaseQuery().CastRay(ray, res)) continue;
-        auto h = w->byJoltId.find(res.mBodyID);
-        if (h == w->byJoltId.end()) continue;
         const JPH::RVec3 pt = ray.GetPointOnRay(res.mFraction);
-        out.body = h->second;
-        out.userId = w->bodies[h->second].userId;
+        if (auto h = w->byJoltId.find(res.mBodyID); h != w->byJoltId.end()) {
+            out.body = h->second;
+            out.userId = w->bodies[h->second].userId;
+        } else {
+            // A character's inner body: the capsule a ray stops at. Few
+            // characters, and only a hit on one looks.
+            for (const auto& [ch, c] : w->characters)
+                if (c.ch && c.ch->GetInnerBodyID() == res.mBodyID) { out.character = ch; out.userId = c.userId; break; }
+            if (!out.character) continue;
+        }
         out.distance = res.mFraction * r.maxDistance;
         out.point[0] = (float)pt.GetX(); out.point[1] = (float)pt.GetY(); out.point[2] = (float)pt.GetZ();
         JPH::BodyLockRead lock(w->physics->GetBodyLockInterface(), res.mBodyID);
@@ -841,7 +850,8 @@ EnginePhysicsResult createCharacter(void* p, const EnginePhysicsCharacterDesc* i
     JPH::ShapeRefC capsule = JPH::CapsuleShapeSettings(halfCyl, radius).Create().Get();
     JPH::ShapeRefC shape = JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0, d.height * 0.5f, 0),
                                                                JPH::Quat::sIdentity(), capsule).Create().Get();
-    w->ensureWorld(std::max<uint32_t>(1, (uint32_t)w->bodies.size()),
+    // Each character has an inner body (below): the world holds it too.
+    w->ensureWorld((uint32_t)(w->bodies.size() + w->characters.size()) + 1,
                    w->movable + (uint32_t)w->characters.size() + 1);
     if (!w->physics) return ENGINE_PHYSICS_E_OUT_OF_MEMORY;
     JoltWorld::Character c;
@@ -849,6 +859,11 @@ EnginePhysicsResult createCharacter(void* p, const EnginePhysicsCharacterDesc* i
     c.settings->mShape = shape;
     c.settings->mMaxSlopeAngle = JPH::DegreesToRadians(d.maxSlopeDeg);
     c.settings->mMass = d.mass;
+    // A body that follows the capsule, so rays and other characters stop at
+    // it (WO-124): a CharacterVirtual alone is in no query. Jolt keeps it out
+    // of its own character's sweep.
+    c.settings->mInnerBodyShape = shape;
+    c.settings->mInnerBodyLayer = Layers::DYNAMIC;
     c.ch = new JPH::CharacterVirtual(c.settings.GetPtr(), JPH::RVec3(d.position[0], d.position[1], d.position[2]),
                                      JPH::Quat::sIdentity(), w->physics.get());
     c.userId = d.userId;

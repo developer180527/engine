@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-04
+verified: 2026-12-06
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
@@ -81,6 +81,8 @@ What `PhysicsPlugin` keeps exactly as before the seam:
   target is now kept until changed, so a body that has arrived stays put
   without being written every substep.
 - **A character's capsule** turns only about its up axis (BUG-0059).
+- **A character has an inner body** (`mInnerBodyShape`): rays and other characters
+  stop at it (BUG-0249); it reports no contacts and counts in capacity.
 - **What counts as moved.** The dynamic bodies awake before or after a step,
   so a body that goes to sleep in a step is reported for it. Tracked only
   from the first moved-only read, which returns every dynamic body: the

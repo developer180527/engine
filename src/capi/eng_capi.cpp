@@ -255,6 +255,8 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     if (!e->projectPath.empty() && !rt->hasProject())
         return abandon(ENG_ERROR_NOT_FOUND, "no project.json at " + e->projectPath);
 
+    // Code-first: no input.json, so the default actions, or nothing would move.
+    if (!rt->hasProject()) rt->inputManager().loadDefaultBindings();
 
 #if !defined(ENGINE_WINDOW_BACKEND_SDL3)
     if (wd) InputSystem::get().init(plat->backendWindowHandle());

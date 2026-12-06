@@ -191,6 +191,11 @@ int main() {
     CHECK(engCreateEngine(&ed, &engine) == ENG_OK && engCreateWorld(engine, nullptr, &world) == ENG_OK, "an engine and its world");
     EngineRuntime* rt = engInternalRuntime(engine);
     flecs::world& w = rt->simWorld();
+    // Code-first has no input.json: the default actions, or nothing could move
+    // (WO-124, BUG-0248).
+    CHECK(rt->inputManager().hasAction("Move") && rt->inputManager().hasAction("Jump") &&
+              rt->inputManager().hasAction("Fire"),
+          "a code-first program has the default actions");
 
     // The floor, its top at y = 0.
     RigidBody floorBody{};
@@ -241,6 +246,18 @@ int main() {
           "down: the floor, at y 0, facing up, 5 away (%g)", hits[0].distance);
     CHECK(!hits[1].hit && hits[1].entity == 0 && hits[1].distance == 0.0f, "up: a miss, all zero");
     CHECK(!hits[2].hit && !hits[3].hit, "no direction, or no length: a miss");
+    {
+        // A character's capsule stops a ray, and the hit names it: a shooter's
+        // hitscan (WO-124, BUG-0249). The hero stands about x 0, 0.3 wide.
+        EngTransform ht{};
+        engGetComponent(world, hero, transform, &ht, sizeof ht);
+        const EngRay atHero = {{ht.position.x + 5.0f, ht.position.y, ht.position.z}, {-1, 0, 0}, 20.0f};
+        EngRayHit hh{};
+        CHECK(engRaycast(world, &atHero, 1, &hh) == ENG_OK && hh.hit && hh.entity == hero &&
+                  std::fabs(hh.distance - 4.7f) < 0.05f && hh.normal.x > 0.9f,
+              "a ray at the character stops at its capsule (entity %llu, %g away)",
+              (unsigned long long)hh.entity, hh.distance);
+    }
     CHECK(engRaycast(world, rays, 0, nullptr) == ENG_OK, "no rays: fine");
     CHECK(engRaycast(world, nullptr, 1, hits) == ENG_ERROR_INVALID_ARGUMENT, "rays NULL with a count: refused");
 

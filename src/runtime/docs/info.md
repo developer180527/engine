@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-05
+verified: 2026-12-06
 parses-external-input: true
 covers:
   - src/runtime/
@@ -169,6 +169,8 @@ with `cfg.autoDetectProject = false` and opens the picked project afterward.
 `openProject` loads project.json, opens + scans the asset database, points
 AssetService/SceneService at the project, and retitles the window
 (`IPlatform::setTitle`). `hasProject()` reports the current state.
+Bindings come with the project's input.json; a C API program with no project
+gets the default actions in memory (BUG-0248), the editor hub none.
 
 ## Providers (`provider_registry.h`, WO-076, WO-086)
 The runtime holds the provider registry (`providerRegistry()`): kind, name,

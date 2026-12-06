@@ -10,13 +10,16 @@ depends: [WO-067]
 touches:
   - CMakeLists.txt
   - include/eng
+  - samples/last_rotor
+  - src/physics/jolt_provider.cpp
+  - src/runtime/input/input_manager.cpp
 source: the owner, 2026-12-05 (first person: a third-person character needs animation blending, not built yet)
 ---
 ## Why
 The engine has never carried a game from start to finish. A real one is the only test of whether its API is enough, and it puts the backlog in the order a user would hit it. The player escapes an abandoned, overrun place to a base where uninfected survivors fly him out. Our own story, names and maps: a genre, not a copy of any game.
 
 ## Rules
-- C++ (`samples/last_rotor/`) against `<eng/engine.h>` only, through a thin wrapper of the game's own (`eng.hpp`). What the API lacks is added to the C API (and so reaches Lua), never reached around; `src/` is never included.
+- C++ (`samples/last_rotor/`) against `<eng/engine.h>` only, through the engine's C++ wrapper (`<eng/eng.hpp>`). What the API lacks is added to the C API (and so reaches Lua), never reached around; `src/` is never included.
 - Gameplay runs as `eng` systems in FIXED_UPDATE; UI per frame.
 - Every friction (a missing call, an unclear refusal, a slow path, a doc that was wrong) becomes a FIXED row, a box here, or an order of its own, listed in the log below.
 - Art and sound are CC0, committed with `assets/LICENSES.md`, about 20 MB in all; each download is approved by the owner first.
@@ -37,3 +40,6 @@ Nothing: a sample, not a contract; it holds the C API to its own.
 Third person, animation blending and state machines, networking, a level editor. Each is its own order when the game asks for it.
 
 ## Log
+- 2026-12-06 grey box, part one (`sample_last_rotor`, code-first): a walled town square of primitives; the first-person controller (intents: look, Move, Jump, Sprint); a pistol (12 rounds, reload, raycast from the eye); zombies on capsules that see the player, chase straight at him and strike; health, death, Space to retry. `--autoplay --headless --frames N` runs a bot: 3 kills in 10 s. Still open in this box: nav paths (no mesh code-first, `engNavReady` false), the HUD (the window title stands in).
+- Friction, fixed: BUG-0248 (no input actions without a project), BUG-0249 (rays and characters passed through characters).
+- Friction, open: `eng::Engine::create` names neither a project nor a window, so the game calls `engCreateEngine`/`engCreateWindow` itself. Primitives cannot be coloured without a project (`engLoadMaterial` is project-only): zombies are as grey as the walls. The cube primitive spans -1..1, but a box body's default half extent is 0.5, so a cube with a default body is half its drawn size. That a child's core.Transform is relative to its parent is not written in `eng_components.h`. A code-first program has no "world started" moment, so intents are declared on the first step. `engRun` headless steps on the real clock, so a fast headless loop takes almost no fixed steps: a smoke run uses `engStepWithDelta`.

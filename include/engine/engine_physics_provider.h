@@ -189,13 +189,17 @@ typedef struct EnginePhysicsRay {
     float direction[3];       /* any length but zero; normalised by the provider */
     float maxDistance;
 } EnginePhysicsRay;
+/* A ray stops at a character's capsule as at a body: then character is its
+ * handle, body is 0 and userId is the character's. A provider whose rays pass
+ * through characters leaves character 0. */
 typedef struct EnginePhysicsRayHit {
-    EnginePhysicsBodyId body; /* 0: no hit (and every other field is zero) */
+    EnginePhysicsBodyId body; /* body and character both 0: no hit (and every other field is zero) */
     uint64_t userId;
     float    distance;
     float    point[3];
     float    normal[3];
     uint32_t _reserved;
+    EnginePhysicsCharacterId character;   /* appended (WO-124): what was hit, if a character */
 } EnginePhysicsRayHit;
 
 /* World-space bounds, for debug drawing. */
