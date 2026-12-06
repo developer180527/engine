@@ -775,6 +775,16 @@ if(TARGET editor AND TARGET engine_project AND Python3_EXECUTABLE)
                      $<TARGET_FILE:editor> $<TARGET_FILE:engine_project>)
     set_tests_properties(editor_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
+# The other front end, while both exist (ENGINE_EDITOR_UI, WO-105): its own
+# --smoke, through the same script.
+foreach(_ed editor_libgui editor_imgui)
+    if(TARGET ${_ed} AND TARGET engine_project AND Python3_EXECUTABLE)
+        add_test(NAME ${_ed}_smoke
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/editor_smoke.py
+                         $<TARGET_FILE:${_ed}> $<TARGET_FILE:engine_project>)
+        set_tests_properties(${_ed}_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endif()
+endforeach()
 # The null renderer's BEHAVIOUR. Its completeness is already the compiler's job —
 # IRenderer is pure virtual, so a new method is a build failure until
 # NullRenderer implements it. What a compiler cannot see is the three queries

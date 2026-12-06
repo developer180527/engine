@@ -552,7 +552,7 @@ struct EngineOptions {
     EngPacing   pacing = ENG_PACING_ENGINE;
     // Kits linked into the program (eng_module.h), called back in this order.
     // The descriptions outlive the engine (eng::module's do).
-    std::vector<const EngModuleDesc*> modules;
+    std::vector<const EngModuleDesc*> modules = {};   // an initializer: {"name"} leaves it out without a warning
 };
 
 class Engine {

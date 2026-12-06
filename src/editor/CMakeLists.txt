@@ -1,5 +1,7 @@
-# ── editor — the ImGui editor application ────────────────────────────────────
-# The only target that links ImGui. Everything engine-side comes from
+# ── editor — the editor application, on ImGui or libgui (WO-105) ─────────────
+# ENGINE_EDITOR_UI names which front end is `editor`; the other is built as
+# editor_imgui or editor_libgui. The ImGui one is the only target that links
+# ImGui. Everything engine-side comes from
 # engine_runtime; this layer adds panels, gizmos, docking, and the ImGui
 # platform/renderer glue (GLFW + bgfx backends).
 #
@@ -58,34 +60,61 @@ add_custom_target(editor_imgui_shaders
             ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
             ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
 
-add_executable(editor
+if(NOT ENGINE_EDITOR_UI MATCHES "^(imgui|libgui)$")
+    message(FATAL_ERROR "ENGINE_EDITOR_UI is '${ENGINE_EDITOR_UI}': imgui or libgui")
+endif()
+# The libgui editor needs what game UI needs (root CMakeLists.txt: Rust, and
+# not a TSan build on Apple, which cannot link libgui beside Objective-C).
+if(ENGINE_GAME_UI)
+    set(_editor_libgui ON)
+elseif(ENGINE_EDITOR_UI STREQUAL "libgui")
+    message(FATAL_ERROR "ENGINE_EDITOR_UI=libgui, but this build cannot link libgui (game UI is OFF; see above)")
+else()
+    set(_editor_libgui OFF)
+endif()
+if(ENGINE_EDITOR_UI STREQUAL "imgui")
+    set(EDITOR_IMGUI_TARGET editor)
+    set(EDITOR_LIBGUI_TARGET editor_libgui)
+else()
+    set(EDITOR_IMGUI_TARGET editor_imgui)
+    set(EDITOR_LIBGUI_TARGET editor)
+endif()
+
+# What both front ends link. Kept at build/<name> (not build/src/editor/...).
+# ENABLE_EXPORTS: project kits dlopened at Play resolve engine symbols (flecs,
+# the C API, logger) from this executable — same as engine_host.
+function(editor_front_end target)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(${target} PRIVATE
+        engine_capi            # engine_runtime, and the C API a project's C kits run on at Play (WO-094)
+        engine_cooking         # the CookService: the editor is the cook provider (WO-017, WO-018)
+        editor_core)
+    set_target_properties(${target} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+        ENABLE_EXPORTS ON)
+endfunction()
+
+add_executable(${EDITOR_IMGUI_TARGET}
     main.cpp
     imgui/imgui_bgfx.cpp
     ${EDITOR_WINDOW_SOURCES}
 )
-add_dependencies(editor editor_imgui_shaders)
-
+add_dependencies(${EDITOR_IMGUI_TARGET} editor_imgui_shaders)
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    target_include_directories(editor PRIVATE
+    target_include_directories(${EDITOR_IMGUI_TARGET} PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/imgui/backends)
-    target_link_libraries(editor PRIVATE SDL3::SDL3)
+    target_link_libraries(${EDITOR_IMGUI_TARGET} PRIVATE SDL3::SDL3)
 endif()
+editor_front_end(${EDITOR_IMGUI_TARGET})
+target_link_libraries(${EDITOR_IMGUI_TARGET} PRIVATE imgui)
 
-target_include_directories(editor PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-
-target_link_libraries(editor PRIVATE
-    engine_capi            # engine_runtime, and the C API a project's C kits run on at Play (WO-094)
-    engine_cooking         # the CookService: the editor is the cook provider (WO-017, WO-018)
-    editor_core
-    imgui
-)
-
-# Keep the binary at build/editor (not build/src/editor/editor).
-# ENABLE_EXPORTS: project kits dlopened at Play resolve engine symbols (flecs,
-# the C API, logger) from this executable — same as engine_host.
-set_target_properties(editor PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-    ENABLE_EXPORTS ON
-)
+# The editor on libgui (WO-105): libgui draws it through the renderer's
+# libgui drawer (engine_libgui_bgfx); no ImGui, no window library named.
+if(_editor_libgui)
+    add_executable(${EDITOR_LIBGUI_TARGET}
+        libgui/main.cpp
+        libgui/ui_draw.cpp)
+    # engine_libgui_bgfx (and libgui) come with engine_runtime, which links
+    # them for game UI: naming them again makes Apple's linker warn.
+    editor_front_end(${EDITOR_LIBGUI_TARGET})
+endif()

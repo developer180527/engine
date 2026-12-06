@@ -32,6 +32,10 @@ ALLOWED_PREFIXES = (
     # path, and porting it is the editor rewrite's problem, not G1's.
     "src/editor/imgui/",
     "src/editor/panels/game_view_panel.h",
+    # The libgui editor's drawing (WO-105): one file, behind a header that
+    # names no bgfx, as the ImGui backend above. WO-100 moves both behind the
+    # renderer.
+    "src/editor/libgui/ui_draw.cpp",
     # Test fixtures that stand up a Noop device on purpose. They go through
     # tests/gpu_test_device.h, which is itself listed here.
     "tests/gpu_test_device.h",

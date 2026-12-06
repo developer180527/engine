@@ -124,7 +124,13 @@ option(ENGINE_WITH_SOURCE_IMPORTERS
 #
 # All default ON: a normal dev build is unchanged. Tests use CTest's own
 # standard BUILD_TESTING rather than inventing a parallel switch.
-option(ENGINE_BUILD_EDITOR  "Build the ImGui editor application"   ON)
+option(ENGINE_BUILD_EDITOR  "Build the editor application"          ON)
+# Which UI the editor binary (build/editor) has (WO-105, DR-0045). The other
+# front end is built too, as editor_imgui or editor_libgui, so neither rots
+# while both exist. libgui becomes the default when WO-105 is done; WO-106
+# removes ImGui.
+set(ENGINE_EDITOR_UI "imgui" CACHE STRING "The editor's UI: imgui or libgui")
+set_property(CACHE ENGINE_EDITOR_UI PROPERTY STRINGS imgui libgui)
 option(ENGINE_BUILD_TOOLS   "Build the CLI tools (cook/build/host/…)" ON)
 option(ENGINE_BUILD_SAMPLES "Build the sample games and kits"      ON)
 

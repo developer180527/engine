@@ -19,6 +19,10 @@ touches:
   - src/editor/window_chrome.h
   - src/editor/editor_theme.h
   - src/editor/info.md
+  - src/editor/libgui
+  - CMakeLists.txt
+  - scripts/check_gpu_seam.py
+  - tests/CMakeLists.txt
   - src/runtime/scripting/engine_api.cpp
 source: owner, 2026-12-02 ("switch properly to libgui"); experiments/libgui_sandbox and ~/Developer/engine-experiment read 2026-12-02
 ---
@@ -62,3 +66,4 @@ Nothing in a contract. Kits that draw editor UI through `engineUi*` keep working
 ## Log
 - 2026-12-06 started, in slices, each committed with both editors working: (1) the editor's UI-free half shared; (2) the libgui shell: a build option, the window, theme and fonts, dock and menu bar, Scene and Game views, Play and Stop, `--smoke`; (3) the panels one by one, from the sandbox and the ImGui code, each with a headless test; then the gizmo, tool windows, the hub, the idle-cost check, the screenshot comparison and the default.
 - 2026-12-06 slice 1: `EditorSession` (`src/editor/core/session.h`) holds what `EditorApp` did that is not drawing: boot, the project and scene, Save, Play, Pause, Stop, a kit's quit and a kit that failed to load, the commands, the redraw reasons and frame caps (a front end reports its `UiActivity` and focus), the scene target's size, the world's tick and the Game View's camera. `EditorApp` is the ImGui front end over it, 375 lines shorter. `editor_session_test` drives it headless; `editor --smoke` passes on it. `EditorPrefs` no longer includes ImGui, so `editor_prefs_test` links none.
+- 2026-12-06 slice 2: the libgui editor's shell, `LibguiEditor` (`src/editor/libgui/`) over `EditorSession`. `ENGINE_EDITOR_UI` (imgui, the default for now, or libgui) picks which front end is `build/editor`; the other builds as `editor_libgui` or `editor_imgui`, so neither rots. It has the ImGui editor's theme and fonts, the dock in its default layout (the panels not yet moved say so), a menu bar (File, Edit, Window), Play, Pause and Stop, the Scene View with the fly camera, and the Game View; Esc stops Play. bgfx is in one file, `ui_draw.cpp`, behind a header that names none (allowed in `check_gpu_seam.py` beside the ImGui backend). `editor_libgui --smoke` passes 12 checks (`editor_libgui_smoke`, label gui), including drawing about once a second when left alone (3 frames in 3 s). Not yet: tool windows (a torn-off tab floats inside the main window), the layout saved, the project hub (it opens the project named or the last one), the hidden title bar, the cursor captured for a game's mouse-look, and the Settings window.
