@@ -19,6 +19,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -113,13 +114,11 @@ public:
         ecs.query_builder<const Transform, const CharacterController>().build()
             .each([this](flecs::entity e, const Transform& t, const CharacterController& cc) { spawnCharacter(e, t, cc); });
 
-        // Cached for the per-step runtime sync (clones and spawns during play).
-        m_bodySyncQ = ecs.query_builder<const Transform, const RigidBody>().build();
-        m_charSyncQ = ecs.query_builder<const Transform, const CharacterController>().build();
-        // And for the per-step write-backs: building one each step was 12 % of
+        // Cached for the per-step write-backs: building one each step was 12 % of
         // The Last Rotor's physics step (Instruments, 2026-12-06).
         m_bodyBackQ = ecs.query_builder<Transform, const RigidBody>().build();
         m_charBackQ = ecs.query_builder<Transform, const CharacterController, CharacterState*>().build();
+        subscribeOnContent(ecs);
         LOG_SUCCESS("Physics", "Simulation start — %d bodies%s", (int)m_bodies.size(),
                     m_hasContent ? "" : " (no physics content: nothing allocated)");
     }
@@ -129,10 +128,14 @@ public:
         m_stepContacts.clear();
         m_wroteLast.clear();
         endWorld();
-        m_bodySyncQ = {};   // queries must die before their world
-        m_charSyncQ = {};
-        m_bodyBackQ = {};
+        m_bodyBackQ = {};   // queries must die before their world
         m_charBackQ = {};
+        if (changes::Streams* st = m_streamWorld ? changes::Streams::of(m_streamWorld) : nullptr;
+            st && st->epoch() == m_streamEpoch)
+            for (changes::StreamId id : {m_rbStream, m_ccStream, m_tfStream}) if (id) st->unsubscribe(id);
+        m_rbStream = m_ccStream = m_tfStream = 0;
+        m_streamWorld = nullptr;
+        m_retry.clear();
         LOG_INFO("Physics", "Simulation stop");
     }
 
@@ -330,10 +333,17 @@ private:
     std::vector<flecs::entity_t> m_wroteLast;
     std::vector<flecs::entity_t> m_newcomers;   // scratch
 
-    flecs::query<const Transform, const RigidBody> m_bodySyncQ;
-    flecs::query<const Transform, const CharacterController> m_charSyncQ;
     flecs::query<Transform, const RigidBody> m_bodyBackQ;
     flecs::query<Transform, const CharacterController, CharacterState*> m_charBackQ;
+    changes::StreamId m_rbStream = 0, m_ccStream = 0, m_tfStream = 0;
+    ecs_world_t* m_streamWorld = nullptr;   // where they were subscribed
+    uint64_t m_streamEpoch = 0;
+    // Entities with a RigidBody or CharacterController not spawned yet: no
+    // Transform, refused (parented), or a failed create. Tried each step, as
+    // the scan did; empty in a scene that spawns cleanly.
+    std::set<flecs::entity_t> m_retry;
+    std::vector<changes::Change> m_changes;   // scratch for the stream reads
+    std::vector<flecs::entity_t> m_gone;      // scratch
     // ── std::map, NOT unordered_map: ITERATION order is observed ─────────
     // syncRuntimeBodies destroys bodies in m_bodies' order, and a deterministic
     // provider depends on the order of its add and remove calls (Jolt recycles
@@ -525,37 +535,88 @@ private:
     // (spawners) and destroys them (deaths). Without this, runtime spawns are
     // ghosts (raycasts pass through) and despawned entities leave invisible
     // colliders behind.
+    // What changed since the last step, instead of a scan of every body and
+    // character each step: spawns and despawns from the components' streams,
+    // kinematic targets and character headings from Transform's. Subscribed
+    // only once the world has physics content, so an empty game makes no
+    // stream (DR-0011, empty_game_budget_test). A new subscriber is queued
+    // every entity already there as ADDED: spawned below if not yet.
+    void subscribeOnContent(flecs::world& ecs) {
+        if (m_rbStream) return;
+        if (ecs.count<RigidBody>() == 0 && ecs.count<CharacterController>() == 0) return;
+        changes::Streams& streams = changes::Streams::ensure(ecs.c_ptr());
+        m_rbStream = streams.subscribe(ecs.id<RigidBody>());
+        m_ccStream = streams.subscribe(ecs.id<CharacterController>());
+        m_tfStream = streams.subscribe(ecs.id<Transform>());
+        m_streamWorld = ecs.c_ptr();
+        m_streamEpoch = streams.epoch();
+    }
+
     void syncRuntimeBodies(flecs::world& ecs) {
-        m_bodySyncQ.each([this](flecs::entity e, const Transform& t, const RigidBody& rb) {
-            if (!m_bodies.count(e.id())) spawnBody(e, t, rb);
-        });
-        m_charSyncQ.each([this](flecs::entity e, const Transform& t, const CharacterController& cc) {
-            if (!m_chars.count(e.id())) spawnCharacter(e, t, cc);
-        });
+        subscribeOnContent(ecs);
+        changes::Streams* st = m_rbStream ? changes::Streams::of(ecs.c_ptr()) : nullptr;
+        if (!st) return;
+        // In entity-id order, spawns before despawns, as the scan over
+        // std::maps did: a deterministic provider depends on the order of
+        // its add and remove calls.
+        auto drain = [&](changes::StreamId id) {
+            m_changes.clear();
+            constexpr uint32_t kBatch = 256;
+            changes::Change buf[kBatch];
+            for (uint32_t n; (n = st->read(id, buf, kBatch)) > 0;) {
+                m_changes.insert(m_changes.end(), buf, buf + n);
+                if (n < kBatch) break;
+            }
+        };
+        drain(m_rbStream);
+        m_gone.clear();
+        for (const changes::Change& c : m_changes) {
+            if (c.kind == changes::Kind::Removed) m_gone.push_back(c.entity);
+            else if (!m_bodies.count(c.entity)) m_retry.insert(c.entity);
+        }
+        drain(m_ccStream);
+        std::vector<flecs::entity_t> goneChars;
+        for (const changes::Change& c : m_changes) {
+            if (c.kind == changes::Kind::Removed) goneChars.push_back(c.entity);
+            else if (!m_chars.count(c.entity)) m_retry.insert(c.entity);
+        }
+        for (auto it = m_retry.begin(); it != m_retry.end();) {
+            const flecs::entity e = ecs.entity(*it);
+            bool waiting = false;
+            if (e.is_alive() && e.has<Transform>()) {
+                if (e.has<RigidBody>() && !m_bodies.count(e.id())) {
+                    spawnBody(e, e.get<Transform>(), e.get<RigidBody>());
+                    waiting |= !m_bodies.count(e.id());
+                }
+                if (e.has<CharacterController>() && !m_chars.count(e.id())) {
+                    spawnCharacter(e, e.get<Transform>(), e.get<CharacterController>());
+                    waiting |= !m_chars.count(e.id()) && m_t->createCharacter;
+                }
+            } else {
+                waiting = e.is_alive() && (e.has<RigidBody>() || e.has<CharacterController>());
+            }
+            it = waiting ? std::next(it) : m_retry.erase(it);
+        }
         // A body goes with its entity, and with its RigidBody: an entity that
         // lives on without one (a pickup, a kit's engRemoveComponent) must not
-        // leave a collider behind, and one given a RigidBody again is a new
-        // body with the new shape.
-        for (auto it = m_bodies.begin(); it != m_bodies.end();) {
-            const flecs::entity e = ecs.entity(it->first);
-            if (!e.is_alive() || !e.has<RigidBody>()) {
-                m_t->destroyBody(m_w, it->second);
-                it = m_bodies.erase(it);
-                ++m_bodySetVersion;
-            } else {
-                ++it;
-            }
+        // leave a collider behind.
+        std::sort(m_gone.begin(), m_gone.end());
+        for (flecs::entity_t id : m_gone) {
+            auto it = m_bodies.find(id);
+            if (it == m_bodies.end()) continue;
+            m_t->destroyBody(m_w, it->second);
+            m_bodies.erase(it);
+            ++m_bodySetVersion;
         }
-        for (auto it = m_chars.begin(); it != m_chars.end();) {
-            const flecs::entity e = ecs.entity(it->first);
-            if (!e.is_alive() || !e.has<CharacterController>()) {
-                m_t->destroyCharacter(m_w, it->second);
-                m_charState.erase(it->first);
-                if (e.is_alive()) e.remove<CharacterState>();
-                it = m_chars.erase(it);
-            } else {
-                ++it;
-            }
+        std::sort(goneChars.begin(), goneChars.end());
+        for (flecs::entity_t id : goneChars) {
+            auto it = m_chars.find(id);
+            if (it == m_chars.end()) continue;
+            m_t->destroyCharacter(m_w, it->second);
+            m_charState.erase(id);
+            const flecs::entity e = ecs.entity(id);
+            if (e.is_alive()) e.remove<CharacterState>();
+            m_chars.erase(it);
         }
     }
 
@@ -567,37 +628,48 @@ private:
     // provider keeps only the turn about the character's up axis: pitch and
     // roll belong to the camera, and the FPS kit writes both into its player's
     // Transform.
-    void pushEcsToPhysics(flecs::world&) {
+    void pushEcsToPhysics(flecs::world& ecs) {
+        // Only what was written since the last step (the Transform stream):
+        // the provider keeps a kinematic target and a heading until changed.
+        changes::Streams* st = m_tfStream ? changes::Streams::of(ecs.c_ptr()) : nullptr;
+        if (!st) return;
         std::vector<EnginePhysicsBodyWrite> rows;
-        m_bodySyncQ.each([&](flecs::entity e, const Transform&, const RigidBody& rb) {
-            if (rb.bodyType != PhysicsBodyType::Kinematic) return;
-            auto it = m_bodies.find(e.id());
-            if (it == m_bodies.end()) return;
-            float wm[16];
-            getWorldMatrix(e, wm);
-            const bx::Quaternion wr = quatFromMatrix(wm);
-            EnginePhysicsBodyWrite w{};
-            w.body = it->second;
-            w.op = ENGINE_PHYSICS_WRITE_MOVE_KINEMATIC;
-            w.position[0] = wm[12]; w.position[1] = wm[13]; w.position[2] = wm[14];
-            w.rotation[0] = wr.x; w.rotation[1] = wr.y; w.rotation[2] = wr.z; w.rotation[3] = wr.w;
-            rows.push_back(w);
-        });
-        if (!rows.empty()) m_t->writeBodies(m_w, rows.data(), (uint32_t)rows.size(), sizeof rows[0]);
-        if (m_chars.empty()) return;
         std::vector<EnginePhysicsCharacterWrite> crows;
-        m_charSyncQ.each([&](flecs::entity e, const Transform&, const CharacterController&) {
-            auto it = m_chars.find(e.id());
-            if (it == m_chars.end()) return;
-            float wm[16];
-            getWorldMatrix(e, wm);
-            const bx::Quaternion wr = quatFromMatrix(wm);
-            EnginePhysicsCharacterWrite w{};
-            w.character = it->second;
-            w.op = ENGINE_PHYSICS_CHAR_SET_ROTATION;
-            w.vector[0] = wr.x; w.vector[1] = wr.y; w.vector[2] = wr.z; w.vector[3] = wr.w;
-            crows.push_back(w);
-        });
+        constexpr uint32_t kBatch = 256;
+        changes::Change buf[kBatch];
+        for (uint32_t n; (n = st->read(m_tfStream, buf, kBatch)) > 0;) {
+            for (uint32_t i = 0; i < n; ++i) {
+                if (buf[i].kind == changes::Kind::Removed) continue;
+                const flecs::entity_t id = buf[i].entity;
+                auto b = m_bodies.find(id);
+                auto c = b == m_bodies.end() ? m_chars.find(id) : m_chars.end();
+                if (b == m_bodies.end() && c == m_chars.end()) continue;
+                const flecs::entity e = ecs.entity(id);
+                if (b != m_bodies.end()) {
+                    const RigidBody* rb = e.try_get<RigidBody>();
+                    if (!rb || rb->bodyType != PhysicsBodyType::Kinematic) continue;
+                }
+                float wm[16];
+                getWorldMatrix(e, wm);
+                const bx::Quaternion wr = quatFromMatrix(wm);
+                if (b != m_bodies.end()) {
+                    EnginePhysicsBodyWrite w{};
+                    w.body = b->second;
+                    w.op = ENGINE_PHYSICS_WRITE_MOVE_KINEMATIC;
+                    w.position[0] = wm[12]; w.position[1] = wm[13]; w.position[2] = wm[14];
+                    w.rotation[0] = wr.x; w.rotation[1] = wr.y; w.rotation[2] = wr.z; w.rotation[3] = wr.w;
+                    rows.push_back(w);
+                } else {
+                    EnginePhysicsCharacterWrite w{};
+                    w.character = c->second;
+                    w.op = ENGINE_PHYSICS_CHAR_SET_ROTATION;
+                    w.vector[0] = wr.x; w.vector[1] = wr.y; w.vector[2] = wr.z; w.vector[3] = wr.w;
+                    crows.push_back(w);
+                }
+            }
+            if (n < kBatch) break;
+        }
+        if (!rows.empty()) m_t->writeBodies(m_w, rows.data(), (uint32_t)rows.size(), sizeof rows[0]);
         if (!crows.empty()) m_t->writeCharacters(m_w, crows.data(), (uint32_t)crows.size(), sizeof crows[0]);
     }
 

@@ -317,6 +317,9 @@ engine_test(render_scene_test)
 # nothing; a body arriving mid-play creates the world; outgrowing it rebuilds
 # it, and bodies resting through the rebuild see no spurious collision event.
 engine_test(physics_capacity_test)
+# PhysicsPlugin follows the world from its change streams: spawns, despawns,
+# refusals retried, kinematic targets (The Last Rotor profiling, 2026-12-07).
+engine_test(physics_runtime_sync_test)
 # EnginePhysicsProviderV1 as an executable specification, run on every
 # provider built in: Jolt and the null provider (WO-074, DR-0038).
 engine_test(physics_conformance_test)

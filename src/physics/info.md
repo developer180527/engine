@@ -8,6 +8,7 @@ covers:
 tests:
   - tests/physics_conformance_test.cpp
   - tests/physics_authority_test.cpp
+  - tests/physics_runtime_sync_test.cpp
 ---
 # src/physics — physics behind a C table
 
@@ -20,14 +21,18 @@ Physics as a provider behind `EnginePhysicsProviderV1`
 | `physics_plugin.h` | the ENGINE's half: `PhysicsPlugin`, the sync with the ECS over any provider's table (flecs, by design) |
 | `physics_host_services.h` | the ENGINE's half: the Physics heap, the job pool and the log, as `EnginePhysicsHostServices` |
 | `jolt_capacity.h` | Jolt's capacity tiers (WO-050), shared by the provider and `JoltPlugin`'s stats |
-| `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header. A world with fewer than 64 active rigid bodies steps on Jolt's single-threaded job system, in the caller: handing a small step to the pool cost more in waking and spinning workers than the work (a Last Rotor bot run: 1.10 s of CPU to 0.06 s, same result, 2026-12-06). A character standing still on still ground, with no move asked, skips its update while no dynamic body is awake; adding, removing or teleporting any body wakes them all (idle zombies were 60 % of The Last Rotor's physics step) |
+| `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header. A world with fewer than 64 active rigid bodies steps on Jolt's single-threaded job system, in the caller: handing a small step to the pool cost more in waking and spinning workers than the work (a Last Rotor bot run: 1.10 s of CPU to 0.06 s, same result, 2026-12-06). A character standing still on still ground, with no move asked, skips its update while no dynamic body is awake; adding, removing or teleporting any body wakes them all (idle zombies were 60 % of The Last Rotor's physics step). With no body awake and nothing edited, Jolt's update is not run at all, except once after the last body fell asleep or after an edit, when Jolt reports the contacts that ended |
 | `jolt_jobs_adapter.h` | Jolt's `JobSystem` over the host's `submit` (moved from `src/plugins/`); since Jolt 5.7 it implements `CreateJobs` too, which `PhysicsSystem::Update` uses for its per-step jobs (WO-101 stage 4) |
 | `null_physics_provider.cpp` | the null provider: bodies kept and never moved, no contacts, rays miss, no characters |
 
 ## Purpose
 The provider never sees the world. The engine keeps the sync with the ECS,
 once, for every provider:
-- which entities have bodies, and refusing parented ones;
+- which entities have bodies, and refusing parented ones. From what changed,
+  not a scan: the `RigidBody`, `CharacterController` and `Transform` change
+  streams, subscribed once the world has physics content (an empty game makes
+  none). A spawn that cannot happen yet (no Transform, parented, a failed
+  create) is retried each step until it can;
 - marked writes of awake bodies' poses;
 - the contact stream (`components/contact_stream.h`): every contact that began or
   ended, from both sides, sorted by entity, and each body's
@@ -36,8 +41,8 @@ once, for every provider:
 
 The provider gets bodies as descriptions and answers with arrays.
 
-**Per substep** the engine writes kinematic targets, velocities, impulses and
-teleports, calls `step`, and reads the contacts that began or ended (with,
+**Per substep** the engine writes kinematic targets (only those whose Transform
+was written), velocities, impulses and teleports, calls `step`, and reads the contacts that began or ended (with,
 on a begin, the point, normal and approach speed). **Once a frame** it reads
 back only the dynamic bodies that may have moved.
 

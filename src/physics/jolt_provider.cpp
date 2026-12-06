@@ -465,9 +465,22 @@ public:
         // A body that goes to sleep in this step moved in it, and is no longer
         // active after it: both ends are collected.
         collectActive(m_active);
-        JPH::JobSystem* js = physics->GetNumActiveBodies(JPH::EBodyType::RigidBody) < kPoolBodies
-            ? static_cast<JPH::JobSystem*>(inlineJobs.get()) : static_cast<JPH::JobSystem*>(jobs.get());
-        const JPH::EPhysicsUpdateError err = physics->Update(dt, 1, temp.get(), js);
+        // Nothing awake and the world unedited since the last update: Jolt's
+        // update would only build and run its job graph to find no work (40 %
+        // of The Last Rotor's physics step with every body asleep,
+        // Instruments, 2026-12-07). It still runs once after an edit (a body
+        // added, removed or teleported) and once after the last body fell
+        // asleep: Jolt reports the contacts that ended with either in the
+        // update after.
+        const uint32_t awake = physics->GetNumActiveBodies(JPH::EBodyType::RigidBody);
+        JPH::EPhysicsUpdateError err = JPH::EPhysicsUpdateError::None;
+        if (awake > 0 || edited || ranAwake) {
+            JPH::JobSystem* js = awake < kPoolBodies
+                ? static_cast<JPH::JobSystem*>(inlineJobs.get()) : static_cast<JPH::JobSystem*>(jobs.get());
+            err = physics->Update(dt, 1, temp.get(), js);
+            edited = false;
+            ranAwake = awake > 0;
+        }
         collectActive(m_active);
         reportUpdateErrors(err);
         ++stepsSinceRebuild;
@@ -484,7 +497,10 @@ public:
     // something may now overlap it. Each runs its next update.
     void wakeCharacters() {
         for (auto& [h, c] : characters) c.resting = false;
+        edited = true;
     }
+    bool edited = true;     // a body added, removed or teleported since the last update
+    bool ranAwake = false;  // the last update had a body awake
 
     void stepCharacters(float dt) {
         if (characters.empty()) return;
@@ -496,8 +512,8 @@ public:
         // A character standing still is skipped: its update would find the
         // same floor and move it nowhere (The Last Rotor's idle zombies were
         // 60 % of its physics step, Instruments, 2026-12-06). Only while no
-        // dynamic body is awake, since one could roll into it; character
-        // against character is not collided, so another character cannot.
+        // dynamic body is awake, since one could roll into it. Another
+        // character stops at its inner body and does not push it.
         const JPH::BodyInterface& bi = physics->GetBodyInterfaceNoLock();
         bool dynamicAwake = false;
         m_awake.clear();
@@ -928,6 +944,7 @@ EnginePhysicsResult createCharacter(void* p, const EnginePhysicsCharacterDesc* i
     c.stepHeight = d.stepHeight;
     const EnginePhysicsCharacterId h = w->nextCharacter++;
     w->characters[h] = std::move(c);
+    w->wakeCharacters();   // its inner body is a new body in the world
     *out = h;
     return ENGINE_PHYSICS_OK;
 }
@@ -935,7 +952,9 @@ EnginePhysicsResult createCharacter(void* p, const EnginePhysicsCharacterDesc* i
 EnginePhysicsResult destroyCharacter(void* p, EnginePhysicsCharacterId h) {
     JoltWorld* w = W(p);
     if (!w) return ENGINE_PHYSICS_E_INVALID;
-    return w->characters.erase(h) ? ENGINE_PHYSICS_OK : ENGINE_PHYSICS_E_NOT_FOUND;
+    if (!w->characters.erase(h)) return ENGINE_PHYSICS_E_NOT_FOUND;
+    w->wakeCharacters();   // its inner body left the world
+    return ENGINE_PHYSICS_OK;
 }
 
 EnginePhysicsResult writeCharacters(void* p, const EnginePhysicsCharacterWrite* rows, uint32_t count, uint32_t stride) {
