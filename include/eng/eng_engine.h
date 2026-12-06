@@ -139,7 +139,13 @@ ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused
  * window cannot be seen, that sleep is a wait for OS events (they are held for
  * your next pump, none is lost) or for the next simulation step. While the
  * window cannot be shown (minimised)
- * the simulation still steps and only rendering is skipped (DR-0030). Without
+ * the simulation still steps and only rendering is skipped (DR-0030). A frame
+ * that would show the last picture again (the simulation did not step and
+ * nothing the picture shows changed: no marked write to a drawn component, no
+ * UI frame built, no asset or window change) is not drawn or presented
+ * (windows_presented 0); ENG_PACING_ENGINE then waits for OS events instead
+ * of a refresh, and ENG_PACING_HOST's next_frame_seconds says when a frame is
+ * next due. A still screen is still drawn once a second. Without
  * a window the first step starts the engine headless. out may be NULL. */
 ENG_API EngResult engStep(EngEngine* engine, EngStepInfo* out);
 /* Both are ENG_ERROR_REFUSED from inside a system or with a query iteration

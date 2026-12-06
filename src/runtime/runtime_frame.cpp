@@ -11,8 +11,12 @@
 #include "components/mesh_renderer.h"
 #include "components/lod_mesh.h"     // LOD levels are in-use handles too
 
+#include <algorithm>
 #include <chrono>
 #include <unordered_set>
+#if ENGINE_WITH_GAME_UI
+#include "runtime/ui/game_ui.h"
+#endif
 
 bool EngineRuntime::frameBegin(float& dt, bool poll) {
     if (!m_initialized) {
@@ -103,15 +107,16 @@ bool EngineRuntime::canPresent() {
     if (!m_platform) return false;
     if (m_headless) return true;
     WindowState st;
-    if (m_platform->windowState(st) && st.unseen()) return false;   // WO-061
+    if (m_platform->windowState(st) && st.unseen()) { m_lastUnseen = true; return false; }   // WO-061
     int fbw = 0, fbh = 0;
     m_platform->framebufferSize(fbw, fbh);
-    if (fbw <= 0 || fbh <= 0) return false;
+    if (fbw <= 0 || fbh <= 0) { m_lastUnseen = true; return false; }
     resize(fbw, fbh);   // no-op when unchanged
     return true;
 }
 
 void EngineRuntime::tickNoRender(float dt) {
+    m_frameStill = false;
     tickSystems(dt, false);
     tickSimulation(dt);
 }
@@ -126,7 +131,7 @@ void EngineRuntime::frameHousekeeping() {
 
     // Drain async asset uploads (main-thread GPU upload)
     { ENGINE_PROFILE_SCOPE("AsyncDrain");
-      if (m_assetService) m_assetService->drainUploads(); }
+      m_uploadDrained = m_assetService && m_assetService->drainUploads(); }
 
     // Residency sweep (audit Q6: the loaded-mesh cache grew without bound):
     // once per ~second, evict least-recently-used cooked meshes over the
@@ -196,10 +201,28 @@ void EngineRuntime::frameHousekeeping() {
     }
 }
 
+double EngineRuntime::stillWaitSeconds() {
+    double wait = m_still.keepAliveIn(steadyNowNs() / 1e9);
+#if ENGINE_WITH_GAME_UI
+    if (m_gameUi) wait = std::min(wait, m_gameUi->wakeInSeconds());
+#endif
+    if (jobs::mainPending() || (m_assetService && m_assetService->pendingCount() > 0))
+        wait = std::min(wait, 0.1);
+    return wait;
+}
+
+void EngineRuntime::waitWhileStill() {
+    if (!m_platform) return;
+    m_pacer.reset();   // the next drawn frame starts the rate again, not a burst
+    const double wait = stillWaitSeconds();
+    if (wait > 0) { ENGINE_PROFILE_SCOPE("StillWait"); m_platform->waitEvents(wait); }
+}
+
 void EngineRuntime::frameEnd() { frameEnd(true); }
 
 void EngineRuntime::frameEnd(bool present) {
     finishUiFrame();   // a UI frame left open is ended, and submitted, first
+    if (m_frameStill) present = false;   // the last picture stays on screen
     if (!present) {
         // Nothing is shown, but the frame still ends: the submission lists
         // reset (the device-free half) and the profiler frame closes.
@@ -252,7 +275,29 @@ void EngineRuntime::tick(float dt, const float view[16],
 bool EngineRuntime::tick(float dt) {
     tickSystems(dt, false);
     tickSimulation(dt);
+    m_frameStill = false;
     if (m_headless) return false;
+    if (m_drawOnChange) {
+        StillFrame::Frame f;
+        f.now = steadyNowNs() / 1e9;
+        f.simStepped = m_simulating && !m_simPaused;   // running: it moves, or interpolates
+#if ENGINE_WITH_GAME_UI
+        f.uiRevision = m_gameUi ? m_gameUi->revision() : 0;
+#endif
+        f.meshRevision = m_assets.revision();
+        f.skeletonRevision = m_skeletons.revision();
+        f.materialRevision = m_materials.revision();
+        f.uploadDrained = m_uploadDrained;
+        f.externalDraws = m_renderer->submittedDrawCount() > 0 || !m_debugDraw.empty();
+        f.width = m_width;
+        f.height = m_height;
+        f.wasUnseen = m_lastUnseen;
+        m_lastUnseen = false;
+        if (!m_still.needed(simWorld(), f)) {
+            m_frameStill = true;
+            return false;
+        }
+    }
 
     float view[16], proj[16], clear[4];
     const float aspect = m_height > 0

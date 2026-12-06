@@ -1,0 +1,64 @@
+Stage transient vertex and index uploads through the frame's scratch buffer
+
+Metal: each frame's transient VB/IB upload made a new MTL::Buffer
+(newBufferWithBytes) to blit from: 4% of every frame's CPU in The Last
+Rotor (Instruments, 2026-12-06). The uniform scratch buffer is already
+recycled per frame in flight; the upload now stages there.
+
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -4355,7 +4355,23 @@
+ 			MTL::Buffer* temp = s_renderMtl->m_device->newBuffer(_data, _size, MTL::ResourceCPUCacheModeDefaultCache);
+ 			bce->copyFromBuffer(temp, 0, m_ptr, _offset, _size);
+ 			s_renderMtl->m_cmd.release(temp);
++		}
++	}
++
++	void BufferMtl::updateTransient(uint32_t _size, void* _data)
++	{
++		ChunkedScratchBufferMtl& scratch = s_renderMtl->m_uniformScratchBuffer;
++		if (_size >= scratch.m_chunkSize / 2)
++		{
++			update(0, _size, _data, true);
++			return;
+ 		}
++
++		ChunkedScratchBufferOffset sbo;
++		scratch.write(sbo, _data, _size);
++
++		MTL::BlitCommandEncoder* bce = s_renderMtl->getBlitCommandEncoder();
++		bce->copyFromBuffer(sbo.buffer, sbo.offsets[0], m_ptr, 0, _size);
+ 	}
+ 
+ 	void VertexBufferMtl::create(uint32_t _size, void* _data, VertexLayoutHandle _layoutHandle, uint16_t _flags)
+@@ -6872,7 +6888,7 @@
+ 			{
+ 				if (0 < chunk.m_offset)
+ 				{
+-					m_indexBuffers[chunk.m_handle].update(0, bx::strideAlign(chunk.m_offset,4), chunk.m_data, true);
++					m_indexBuffers[chunk.m_handle].updateTransient(bx::strideAlign(chunk.m_offset,4), chunk.m_data);
+ 				}
+ 			}
+ 		}
+@@ -6885,7 +6901,7 @@
+ 			{
+ 				if (0 < chunk.m_offset)
+ 				{
+-					m_vertexBuffers[chunk.m_handle].update(0, bx::strideAlign(chunk.m_offset,4), chunk.m_data, true);
++					m_vertexBuffers[chunk.m_handle].updateTransient(bx::strideAlign(chunk.m_offset,4), chunk.m_data);
+ 				}
+ 			}
+ 		}
+--- a/src/renderer_mtl.h
++++ b/src/renderer_mtl.h
+@@ -310,6 +310,10 @@
+ 
+ 		void create(uint32_t _size, void* _data, uint16_t _flags, uint16_t _stride = 0, bool _vertex = false);
+ 		void update(uint32_t _offset, uint32_t _size, void* _data, bool _discard = false);
++		// A transient buffer's upload, staged through the frame's scratch
++		// buffer (recycled per frame in flight) instead of a new MTL::Buffer
++		// each frame. Only between the scratch buffer's begin() and end().
++		void updateTransient(uint32_t _size, void* _data);
+ 
+ 		void destroy()
+ 		{

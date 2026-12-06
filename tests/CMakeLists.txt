@@ -162,6 +162,11 @@ set_tests_properties(mouse_accel_test PROPERTIES LABELS unit TIMEOUT 30)
 if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     engine_test(sdl3_input_test TIMEOUT 60)
     target_link_libraries(sdl3_input_test PRIVATE SDL3::SDL3)
+    # BUG-0260: a program's SDL3 window got no input through the C API.
+    engine_test(eng_sdl3_window_input_test LIB engine_capi LABEL gui TIMEOUT 60)
+    target_link_libraries(eng_sdl3_window_input_test PRIVATE SDL3::SDL3)
+    set_tests_properties(eng_sdl3_window_input_test PROPERTIES SKIP_RETURN_CODE 77)
+    target_include_directories(eng_sdl3_window_input_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     # SDL's own allocations are counted in mem::Tag::Platform (WO-102).
     engine_test(sdl3_platform_memory_test TIMEOUT 60)
     target_link_libraries(sdl3_platform_memory_test PRIVATE SDL3::SDL3)
@@ -322,6 +327,9 @@ engine_test(physics_conformance_test)
 # render scene written incrementally from the streams, with the rebuild-and-
 # diff check catching a write that did not mark.
 engine_test(change_stream_test)
+# The still-frame check: a program's frame is drawn only for a reason (idle
+# screens cost nothing); each reason, and what is not one.
+engine_test(still_frame_test)
 # WO-050: the budget that turns red when something is sized for a big game up
 # front again. Stock plugins, empty simulation: every tagged heap together and
 # the median tick, against fixed limits.

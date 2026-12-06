@@ -185,12 +185,8 @@ static int toolMain(int argc, char** argv) {
 
     // Host-side input — what game modules and Lua reach through the C API /
     // ScriptHost. Default WASD bindings match the editor's.
-#if !defined(ENGINE_WINDOW_BACKEND_SDL3)
-    // The window input source is still GLFW-callback based; handing it an
-    // SDL_Window* would be a crash. Inert (and safe) under sdl3 until the
-    // SDL3 window input source lands.
-    InputSystem::get().init(plat->backendWindowHandle());
-#endif
+    InputSystem::get().init(plat->backendWindowHandle());   // both backends (BUG-0260)
+    plat->setNativeEventHook([](const void* ev) { InputSystem::get().processNativeEvent(ev); });
     // (Legacy InputMap axis bindings removed: gameplay reads ACTIONS from
     // the project's input.json — see docs/guides/engine-api.md. InputSystem remains
     // for editor/meta polling only.)

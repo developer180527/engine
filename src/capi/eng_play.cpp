@@ -137,7 +137,10 @@ EngResult engGetActionState(EngWorld* w, const char* action, EngActionState* out
             s.held = in->actionDown(action) ? ENG_TRUE : ENG_FALSE;
             s.pressed = in->actionPressed(action) ? ENG_TRUE : ENG_FALSE;
             s.released = in->actionReleased(action) ? ENG_TRUE : ENG_FALSE;
+            // axis2 answers only two-axis actions; a one-axis action (Zoom,
+            // the wheel) is x alone, as the header says (BUG-0261: it read 0).
             in->axis2(action, &s.x, &s.y);
+            if (s.x == 0.0f && s.y == 0.0f) s.x = in->axis1(action);
         }
         // Up to the caller's size: a newer header's fields stay theirs.
         const uint32_t n = out->struct_size < sizeof s ? out->struct_size : (uint32_t)sizeof s;

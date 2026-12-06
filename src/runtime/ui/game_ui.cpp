@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -178,6 +179,12 @@ LibguiUi* GameUi::beginFrame(float width, float height, float scale) {
     return m_ui;
 }
 
+double GameUi::wakeInSeconds() const {
+    if (!m_ui || !m_frames || m_repaintAfter < 0.0f) return std::numeric_limits<double>::infinity();
+    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_last).count();
+    return std::max(0.0, (double)m_repaintAfter - since);
+}
+
 bool GameUi::endFrame() {
     if (!m_inFrame) return false;
     libgui_end_frame(m_ui);
@@ -187,6 +194,8 @@ bool GameUi::endFrame() {
     libgui_frame_platform(m_ui, &out);
     m_wantsPointer = out.wants_pointer != 0;
     m_wantsKeyboard = out.wants_keyboard != 0;
+    m_repaintAfter = out.repaint_after;
+    ++m_revision;
     if (m_platform && out.cursor != m_cursor) {
         // Only on a change: a game that hides or captures its cursor keeps it
         // until its UI asks for a shape.
@@ -371,6 +380,7 @@ bool GameUi::endPanelFrame(uint32_t id) {
     libgui_end_frame(p->ui);
     p->inFrame = false;
     ++p->frames;
+    ++m_revision;
     p->queued = 0;
     if (m_drawn && p->material) m_renderer->submitUi(p->ui);   // into its texture, once
     return true;
@@ -513,6 +523,7 @@ uint64_t GameUi::createImage(uint32_t width, uint32_t height, const void* rgba, 
     const uint64_t id = m_renderer->createUiImage((uint16_t)width, (uint16_t)height, rgba);
     if (!id) { error = "the renderer refused the image (see the log)"; return 0; }
     m_images.push_back(id);
+    ++m_revision;
     return id;
 }
 
@@ -521,6 +532,7 @@ bool GameUi::destroyImage(uint64_t image) {
     if (it == m_images.end()) return false;
     if (m_renderer) m_renderer->destroyUiImage(image);
     m_images.erase(it);
+    ++m_revision;
     return true;
 }
 

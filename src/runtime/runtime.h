@@ -32,6 +32,7 @@
 #include "runtime/sim_intent.h"
 #include "runtime/take.h"
 #include "runtime/transform_authority.h"
+#include "runtime/still_frame.h"
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
@@ -288,6 +289,22 @@ public:
     // to the backbuffer. Returns false if no primary Camera entity was found
     // (systems still ticked; nothing rendered).
     bool tick(float dt);
+    // A frame is drawn only for a reason (runtime/still_frame.h): with none,
+    // tick(dt) draws nothing, frameEnd presents nothing, and the host waits
+    // for input instead of pacing (waitWhileStill). Off by default; a
+    // program's engine turns it on (the C API), the editor has its own.
+    void setDrawOnlyOnChange(bool on) { m_drawOnChange = on; }
+    // The last tick(dt) found nothing to draw.
+    bool frameWasStill() const { return m_frameStill; }
+    // Why the last frame was drawn (StillFrame's reason); nullptr when still
+    // or when the check is off.
+    const char* drawReason() const { return m_drawOnChange ? m_still.why() : nullptr; }
+    // How long a still frame may wait for input: until the keep-alive frame,
+    // the UI's own wake-up, or a tenth of a second while loads or main-thread
+    // callbacks are pending (nothing else would wake the loop for them).
+    double stillWaitSeconds();
+    // Waits that long for an event (they are held for the next pump).
+    void waitWhileStill();
     // Editor/custom-camera tick: systems + render with explicit matrices into
     // the offscreen scene framebuffer. Does NOT tick simulation.
     void tick(float dt, const float view[16], const float proj[16], bool pauseSystems = false);
@@ -637,6 +654,11 @@ private:
     // Simulation state — game world only exists in Snapshot mode.
     bool                          m_simulating = false;
     bool                          m_simPaused = false;   // see setSimulationPaused
+    StillFrame                    m_still;               // see setDrawOnlyOnChange
+    bool                          m_drawOnChange = false;
+    bool                          m_frameStill = false;
+    bool                          m_lastUnseen = false;  // canPresent said no last time
+    bool                          m_uploadDrained = false;
     std::unique_ptr<flecs::world> m_gameWorld;
     std::string                   m_simSnapshot;
     // Takes (R1). The override lets startReplay hand startSimulation the take's

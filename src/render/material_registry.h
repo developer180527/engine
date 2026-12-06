@@ -20,6 +20,7 @@ public:
     // Full (maxId live materials): refused, logged naming `what`, and an
     // invalid handle returned, so the caller draws as for a missing material.
     MaterialHandle addMaterial(Material m, const char* what = nullptr) {
+        ++m_revision;
         if (!m_freeSlots.empty()) {
             uint32_t slot = m_freeSlots.back();
             m_freeSlots.pop_back();
@@ -42,6 +43,7 @@ public:
     bool removeMaterial(MaterialHandle h) {
         if (!h.valid() || h.id >= m_materials.size()) return false;
         if (!m_occupied[h.id]) return false;  // already removed
+        ++m_revision;
         m_materials[h.id] = Material{};
         m_occupied[h.id]  = false;
         m_freeSlots.push_back(h.id);
@@ -59,7 +61,12 @@ public:
         return m_materials.size() - 1 - m_freeSlots.size();
     }
 
+    // Bumped by every add, remove and clear: a frame drawn before it may
+    // differ from one drawn after (the runtime's still-frame check).
+    uint64_t revision() const { return m_revision; }
+
     void clear() {
+        ++m_revision;
         m_materials.clear();
         m_occupied.clear();
         m_freeSlots.clear();
@@ -79,4 +86,5 @@ private:
     std::vector<bool>     m_occupied;   // Parallel to m_materials; needed because Material lacks valid().
     std::vector<uint32_t> m_freeSlots;  // Indices of removed slots available for reuse.
     uint32_t              m_maxId;
+    uint64_t              m_revision = 0;
 };

@@ -262,13 +262,24 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     // Code-first: no input.json, so the default actions, or nothing would move.
     if (!rt->hasProject()) rt->inputManager().loadDefaultBindings();
 
-#if !defined(ENGINE_WINDOW_BACKEND_SDL3)
-    if (wd) InputSystem::get().init(plat->backendWindowHandle());
-#endif
+    // Both backends (BUG-0260: SDL3 had none, so a program's player could
+    // not move; the window input source had landed for SDL3 and the editor
+    // used it).
+    if (wd) {
+        InputSystem::get().init(plat->backendWindowHandle());
+        // SDL3 has one event queue, the platform's: the wheel and text reach
+        // the input source only through this hook (as in both editors). GLFW
+        // uses callbacks, and never calls it.
+        plat->setNativeEventHook([](const void* ev) { InputSystem::get().processNativeEvent(ev); });
+    }
     if (!addProviders(*rt)) {
         std::string why = rt->bootError();
         return abandon(ENG_ERROR_NOT_FOUND, std::move(why));
     }
+    // A frame that would show the last one again is not drawn, and the loop
+    // waits for input instead (runtime/still_frame.h): an idle screen costs
+    // a frame a second, not sixty.
+    rt->setDrawOnlyOnChange(true);
     engInternalHostLua(rt.get());   // `eng` in scripts: before the scripting provider attaches
     rt->attachPlugins();
     rt->kits().setReloadPolicy(modload::ModuleLibrary::Reload::Never);
@@ -606,13 +617,12 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
         // No pump and no wait here (DR-0030). A minimised window still ticks
         // the simulation; only drawing is skipped.
         rt.frameHousekeeping();
-#if !defined(ENGINE_WINDOW_BACKEND_SDL3)
         if (!e->headless) InputSystem::get().processEvents();
-#endif
-        const bool present = rt.canPresent();
+        bool present = rt.canPresent();
         if (present) rt.tick((float)dt);
         else         rt.tickNoRender((float)dt);
         rt.frameEnd(present);
+        if (rt.frameWasStill()) present = false;   // the last picture stays; none presented
         ++e->frame;
         if (out) {
             EngStepInfo info{};
@@ -663,8 +673,11 @@ EngResult engStep(EngEngine* e, EngStepInfo* out) {
             return r;
         }
         double next = 0;
-        if (e->pacing == ENG_PACING_ENGINE) e->rt->paceFrame();
-        else if (out)                       next = e->rt->planNextFrame().seconds();
+        // A still frame drew nothing: wait for input (or the UI's own wake-up,
+        // or the keep-alive), not for the display's next refresh.
+        const bool still = e->rt->frameWasStill();
+        if (e->pacing == ENG_PACING_ENGINE) { if (still) e->rt->waitWhileStill(); else e->rt->paceFrame(); }
+        else if (out)                       next = still ? e->rt->stillWaitSeconds() : e->rt->planNextFrame().seconds();
         if (out) {
             EngStepInfo info{};
             const size_t n = std::min<size_t>(out->struct_size, sizeof info);

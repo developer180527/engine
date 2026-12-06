@@ -96,6 +96,15 @@ public:
     // Engine frames the UI was on screen in: each frame built, and each one
     // after it that showed it again (with a renderer, each was submitted).
     uint64_t framesShown() const { return m_shown; }
+    // Bumped by anything that changes what the UI shows: a frame built (the
+    // screen's or a panel's), an image made or freed. The runtime draws a
+    // frame when it moved (its still-frame check).
+    uint64_t revision() const { return m_revision; }
+    // Seconds until the screen's UI asks for its next frame by itself (an
+    // animation, a caret's blink, a notification due): libgui's repaint_after
+    // from the last frame built, less the time since. Infinity: only input
+    // wakes it.
+    double wakeInSeconds() const;
 
     LibguiUi* ui() const { return m_ui; }
 
@@ -157,6 +166,8 @@ private:
     uint32_t    m_cursor = 0;      // libgui's cursor number last set on the window
     uint64_t    m_frames = 0;
     uint64_t    m_shown = 0;
+    uint64_t    m_revision = 0;
+    float       m_repaintAfter = -1.0f;   // the last frame's; < 0: until an event
     float       m_lastW = 0, m_lastH = 0, m_lastScale = 0;   // the last frame built
     bool        m_droppedSaid = false;
     std::chrono::steady_clock::time_point m_last{};

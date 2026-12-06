@@ -34,6 +34,7 @@
 #include <Jolt/Jolt.h>
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemSingleThreaded.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -221,6 +222,13 @@ public:
     JPH::EPhysicsUpdateError reported = JPH::EPhysicsUpdateError::None;
     std::unique_ptr<JPH::TempAllocator> temp;
     std::unique_ptr<JoltJobsAdapter> jobs;
+    // A small world steps on this thread alone. The Last Rotor's town (about
+    // twenty bodies) on the pool: its workers ran 4 ms a second of Jolt and
+    // spent ten times that waking and looking for the next of Jolt's many
+    // small jobs, 27 % of the game's CPU while playing (Instruments,
+    // 2026-12-06). Below kPoolBodies awake there is too little to split.
+    static constexpr JPH::uint kPoolBodies = 64;
+    std::unique_ptr<JPH::JobSystemSingleThreaded> inlineJobs;
     std::unique_ptr<JPH::PhysicsSystem> physics;
     BPLayerInterface bpInterface;
     ObjVsBP objVsBP;
@@ -306,6 +314,7 @@ public:
         temp = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(
             std::max(jolt_capacity::kMinTempBytes, c.constraints * jolt_capacity::kTempBytesPerConstraint));
         if (!jobs) jobs = std::make_unique<JoltJobsAdapter>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, &host);
+        if (!inlineJobs) inlineJobs = std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
         physics = std::make_unique<JPH::PhysicsSystem>();
         physics->Init(c.bodies, 0, c.pairs, c.constraints, bpInterface, objVsBP, objPair);
         physics->SetGravity(gravity);
@@ -452,7 +461,9 @@ public:
         // A body that goes to sleep in this step moved in it, and is no longer
         // active after it: both ends are collected.
         collectActive(m_active);
-        const JPH::EPhysicsUpdateError err = physics->Update(dt, 1, temp.get(), jobs.get());
+        JPH::JobSystem* js = physics->GetNumActiveBodies(JPH::EBodyType::RigidBody) < kPoolBodies
+            ? static_cast<JPH::JobSystem*>(inlineJobs.get()) : static_cast<JPH::JobSystem*>(jobs.get());
+        const JPH::EPhysicsUpdateError err = physics->Update(dt, 1, temp.get(), js);
         collectActive(m_active);
         reportUpdateErrors(err);
         ++stepsSinceRebuild;
