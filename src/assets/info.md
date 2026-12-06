@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-06
+verified: 2026-12-07
 parses-external-input: true
 covers:
   - src/assets/
@@ -40,6 +40,13 @@ The runtime parses NO source format (WO-018): the glTF and Assimp runtime
 importers, `ImporterRegistry` and `MeshImporter` are deleted, and
 `importers/` keeps only the single-header decoders, which only the cook
 stack uses. `anim_from_scene.cpp` and `clip_source.cpp` are engine_cooking.
+
+## Prefabs (`prefab.h`, WO-126)
+The prefab file format and its expand and collapse between a scene's saved
+instances and their entities, as JSON with no flecs. The cook expands, so the
+game loads plain entities and never reads a prefab file. A cooked scene is
+stale when a prefab it places is newer (`sceneDependsOnNewerAssets`). The
+contract is `docs/contracts/prefab-format.md`.
 
 ## Identity — AssetRef (`asset_ref.h`)
 THE way scenes reference assets on disk:

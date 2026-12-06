@@ -20,6 +20,7 @@
 #include "core/logger.h"
 #include "editor/core/editor_commands.h"
 #include "editor/core/layout.h"
+#include "editor/core/prefab_tools.h"
 #include "editor/core/redraw.h"
 #include "editor/core/shortcuts.h"
 #include "editor/editor_prefs.h"
@@ -181,6 +182,14 @@ public:
         // The selection and everything under it, beside itself; again after
         // moving the copy, the same step on (WO-126).
         else if (id == cmd::Duplicate) lay::duplicateSelected(m_rt.ctx().ecs, m_editor, m_duplicateRow);
+        else if (id == cmd::CreatePrefab || id == cmd::ApplyPrefab || id == cmd::RevertPrefab) {
+            pfe::Env env = prefabEnv();
+            std::string why;
+            const bool ok = id == cmd::CreatePrefab ? !pfe::create(env, &why).empty()
+                          : id == cmd::ApplyPrefab  ? pfe::apply(env, &why) >= 0
+                                                    : pfe::revert(env, &why);
+            if (!ok) LOG_WARN("Prefab", "%.*s: %s", (int)id.size(), id.data(), why.c_str());
+        }
         else if (cmd::isGizmoCommand(id)) {
             if (playing()) return true;   // the play boundary: no authoring tool changes while playing
             if (id == cmd::GizmoTranslate) m_gizmo.operation = GizmoOp::Translate;
@@ -190,6 +199,23 @@ public:
         }
         else return false;
         return true;
+    }
+
+    // What the prefab commands load and save entities with (WO-126).
+    pfe::Env prefabEnv() {
+        RuntimeContext& c = m_rt.ctx();
+        return pfe::Env{c.ecs, m_editor, c.assets,
+                        AssetStorage{c.assets, c.textures, c.materials, c.skeletons, c.clips},
+                        sceneAssetsFor(c.assetService, &m_loader), c.primitives, m_projectRoot, m_assetLib,
+                        &m_rt.clipLibrary()};
+    }
+    // An instance of a prefab file (project-relative) at `at`, selected.
+    flecs::entity placePrefab(const std::string& path, const bx::Vec3* at) {
+        pfe::Env env = prefabEnv();
+        std::string why;
+        const flecs::entity e = pfe::place(env, path, at, &why);
+        if (!e) LOG_WARN("Prefab", "%s: %s", path.c_str(), why.c_str());
+        return e;
     }
 
     // ── Drawing only for a reason (WO-061) ──────────────────────────────────

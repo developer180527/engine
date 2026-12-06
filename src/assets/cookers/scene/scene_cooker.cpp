@@ -4,6 +4,7 @@
 #include "assets/cooked_scene.h"
 #include "core/logger.h"
 #include "core/json_read.h"   // every read out of a hand-editable .scene
+#include "assets/prefab.h"      // instances cook expanded: the game reads no prefab file
 
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -16,6 +17,14 @@
 // is a number took the cooker down instead of being reported. Returns an empty
 // array for anything that is not one, which then cooks to an empty scene: an
 // honest, inspectable result for a file that declares no usable entities.
+// A scene's prefab instances as their entities (assets/prefab.h), read from
+// the project: what the cook writes, and what its references are.
+static void expandPrefabs(nlohmann::json& scene, const std::filesystem::path& projectRoot) {
+    if (projectRoot.empty()) return;
+    prefab::FileLoader prefabs(projectRoot);
+    prefab::expand(scene, prefabs.loader());
+}
+
 static const nlohmann::json& entitiesOf(const nlohmann::json& scene) {
     static const nlohmann::json kEmpty = nlohmann::json::array();
     if (!scene.is_object()) return kEmpty;
@@ -65,6 +74,7 @@ std::unordered_set<std::string> collectSceneRefs(
     nlohmann::json scene;
     try { scene = jsonread::parseBounded(f); }
     catch (...) { return out; }         // broken scene — no refs, no edges
+    expandPrefabs(scene, projectRoot);
     for (const auto& je : entitiesOf(scene)) {
         if (!je.is_object() || !je.contains("meshRenderer")) continue;
         if (auto rec = resolveMeshRecord(je["meshRenderer"], assetLib, projectRoot))
@@ -111,6 +121,7 @@ std::unordered_set<std::string> collectSceneAssetClosure(
             nlohmann::json scene;
             try { scene = jsonread::parseBounded(f); }
             catch (...) { continue; }   // a broken scene mustn't abort the walk
+            expandPrefabs(scene, projectRoot);
             for (const auto& je : entitiesOf(scene)) {
                 if (!je.is_object() || !je.contains("meshRenderer")) continue;
                 const auto& mr = je["meshRenderer"];
@@ -160,6 +171,7 @@ bool cookSceneFile(const std::filesystem::path& jsonPath,
                   jsonPath.filename().string().c_str(), e.what());
         return false;
     }
+    expandPrefabs(scene, projectRoot);
 
     // ── The payload is the scene itself (WO-091) ────────────────────────────
     // What the editor saved, every component kept, so the shipped player reads
@@ -228,8 +240,6 @@ bool sceneDependsOnNewerAssets(const std::filesystem::path& jsonPath,
                                assetlib::AssetRegistry* assetLib,
                                const std::filesystem::path& projectRoot,
                                const std::filesystem::path& cacheRoot) {
-    if (!assetLib) return false;
-
     nlohmann::json scene;
     try {
         std::ifstream f(jsonPath);
@@ -237,6 +247,15 @@ bool sceneDependsOnNewerAssets(const std::filesystem::path& jsonPath,
     } catch (const std::exception&) {
         return false;   // broken scene: surfaced by the cook itself, not here
     }
+    // A prefab it places, edited since: its instances in the cook are old.
+    if (!projectRoot.empty())
+        for (const std::string& p : prefab::pathsIn(scene)) {
+            std::error_code ec;
+            const auto t = std::filesystem::last_write_time(projectRoot / p, ec);
+            if (!ec && t > cookedTime) return true;
+        }
+    if (!assetLib) return false;
+    expandPrefabs(scene, projectRoot);
 
     for (const auto& je : entitiesOf(scene)) {
         if (!je.is_object() || !je.contains("meshRenderer")) continue;

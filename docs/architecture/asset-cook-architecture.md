@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - modules/assetlib/src/cook/*.cpp
   - modules/assetlib/src/ddc/*.cpp
@@ -58,7 +58,7 @@ and owns no mechanism.
 | `assetlib/task_graph.{h,cpp}` | **Scheduling.** Cost-weighted DAG, memory-budget admission, thermal governance. |
 | `cook/pipeline.cpp`, `cook/pipeline_batch.cpp` | **Orchestration** only: what to cook, in what order, what the registry records after. |
 | `cook/env.h` | The `COOK_*` env-knob reader. |
-| `src/assets/cookers/` (engine) | The concrete cookers (`MeshCooker`, `TextureCooker`, `ShaderCooker`, `MaterialCooker`, `SceneCooker`, and the clip cooker `MeshCooker` routes to) and `CookService`, the editor/CLI driver. |
+| `src/assets/cookers/` (engine) | The concrete cookers (`MeshCooker`, `TextureCooker`, `ShaderCooker`, `MaterialCooker`, `SceneCooker`, and the clip cooker `MeshCooker` routes to) and `CookService`, the editor/CLI driver. The scene cook expands prefab instances (`src/assets/prefab.h`), and a scene is stale when a prefab it places is newer than its cook. |
 | `src/assets/import/` (engine) | The import format and its front ends: what a model file IS before a cooker emits it. §2.1. |
 
 `modules/assetlib/info.md`'s source-layout table is the file-by-file map.

@@ -20,6 +20,13 @@ inline constexpr const char* Delete      = "edit.delete";
 inline constexpr const char* SelectAll   = "edit.select_all";
 inline constexpr const char* Settings    = "app.project_settings";
 inline constexpr const char* PlayPause   = "play.toggle";
+// Prefabs (WO-126): the selection's tree written as a prefab file and made an
+// instance of it; the selected instance's edits written to its prefab, which
+// every instance then has; the selected instance back to its prefab, keeping
+// only its place and name. No default keys.
+inline constexpr const char* CreatePrefab = "prefab.create";
+inline constexpr const char* ApplyPrefab  = "prefab.apply";
+inline constexpr const char* RevertPrefab = "prefab.revert";
 // The transform gizmo's tool and space (WO-105). Plain keys: a front end does
 // not run them while a text field has the keyboard.
 inline constexpr const char* GizmoTranslate = "gizmo.translate";
@@ -58,6 +65,9 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::SelectAll, "Select All",        {on(OnAll, Key::A, ModPrimary)}});
     m.define({cmd::Settings,  "Project Settings…", {on(OnAll, Key::Comma, ModPrimary)}});
     m.define({cmd::PlayPause, "Play / Pause",      {on(OnAll, Key::P, ModPrimary)}});
+    m.define({cmd::CreatePrefab, "Create Prefab",     {}});
+    m.define({cmd::ApplyPrefab,  "Apply to Prefab",   {}});
+    m.define({cmd::RevertPrefab, "Revert to Prefab",  {}});
     m.define({cmd::GizmoTranslate, "Move Tool",    {on(OnAll, Key::T)}});
     m.define({cmd::GizmoRotate,    "Rotate Tool",  {on(OnAll, Key::R)}});
     m.define({cmd::GizmoScale,     "Scale Tool",   {on(OnAll, Key::Y)}});

@@ -37,6 +37,7 @@
 #include "components/mesh_placeholder.h"
 #include "components/animator.h"
 #include "components/spinner.h"
+#include "components/prefab_link.h"
 #include "render/asset_registry.h"
 #include "assets/asset_ref.h"
 #include "assets/asset_storage.h"
@@ -798,6 +799,15 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
     r.add(SchemaBuilder<Spinner>("core.Spinner", "spinner")
         .f32("speedYaw",                 &Spinner::speedYaw)
         .f32("speedPitch",               &Spinner::speedPitch)
+        .build());
+    // An instance of a prefab (WO-126, assets/prefab.h): the file, on its root;
+    // which instance and which of the file's entities, on each of its entities.
+    r.add(SchemaBuilder<PrefabInstance>("core.PrefabInstance", "prefab")
+        .string("path",                  &PrefabInstance::path)
+        .build());
+    r.add(SchemaBuilder<PrefabPart>("core.PrefabPart", "prefabPart")
+        .integer("root",                 &PrefabPart::root)
+        .integer("source",               &PrefabPart::source)
         .build());
     // The SAVED form's revision, not the kit ABI's: SkinnedMesh's kit revision 1
     // (WO-053) changed what the runtime-only palette slot means and how many

@@ -42,6 +42,7 @@
 #include "components/spinner.h"
 #include "scene/unresolved_mesh.h"
 #include "components/mesh_placeholder.h"
+#include "components/prefab_link.h"
 #include "core/transform.h"
 #include "components/contact_stream.h"
 #include "scene/reflected_serde.h"          // reflected::ReflectedPending
@@ -200,6 +201,12 @@ void registerClassification(flecs::world& w) {
     exempt<reflected::ReflectedPending>(w,
         "load-time bookkeeping — blobs awaiting a component type that has not "
         "registered yet; consumed by reflected::applyPending, never simulated");
+    exempt<PrefabInstance>(w,
+        "authoring bookkeeping — which prefab file an instance was placed from, "
+        "read by the editor and the scene save (WO-126); never simulated");
+    exempt<PrefabPart>(w,
+        "authoring bookkeeping — which instance and which prefab entity an entity "
+        "copies, read by the editor and the scene save (WO-126); never simulated");
 }
 
 }  // namespace simhash

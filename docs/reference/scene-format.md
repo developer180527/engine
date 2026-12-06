@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -150,6 +150,23 @@ Cycles and excessive depth are guarded at load, so a self-parenting or looping
 file will not hang the runtime.
 
 ---
+
+## A prefab's instance
+
+An entity with a `"prefab"` key is a placed copy of a prefab file:
+
+```json
+{"id": 123, "prefab": {"path": "assets/prefabs/Door.prefab"}, "prefabOverrides": {...}}
+```
+
+Loading and cooking turn it into the prefab's entities, with the copy's
+changes applied on top. Per prefab entity, `prefabOverrides.entities` gives
+`set` and `remove`. `set` holds the changed fields of a component (or a
+whole component the prefab's entity lacks). `remove` names components the
+copy removed. `removed` names the prefab's entities the copy deleted. The
+root's `transform` and `name` are always the copy's own. If the file is
+missing, the entry loads as it is and is saved back unchanged. The format,
+in full: [prefab-format](../contracts/prefab-format.md).
 
 ## What attaches a component
 

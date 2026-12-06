@@ -12,6 +12,7 @@ tests:
   - tests/editor_libgui_panels_test.cpp # libgui Hierarchy, Inspector, Assets and the project hub, driven headless
   - tests/editor_gizmo_test.cpp   # the transform gizmo: pick, drag, snap, local/world, parent, undo
   - tests/editor_layout_test.cpp  # laying out: pick, rest on a surface, grid snap, Duplicate in place and in a row
+  - tests/editor_prefab_test.cpp  # prefabs: create, place, apply, revert, a duplicated instance, save and reopen
 ---
 # Editor
 
@@ -65,6 +66,21 @@ dragging slides it over the surfaces under the pointer, and a model dropped
 from the Assets panel rests where it was dropped. An entity added or deleted
 is one undo step for its whole tree: deleting a parent used to bring back only
 the parent on undo (`editor_undo_test`).
+
+## Prefabs (WO-126)
+`core/prefab_tools.h` runs the commands, which the Edit menu lists:
+- Create Prefab: the selection's tree becomes `assets/prefabs/<name>.prefab`
+  and an instance of it.
+- Apply to Prefab: the selected instance's edits are written to its file, then
+  every instance is rebuilt from it, keeping its own fields.
+- Revert to Prefab: the instance goes back to its file, keeping its place and
+  name.
+
+A prefab is placed by dropping it from Assets onto the Scene View, or by
+opening it, as one undo step. An instance is rebuilt by saving its tree,
+collapsing that against the old file and expanding it against the new one.
+Its ids survive, so the undo stack still names them. The format is
+`assets/prefab.h`.
 
 ## Play Mode
 Play calls `m_rt.startSimulation(SimMode::Snapshot)` — the runtime snapshots

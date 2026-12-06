@@ -7,7 +7,8 @@ priority: P1
 size: L
 state: todo
 depends: [WO-124, WO-125, WO-105]
-touches: [src/editor, include/eng, src/runtime, samples/last_rotor]
+touches: [src/editor, include/eng, src/runtime, samples/last_rotor, src/assets/prefab.h]
+contracts: [prefab-format]
 source: the owner, 2026-12-06 ("the editor is not well established for me to create game levels")
 ---
 ## Why
@@ -25,7 +26,8 @@ In this order; each needs the ones before it.
 - [ ] **Proven:** one area (a locked door, its key, a ladder, three spawns, an exit) built in the editor with no new game code; the autoplay test kills, takes the key, opens the door and loads the next area
 
 ## Contract
-The trigger and link calls in `include/eng/`; in the scene format, what a prefab copy keeps of its own.
+The trigger and link calls in `include/eng/`; in the scene format, what a prefab copy keeps of its own ([prefab-format](../contracts/prefab-format.md)).
+- **Nothing:** a missing or malformed prefab file is a warning, and its instance loads as saved (its root, its overrides kept unread) and is saved back unchanged.
 
 ## Not in scope
 Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic stays in the game's code; the editor places and links it.
@@ -40,3 +42,10 @@ Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic st
   - a model dropped from Assets onto the Scene View rests where it was dropped once its mesh loads.
   - `editor_layout_test`; the libgui smoke clicks, duplicates, slides and undoes in the real editor. Grid and angle snapping were the gizmo's already.
 - Found while laying out: undoing the delete of a parent brought back the parent alone (BUG-0262); add and delete now snapshot the whole tree. Not done: a model dropped or spawned from Assets is not an undo step (it loads asynchronously; the snapshot would hold the placeholder), and the ImGui editor's Edit > Duplicate menu item is still empty (Cmd+D works there).
+- 2026-12-07 prefabs, the mechanism. Format and contract: `src/assets/prefab.h`, `docs/contracts/prefab-format.md`.
+  - A scene saves an instance as one entry: the file's path, plus what the copy changed, field by field. That covers components set or removed, the prefab's entities deleted, and the root's place and name.
+  - The editor's load expands instances into entities whose ids are the same on every load; its save collapses them. The cook expands them, so the game never reads a prefab file. A newer prefab makes the cooked scene stale.
+  - Editor (`editor/core/prefab_tools.h`, Edit menu): Create Prefab, Apply to Prefab, Revert to Prefab. Placing is a drop from Assets or opening the file; one undo step. Apply reaches every copy under its own fields. A duplicated instance is an instance of its own.
+  - Tests: `prefab_test` (format, save and load, cook, determinism gate), `editor_prefab_test` (create, place, apply, revert, duplicate, save and reopen), and the libgui smoke.
+  - The packed golden changed because two schemas were registered. The old one is kept as `every_component.before_prefab.packed.cooked` and still loads.
+- Not done in the Prefabs box: the door, ladder, key and zombie-spawn prefabs. They need the game's door, key and ladder components (the Triggers and links step), and a kit's components to be known in the editor before a first Play (found in step 1). Not supported: a prefab inside a prefab, a part moved to another parent within its instance, and undo of a prefab file written.

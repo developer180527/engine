@@ -291,6 +291,9 @@ target_compile_definitions(scene_portability_test PRIVATE ENGINE_SOURCE_DIR="${C
 if(TARGET engine_cooking)
     engine_test(cooked_scene_test LIB engine_runtime engine_cooking)
     target_compile_definitions(cooked_scene_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    # Prefabs (WO-126): the format's round trips, save and load, and the cook
+    # (the game loads instances expanded, with no prefab file).
+    engine_test(prefab_test LIB engine_runtime engine_cooking)
 endif()
 # WO-029: loading never deletes an authored mesh. A reference the loader cannot
 # resolve (missing file, failed or unfinished import, no importer in this build)
@@ -1289,6 +1292,9 @@ engine_test(editor_session_test LIB engine_capi engine_cooking editor_core)
 # picking and dragging each handle from a camera, local and world space,
 # snapping, a parented entity, undo, and nothing while playing.
 engine_test(editor_gizmo_test LIB engine_capi engine_cooking editor_core)
+# The editor's prefab commands (WO-126): create, place, apply, revert, a
+# duplicated instance, save and open, through EditorSession headless.
+engine_test(editor_prefab_test LIB engine_capi engine_cooking editor_core)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
 if(ENGINE_GAME_UI)

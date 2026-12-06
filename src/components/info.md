@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - src/components/
 tests:
@@ -92,6 +92,11 @@ any data component present in a world carrying neither tag, so the default is
 not "silently uncovered" but "the gate tells you to classify it". Every
 exemption carries a written reason and the registry refuses one without it — an
 exemption with no reason is indistinguishable from an oversight.
+
+`PrefabInstance` and `PrefabPart` (`prefab_link.h`, WO-126) are exempt:
+they record where an instance came from, for the editor and the scene save,
+and nothing simulated reads them (`prefab_test` audits a world with
+instances).
 
 This is deliberately NOT the same question as `SerdeTransient`, and the two
 disagree in both directions: `Light.intensity` is serialized and is not

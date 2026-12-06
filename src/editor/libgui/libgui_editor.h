@@ -230,6 +230,23 @@ public:
                 m_s.runCommand(cmd::Undo);
                 frames(2);
                 check(bx::length(bx::sub(box.get<Transform>().position, p0)) < 1e-4f, "which undoes");
+
+                // Prefabs (WO-126): the box made one, then placed again.
+                m_s.editor().selected = box;
+                const uint64_t boxId = EntitySerde::stableIdOf(box);
+                runMenuCommand(cmd::CreatePrefab);
+                frames(2);
+                const flecs::entity inst = findById(m_rt.ctx().ecs, boxId);
+                const PrefabInstance* pi = inst.is_alive() ? inst.try_get<PrefabInstance>() : nullptr;
+                check(pi && std::filesystem::exists(m_rt.project().projectRoot / pi->path),
+                      "Create Prefab writes the selection as a prefab, and it becomes an instance");
+                if (pi) {
+                    const bx::Vec3 at{2.0f, 0.0f, -2.0f};
+                    const flecs::entity copy = m_s.placePrefab(pi->path, &at);
+                    frames(2);
+                    check(copy && copy != inst && copy.has<PrefabInstance>() && m_s.editor().selected == copy,
+                          "and it is placed again, selected");
+                }
             }
         }
 
@@ -887,7 +904,16 @@ private:
             item(undo.c_str(), cmd::Undo, ed.undoStack.canUndo());
             item(redo.c_str(), cmd::Redo, ed.undoStack.canRedo());
             u.menu_separator();
-            item("Delete", cmd::Delete, ed.selected.is_alive() && !ed.playing());
+            const bool editable = ed.selected.is_alive() && !ed.playing();
+            item("Duplicate", cmd::Duplicate, editable);
+            item("Delete", cmd::Delete, editable);
+            u.menu_separator();
+            // Prefabs (WO-126): the selection's tree as a file; an instance's
+            // edits to its file, which every instance then has; or back to it.
+            const bool instance = editable && pfe::instanceRoot(m_rt.ctx().ecs, ed.selected);
+            item("Create Prefab", cmd::CreatePrefab, editable && !ed.selected.has<PrefabPart>());
+            item("Apply to Prefab", cmd::ApplyPrefab, instance);
+            item("Revert to Prefab", cmd::RevertPrefab, instance);
         }
         if (auto [open, _m] = u.menu("Window"); open) {
             for (const Tab& t : tabs()) {
@@ -1040,7 +1066,9 @@ private:
         // A file spawns if the mesh cooker takes it: spawning loads its cooked
         // version, cooking it first if needed (WO-018). As the ImGui browser.
         static const std::vector<std::string> kExt = MeshCooker().extensions();
-        env.spawnable = [](const std::string& ext) { return std::find(kExt.begin(), kExt.end(), ext) != kExt.end(); };
+        env.spawnable = [](const std::string& ext) {
+            return ext == prefab::kExtension || std::find(kExt.begin(), kExt.end(), ext) != kExt.end();
+        };
         const ProjectContext& project = m_rt.project();
         env.registry = m_rt.ctx().assetLib;
         env.projectRoot = project.projectRoot;
@@ -1074,6 +1102,13 @@ private:
         f.name = std::filesystem::path(*path).filename().string();
         f.ext = std::filesystem::path(*path).extension().string();
         std::transform(f.ext.begin(), f.ext.end(), f.ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (f.ext == prefab::kExtension) {   // a prefab: its instance, its root where it was dropped
+            const GizmoState& g = m_s.gizmo();
+            const bx::Vec3 at = lay::snapToGrid(d.hit.point, d.hit.normal, g.snap ? g.snapMove : 0.0f);
+            if (m_s.placePrefab(projectRelative(*path), d.onSurface ? &at : nullptr))
+                m_assets.setStatus("Placed " + f.name);
+            return;
+        }
         if (std::find(kExt.begin(), kExt.end(), f.ext) == kExt.end()) {
             m_assets.setStatus(f.name + " is not a model");
             return;
@@ -1082,6 +1117,13 @@ private:
         ab::spawnFile(f, ctx, m_s.loader(), d.onSurface ? &d.hit : nullptr, g.snap ? g.snapMove : 0.0f);
         ctx.editor.sceneDirty = true;
         m_assets.setStatus("Placed " + f.name);
+    }
+
+    // A path as the scene names it: from the project's root, '/' between parts.
+    std::string projectRelative(const std::string& path) const {
+        std::error_code ec;
+        const std::filesystem::path rel = std::filesystem::relative(path, m_rt.project().projectRoot, ec);
+        return ec || rel.empty() ? path : rel.generic_string();
     }
 
     void openRequested() {
@@ -1095,6 +1137,11 @@ private:
         } else if (req.kind == ab::OpenKind::Spawn && req.entry) {
             if (m_s.editor().playing()) {
                 m_assets.setStatus("Stop Play to add to the scene");
+                return;
+            }
+            if (req.entry->ext == prefab::kExtension) {
+                if (m_s.placePrefab(projectRelative(req.entry->fullPath), nullptr))
+                    m_assets.setStatus("Placed " + req.entry->name);
                 return;
             }
             EngineContext ctx = m_s.buildCtx();

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-06
+verified: 2026-12-07
 parses-external-input: true
 covers:
   - src/scene/
@@ -77,8 +77,17 @@ loader's existence check no longer throws on a symlink loop.
 
 ## Purpose
 World (de)serialization — the single component serde path that scene save/
-load, the play-mode snapshot, and the undo stack all share. Future home of
-prefabs.
+load, the play-mode snapshot, and the undo stack all share.
+
+Prefabs (WO-126): the format is `assets/prefab.h` (contract:
+`docs/contracts/prefab-format.md`), so the cooker can read it too.
+`loadAsync` expands a saved instance into its entities; `save` collapses each
+instance back into one entry, the prefab's path plus what its copy changed.
+`loadEntities` (the body of `loadAsync`) is also how the editor places an
+instance. `diskSaveContext` is how a save writes entities, and the editor
+writes a prefab file through it too. In memory, instances stay expanded with
+their marks (`PrefabInstance`, `PrefabPart`), so undo and Play's snapshot keep
+them whole.
 
 ## How a scene reaches assets (WO-047)
 

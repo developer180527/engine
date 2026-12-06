@@ -16,11 +16,13 @@
 #include "components/entity_id_util.h"
 #include "components/mesh_renderer.h"
 #include "components/name.h"
+#include "components/prefab_link.h"
 #include "components/transform_hierarchy.h"
 #include "core/transform.h"
 #include "editor/editor_state.h"
 #include "editor/undo_stack.h"
 #include "scene/entity_serializer.h"
+#include "assets/prefab.h"
 
 #include <flecs.h>
 
@@ -287,6 +289,25 @@ inline flecs::entity duplicate(flecs::world& w, flecs::entity src) {
     for (const auto& [id, c] : copies) index.map[id] = c;
     EntitySerde::resolveEntityRefs(w, load);
 
+    // A prefab's instance copied is an instance of its own: its parts name
+    // the copy's root and take the ids that root gives them (assets/prefab.h).
+    // A part copied without its instance's root is a plain entity.
+    for (const auto& [id, c] : copies) {
+        const PrefabPart* part = c.try_get<PrefabPart>();
+        if (!part) continue;
+        const PrefabPart was = *part;
+        flecs::entity newRoot;
+        for (const auto& [oid, oc] : copies)
+            if (oid == was.root) { newRoot = oc; break; }
+        if (!newRoot) {
+            c.remove<PrefabPart>();
+            c.remove<PrefabInstance>();
+            continue;
+        }
+        const uint64_t rootId = EntitySerde::stableIdOf(newRoot);
+        if (c != newRoot) c.set<EntityId>({prefab::partId(rootId, was.source)});
+        c.set<PrefabPart>({rootId, was.source});
+    }
     const flecs::entity root = copies[0].second;
     if (const Name* n = src.try_get<Name>()) root.set<Name>({uniqueName(w, n->value)});
     return root;

@@ -2,6 +2,7 @@
 #include "core/json_read.h"
 #include "components/transform_hierarchy.h"
 #include "scene/entity_serializer.h"
+#include "assets/prefab.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -89,14 +90,12 @@ inline void restoreParents(flecs::world& w, const nlohmann::json& scene) {
 }
 
 // ── Disk save ────────────────────────────────────────────────────────────────
-inline bool save(const std::filesystem::path& path,
-                 flecs::world& ecs, AssetRegistry& assets,
-                 assetlib::AssetRegistry* assetLib = nullptr,
-                 const std::filesystem::path& projectRoot = {},
-                 const SceneAssets* sceneAssets = nullptr) {
-    std::filesystem::create_directories(path.parent_path());
-    assignMissingIds(ecs);                              // before the query: set<> is illegal mid-iteration
-
+// How entities are written to disk: meshes as asset references, materials by
+// name, cooked paths when the asset database knows them. A scene's save and a
+// prefab's (editor) both write through it.
+inline SerdeContext diskSaveContext(AssetRegistry& assets, assetlib::AssetRegistry* assetLib,
+                                    const std::filesystem::path& projectRoot,
+                                    const SceneAssets* sceneAssets) {
     SerdeContext ctx;
     ctx.mode        = SerdeMode::Disk;
     ctx.meshLookup  = [&assets](MeshHandle h) -> const Mesh* { return assets.getMesh(h); };
@@ -129,6 +128,17 @@ inline bool save(const std::filesystem::path& path,
             return {};
         };
     }
+    return ctx;
+}
+
+inline bool save(const std::filesystem::path& path,
+                 flecs::world& ecs, AssetRegistry& assets,
+                 assetlib::AssetRegistry* assetLib = nullptr,
+                 const std::filesystem::path& projectRoot = {},
+                 const SceneAssets* sceneAssets = nullptr) {
+    std::filesystem::create_directories(path.parent_path());
+    assignMissingIds(ecs);                              // before the query: set<> is illegal mid-iteration
+    const SerdeContext ctx = diskSaveContext(assets, assetLib, projectRoot, sceneAssets);
 
     nlohmann::json scene;
     scene["version"]  = 1;
@@ -138,6 +148,12 @@ inline bool save(const std::filesystem::path& path,
             if (e.has<DemoGrid>()) return;              // made by code — not persisted
             scene["entities"].push_back(EntitySerde::saveEntity(e, ctx));
         });
+
+    // Each prefab instance as one entry: its file and what its copy changed.
+    if (!projectRoot.empty()) {
+        prefab::FileLoader prefabs(projectRoot);
+        prefab::collapse(scene, prefabs.loader());
+    }
 
     std::ofstream f(path);
     f << scene.dump(2);
@@ -151,6 +167,11 @@ inline bool save(const std::filesystem::path& path,
 // the scene file load directly from cooked binaries (fast runtime path).
 // Entities without one fall through to the legacy import (glTF / Assimp); the
 // ones that need a worker thread go through sceneAssets.streamMesh.
+inline std::vector<flecs::entity> loadEntities(const nlohmann::json& scene, flecs::world& ecs, AssetStorage& storage,
+                                               const SceneAssets& sceneAssets, PrimitiveLibrary* primitives,
+                                               const std::filesystem::path& projectRoot,
+                                               assetlib::AssetRegistry* assetLib, ClipLibrary* clipLib);
+
 inline bool loadAsync(const std::filesystem::path& scenePath,
                       flecs::world&     ecs,
                       AssetStorage&     storage,
@@ -171,7 +192,28 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
         LOG_ERROR("Scene", "Parse error: %s", e.what());
         return false;
     }
+    // Prefab instances become their entities (assets/prefab.h).
+    if (!projectRoot.empty()) {
+        prefab::FileLoader prefabs(projectRoot);
+        prefab::expand(scene, prefabs.loader());
+    }
+    const std::vector<flecs::entity> made =
+        loadEntities(scene, ecs, storage, sceneAssets, primitives, projectRoot, assetLib, clipLib);
+    LOG_INFO("Scene", "Loaded scene → %s (%zu entities)", scenePath.filename().string().c_str(), made.size());
+    return true;
+}
 
+// A scene's entities (already expanded) into the world, meshes streaming in:
+// a whole scene, or a prefab being placed. The entities made, in file order.
+inline std::vector<flecs::entity> loadEntities(const nlohmann::json& scene,
+                                               flecs::world&     ecs,
+                                               AssetStorage&     storage,
+                                               const SceneAssets& sceneAssets,
+                                               PrimitiveLibrary* primitives,
+                                               const std::filesystem::path& projectRoot,
+                                               assetlib::AssetRegistry*     assetLib,
+                                               ClipLibrary*                 clipLib) {
+    std::vector<flecs::entity> made;
     std::vector<PendingMesh> pending;
     SerdeContext ctx;
     ctx.mode         = SerdeMode::Disk;
@@ -197,8 +239,9 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
     std::vector<SerdeContext::EntityRef> refs;
     ctx.entityRefs = &refs;
 
-    for (const auto& je : scene.value("entities", nlohmann::json::array()))
-        EntitySerde::createEntity(ecs, je, ctx, IdPolicy::Preserve);
+    if (const auto it = scene.find("entities"); it != scene.end() && it->is_array())
+        for (const auto& je : *it)
+            made.push_back(EntitySerde::createEntity(ecs, je, ctx, IdPolicy::Preserve));
     EntitySerde::resolveEntityRefs(ecs, ctx);
 
     // Stream deferred (Assimp) meshes on worker threads; wire the handle in
@@ -248,9 +291,7 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
     }
 
     restoreParents(ecs, scene);
-    LOG_INFO("Scene", "Loaded scene → %s (%zu async)",
-             scenePath.filename().string().c_str(), pending.size());
-    return true;
+    return made;
 }
 
 // ── In-memory snapshot (editor world -> JSON string) ─────────────────────────
