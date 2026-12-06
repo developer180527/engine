@@ -177,6 +177,13 @@ public:
         else if (id == cmd::Undo) m_editor.undoStack.undo(m_rt.ctx().ecs);
         else if (id == cmd::Redo) m_editor.undoStack.redo(m_rt.ctx().ecs);
         else if (id == cmd::PlayPause) togglePlay();
+        else if (cmd::isGizmoCommand(id)) {
+            if (playing()) return true;   // the play boundary: no authoring tool changes while playing
+            if (id == cmd::GizmoTranslate) m_gizmo.operation = GizmoOp::Translate;
+            else if (id == cmd::GizmoRotate) m_gizmo.operation = GizmoOp::Rotate;
+            else if (id == cmd::GizmoScale) m_gizmo.operation = GizmoOp::Scale;
+            else m_gizmo.mode = m_gizmo.mode == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;
+        }
         else return false;
         return true;
     }

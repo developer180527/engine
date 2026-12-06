@@ -25,6 +25,11 @@
 #define ICON_FA_GEAR                "\xef\x80\x93"  // U+f013  gear (settings)
 #define ICON_FA_SLIDERS             "\xef\x87\x9e"  // U+f1de  sliders (settings alt)
 
+// ── Transform gizmo ─────────────────────────────────────────────────────────
+#define ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER "\xef\x90\xa4"  // U+f424  scale tool
+#define ICON_FA_GLOBE               "\xef\x82\xac"  // U+f0ac  world space
+#define ICON_FA_MAGNET              "\xef\x81\xb6"  // U+f076  snapping
+
 // ── Sim controls ────────────────────────────────────────────────────────────
 #define ICON_FA_PLAY                "\xef\x81\x8b"  // U+f04b
 #define ICON_FA_PAUSE               "\xef\x81\x8c"  // U+f04c

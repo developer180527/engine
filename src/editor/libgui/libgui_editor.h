@@ -27,6 +27,7 @@
 #include "editor/editor_icons.h"
 #include "editor/libgui/chrome.h"
 #include "editor/libgui/editor_ui.h"
+#include "editor/libgui/gizmo_view.h"
 #include "editor/libgui/input.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
@@ -133,6 +134,52 @@ public:
         const float targetAspect = m_rt.sceneH() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 0.0f;
         check(std::fabs(viewAspect - targetAspect) < 0.05f, "the scene target has the Scene View's shape");
         check(m_gameShown, "the Game View shows the scene's primary camera");
+
+        // The gizmo: the X arrow of the selection, pressed where it is drawn
+        // and dragged right, moves it along X as one undo step.
+        {
+            flecs::entity box;
+            m_rt.ctx().ecs.each([&](flecs::entity e, const Transform&) {
+                if (!box && !e.target(flecs::ChildOf) && !e.has<Camera>() && !e.has<Light>()) box = e;
+            });
+            if (!box) std::printf("  skip  the gizmo: the scene has nothing to move\n");
+            else {
+                m_s.editor().selected = box;
+                m_s.gizmo().operation = GizmoOp::Translate;
+                m_s.gizmo().mode = GizmoSpace::World;
+                frames(3);
+                float gx = 0, gy = 0;
+                const bool grabbable = m_gizmo.grabPoint(GizmoOp::Translate, tgz::Handle::X, gx, gy);
+                check(grabbable, "the gizmo is drawn on the selection in the Scene View");
+                if (grabbable) {
+                    const float x0 = box.get<Transform>().position.x;
+                    const size_t steps = m_s.editor().undoStack.stepsDone();
+                    auto pointer = [&](uiin::EventKind kind, float x, float y, bool down) {
+                        uiin::Event e;
+                        e.kind = kind;
+                        e.x = x; e.y = y;
+                        e.button = uiin::PointerButton::Primary;
+                        e.pressed = down;
+                        m_inject.push_back(e);
+                        frames(1);
+                    };
+                    pointer(uiin::EventKind::PointerMoved, gx, gy, false);
+                    pointer(uiin::EventKind::PointerButton, gx, gy, true);
+                    for (int i = 1; i <= 8; ++i) pointer(uiin::EventKind::PointerMoved, gx + 15.0f * i, gy, true);
+                    pointer(uiin::EventKind::PointerButton, gx + 120.0f, gy, false);
+                    frames(2);
+                    const bx::Vec3 at = box.get<Transform>().position;
+                    check(at.x > x0 + 0.1f && m_s.editor().undoStack.stepsDone() == steps + 1,
+                          "dragging its X arrow moves the selection along X, one undo step");
+                    m_s.runCommand(cmd::Undo);
+                    frames(2);
+                    check(std::fabs(box.get<Transform>().position.x - x0) < 1e-4f, "which undoes");
+                }
+                runMenuCommand(cmd::GizmoRotate);
+                check(m_s.gizmo().operation == GizmoOp::Rotate, "the Rotate command picks the rotate tool");
+                runMenuCommand(cmd::GizmoTranslate);
+            }
+        }
 
         runMenuCommand(cmd::PlayPause);
         frames(60);
@@ -547,9 +594,8 @@ private:
         InputSystem::get().setActiveWindow(m_window);
         InputSystem::get().setUICapture(!gameHasInput, !gameHasInput);
 
-        float view[16], proj[16];
-        m_s.sceneCamera(view, proj);
-        m_s.tickWorld(dt, view, proj, /*gizmoInUse=*/false);
+        m_s.sceneCamera(m_view, m_proj);   // the Scene View's camera, kept for the gizmo
+        m_s.tickWorld(dt, m_view, m_proj, m_gizmo.dragging());
         m_gameShown = m_s.renderGameView();
         m_draw.updateViewTextures(m_rt.renderer());
 
@@ -873,7 +919,10 @@ private:
     void drawTab(LibguiUi* raw, uint64_t tab) {
         libgui::Ui& u = *reinterpret_cast<libgui::Ui*>(&raw);
         if (tab == tabId("scene_view")) {
-            const LibguiResponse r = u.viewport("scene_view", m_draw.sceneTexture());
+            EngineContext ctx = m_s.buildCtx();
+            m_gizmo.toolbar(u, m_s.gizmo(), m_s.playing(), m_s.shortcuts(), [this](std::string_view id) { runMenuCommand(id); });
+            if (m_gizmo.takeSnapToggle()) m_s.gizmo().snap = !m_s.gizmo().snap;
+            const LibguiResponse r = m_gizmo.view(u, m_draw.sceneTexture(), ctx, m_view, m_proj);
             m_sceneHost = m_drawing;   // the camera's input comes from this window
             m_sceneRect = r.rect;
             m_sceneHovered = r.hovered;
@@ -1023,6 +1072,8 @@ private:
 
     // The views, as laid out last frame.
     LibguiRect m_sceneRect{};
+    edlg::SceneGizmo m_gizmo;
+    float m_view[16]{}, m_proj[16]{};
     bool m_sceneHovered = false, m_sceneSeen = false;
     bool m_gameShown = false, m_gameHovered = false, m_gameSeen = false;
 

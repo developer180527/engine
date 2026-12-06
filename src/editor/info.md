@@ -10,6 +10,7 @@ tests:
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
   - tests/editor_session_test.cpp # EditorSession: project, Play, Save, commands, redraw reasons
   - tests/editor_libgui_panels_test.cpp # libgui Hierarchy, Inspector, Assets and the project hub, driven headless
+  - tests/editor_gizmo_test.cpp   # the transform gizmo: pick, drag, snap, local/world, parent, undo
 ---
 # Editor
 
@@ -47,7 +48,7 @@ That was the fourth instance of one defect (five sites in
 shared `core/json_read.h` rather than a fourth copy of the same three lines.
 
 ## Purpose
-The ImGui editor application on top of the `engine_runtime` SDK. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it; `LibguiEditor` (`libgui/`, WO-105) is the libgui one (panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place), built as `editor` or `editor_libgui` by `ENGINE_EDITOR_UI`. This is the
+The ImGui editor application on top of the `engine_runtime` SDK. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it; `LibguiEditor` (`libgui/`, WO-105) is the libgui one (panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place, the transform gizmo drawn with libgui's painter over `core/transform_gizmo.h`, which the ImGui gizmo shares), built as `editor` or `editor_libgui` by `ENGINE_EDITOR_UI`. This is the
 only layer that links ImGui/ImGuizmo — the runtime stays UI-free. libgui's bgfx renderer, for the move to libgui (WO-105), lives in `src/render/ui/`, shared with game UI (WO-067); the libgui editor draws with it through `libgui/ui_draw.cpp`, its only bgfx.
 
 ## Play Mode
@@ -67,8 +68,8 @@ Two kinds of isolation, by construction:
   Rule: while playing, the *game* owns input and editor-authoring tools are
   inert. The predicate is `EditorState::playing()`. Enforced today:
   the mouse gate is skipped while the game locks the cursor (so ImGui's
-  `WantCaptureMouse` can't eat clicks); `gizmoHandleHotkeys` and `drawGizmo`
-  early-out. **Any new editor-authoring feature must gate on `playing()`** —
+  `WantCaptureMouse` can't eat clicks); the gizmo's tool commands and its edit
+  (`core/transform_gizmo.h`, both editors) early-out. **Any new editor-authoring feature must gate on `playing()`** —
   that's the one check that keeps the boundary clean. (The Scene-View free
   camera is deliberately *not* gated: flying it during play is a debug view.)
 

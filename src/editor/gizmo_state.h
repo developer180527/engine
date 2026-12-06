@@ -19,6 +19,14 @@ struct GizmoState {
     GizmoOp    operation = GizmoOp::Translate;
     GizmoSpace mode      = GizmoSpace::Local;
 
+    // Snapping: on for every drag, or for one while the platform's snap
+    // modifier is held (the front end flips it). Steps in metres, degrees and
+    // scale factor.
+    bool  snap      = false;
+    float snapMove  = 0.5f;
+    float snapAngle = 15.0f;
+    float snapScale = 0.1f;
+
     float matrix[16] = {
         1, 0, 0, 0,
         0, 1, 0, 0,

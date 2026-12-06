@@ -1,34 +1,14 @@
 #pragma once
 
-#include "components/change_stream.h"
-#include <flecs.h>
-#include <imgui.h>
-#include <ImGuizmo.h>
-#include <bx/math.h>
-#include "runtime/platform/window_ops.h"
-#include <cmath>
-
+// ── The transform gizmo on ImGui (ImGuizmo) ─────────────────────────────────
+// Deprecated with the ImGui editor (DR-0045); the libgui editor's is
+// libgui/gizmo_view.h over the same core/transform_gizmo.h.
+#include "editor/core/transform_gizmo.h"
 #include "editor/engine_context.h"
 #include "editor/gizmo_state.h"
-#include "core/transform.h"
-#include "components/transform_hierarchy.h"   // getWorldMatrix / safeInvert (parent chain)
-#include <cstring>
 
-namespace gizmo_detail {
-
-inline bx::Vec3 mtxScale(const float m[16]) {
-    return {
-        std::sqrt(m[0]*m[0] + m[1]*m[1] + m[2]*m[2]),
-        std::sqrt(m[4]*m[4] + m[5]*m[5] + m[6]*m[6]),
-        std::sqrt(m[8]*m[8] + m[9]*m[9] + m[10]*m[10]),
-    };
-}
-
-inline bx::Vec3 mtxTranslation(const float m[16]) {
-    return { m[12], m[13], m[14] };
-}
-
-} // namespace gizmo_detail
+#include <imgui.h>
+#include <ImGuizmo.h>
 
 inline void gizmoBeginFrame() {
     ImGuizmo::BeginFrame();
@@ -37,100 +17,30 @@ inline void gizmoBeginFrame() {
     ImGuizmo::SetOrthographic(false);
 }
 
-inline void gizmoHandleHotkeys(wsi::WindowHandle window, EngineContext& ctx) {
-    if (ctx.editor.playing()) return;          // editor authoring is inert in play
-    if (ImGui::GetIO().WantTextInput) return;
-    if (wsi::isKeyDown(window, Key::T))
-        ctx.gizmoState.operation = GizmoOp::Translate;
-    if (wsi::isKeyDown(window, Key::R))
-        ctx.gizmoState.operation = GizmoOp::Rotate;
-    if (wsi::isKeyDown(window, Key::Y))
-        ctx.gizmoState.operation = GizmoOp::Scale;
-}
-
+// The ImGui editor's gizmo: ImGuizmo draws and drags; which entity, its
+// parent chain and the undo step are the shared edit (core/transform_gizmo.h).
+// The tool and space are editor commands (gizmo.translate, ...).
 inline void drawGizmo(EngineContext& ctx,
                       const float view[16],
                       const float proj[16]) {
-    // No editor authoring while playing — the gizmo would edit the editor
-    // world behind the running snapshot. Drop the sync so it re-reads on Stop.
-    if (ctx.editor.playing()) {
-        ctx.gizmoState.lastSyncedFrom = flecs::entity{};
-        return;
-    }
-    if (!ctx.editor.selected.is_alive()) {
-        ctx.gizmoState.lastSyncedFrom = flecs::entity{};
-        return;
-    }
-    if (!ctx.editor.selected.has<Transform>()) return;
-
-    Transform& t = ctx.editor.selected.get_mut<Transform>();
-    changes::markChanged<Transform>(ctx.editor.selected);   // written in place below (WO-072)
-
-    // The gizmo always works in WORLD space. For a parented entity the world
-    // pose is parentWorld * local, so the handles sit on the object instead of
-    // at its local coordinates (which is why the gun's gizmo was stranded near
-    // the origin). Unparented => parentWorld is identity and this is a no-op.
-    flecs::entity parent = ctx.editor.selected.target(flecs::ChildOf);
-    const bool hasParent = parent && parent.is_alive() && parent.has<Transform>();
-    float parentWorld[16]; bx::mtxIdentity(parentWorld);
-    if (hasParent) getWorldMatrix(parent, parentWorld);
-
-    const bool selectionChanged =
-        (ctx.gizmoState.lastSyncedFrom != ctx.editor.selected);
-
-    if (selectionChanged || !ImGuizmo::IsUsing()) {
-        float localM[16]; t.getMatrix(localM);
-        if (hasParent) bx::mtxMul(ctx.gizmoState.matrix, localM, parentWorld); // world = local * parent
-        else           std::memcpy(ctx.gizmoState.matrix, localM, sizeof(localM));
-        ctx.gizmoState.lastSyncedFrom = ctx.editor.selected;
-    }
-
+    tgz::Target target;
+    if (!tgz::target(ctx, ImGuizmo::IsUsing(), target)) return;
+    GizmoState& g = ctx.gizmoState;
     const ImGuizmo::OPERATION op =
-        ctx.gizmoState.operation == GizmoOp::Rotate ? ImGuizmo::ROTATE
-      : ctx.gizmoState.operation == GizmoOp::Scale  ? ImGuizmo::SCALE
-                                                    : ImGuizmo::TRANSLATE;
-    const ImGuizmo::MODE mode =
-        ctx.gizmoState.mode == GizmoSpace::World ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
-    ImGuizmo::Manipulate(view, proj, op, mode, ctx.gizmoState.matrix);
-
-    const bool using_ = ImGuizmo::IsUsing();
-
-    // Gizmo just started — capture transform for undo
-    if (using_ && !ctx.gizmoState.wasUsing)
-        ctx.gizmoState.transformBefore = t;
-
-    if (using_) {
-        // Bring the manipulated world matrix back to local before extracting.
-        float local[16];
-        if (hasParent) {
-            // local = world * parent^-1, with a singular parent CLAMPED rather
-            // than inverted to identity — which used to jump the entity by the
-            // parent's whole pose the first time anyone dragged it.
-            worldToLocalMatrix(local, ctx.gizmoState.matrix, parentWorld);
-        } else {
-            std::memcpy(local, ctx.gizmoState.matrix, sizeof(local));
-        }
-        switch (ctx.gizmoState.operation) {
-            case GizmoOp::Translate:
-                t.position = gizmo_detail::mtxTranslation(local);
-                break;
-            case GizmoOp::Rotate: {
-                bx::Vec3 p{0, 0, 0}, sc{1, 1, 1};
-                decomposeMatrix(local, p, t.rotation, sc);   // the inverse of Transform::getMatrix
-                break;
-            }
-            case GizmoOp::Scale:
-                t.scale = gizmo_detail::mtxScale(local);
-                break;
-        }
-    }
-
-    // Gizmo just released — push undo with before/after transform
-    if (!using_ && ctx.gizmoState.wasUsing) {
-        ctx.editor.undoStack.pushTransform(
-            ctx.editor.selected, ctx.gizmoState.transformBefore, t);
-        ctx.editor.sceneDirty = true;
-    }
-
-    ctx.gizmoState.wasUsing = using_;
+        g.operation == GizmoOp::Rotate ? ImGuizmo::ROTATE
+      : g.operation == GizmoOp::Scale  ? ImGuizmo::SCALE
+                                       : ImGuizmo::TRANSLATE;
+    const ImGuizmo::MODE mode = g.mode == GizmoSpace::World ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
+    // Snapping: the toggle, flipped while the platform's primary modifier is held.
+#if defined(__APPLE__)
+    const bool held = ImGui::GetIO().KeySuper;
+#else
+    const bool held = ImGui::GetIO().KeyCtrl;
+#endif
+    const bool snap = g.snap != held;
+    const float step = g.operation == GizmoOp::Rotate ? g.snapAngle
+                     : g.operation == GizmoOp::Scale  ? g.snapScale : g.snapMove;
+    const float snapValues[3] = {step, step, step};
+    ImGuizmo::Manipulate(view, proj, op, mode, g.matrix, nullptr, snap ? snapValues : nullptr);
+    tgz::write(ctx, target, ImGuizmo::IsUsing());
 }

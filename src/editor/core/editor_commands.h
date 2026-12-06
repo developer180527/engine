@@ -4,6 +4,8 @@
 // shortcut overrides, so they are stable: rename a label freely, never an id.
 #include "editor/core/shortcuts.h"
 
+#include <string_view>
+
 namespace cmd {
 
 inline constexpr const char* Save        = "file.save";
@@ -18,6 +20,16 @@ inline constexpr const char* Delete      = "edit.delete";
 inline constexpr const char* SelectAll   = "edit.select_all";
 inline constexpr const char* Settings    = "app.project_settings";
 inline constexpr const char* PlayPause   = "play.toggle";
+// The transform gizmo's tool and space (WO-105). Plain keys: a front end does
+// not run them while a text field has the keyboard.
+inline constexpr const char* GizmoTranslate = "gizmo.translate";
+inline constexpr const char* GizmoRotate    = "gizmo.rotate";
+inline constexpr const char* GizmoScale     = "gizmo.scale";
+inline constexpr const char* GizmoSpace     = "gizmo.space";
+
+inline bool isGizmoCommand(std::string_view id) {
+    return id == GizmoTranslate || id == GizmoRotate || id == GizmoScale || id == GizmoSpace;
+}
 
 }  // namespace cmd
 
@@ -46,6 +58,10 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::SelectAll, "Select All",        {on(OnAll, Key::A, ModPrimary)}});
     m.define({cmd::Settings,  "Project Settings…", {on(OnAll, Key::Comma, ModPrimary)}});
     m.define({cmd::PlayPause, "Play / Pause",      {on(OnAll, Key::P, ModPrimary)}});
+    m.define({cmd::GizmoTranslate, "Move Tool",    {on(OnAll, Key::T)}});
+    m.define({cmd::GizmoRotate,    "Rotate Tool",  {on(OnAll, Key::R)}});
+    m.define({cmd::GizmoScale,     "Scale Tool",   {on(OnAll, Key::Y)}});
+    m.define({cmd::GizmoSpace,     "Toggle Local / World", {on(OnAll, Key::X)}});
 }
 
 }  // namespace shortcuts

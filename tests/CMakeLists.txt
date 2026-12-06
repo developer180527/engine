@@ -1270,6 +1270,10 @@ engine_test(editor_prefs_test)
 # libgui front ends: project, scene, Play, Pause, Stop, Save, the commands and
 # the reasons to draw, headless. Links no GUI toolkit.
 engine_test(editor_session_test LIB engine_capi engine_cooking editor_core)
+# WO-105: the transform gizmo without a UI (editor/core/transform_gizmo.h):
+# picking and dragging each handle from a camera, local and world space,
+# snapping, a parented entity, undo, and nothing while playing.
+engine_test(editor_gizmo_test LIB engine_capi engine_cooking editor_core)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
 if(ENGINE_GAME_UI)

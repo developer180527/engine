@@ -272,7 +272,6 @@ private:
             // BeginFrame MUST be outside any Begin/End block —
             // it creates an internal transparent overlay window.
             gizmoBeginFrame();
-            { auto ctx = buildCtx(); gizmoHandleHotkeys(m_window, ctx); }
 
             // ---- Editor camera ----
             // Use the OS window that currently hosts the Scene View panel.
@@ -523,6 +522,8 @@ private:
         // everywhere else — so none of them worked off macOS. Escape (stop)
         // is handled with the cursor-capture logic above.
         imgui_shortcuts::dispatch(m_s.shortcuts(), [this](std::string_view id) {
+            // A plain-key tool switch is a letter typed while a field has the keyboard.
+            if (cmd::isGizmoCommand(id) && ImGui::GetIO().WantTextInput) return;
             if (id == cmd::PlayPause)     m_s.editor().simState == SimState::Editing ? onPlay() : onPause();
             else if (id == cmd::Settings) m_showProjectSettings = true;
             else                          m_s.runCommand(id);
