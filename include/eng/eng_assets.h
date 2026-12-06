@@ -23,7 +23,9 @@ ENG_API EngResult engLoadTexture(EngWorld* world, const char* path, uint32_t* ou
 ENG_API EngResult engUnloadMesh(EngWorld* world, uint32_t mesh);
 ENG_API EngResult engUnloadTexture(EngWorld* world, uint32_t texture);
 /* A material from engLoadMaterial or engCreateMaterial (eng_components.h),
- * with or without a simulation running. */
+ * with or without a simulation running. ENG_ERROR_REFUSED for a material the
+ * engine holds (a model's, or a UI panel's from engUiCreatePanel, which
+ * engUiDestroyPanel releases); ENG_ERROR_NOT_FOUND for none. */
 ENG_API EngResult engUnloadMaterial(EngWorld* world, uint32_t material);
 
 /* Loaded in the background: request it, then ask each frame. *out is the

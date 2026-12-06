@@ -622,8 +622,13 @@ EngResult engUnloadMaterial(EngWorld* w, uint32_t material) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         EngineRuntime* rt = engInternalWorldRuntime(w);
-        if (!rt || !material || !rt->assetService().unloadMaterial(MaterialHandle{material}))
+        if (!rt || !material || !rt->ctx().materials.getMaterial(MaterialHandle{material}))
             return fail(ENG_ERROR_NOT_FOUND, "material " + std::to_string(material) + " is not loaded");
+        // A model's or a UI panel's is its owner's: freed here, its slot would go
+        // to the next material made, and the owner would free that instead.
+        if (!rt->assetService().unloadMaterial(MaterialHandle{material}))
+            return fail(ENG_ERROR_REFUSED, "material " + std::to_string(material) +
+                        " is the engine's (a model's or a UI panel's), not one engLoadMaterial or engCreateMaterial gave");
         return ENG_OK;
     });
 }

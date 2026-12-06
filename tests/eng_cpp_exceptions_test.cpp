@@ -100,6 +100,13 @@ static void runCase() {
         });
         CHECK(r.ok() && frames == 3 && !engine->running(), "run: three frames, then the quit the frame asked for (%d)", frames);
     }
+    {   // A named lambda: Fn is then a reference, which run once could not take.
+        auto engine = eng::Engine::create({"eng_cpp_exceptions_test named", nullptr, ENG_PACING_HOST});
+        int frames = 0;
+        auto frame = [&](eng::Engine& e) { if (++frames == 2) e.requestQuit(); };
+        const eng::Result<void> r = engine->run(frame);
+        CHECK(r.ok() && frames == 2, "run takes a named lambda too (%d frames)", frames);
+    }
     {
         auto engine = eng::Engine::create({"eng_cpp_exceptions_test throw", nullptr, ENG_PACING_HOST});
         int frames = 0;

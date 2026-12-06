@@ -561,9 +561,6 @@ public:
     bool assetUnloadTexture(uint32_t handleId) {
         return m_assetService ? m_assetService->unloadTexture(TextureHandle{handleId}) : false;
     }
-    bool assetUnloadMaterial(uint32_t handleId) {
-        return m_assetService ? m_assetService->unloadMaterial(MaterialHandle{handleId}) : false;
-    }
     // Async variants — queue load for background worker, poll with query*()
     void assetLoadMeshAsync(const char* cookedPath) {
         if (m_assetService) m_assetService->loadMeshAsync(cookedPath);

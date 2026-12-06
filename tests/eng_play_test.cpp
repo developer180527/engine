@@ -635,6 +635,15 @@ int main() {
         const EngEntity fitted = slab(30, cube, {2, 0.5f, 2}, true);
         const EngEntity asSet = slab(36, cube, {2, 0.5f, 2}, false);
         const EngEntity flat = slab(42, plane, {4, 1, 4}, true);
+        // A capsule fitted to the cube is as tall as it is wide: no cylinder
+        // (halfHeight 0), which Jolt makes a sphere rather than refuse.
+        const EngEntity round = slab(48, cube, {1, 1, 1}, true);
+        {
+            EngRigidBody b{};
+            engGetComponent(world, round, rbc, &b, sizeof b);
+            b.shape = ENG_SHAPE_CAPSULE;
+            engSetComponent(world, round, rbc, &b, sizeof b);
+        }
         steps(engine, 2);
         auto topAt = [&](float x) {
             const EngRay down = {{x, 5, 30}, {0, -1, 0}, 10};
@@ -651,6 +660,8 @@ int main() {
         CHECK(std::fabs(topAt(30) - 0.5f) < 1e-3f, "and stops a ray where the cube is drawn, 0.5 up (%g)", topAt(30));
         CHECK(std::fabs(topAt(36) - 0.25f) < 1e-3f, "a zero-filled body keeps the size it was given (%g)", topAt(36));
         CHECK(topAt(42) > -0.01f && topAt(42) < 0.02f, "a plane fits as a thin slab at its surface (%g)", topAt(42));
+        CHECK(std::fabs(topAt(48) - 1.0f) < 1e-3f, "a capsule fitted to the cube is made, and stops a ray at its top (%g)",
+              topAt(48));
         (void)asSet; (void)flat;
 
         // The fit itself, for a mesh whose pivot is not its middle.

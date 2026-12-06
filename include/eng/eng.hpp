@@ -580,7 +580,8 @@ public:
     // run's result is then that error.
     template <class Fn>
     Result<void> run(Fn&& fn) {
-        struct Frame { Engine* self; Fn* fn; bool threw; };
+        // Fn is a reference for a named lambda (run(frame)): point at what it names.
+        struct Frame { Engine* self; std::remove_reference_t<Fn>* fn; bool threw; };
         Frame f{this, &fn, false};
         const EngResult r = engRun(m_e, [](void* user, EngEngine* e) {
             Frame& fr = *static_cast<Frame*>(user);

@@ -900,8 +900,14 @@ void AssetService::dropAsyncTexture(TextureHandle h) {
                                      : std::next(it);
     }
 }
+bool AssetService::releasableMaterial(MaterialHandle h) const {
+    return m_materials.getMaterial(h) &&
+           (m_materialByHandle.count(h.id) || m_materialMadeInCode.count(h.id));
+}
+
 bool AssetService::unloadMaterial(MaterialHandle h) {
-    if (!m_materials.removeMaterial(h)) return false;
+    if (!releasableMaterial(h) || !m_materials.removeMaterial(h)) return false;
+    m_materialMadeInCode.erase(h.id);
     // The name cache must let go in the same breath. MaterialHandle is a bare
     // slot index over a free list with no generation counter, so the next
     // addMaterial hands this exact id back out — and a stale entry here would
@@ -916,7 +922,9 @@ bool AssetService::unloadMaterial(MaterialHandle h) {
 }
 
 MaterialHandle AssetService::addStandardMaterial(const float baseColor[4], float roughness, float metallic, const char* what) {
-    return m_materials.addMaterial(Material::standard(baseColor, roughness, metallic), what);
+    const MaterialHandle h = m_materials.addMaterial(Material::standard(baseColor, roughness, metallic), what);
+    if (h.valid()) m_materialMadeInCode.insert(h.id);
+    return h;
 }
 
 size_t AssetService::meshCount()     const { return m_meshes.meshCount(); }

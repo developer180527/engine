@@ -253,6 +253,21 @@ int main(void) {
               engGetLastErrorMessage());
         for (i = 0; i < 4; ++i) if (more[i]) engUiDestroyPanel(w, more[i]);
 
+        {   /* A panel's material is the engine's: a game cannot unload it, or the
+             * slot goes to the game's next material and destroying the panel
+             * frees that instead. */
+            EngUiPanel p3 = 0;
+            uint32_t m3 = 0, mine = 0;
+            EngMaterialDesc md = ENG_INIT(EngMaterialDesc);
+            md.base_color.x = 0.5f; md.roughness = 0.5f;
+            CHECK(engUiCreatePanel(w, &pd, &p3, &m3) == ENG_OK, "a panel to try");
+            CHECK(engUnloadMaterial(w, m3) == ENG_ERROR_REFUSED, "its material cannot be unloaded: %s",
+                  engGetLastErrorMessage());
+            CHECK(engCreateMaterial(w, &md, &mine) == ENG_OK && mine != m3, "a material of the game's own");
+            engUiDestroyPanel(w, p3);
+            CHECK(engUnloadMaterial(w, mine) == ENG_OK, "destroying the panel left the game's material alone");
+        }
+
         mr.material_override = 0;
         engSetComponent(w, screen, renderer, &mr, sizeof mr);
         CHECK(engUiDestroyPanel(w, panel) == ENG_OK, "the panel is destroyed");

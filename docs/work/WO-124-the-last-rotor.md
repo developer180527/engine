@@ -44,4 +44,5 @@ Third person, animation blending and state machines, networking, a level editor.
 - Friction, fixed: BUG-0248 (no input actions without a project), BUG-0249 (rays and characters passed through characters).
 - Friction, fixed 2026-12-06: `eng::Engine` takes `EngineOptions` (project, pacing) and has `openWindow` and `run(lambda)`; a body fits its mesh (`fit_to_mesh`, BUG-0250), primitives exist headless; a child's Transform is documented as parent-relative; headless `engStep` paces to the simulation (BUG-0251).
 - Friction, fixed 2026-12-06: `engCreateMaterial` makes a standard material from a colour, roughness and metallic, with no project and no simulation, headless too; `engUnloadMaterial` releases it without a simulation. The grey box is coloured with it (asphalt, brick, plaster, rust, wood, sick skin, rags, glowing bulbs).
+- Review 2026-12-06: `engUnloadMaterial` could free a UI panel's or a model's material, whose slot the next `engCreateMaterial` then shared (BUG-0252); `eng::Engine::run` did not compile with a named lambda (BUG-0253).
 - Friction, open: a code-first program has no "world started" moment, so intents are declared on the first step.

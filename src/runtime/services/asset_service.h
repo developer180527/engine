@@ -152,7 +152,13 @@ public:
     // one that is not (async/importer). See the definition — a texture can be
     // shared, and this used to destroy it on the first unload.
     bool unloadTexture(TextureHandle h);
+    // Releases a material a game was handed: loaded by name or made in code.
+    // False for any other, a model's or a UI panel's included: those belong to
+    // their owner, and a slot freed under it goes to the next material made,
+    // which the owner then frees in its place.
     bool unloadMaterial(MaterialHandle h);
+    // Whether unloadMaterial would release h (it is live and a game's).
+    bool releasableMaterial(MaterialHandle h) const;
     // A material made in code (engCreateMaterial) on the standard shader: no
     // name, so materialNameOf is "" and unloadMaterial releases it. Invalid,
     // having logged naming `what`, when the registry is full.
@@ -364,6 +370,8 @@ private:
     // for a handle. Kept as a map rather than searched linearly because unload
     // is on the same per-entity path as load.
     std::unordered_map<uint32_t, std::string>             m_materialByHandle;
+    // Materials made in code (addStandardMaterial), by handle id.
+    std::unordered_set<uint32_t>                          m_materialMadeInCode;
     // Names already reported missing — the error is loud and expensive to
     // build, and the lookup that produces it runs every call by design.
     std::unordered_set<std::string>                       m_materialMissWarned;
