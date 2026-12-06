@@ -15,18 +15,20 @@
 //     and a file onto the Animation slot its clip asset, each one undo step;
 //     a double-click on a script asks to view it.
 #include "editor/core/session.h"
-#include "editor/imgui/roboto_regular.ttf.h"   // data only: the editor's face
+// s_robotoRegularTtf, the editor's face, comes in with project_hub.h (editor_ui.h)
 #include "components/animator.h"
 #include "components/script_component.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
+#include "editor/libgui/project_hub.h"
 #include "project/project_scaffold.h"
 #include "runtime/platform/headless_platform.h"
 
 #include <libgui.hpp>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -113,6 +115,54 @@ struct Panels {
         if (it == hierarchy.rowRects().end()) return false;
         r = it->second;
         return true;
+    }
+};
+
+
+void setHome(const char* var, const std::string& value) {
+#if defined(_WIN32)
+    _putenv_s(var, value.c_str());
+#else
+    if (value.empty()) unsetenv(var);
+    else setenv(var, value.c_str(), 1);
+#endif
+}
+
+// The project hub, alone in a 1000 x 700 window, under a HOME of its own.
+struct Hub {
+    libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
+    edlg::ProjectHubView view;
+    fs::path picked;
+    void frame(int n = 1) {
+        using libgui::grow; using libgui::Frame; using libgui::Layout;
+        for (int i = 0; i < n; ++i) {
+            ui.begin_frame(1000, 700, 1.0f, 1.0f / 60.0f);
+            {
+                auto _r = ui.container(libgui::id("root"), Layout::column().width(grow()).height(grow()), Frame::none());
+                const fs::path p = view.draw(ui);
+                if (!p.empty()) picked = p;
+            }
+            ui.end_frame();
+        }
+    }
+    void click(const char* key, int clicks = 1) {
+        LibguiRect r{};
+        frame();
+        if (!view.rect(key, r)) { std::printf("  (no rect for %s)\n", key); return; }
+        ui.pointer_moved(r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+        frame();
+        for (int i = 0; i < clicks; ++i) {
+            ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+            frame();
+            ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+            frame();
+        }
+        frame();
+    }
+    void type(const char* key, const char* text) {
+        click(key);
+        ui.text(text);
+        frame(2);
     }
 };
 
@@ -315,6 +365,48 @@ int main() {
     }
     rt.shutdown();
     fs::remove_all(root);
+
+    // The project hub: make a project from a template, find it listed, open it.
+    {
+        const fs::path home = fs::temp_directory_path() / "engine_editor_libgui_hub_home";
+        fs::remove_all(home);
+        fs::create_directories(home);
+#if defined(_WIN32)
+        const char* kHomeVar = "USERPROFILE";
+#else
+        const char* kHomeVar = "HOME";
+#endif
+        const char* oldHome = std::getenv(kHomeVar);
+        const std::string savedHome = oldHome ? oldHome : "";
+        setHome(kHomeVar, home.string());
+        {
+            Hub h;
+            h.frame(2);
+            h.click("New Project");
+            h.type("Name", "HubGame");
+            h.click("Create");
+            const fs::path made = home / "Projects" / "HubGame";
+            CHECK(h.picked == made, "New Project, a name and Create make the project and pick it");
+            CHECK(project::isProject(made), "the project is on disk");
+            bool listed = false;
+            for (const auto& kp : project::KnownProjects::load()) listed |= kp.path == made;
+            CHECK(listed, "and is a known project");
+            CHECK(!h.ui.poisoned(), "libgui reported no misuse in the hub");
+        }
+        {
+            Hub h;
+            h.frame(2);
+            LibguiRect r{};
+            CHECK(h.view.rect("project:HubGame", r), "a new hub lists it");
+            h.type("path", (home / "nowhere").string().c_str());
+            h.click("Open path");
+            CHECK(h.picked.empty() && !h.view.error().empty(), "Open path on a folder with no project says so");
+            h.click("project:HubGame", 2);
+            CHECK(h.picked == home / "Projects" / "HubGame", "a double-click on a listed project opens it");
+        }
+        setHome(kHomeVar, savedHome);
+        fs::remove_all(home);
+    }
 
     if (g_failures) {
         std::printf("\neditor_libgui_panels_test: %d FAILURE(S)\n", g_failures);

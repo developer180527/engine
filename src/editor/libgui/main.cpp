@@ -1,11 +1,12 @@
-// The editor on libgui (WO-105): boot, open a project, run. The ImGui
-// editor's main.cpp, less ImGui. The project hub is not on libgui yet, so a
-// project comes from the command line or is the last one opened.
+// The editor on libgui (WO-105): boot, pick a project, run. The ImGui
+// editor's main.cpp, less ImGui.
 //
-//   editor <project-dir> [--frames N] [--smoke]
+//   editor <project-dir> [--frames N] [--smoke]   open that project
+//   editor                                        the project hub first
 #include "assets/cookers/cook_service.h"
 #include "core/logger.h"
 #include "editor/libgui/libgui_editor.h"
+#include "editor/libgui/project_hub.h"
 #include "project/known_projects.h"
 #include "project/project_context.h"
 #include "runtime/input/input_system.h"
@@ -20,7 +21,10 @@
 
 int main(int argc, char** argv) {
     EngineConfig cfg;
-    cfg.autoDetectProject = false;
+    cfg.autoDetectProject = false;   // the hub decides, not the working directory
+    // The menu bar takes the title bar's place; the window stays a real OS
+    // window (runtime/platform/title_bar.h, editor/libgui/chrome.h).
+    cfg.hideTitleBar = true;
     // libgui's mesh comes from bgfx's transient pools every frame, as ImGui's
     // did: the same floor, so busy panels do not grow the pool.
     cfg.transientVbReserve = 1u << 20;
@@ -33,19 +37,12 @@ int main(int argc, char** argv) {
         else if (a == "--smoke") smoke = true;
         else if (std::filesystem::is_directory(a)) cfg.projectRoot = a;
     }
-    if (cfg.projectRoot.empty()) {
-        cfg.projectRoot = ProjectContext::loadLastProjectPath();
-        if (cfg.projectRoot.empty()) {
-            std::fprintf(stderr, "editor: name a project directory (the project hub is not on libgui yet)\n");
-            return 2;
-        }
-        LOG_INFO("Project", "Opening the last project: %s", cfg.projectRoot.string().c_str());
-    }
+    const bool named = !cfg.projectRoot.empty();
 
     auto platform = makeDefaultPlatform();
     auto* plat = platform.get();
     EngineRuntime runtime;
-    if (!runtime.init(cfg, std::move(platform)) || !runtime.hasProject()) {
+    if (!runtime.init(cfg, std::move(platform)) || (named && !runtime.hasProject())) {
         std::fprintf(stderr, "editor: %s did not open as a project\n", cfg.projectRoot.string().c_str());
         return 1;
     }
@@ -53,6 +50,20 @@ int main(int argc, char** argv) {
     // event queue, so the input system sees events only through this hook;
     // libgui takes the same events as UI events (IPlatform::takeUiEvents).
     plat->setNativeEventHook([](const void* e) { InputSystem::get().processNativeEvent(e); });
+
+    // No project named: the hub picks or makes one, on this window.
+    if (!runtime.hasProject()) {
+        const std::filesystem::path picked = edlg::runProjectHub(runtime);
+        if (picked.empty()) {   // the window was closed from the hub
+            runtime.shutdown();
+            return 0;
+        }
+        if (!runtime.openProject(picked)) {
+            LOG_ERROR("Project", "Failed to open: %s", picked.string().c_str());
+            runtime.shutdown();
+            return 1;
+        }
+    }
 
     ProjectContext& project = runtime.project();
     project.saveAsLastProject();

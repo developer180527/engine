@@ -25,8 +25,8 @@
 // requests to the OS applied, and drawn (ui_draw.h).
 #include "editor/core/session.h"
 #include "editor/editor_icons.h"
-#include "editor/imgui/fa_solid_900.ttf.h"   // the ImGui editor's fonts: data only,
-#include "editor/imgui/roboto_regular.ttf.h" // no ImGui in them
+#include "editor/libgui/chrome.h"
+#include "editor/libgui/editor_ui.h"
 #include "editor/libgui/input.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
@@ -54,7 +54,8 @@
 
 class LibguiEditor {
 public:
-    LibguiEditor(EngineRuntime& rt, wsi::WindowHandle window) : m_rt(rt), m_s(rt, window), m_window(window) {}
+    LibguiEditor(EngineRuntime& rt, wsi::WindowHandle window)
+        : m_rt(rt), m_s(rt, window), m_window(window), m_bar(rt.platform().nativeWindowHandle()) {}
     ~LibguiEditor() { freeUi(); }
     LibguiEditor(const LibguiEditor&) = delete;
     LibguiEditor& operator=(const LibguiEditor&) = delete;
@@ -139,13 +140,28 @@ public:
         const uint64_t ticks = m_rt.simulationTicks();
         frames(30);
         check(m_rt.simulationTicks() > ticks, "and it advances while playing");
+        // Mouse-look: Play captures the cursor; Esc frees it and Play goes on.
+        if (!wsi::isFocused(m_window)) std::printf("  skip  cursor capture: the window does not have focus\n");
+        else {
+            check(wsi::cursorMode(m_window) == CursorMode::Captured, "Play captures the cursor for mouse-look");
+            uiin::Event esc;
+            esc.kind = uiin::EventKind::Key;
+            esc.key = Key::Escape;
+            esc.pressed = true;
+            m_inject.push_back(esc);
+            esc.pressed = false;
+            m_inject.push_back(esc);
+            frames(3);
+            check(wsi::cursorMode(m_window) == CursorMode::Normal && m_s.playing(), "Esc frees it, and Play goes on");
+        }
         runMenuCommand(cmd::PlayPause);
         const uint64_t paused = m_rt.simulationTicks();
         frames(20);
         check(m_s.editor().simState == SimState::Paused && m_rt.simulationTicks() == paused, "Pause holds it");
         m_s.stop();
         frames(10);
-        check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
+        check(m_s.editor().simState == SimState::Editing && !m_rt.simulating() &&
+                  wsi::cursorMode(m_window) == CursorMode::Normal, "Stop returns to editing, the cursor free");
 
         // A tab dragged onto the desktop becomes a tool window, and its
         // window's close sends it back. The pointer is the smoke's own: the
@@ -280,26 +296,8 @@ private:
     static uint64_t tabId(const char* name) { return libgui_id_from_name(name); }
 
     bool makeUi() {
-        // Roboto with FontAwesome as a fallback face, as the ImGui editor; a
-        // third from the OS, if it has one, for the shortcut glyphs (⌘ ⇧ ⌥ ⌃).
-        for (const char* path : {"/System/Library/Fonts/Apple Symbols.ttf",
-                                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                                 "C:\\Windows\\Fonts\\seguisym.ttf"}) {
-            if (std::ifstream in{path, std::ios::binary}) {
-                m_symbols.assign(std::istreambuf_iterator<char>(in), {});
-                if (!m_symbols.empty()) break;
-            }
-        }
-        const uint8_t* data[] = {s_robotoRegularTtf, s_faSolid900Ttf, (const uint8_t*)m_symbols.data()};
-        const uint64_t lens[] = {sizeof(s_robotoRegularTtf), sizeof(s_faSolid900Ttf), m_symbols.size()};
-        m_ui = libgui_ui_new_with_fallbacks(data, lens, m_symbols.empty() ? 2 : 3);
-        if (!m_ui) {
-            LOG_ERROR("Editor", "libgui: %s", libgui_last_error());
-            return false;
-        }
-        if (libgui_set_theme_toml(m_ui, edlg::kThemeToml) != 0)
-            LOG_WARN("Editor", "the libgui theme: %s", libgui_last_error());
-        libgui_install_keymap(m_ui, edlg::libguiKeymapFor(m_rt.platform().keyboardConvention()));
+        m_ui = edlg::makeEditorUi(m_symbols, m_rt.platform().keyboardConvention());
+        if (!m_ui) return false;
         m_draw.prepareUi(m_ui);   // the mesh form, 16-bit chunks, its own atlas
         auto main = std::make_unique<Win>();
         main->raw = m_ui;
@@ -512,6 +510,15 @@ private:
                 platform.takeUiEvents(w->events);
                 w->events.insert(w->events.end(), m_inject.begin(), m_inject.end());
                 m_inject.clear();
+                // A captured cursor is the game's: the panels do not see it.
+                if (m_cursorLocked)
+                    w->events.erase(std::remove_if(w->events.begin(), w->events.end(),
+                                                   [](const uiin::Event& e) {
+                                                       return e.kind == uiin::EventKind::PointerMoved ||
+                                                              e.kind == uiin::EventKind::PointerButton ||
+                                                              e.kind == uiin::EventKind::Wheel;
+                                                   }),
+                                    w->events.end());
             }
             readCameraInput(*w);
         }
@@ -533,9 +540,10 @@ private:
                 cam.position = bx::add(cam.position, bx::mul(cam.forward(), m_wheel * 0.5f));
             m_lookDx = m_lookDy = m_wheel = 0.0f;
         }
+        captureCursor();
         // The game's input: while playing, the game has the keyboard and the
-        // pointer when the pointer is over the Game View.
-        const bool gameHasInput = m_s.playing() && m_gameHovered;
+        // pointer when the pointer is over the Game View or captured.
+        const bool gameHasInput = m_s.playing() && (m_gameHovered || m_cursorLocked);
         InputSystem::get().setActiveWindow(m_window);
         InputSystem::get().setUICapture(!gameHasInput, !gameHasInput);
 
@@ -557,7 +565,7 @@ private:
         }
         m_lastFrame = EditorSession::seconds();
         if (!m_sceneSeen) { m_sceneHovered = false; m_sceneHost = nullptr; }
-        if (!m_gameSeen) m_gameHovered = false;
+        if (!m_gameSeen) { m_gameHovered = false; m_gameHost = nullptr; }
         if (!m_internalSeen) m_internal.setOpen(false);   // engine detail is recorded only while shown
         m_profilerShown = m_profilerSeen;
         openRequested();
@@ -572,6 +580,24 @@ private:
         // OS windows retired a few frames ago: the GPU is done with them.
         for (auto it = m_retiring.begin(); it != m_retiring.end();)
             it = (--it->second <= 0) ? m_retiring.erase(it) : std::next(it);
+    }
+
+    // Play's cursor capture for a game's mouse-look, as the ImGui editor: Play
+    // captures it when the Game View is in the main window (a tool window's
+    // cursor cannot be captured through IToolWindow yet); the first Esc frees
+    // it and the next stops Play; losing focus frees it, so a hidden cursor
+    // never strands the editor. Here a click on the Game View captures it
+    // again, which the ImGui editor does not do.
+    void captureCursor() {
+        const bool playing = m_s.playing();
+        const bool inMain = m_gameHost && m_gameHost == m_wins.front().get();
+        if (playing && !m_wasPlaying) m_cursorLocked = inMain;
+        if (playing && m_gameClicked && inMain) m_cursorLocked = true;
+        m_gameClicked = false;
+        if (m_cursorLocked && (!playing || !inMain || !wsi::isFocused(m_window))) m_cursorLocked = false;
+        const CursorMode want = m_cursorLocked ? CursorMode::Captured : CursorMode::Normal;
+        if (wsi::cursorMode(m_window) != want) wsi::setCursorMode(m_window, want);
+        m_wasPlaying = playing;
     }
 
     // One window's frame: false if libgui reported misuse (the editor stops).
@@ -690,6 +716,8 @@ private:
             m_retiring.push_back({std::move(w.os), 3});
         }
         if (m_sceneHost == &w) m_sceneHost = nullptr;
+        if (m_gameHost == &w) m_gameHost = nullptr;
+        if (m_hierarchyHost == &w) m_hierarchyHost = nullptr;
         m_wins.erase(m_wins.begin() + (long)i);
     }
 
@@ -732,7 +760,12 @@ private:
     // ── The menu bar ─────────────────────────────────────────────────────────
     void menuBar(libgui::Ui& u) {
         using libgui::fit; using libgui::grow; using libgui::Frame; using libgui::Layout;
-        auto bar = Layout::row().width(grow()).height(fit()).padding(8.0f, 8.0f, 4.0f, 4.0f).gap(4.0f).align(0, 1);
+        // Where the title bar was (chrome.h): the band's height, past the
+        // window buttons, with the empty stretches moving the window.
+        const float band = m_bar.height();
+        auto bar = Layout::row().width(grow()).height(band > 0 ? libgui::fixed(band) : fit())
+                       .padding(8.0f + m_bar.inset(), 0.0f, band > 0 ? 0.0f : 4.0f, band > 0 ? 0.0f : 4.0f)
+                       .gap(4.0f).align(0, 1);
         auto _b = u.container(libgui::id("menu_bar"), bar, Frame::none());
         auto item = [&](const char* label, std::string_view command, bool enabled = true) {
             const std::string text = std::string(label) + "    " + m_s.shortcuts().spell(command);
@@ -740,14 +773,23 @@ private:
             if (u.menu_item(text.c_str()).clicked) runMenuCommand(command);
         };
         EditorState& ed = m_s.editor();
+        // The ImGui editor's working items; its TODO stubs are not copied.
         if (auto [open, _m] = u.menu("File"); open) {
             item("Save Scene", cmd::Save);
+            {
+                auto _e = u.enabled(!ed.playing());
+                if (u.menu_item("Reload Scene").clicked) m_s.reloadScene();
+            }
             u.menu_separator();
             item("Quit", cmd::Quit);
         }
         if (auto [open, _m] = u.menu("Edit"); open) {
-            item("Undo", cmd::Undo, ed.undoStack.canUndo());
-            item("Redo", cmd::Redo, ed.undoStack.canRedo());
+            const std::string undo = "Undo " + ed.undoStack.undoDescription();
+            const std::string redo = "Redo " + ed.undoStack.redoDescription();
+            item(undo.c_str(), cmd::Undo, ed.undoStack.canUndo());
+            item(redo.c_str(), cmd::Redo, ed.undoStack.canRedo());
+            u.menu_separator();
+            item("Delete", cmd::Delete, ed.selected.is_alive() && !ed.playing());
         }
         if (auto [open, _m] = u.menu("Window"); open) {
             for (const Tab& t : tabs()) {
@@ -762,7 +804,11 @@ private:
         }
 
         // Play / Pause / Stop, and what the world is doing.
-        { auto _g = u.container(libgui::id("menu_gap"), Layout::row().width(grow()).height(fit()), Frame::none()); }
+        {
+            const std::string name = "  |  " + m_rt.project().name;
+            u.label_muted(name.c_str());
+        }
+        m_bar.dragStrip(u, "menu_drag");
         const SimState st = ed.simState;
         {
             auto _e = u.enabled(st != SimState::Playing);
@@ -781,7 +827,8 @@ private:
         }
         u.label_muted(st == SimState::Playing ? "Playing" : st == SimState::Paused ? "Paused"
                       : ed.sceneDirty ? "Editing, not saved" : "Editing");
-        { auto _g = u.container(libgui::id("menu_gap2"), Layout::row().width(grow()).height(fit()), Frame::none()); }
+        m_bar.dragStrip(u, "menu_drag2");
+        m_bar.windowButtons(u, [this] { m_rt.platform().requestClose(); });
     }
 
     // A command from the menu, a button or a shortcut.
@@ -808,7 +855,11 @@ private:
     void shortcuts(libgui::Ui& u, const std::vector<uiin::Event>& keys) {
         for (const uiin::Event& k : keys) {
             if (!k.pressed) continue;
-            if (k.key == Key::Escape && m_s.editor().simState != SimState::Editing) { m_s.stop(); continue; }
+            if (k.key == Key::Escape && m_s.editor().simState != SimState::Editing) {
+                // The first Esc frees a captured cursor; the next stops Play.
+                if (m_cursorLocked) m_cursorLocked = false; else m_s.stop();
+                continue;
+            }
             const std::string_view id = m_s.shortcuts().match(k.key, k.mods, k.repeat);
             if (id.empty()) continue;
             const uint32_t lk = edlg::toLibguiKey(k.key);
@@ -832,6 +883,8 @@ private:
                 const LibguiResponse r = u.viewport("game_view", m_draw.gameTexture());
                 m_gameHovered = r.hovered;
                 m_gameSeen = true;
+                m_gameHost = m_drawing;
+                m_gameClicked = m_gameClicked || r.pressed;
             } else {
                 u.label_muted("No primary camera in the scene.");
             }
@@ -958,6 +1011,9 @@ private:
     bool m_resetLayout = false;   // Window > Reset Layout, after the frame
     float m_menuBottom = 0;       // where the dock starts in the main window
     Win* m_hierarchyHost = nullptr;
+    edlg::TitleBar m_bar;          // the main window's band where the title bar was
+    Win* m_gameHost = nullptr;     // the window showing the Game View
+    bool m_cursorLocked = false, m_wasPlaying = false, m_gameClicked = false;
 
     // The smoke's own pointer: events into the main window, and where the
     // dock thinks the pointer is (it tears a tab off by the desktop position).
