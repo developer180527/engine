@@ -1,0 +1,163 @@
+// ── module.cpp — The Last Rotor as a module: started with each world ────────
+//
+// The game is an eng::module (eng_module.h, WO-126), so the same sources run
+// two ways:
+//   linked in    sample_last_rotor lists rotorModule() in its engine's
+//                modules (main.cpp), and draws its UI over the Game here;
+//   a kit        last_rotor_kit, a shared library named in a project's
+//                "kits": the editor starts it at each Play, in the
+//                simulation's world, and stops it at Stop (module_entry.cpp).
+// At a world's start: the components, the meshes and the looks; the town
+// square if the world has no PlayerSpawn (an authored area has one); then the
+// navigation mesh, the player, the zombies and the systems.
+#include "game.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <utility>
+#include <vector>
+
+namespace rotor {
+
+bool ok(EngResult r, const char* what) {
+    if (r == ENG_OK) return true;
+    std::fprintf(stderr, "last_rotor: %s failed (%d): %s\n", what, (int)r, engGetLastErrorMessage());
+    return false;
+}
+
+namespace {
+
+// The Games of the worlds this module started: a program that links it in
+// finds its world's here. One per world, so never a world's handles in the
+// module's own state (eng_base.h, Worlds).
+std::vector<std::pair<EngWorld*, Game*>>& games() {
+    static std::vector<std::pair<EngWorld*, Game*>> g;
+    return g;
+}
+
+template <class T> bool find(eng::World w, eng::Component<T>& out, const char* what) {
+    eng::Result<eng::Component<T>> c = w.component<T>();
+    if (!ok(c, what)) return false;
+    out = *c;
+    return true;
+}
+
+bool components(Game& g) {
+    eng::World w = g.world;
+    return find(w, g.transform, "core.Transform") && find(w, g.camera, "core.Camera") &&
+           find(w, g.light, "core.Light") && find(w, g.renderer, "core.MeshRenderer") &&
+           find(w, g.rigidBody, "core.RigidBody") && find(w, g.controller, "core.CharacterController") &&
+           find(w, g.characterState, "core.CharacterState") && find(w, g.zombie, "rotor.Zombie") &&
+           find(w, g.playerSpawn, "rotor.PlayerSpawn") && find(w, g.zombieSpawn, "rotor.ZombieSpawn");
+}
+
+// The looks: linear colour, roughness, metallic. The bulb is past 1, so it
+// reads as lit in the dark. Made in code (engCreateMaterial), headless too.
+bool looks(Game& g) {
+    EngWorld* w = g.world.get();
+    if (!(ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_CUBE, &g.mesh.cube), "the cube") &&
+          ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_PLANE, &g.mesh.plane), "the plane") &&
+          ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_SPHERE, &g.mesh.sphere), "the sphere")))
+        return false;
+    auto look = [&](uint32_t& out, EngVec3 color, float roughness, float metallic, const char* what) {
+        const EngMaterialDesc d{sizeof d, color, roughness, metallic};
+        return ok(engCreateMaterial(w, &d, &out), what);
+    };
+    return look(g.look.asphalt, {0.09f, 0.09f, 0.1f}, 0.95f, 0, "asphalt") &&
+           look(g.look.brick, {0.32f, 0.13f, 0.09f}, 0.9f, 0, "brick") &&
+           look(g.look.plaster, {0.3f, 0.28f, 0.25f}, 0.85f, 0, "plaster") &&
+           look(g.look.rust, {0.35f, 0.17f, 0.08f}, 0.6f, 0.7f, "rust") &&
+           look(g.look.wood, {0.36f, 0.24f, 0.13f}, 0.8f, 0, "wood") &&
+           look(g.look.skin, {0.32f, 0.4f, 0.26f}, 0.7f, 0, "sick skin") &&
+           look(g.look.rags, {0.16f, 0.14f, 0.12f}, 0.95f, 0, "rags") &&
+           look(g.look.bulb, {4.0f, 3.0f, 1.6f}, 0.3f, 0, "a bulb");
+}
+
+void unloadLooks(Game& g) {
+    EngWorld* w = g.world.get();
+    for (uint32_t m : {g.look.asphalt, g.look.brick, g.look.plaster, g.look.rust, g.look.wood, g.look.skin,
+                       g.look.rags, g.look.bulb})
+        if (m) engUnloadMaterial(w, m);
+    g.look = {};
+}
+
+// The spawn markers: the PlayerSpawn (the first, if an area has several) and
+// one point per zombie. False with no PlayerSpawn.
+bool readSpawns(Game& g) {
+    bool found = false;
+    eng::Query<eng::Read<EngTransform>, eng::Read<PlayerSpawn>> players(g.world, g.transform, g.playerSpawn);
+    players.each([&](auto& b) {
+        if (found || b.count() == 0) return;
+        g.player.spawn = v3(b.template column<0>()[0].position);
+        g.player.spawnYaw = b.template column<1>()[0].yaw_degrees * 3.14159265f / 180.0f;
+        found = true;
+    });
+    g.zombieSpawns.clear();
+    eng::Query<eng::Read<EngTransform>, eng::Read<ZombieSpawn>> zombies(g.world, g.transform, g.zombieSpawn);
+    zombies.each([&](auto& b) {
+        auto at = b.template column<0>();
+        auto zs = b.template column<1>();
+        for (uint32_t i = 0; i < b.count(); ++i)
+            for (uint32_t n = 0; n < std::min<uint32_t>(zs[i].count, 64); ++n)   // side by side, a metre apart
+                g.zombieSpawns.push_back(v3(at[i].position) + V3{(float)n, 0, 0});
+    });
+    return found;
+}
+
+// The zombies' paths: a mesh baked from the world's static bodies, for a
+// capsule the size of theirs (core.CharacterController's defaults).
+bool bakeNav(Game& g) {
+    EngNavBuildDesc nd = ENG_INIT(EngNavBuildDesc);
+    nd.agent_radius = 0.3f;
+    nd.agent_height = 1.8f;
+    nd.agent_max_climb = 0.3f;
+    nd.agent_max_slope = 45;
+    nd.cell_size = 0.25f;
+    return ok(engNavBuild(g.world.get(), &nd), "the navigation mesh");
+}
+
+struct Kit {
+    using PerWorld = Game;
+
+    eng::Result<void> start(eng::World w, Game& g) {
+        g.world = w;
+        if (!components(g) || !looks(g)) return eng::Error{ENG_ERROR_INTERNAL, "the game could not start (see the log)"};
+        // An authored area places its own spawns; a world with none is
+        // given the town square, which places them too.
+        const bool authored = readSpawns(g);
+        if (!authored && !(buildLevel(g) && readSpawns(g)))
+            return eng::Error{ENG_ERROR_INTERNAL, "no PlayerSpawn, and the town square could not be built"};
+        g.player.yaw = g.player.spawnYaw;
+        if (!bakeNav(g) || !spawnPlayer(g))
+            return eng::Error{ENG_ERROR_INTERNAL, "the game could not start (see the log)"};
+        respawnZombies(g);
+        addPlayerSystems(g);
+        addZombieSystems(g);
+        games().emplace_back(w.get(), &g);
+        char line[160];
+        std::snprintf(line, sizeof line, "started: %s, %zu zombies", authored ? "the scene's area" : "the town square (the scene has no rotor.PlayerSpawn)",
+                      g.zombies.size());
+        engLog(ENG_LOG_INFO, "last_rotor", line);
+        return {};
+    }
+
+    void stop(eng::World w, Game& g) {
+        auto& all = games();
+        all.erase(std::remove_if(all.begin(), all.end(), [&](const auto& e) { return e.first == w.get(); }), all.end());
+        g.systems.clear();   // before the world goes
+        unloadLooks(g);
+    }
+};
+
+}  // namespace
+
+const EngModuleDesc* rotorModule() { return eng::module<Kit>("last_rotor", "0.1"); }
+
+Game* gameOf(EngWorld* world) {
+    for (const auto& [w, g] : games())
+        if (w == world) return g;
+    return nullptr;
+}
+
+}  // namespace rotor

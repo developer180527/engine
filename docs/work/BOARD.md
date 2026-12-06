@@ -32,11 +32,12 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 |---|---|---|---|---|---|
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | **ready** | renderer-provider, renderer |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-102 | — |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | **active** 1/7 | — |
-| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | L | blocked by WO-124, WO-125 | — |
+| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | L | blocked by WO-124, WO-125, WO-105 | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -60,7 +61,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | blocked by WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | L | blocked by WO-122 | kit-abi |

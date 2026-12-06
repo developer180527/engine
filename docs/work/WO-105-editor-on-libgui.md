@@ -3,7 +3,7 @@ status: plan
 id: WO-105
 title: The editor on libgui — every panel at parity, then the default
 program: providers
-priority: P2
+priority: P1
 size: L
 state: todo
 depends: [WO-104, WO-102]

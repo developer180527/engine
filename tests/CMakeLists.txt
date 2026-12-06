@@ -2007,3 +2007,13 @@ target_link_libraries(eng_two_worlds_test PRIVATE engine_capi)
 set_target_properties(eng_two_worlds_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME eng_two_worlds_test COMMAND eng_two_worlds_test)
 set_tests_properties(eng_two_worlds_test PROPERTIES LABELS unit TIMEOUT 120)
+# The Last Rotor as a project's kit, played as the editor plays it (WO-126
+# step 1): the game's module built as a shared library from the sample's own
+# sources (samples/last_rotor, configured after this file: the generator
+# expression and the dependency resolve once both exist).
+if(ENGINE_BUILD_SAMPLES)
+    engine_test(last_rotor_kit_test LIB engine_capi)
+    target_include_directories(last_rotor_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
+    target_compile_definitions(last_rotor_kit_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
+    add_dependencies(last_rotor_kit_test last_rotor_kit)
+endif()

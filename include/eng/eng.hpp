@@ -550,6 +550,9 @@ struct EngineOptions {
     const char* appName = nullptr;       // NULL: "engine"
     const char* projectPath = nullptr;   // NULL: code-first; set: its cooked main scene runs
     EngPacing   pacing = ENG_PACING_ENGINE;
+    // Kits linked into the program (eng_module.h), called back in this order.
+    // The descriptions outlive the engine (eng::module's do).
+    std::vector<const EngModuleDesc*> modules;
 };
 
 class Engine {
@@ -561,6 +564,8 @@ public:
         d.app_name = o.appName;
         d.project_path = o.projectPath;
         d.pacing = o.pacing;
+        d.modules = o.modules.empty() ? nullptr : o.modules.data();
+        d.module_count = (uint32_t)o.modules.size();
         Engine e;
         const EngResult r = engCreateEngine(&d, &e.m_e);
         if (r != ENG_OK) return lastError(r);

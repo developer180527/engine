@@ -8,8 +8,9 @@
 //                                        alive with at least N killed (ctest)
 //
 // WASD walk, mouse look, Shift sprint, Space jump, left mouse fire, R reload,
-// Escape pauses. Code-first: no project yet, so the input is the engine's
-// default actions and the level is built in code (level.cpp). Without game UI
+// Escape pauses. Code-first: no project, so the input is the engine's default
+// actions. The game is a module linked in (module.cpp): it builds the town
+// square in code (level.cpp) when the world starts. Without game UI
 // (headless, or a build without it) there is no title: play starts at once,
 // Escape frees the mouse and the window's title is the HUD.
 #include "game.h"
@@ -19,12 +20,6 @@
 #include <cstring>
 
 namespace rotor {
-
-bool ok(EngResult r, const char* what) {
-    if (r == ENG_OK) return true;
-    std::fprintf(stderr, "last_rotor: %s failed (%d): %s\n", what, (int)r, engGetLastErrorMessage());
-    return false;
-}
 
 namespace {
 
@@ -119,7 +114,12 @@ int main(int argc, char** argv) {
     }
     if (headless && frames < 0) frames = 600;
 
-    eng::Result<eng::Engine> engine = eng::Engine::create({"The Last Rotor"});
+    // The game is a module (module.cpp): started with the world, where it
+    // builds the town square, the player and the zombies.
+    eng::EngineOptions eo;
+    eo.appName = "The Last Rotor";
+    eo.modules = {rotorModule()};
+    eng::Result<eng::Engine> engine = eng::Engine::create(eo);
     if (!ok(engine, "the engine")) return 1;
     Loop loop;
     if (!headless) {
@@ -133,88 +133,36 @@ int main(int argc, char** argv) {
     }
     eng::Result<eng::OwnedWorld> world = eng::OwnedWorld::create(*engine);
     if (!ok(world, "the world")) return 1;
+    Game* game = gameOf((**world).get());
+    if (!game) {
+        std::fprintf(stderr, "last_rotor: the game did not start with the world\n");
+        return 1;
+    }
 
     int code = 0;
-    {
-        Game g;
-        g.world = **world;
-        g.autoplay = autoplay;
-        auto find = [&](auto& out, auto r, const char* what) {
-            if (!ok(r, what)) return false;
-            out = *r;
-            return true;
-        };
-        if (!find(g.transform, g.world.component<EngTransform>(), "core.Transform") ||
-            !find(g.camera, g.world.component<EngCamera>(), "core.Camera") ||
-            !find(g.light, g.world.component<EngLight>(), "core.Light") ||
-            !find(g.renderer, g.world.component<EngMeshRenderer>(), "core.MeshRenderer") ||
-            !find(g.rigidBody, g.world.component<EngRigidBody>(), "core.RigidBody") ||
-            !find(g.controller, g.world.component<EngCharacterController>(), "core.CharacterController") ||
-            !find(g.characterState, g.world.component<EngCharacterState>(), "core.CharacterState") ||
-            !find(g.zombie, g.world.component<Zombie>(), "rotor.Zombie"))
-            code = 1;
-        // The same handles headless: a body is sized from its mesh either way.
-        EngWorld* w = g.world.get();
-        if (code == 0 && !(ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_CUBE, &g.mesh.cube), "the cube") &&
-                           ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_PLANE, &g.mesh.plane), "the plane") &&
-                           ok(engGetPrimitiveMesh(w, ENG_PRIMITIVE_SPHERE, &g.mesh.sphere), "the sphere")))
-            code = 1;
-        // The looks: linear colour, roughness, metallic. The bulb is past 1, so
-        // it reads as lit in the dark.
-        auto look = [&](uint32_t& out, EngVec3 color, float roughness, float metallic, const char* what) {
-            const EngMaterialDesc d{sizeof d, color, roughness, metallic};
-            return ok(engCreateMaterial(w, &d, &out), what);
-        };
-        if (code == 0 && !(look(g.look.asphalt, {0.09f, 0.09f, 0.1f}, 0.95f, 0, "asphalt") &&
-                           look(g.look.brick, {0.32f, 0.13f, 0.09f}, 0.9f, 0, "brick") &&
-                           look(g.look.plaster, {0.3f, 0.28f, 0.25f}, 0.85f, 0, "plaster") &&
-                           look(g.look.rust, {0.35f, 0.17f, 0.08f}, 0.6f, 0.7f, "rust") &&
-                           look(g.look.wood, {0.36f, 0.24f, 0.13f}, 0.8f, 0, "wood") &&
-                           look(g.look.skin, {0.32f, 0.4f, 0.26f}, 0.7f, 0, "sick skin") &&
-                           look(g.look.rags, {0.16f, 0.14f, 0.12f}, 0.95f, 0, "rags") &&
-                           look(g.look.bulb, {4.0f, 3.0f, 1.6f}, 0.3f, 0, "a bulb")))
-            code = 1;
-
-        // The zombies' paths: a mesh baked from the level's static blocks, for
-        // a capsule the size of theirs (core.CharacterController's defaults).
-        auto bakeNav = [&] {
-            EngNavBuildDesc nd = ENG_INIT(EngNavBuildDesc);
-            nd.agent_radius = 0.3f;
-            nd.agent_height = 1.8f;
-            nd.agent_max_climb = 0.3f;
-            nd.agent_max_slope = 45;
-            nd.cell_size = 0.25f;
-            return ok(engNavBuild(w, &nd), "the navigation mesh");
-        };
-        if (code == 0 && buildLevel(g) && bakeNav() && spawnPlayer(g)) {
-            respawnZombies(g);
-            addPlayerSystems(g);
-            addZombieSystems(g);
-            loop.game = &g;
-            loop.framesLeft = frames;
-            // With a window and game UI: the title first, unless a bot plays.
-            g.ui.available = !headless && LAST_ROTOR_UI;
-            g.ui.screen = g.ui.available && !autoplay ? Screen::Title : Screen::Playing;
-            if (!headless && !g.ui.available) engSetCursorCaptured(w, ENG_TRUE);
-            if (headless) {
-                // A fixed clock, faster than real time: the same run every time.
-                while (engine->running() && code == 0) {
-                    frame(&loop, engine->get());
-                    if (engine->running() && !ok(engine->step(1.0 / 60.0), "a step")) code = 1;
-                }
-            } else if (!ok(engine->run([&](eng::Engine& e) { frame(&loop, e.get()); }), "the loop")) {
-                code = 1;
-            }
-            std::printf("last_rotor: %s, %d killed, health %d\n", g.player.dead ? "dead" : "alive", g.player.kills,
-                        (int)g.player.health);
-            if (expectKills >= 0 && (g.player.dead || g.player.kills < expectKills)) {
-                std::fprintf(stderr, "last_rotor: expected to end alive with at least %ld killed\n", expectKills);
-                code = 1;
-            }
-        } else {
-            code = 1;
+    Game& g = *game;
+    g.autoplay = autoplay;
+    loop.game = &g;
+    loop.framesLeft = frames;
+    // With a window and game UI: the title first, unless a bot plays.
+    g.ui.available = !headless && LAST_ROTOR_UI;
+    g.ui.screen = g.ui.available && !autoplay ? Screen::Title : Screen::Playing;
+    EngWorld* w = (**world).get();
+    if (!headless && !g.ui.available) engSetCursorCaptured(w, ENG_TRUE);
+    if (headless) {
+        // A fixed clock, faster than real time: the same run every time.
+        while (engine->running() && code == 0) {
+            frame(&loop, engine->get());
+            if (engine->running() && !ok(engine->step(1.0 / 60.0), "a step")) code = 1;
         }
-        g.systems.clear();   // before the world goes
+    } else if (!ok(engine->run([&](eng::Engine& e) { frame(&loop, e.get()); }), "the loop")) {
+        code = 1;
+    }
+    std::printf("last_rotor: %s, %d killed, health %d\n", g.player.dead ? "dead" : "alive", g.player.kills,
+                (int)g.player.health);
+    if (expectKills >= 0 && (g.player.dead || g.player.kills < expectKills)) {
+        std::fprintf(stderr, "last_rotor: expected to end alive with at least %ld killed\n", expectKills);
+        code = 1;
     }
     return code;
 }

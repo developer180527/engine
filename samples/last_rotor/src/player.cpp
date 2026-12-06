@@ -166,7 +166,7 @@ bool spawnPlayer(Game& g) {
 void respawnPlayer(Game& g) {
     Player& p = g.player;
     ok(engTeleport(g.world.get(), p.body, ev(p.spawn)), "back to the start");
-    p.yaw = -1.5708f;
+    p.yaw = p.spawnYaw;
     p.pitch = 0;
     p.health = tune::kPlayerHealth;
     p.magazine = tune::kMagazine;

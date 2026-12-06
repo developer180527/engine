@@ -116,9 +116,19 @@ bool buildLevel(Game& g) {
         }
     }
 
-    g.player.spawn = {-26, 0.1f, 0};
-    g.player.yaw = -1.5708f;   // facing east, down the street
-    g.zombieSpawns = {{-8, 0, 2}, {2, 0, -4}, {10, 0, 6}, {18, 0, 4}, {22, 0, -6}, {26, 0, 2}, {0, 0, 9}};
+    // Where the player and the zombies start: the markers an authored area
+    // places too, read back by the module (module.cpp).
+    if (eng::Result<eng::Entity> at = g.world.createEntity("Player Spawn"); at) {
+        at->add(g.transform, EngTransform{{-26, 0.1f, 0}, {0, 0, 0, 1}, {1, 1, 1}});
+        at->add(g.playerSpawn, PlayerSpawn{-90});   // facing east, down the street
+    }
+    const V3 zombies[] = {{-8, 0, 2}, {2, 0, -4}, {10, 0, 6}, {18, 0, 4}, {22, 0, -6}, {26, 0, 2}, {0, 0, 9}};
+    for (const V3& z : zombies) {
+        eng::Result<eng::Entity> at = g.world.createEntity("Zombie Spawn");
+        if (!at) continue;
+        at->add(g.transform, EngTransform{ev(z), {0, 0, 0, 1}, {1, 1, 1}});
+        at->add(g.zombieSpawn, ZombieSpawn{1});
+    }
     return true;
 }
 

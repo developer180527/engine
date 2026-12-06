@@ -3,6 +3,11 @@
 // A first-person escape on the public C API alone: <eng/engine.h>, through the
 // engine's own C++ wrapper <eng/eng.hpp>. Nothing under src/ is included.
 //
+// The game is a module (eng_module.h, WO-126): one Game for each world, made
+// at the world's start. The program links it in (main.cpp); a project names
+// the same sources built as a shared library in project.json's "kits", and
+// the editor runs it at Play (module.cpp).
+//
 // Gameplay runs as FIXED_UPDATE systems and reads intents (eng_input.h), so a
 // step depends only on the world and the player's recorded input. The UI
 // (ui.cpp) is per frame, on the engine's game UI where there is one.
@@ -60,6 +65,13 @@ constexpr float kZombieCooldown = 1.0f;
 }  // namespace tune
 
 // ── Components the game registers ───────────────────────────────────────────
+// Placed in a scene: where the player starts, facing yaw_degrees (0 looks down
+// -Z, 90 down -X). A world with one is an authored area; a world with none
+// gets the code-built town square (level.cpp).
+struct PlayerSpawn { float yaw_degrees = 0; };
+// Placed in a scene: `count` zombies rise here at each run.
+struct ZombieSpawn { uint32_t count = 1; };
+
 // Runtime state, never saved with a scene.
 struct Zombie {
     float health = tune::kZombieHealth;
@@ -73,6 +85,7 @@ struct Player {
     EngEntity body = 0;     // the capsule (core.CharacterController); yaw on its Transform
     EngEntity camera = 0;   // its child at eye height; pitch on its Transform
     V3 spawn;
+    float spawnYaw = 0;     // radians, from the PlayerSpawn
     float yaw = 0, pitch = 0;
     float health = tune::kPlayerHealth;
     int magazine = tune::kMagazine;
@@ -126,7 +139,9 @@ struct Game {
 
     Player player;
     EngEntity titleCamera = 0;   // the title's view over the square; primary while the title is up
-    std::vector<V3> zombieSpawns;
+    eng::Component<PlayerSpawn> playerSpawn;
+    eng::Component<ZombieSpawn> zombieSpawn;
+    std::vector<V3> zombieSpawns;   // one entry per zombie, read from the ZombieSpawns
     std::vector<EngEntity> zombies;   // the living, and some just killed
     uint32_t fireBit = 0, jumpBit = 0, sprintBit = 0, reloadBit = 0, interactBit = 0;
     bool intentsDeclared = false;
@@ -134,7 +149,12 @@ struct Game {
     std::vector<eng::System> systems;
 };
 
-// level.cpp: the grey box, its lights and the spawn points.
+// module.cpp: the game as a module. The Game of a world it started, or NULL
+// (a program that links the module in reads its Game here, for its UI).
+const EngModuleDesc* rotorModule();
+Game* gameOf(EngWorld* world);
+
+// level.cpp: the grey box, its lights, and a PlayerSpawn and ZombieSpawns.
 bool buildLevel(Game& g);
 // Static geometry: a cube of half-size `half` at `at`, with a matching body.
 EngEntity block(Game& g, V3 at, V3 half, uint32_t material, const char* name = nullptr);
@@ -160,6 +180,10 @@ template <class T> bool ok(const eng::Result<T>& r, const char* what) { return o
 
 }  // namespace rotor
 
+ENG_COMPONENT(rotor::PlayerSpawn, "rotor.PlayerSpawn",
+              eng::field("yaw_degrees", &rotor::PlayerSpawn::yaw_degrees))
+ENG_COMPONENT(rotor::ZombieSpawn, "rotor.ZombieSpawn",
+              eng::field("count", &rotor::ZombieSpawn::count))
 ENG_TRANSIENT_COMPONENT(rotor::Zombie, "rotor.Zombie",
                         eng::field("health", &rotor::Zombie::health),
                         eng::field("cooldown", &rotor::Zombie::cooldown),

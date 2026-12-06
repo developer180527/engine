@@ -1,12 +1,27 @@
 # The Last Rotor (WO-124): a first-person zombie escape on the public C API
 # alone, through <eng/eng.hpp>. Links engine_capi and nothing under src/.
-add_executable(sample_last_rotor
-    src/main.cpp
+#
+# The game is a module (src/module.cpp, WO-126), built two ways from the same
+# sources: linked into the program, and as last_rotor_kit, a shared library a
+# project names in project.json's "kits" so the editor runs it at Play.
+set(LAST_ROTOR_GAME
+    src/module.cpp
     src/level.cpp
     src/player.cpp
-    src/ui.cpp
     src/zombies.cpp)
+add_executable(sample_last_rotor src/main.cpp src/ui.cpp ${LAST_ROTOR_GAME})
 target_link_libraries(sample_last_rotor PRIVATE engine_capi)
+
+# The kit: only include/eng/ on its path, ENG_CLIENT (every eng* call through
+# the table the engine hands it), nothing of the engine's linked, and only
+# engModuleEntry exported. No UI: the editor's Play shows the game's view.
+add_library(last_rotor_kit MODULE ${LAST_ROTOR_GAME} src/module_entry.cpp)
+target_include_directories(last_rotor_kit PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_compile_definitions(last_rotor_kit PRIVATE ENG_CLIENT)
+target_compile_features(last_rotor_kit PRIVATE cxx_std_17)
+set_target_properties(last_rotor_kit PROPERTIES PREFIX ""
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/kits)
 # The title, HUD and menus are libgui's widgets (eng_ui.h), where the engine
 # has game UI; without it the game plays with no screens.
 if(ENGINE_GAME_UI)

@@ -6,7 +6,7 @@ program: process
 priority: P1
 size: L
 state: todo
-depends: [WO-124, WO-125]
+depends: [WO-124, WO-125, WO-105]
 touches: [src/editor, include/eng, src/runtime, samples/last_rotor]
 source: the owner, 2026-12-06 ("the editor is not well established for me to create game levels")
 ---
@@ -15,7 +15,7 @@ The Last Rotor is many small areas (a tunnel, a school, a street). In each, the 
 
 ## Done when
 In this order; each needs the ones before it.
-- [ ] **The game in the editor:** The Last Rotor's systems and components (player, zombie, weapon, key, door, ladder, spawner, exit) run in the editor's Play as a kit or game module, from the same sources its executable builds. Decided here and written: built on the ImGui editor and ported with WO-105, or after it
+- [x] **The game in the editor:** The Last Rotor's systems and components run in the editor's Play as a module kit (`last_rotor_kit`), from the same sources its executable builds (`last_rotor_kit_test`). The editor's tools are libgui only (DR-0045), so the steps below follow WO-105. Key, door, ladder and exit join as each is built
 - [ ] **Laying out:** grid, angle and surface snapping; duplicate in place and in a row; drop a mesh or prefab where the cursor points
 - [ ] **Prefabs:** an entity tree placed many times; an edit to the prefab reaches every copy, and a copy can override fields. A door, a ladder, a key and a zombie spawn first
 - [ ] **Triggers and links:** a sensor volume that reports enter and leave through the C API; a component field naming another entity (this key opens that door), picked in the inspector and kept through save, load, duplicate and prefabs
@@ -31,3 +31,5 @@ The trigger and link calls in `include/eng/`; in the scene format, what a prefab
 Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic stays in the game's code; the editor places and links it.
 
 ## Log
+- 2026-12-06 step 1: the game is an `eng::module` (`samples/last_rotor/src/module.cpp`), one `Game` per world. At a world's start it reads `rotor.PlayerSpawn` and `rotor.ZombieSpawn` markers (saved with a scene). A world with none gets the code-built town square, which places the same markers. Then it bakes the nav mesh, spawns the player and zombies, and adds the systems. `sample_last_rotor` links it in (`EngineOptions::modules`, new); `last_rotor_kit` is the same sources as a shared library for a project's `"kits"`. `last_rotor_kit_test` plays it as the editor does: a snapshot Play builds the town, Play again leaves one of everything, and an authored area (a floor and markers placed in the edited world) spawns the player on its marker with a zombie on him in 4 s. The real editor's smoke run (`editor --smoke`) on a project naming the kit passes, and its Play bakes the town's nav mesh (3.1 MB; none without the kit). The autoplay bot: 5 killed before and after.
+- Found in step 1: a kit's components are known in the edited world only after a first Play, so a designer adds `rotor.PlayerSpawn` after pressing Play once. It belongs to the Prefabs and Links steps: the editor needs a kit's components while editing. The game's UI is not in the kit: the editor's game view shows no game UI yet (WO-105's game view).
