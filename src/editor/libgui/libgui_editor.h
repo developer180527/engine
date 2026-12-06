@@ -9,13 +9,20 @@
 // the renderer's targets with the fly camera in the Scene View, and the panels
 // (panels/): Hierarchy, Inspector, Assets, Console, Internal Console, Stats,
 // Profiler, Plug-ins, Input Bindings, Project Settings, and a tab for each
-// script opened from Assets. A tab dragged out floats inside the main window
-// until tool windows come (libgui_dock_set_in_app_floating).
+// script opened from Assets. A tab dragged onto the desktop becomes a tool
+// window of its own (IPlatform::createToolWindow), with its own libgui Ui
+// sharing the main one's fonts; dragged back, it docks again. libgui's dock
+// says which windows should exist and the editor makes the OS match. Where the
+// platform cannot make windows, a torn-off tab floats inside the main window.
+// The layout, torn-off windows included, is saved on quit and restored at
+// start (~/.engine/editor_layout_libgui.toml); Window > Reset Layout puts the
+// default back.
 //
-// The frame (after frameBegin): the session's frame start; this window's UI
-// events, which also drive the fly camera; the world ticked and the Game View
-// rendered; the dock told where the pointer is; the UI built, shortcuts last;
-// libgui's requests to the OS; the UI drawn over the backbuffer (ui_draw.h).
+// The frame (after frameBegin): the session's frame start; the dock told where
+// the pointer and the windows are, and the OS windows made to match it; every
+// window's UI events, which also drive the fly camera; the world ticked and the
+// Game View rendered; then each window's UI built (shortcuts last), its
+// requests to the OS applied, and drawn (ui_draw.h).
 #include "editor/core/session.h"
 #include "editor/editor_icons.h"
 #include "editor/imgui/fa_solid_900.ttf.h"   // the ImGui editor's fonts: data only,
@@ -36,7 +43,10 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
 #include <map>
+#include <memory>
+#include <sstream>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -137,6 +147,60 @@ public:
         frames(10);
         check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
 
+        // A tab dragged onto the desktop becomes a tool window, and its
+        // window's close sends it back. The pointer is the smoke's own: the
+        // Hierarchy's tab sits at the top left of the dock, under the menu bar.
+        if (!m_toolWindows) std::printf("  skip  tool windows: this platform makes none\n");
+        else {
+            float ox = 0, oy = 0;
+            m_rt.platform().contentOrigin(ox, oy);
+            int ww = 0, wh = 0;
+            m_rt.platform().windowSize(ww, wh);
+            auto pointer = [&](float x, float y, bool down, bool click) {
+                uiin::Event e;
+                e.kind = uiin::EventKind::PointerMoved;
+                e.x = x; e.y = y;
+                m_inject.push_back(e);
+                if (click) {
+                    e.kind = uiin::EventKind::PointerButton;
+                    e.button = uiin::PointerButton::Primary;
+                    e.pressed = down;
+                    m_inject.push_back(e);
+                }
+                m_fakePointer = true;
+                m_fakeX = ox + x; m_fakeY = oy + y; m_fakeDown = down;
+                frames(1);
+            };
+            const float tx = 40.0f, ty = m_menuBottom + 12.0f;
+            pointer(tx, ty, false, false);
+            pointer(tx, ty, true, true);
+            for (int i = 1; i <= 12; ++i) pointer(tx + (ww + 160.0f - tx) * i / 12.0f, ty + 120.0f * i / 12.0f, true, false);
+            pointer(ww + 160.0f, ty + 120.0f, false, true);
+            m_fakePointer = false;
+            frames(6);
+            const bool torn = m_wins.size() == 2 && m_wins[1]->visible;
+            check(torn, "a tab dragged onto the desktop becomes a tool window");
+            check(torn && m_hierarchyHost == m_wins[1].get(), "and the Hierarchy draws in it");
+            if (m_wins.size() == 2) libgui_dock_close_surface(m_dock, m_wins[1]->surface);
+            frames(6);
+            // It comes back as a tab in the main window's first pane.
+            const std::string layout = layoutToml();
+            char hex[24];
+            std::snprintf(hex, sizeof hex, "\"0x%016llx\"", (unsigned long long)tabId("hierarchy"));
+            size_t surfaces = 0;
+            for (size_t at = 0; (at = layout.find("[[surfaces]]", at)) != std::string::npos; ++at) ++surfaces;
+            check(m_wins.size() == 1 && m_retiring.empty() && surfaces == 1 && layout.find(hex) != std::string::npos,
+                  "closing the window docks the tab in the main window again");
+        }
+        // The layout as saved is the layout restored.
+        {
+            const std::string saved = layoutToml();
+            const bool applied = applyLayout(saved);
+            frames(3);
+            check(applied && layoutToml() == saved && m_docked.count(tabId("hierarchy")) && !m_poisoned,
+                  "the saved layout restores as it was");
+        }
+
         // Left alone it stops drawing (WO-061). The user's mouse crossing the
         // window is a reason too, so the quiet stretch gets three tries.
         if (!m_rt.canPresent()) std::printf("  skip  drawing only for a reason: the window is covered\n");
@@ -166,6 +230,7 @@ public:
 
     void shutdown() {
         if (m_s.editor().simState != SimState::Editing) m_s.stop();
+        saveLayout();
         m_s.shutdown();
         freeUi();
         m_draw.shutdown();
@@ -174,12 +239,23 @@ public:
 private:
     // ── A libgui::Ui over a handle libgui.hpp did not make ───────────────────
     // libgui.hpp's Ui is built from one font; the editor needs the C API's
-    // libgui_ui_new_with_fallbacks (icons, OS symbols). The wrapper is exactly
-    // one LibguiUi*, so the handle is viewed as one and freed here. A stop-gap
+    // libgui_ui_new_with_fallbacks (icons, OS symbols) and, for a tool window,
+    // libgui_ui_new_sharing_fonts. The wrapper is exactly one LibguiUi*, so a
+    // handle is viewed as one (Win::ui, drawTab) and freed here. A stop-gap
     // until libgui.hpp has an adopting constructor (from the sandbox).
     static_assert(sizeof(libgui::Ui) == sizeof(LibguiUi*) && std::is_standard_layout_v<libgui::Ui>,
                   "libgui::Ui is no longer a bare handle: the view below is invalid");
-    libgui::Ui& ui() { return *reinterpret_cast<libgui::Ui*>(&m_ui); }
+
+    // The windows: the main one first (surface 0), then the tool windows.
+    struct Win {
+        uint64_t surface = 0;
+        std::unique_ptr<IToolWindow> os;   // null for the main window
+        LibguiUi* raw = nullptr;
+        uint32_t slot = 0;                 // its GPU target (ui_draw.h)
+        bool visible = true, textInput = false;
+        std::vector<uiin::Event> events, keys;
+        libgui::Ui& ui() { return *reinterpret_cast<libgui::Ui*>(&raw); }
+    };
 
     // The tabs. Their ids are kept in saved layouts, so they come from names.
     struct Tab { uint64_t id; const char* title; };
@@ -225,9 +301,26 @@ private:
             LOG_WARN("Editor", "the libgui theme: %s", libgui_last_error());
         libgui_install_keymap(m_ui, edlg::libguiKeymapFor(m_rt.platform().keyboardConvention()));
         m_draw.prepareUi(m_ui);   // the mesh form, 16-bit chunks, its own atlas
+        auto main = std::make_unique<Win>();
+        main->raw = m_ui;
+        m_wins.clear();
+        m_wins.push_back(std::move(main));
         return true;
     }
+    // A tool window's Ui: the main one's fonts, theme and keymap.
+    LibguiUi* makeToolUi() {
+        LibguiUi* u = libgui_ui_new_sharing_fonts(m_ui);
+        if (!u) return nullptr;
+        if (libgui_set_theme_toml(u, edlg::kThemeToml) != 0)
+            LOG_WARN("Editor", "the libgui theme: %s", libgui_last_error());
+        libgui_install_keymap(u, edlg::libguiKeymapFor(m_rt.platform().keyboardConvention()));
+        m_draw.prepareUi(u);
+        return u;
+    }
     void freeUi() {
+        while (m_wins.size() > 1) closeWindow(m_wins.size() - 1);
+        m_wins.clear();
+        m_retiring.clear();
         if (m_dock) { libgui_dock_free(m_dock); m_dock = nullptr; }
         if (m_ui) {
             m_draw.releaseUi(m_ui);
@@ -241,8 +334,25 @@ private:
     // Stats on the right. Scene and Game start side by side: the C API builds
     // a pane from one tab. Drag one onto the other's bar to stack them.
     void makeDock() {
-        m_dock = libgui_dock_new();
-        libgui_dock_set_in_app_floating(m_dock, 1);
+        m_viewer.user = this;
+        m_viewer.title = [](uint64_t tab, char* buf, uint64_t cap, void* user) {
+            const std::string t = static_cast<LibguiEditor*>(user)->tabTitle(tab);
+            std::snprintf(buf, (size_t)cap, "%s", t.c_str());
+        };
+        m_viewer.scroll = [](uint64_t, void*) -> uint8_t { return 0; };   // panels scroll themselves
+        m_viewer.ui = [](LibguiUi* ui, uint64_t tab, void* user) { static_cast<LibguiEditor*>(user)->drawTab(ui, tab); };
+        if (!restoreLayout()) defaultDock();
+    }
+    LibguiDock* newDock() {
+        LibguiDock* d = libgui_dock_new();
+        // Tool windows where the platform can make them; else inside the main window.
+        libgui_dock_set_in_app_floating(d, m_toolWindows ? 0 : 1);
+        return d;
+    }
+    void defaultDock() {
+        if (m_dock) libgui_dock_free(m_dock);
+        m_dock = newDock();
+        m_docked.clear();
         auto L = [&](const char* name) { return libgui_dock_leaf(m_dock, tabId(name)); };
         auto S = [&](uint32_t axis, float f, uint64_t a, uint64_t b) { return libgui_dock_split(m_dock, axis, f, a, b); };
         const uint64_t views = S(0, 0.5f, L("scene_view"), L("game_view"));
@@ -253,18 +363,84 @@ private:
         libgui_dock_set_root(m_dock, 0, S(0, 0.16f, L("hierarchy"), rest));
         for (const char* t : {"scene_view", "game_view", "assets", "console", "plugins", "inspector", "stats", "hierarchy"})
             m_docked.insert(tabId(t));
+    }
+    std::string tabTitle(uint64_t tab) const {
+        for (const Tab& x : tabs())
+            if (x.id == tab) return x.title;
+        if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end())
+            return std::string(ICON_FA_CODE "  ") + std::filesystem::path(it->second).filename().string();
+        return "?";
+    }
 
-        m_viewer.user = this;
-        m_viewer.title = [](uint64_t tab, char* buf, uint64_t cap, void* user) {
-            std::string t = "?";
-            for (const Tab& x : tabs()) if (x.id == tab) t = x.title;
-            const auto& code = static_cast<LibguiEditor*>(user)->m_codeTabs;
-            if (const auto it = code.find(tab); it != code.end())
-                t = std::string(ICON_FA_CODE "  ") + std::filesystem::path(it->second).filename().string();
-            std::snprintf(buf, (size_t)cap, "%s", t.c_str());
+    // ── The saved layout ─────────────────────────────────────────────────────
+    // libgui's TOML (the split tree, which tabs are where, the torn-off
+    // windows' sizes and places), per user as the ImGui editor's layout is.
+    // A script's tab is an id libgui cannot name, so each is written above
+    // the layout as a comment, "# code <id> <path>", and reopened from it.
+    static std::filesystem::path layoutPath() {
+        return ProjectContext::homeDir() / ".engine" / "editor_layout_libgui.toml";
+    }
+    std::string layoutToml() const {
+        const int64_t n = libgui_dock_layout_to_toml(m_dock, nullptr, 0);
+        if (n <= 0) return {};
+        std::string text((size_t)n + 1, '\0');
+        libgui_dock_layout_to_toml(m_dock, text.data(), (uint64_t)text.size());
+        text.resize((size_t)n);
+        std::string head;
+        for (const auto& [id, path] : m_codeTabs) {
+            char hex[24];
+            std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)id);
+            if (m_docked.count(id)) head += std::string("# code ") + hex + " " + path + "\n";
+        }
+        return head + text;
+    }
+    void saveLayout() {
+        if (!m_dock) return;
+        const std::string text = layoutToml();
+        if (text.empty()) return;
+        std::error_code ec;
+        std::filesystem::create_directories(layoutPath().parent_path(), ec);
+        std::ofstream(layoutPath(), std::ios::binary) << text;
+    }
+    bool restoreLayout() {
+        std::ifstream in(layoutPath(), std::ios::binary);
+        if (!in) return false;
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return applyLayout(ss.str());
+    }
+    // A layout from text: false, and the dock as it was, if libgui refuses it
+    // (a newer version's, or not a layout).
+    bool applyLayout(const std::string& text) {
+        LibguiDock* d = newDock();
+        if (libgui_dock_restore_from_toml(d, text.c_str()) != 0) {
+            LOG_WARN("Editor", "the saved layout was not used: %s", libgui_last_error());
+            libgui_dock_free(d);
+            return false;
+        }
+        if (m_dock) libgui_dock_free(m_dock);
+        m_dock = d;
+        // Which tabs it holds: the ids it names. A tab this version added that
+        // the layout never mentioned is not placed; the Window menu has it.
+        m_docked.clear();
+        auto has = [&](uint64_t id) {
+            char hex[24];
+            std::snprintf(hex, sizeof hex, "\"0x%016llx\"", (unsigned long long)id);
+            return text.find(hex) != std::string::npos;
         };
-        m_viewer.scroll = [](uint64_t, void*) -> uint8_t { return 0; };   // panels scroll themselves
-        m_viewer.ui = [](LibguiUi*, uint64_t tab, void* user) { static_cast<LibguiEditor*>(user)->drawTab(tab); };
+        for (const Tab& t : tabs())
+            if (has(t.id)) m_docked.insert(t.id);
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) {
+            if (line.rfind("# code 0x", 0) != 0 || line.size() < 27) continue;
+            const uint64_t id = std::strtoull(line.c_str() + 7, nullptr, 16);
+            const std::string path = line.substr(26);
+            if (!has(id)) continue;
+            m_codeTabs[id] = path;
+            m_codeDocs.open(path);   // a file since deleted shows empty
+            m_docked.insert(id);
+        }
+        return true;
     }
 
     // ── The loop ─────────────────────────────────────────────────────────────
@@ -288,7 +464,8 @@ private:
             alive = step();
         return (int)(m_s.redraw().frames() - before);
     }
-    bool focused() const { return wsi::isFocused(m_window); }
+    // A tool window with input counts as the editor having focus.
+    bool focused() const { return wsi::isFocused(m_window) || m_toolInput; }
 
     // What the UI is doing, for the session's reasons to draw. Held keys and
     // buttons send no events, so they count; so does libgui's own animation
@@ -296,10 +473,14 @@ private:
     UiActivity uiActivity() {
         UiActivity a;
         const float since = (float)(EditorSession::seconds() - m_lastFrame);
-        a.input = !m_held.empty() || m_buttons != 0 || m_looking ||
-                  (m_ui && libgui_needs_frame(m_ui, since)) ||
-                  (m_dock && (libgui_dock_needs_frame(m_dock, 0) || libgui_dock_is_dragging(m_dock)));
-        a.textInput = m_textInput;
+        a.input = !m_held.empty() || m_buttons != 0 || m_looking || m_toolInput ||
+                  (m_dock && libgui_dock_is_dragging(m_dock));
+        a.textInput = false;
+        for (const auto& w : m_wins) {
+            a.input = a.input || (w->raw && libgui_needs_frame(w->raw, since)) ||
+                      (m_dock && libgui_dock_needs_frame(m_dock, w->surface));
+            a.textInput = a.textInput || w->textInput;
+        }
         a.profilerOpen = m_profilerShown;   // it plots every frame while shown
         return a;
     }
@@ -307,19 +488,44 @@ private:
     void frame(float dt) {
         m_s.beginFrame(focused());
         IPlatform& platform = m_rt.platform();
-        platform.takeUiEvents(m_events);
-        readCameraInput();
+
+        // The dock: where the pointer and each window are, in desktop points.
+        float gx = 0, gy = 0;
+        bool down = false;
+        if (m_fakePointer) libgui_dock_set_pointer(m_dock, m_fakeX, m_fakeY, m_fakeDown ? 1 : 0);
+        else if (platform.globalPointer(gx, gy, down)) libgui_dock_set_pointer(m_dock, gx, gy, down ? 1 : 0);
+        for (const auto& w : m_wins) {
+            float ox = 0, oy = 0;
+            if (w->os) w->os->contentOrigin(ox, oy); else platform.contentOrigin(ox, oy);
+            libgui_dock_set_surface_frame(m_dock, w->surface, ox, oy, 1.0f);
+        }
+        libgui_dock_update(m_dock);
+        syncWindows();
+
+        // Every window's events; the camera's from the one showing the Scene View.
+        m_toolInput = false;
+        for (const auto& w : m_wins) {
+            if (w->os) {
+                w->os->takeUiEvents(w->events);
+                m_toolInput = m_toolInput || !w->events.empty();
+            } else {
+                platform.takeUiEvents(w->events);
+                w->events.insert(w->events.end(), m_inject.begin(), m_inject.end());
+                m_inject.clear();
+            }
+            readCameraInput(*w);
+        }
 
         // The editor camera, then the world, then the Game View.
         {
             FlyInput fly;
             if (m_looking) { fly.lookDx = m_lookDx; fly.lookDy = m_lookDy; }
             if ((m_looking || m_sceneHovered) && !m_s.playing()) {
-                auto down = [&](Key k) { return m_held.count(k) != 0; };
-                fly.forward = down(Key::W); fly.back = down(Key::S);
-                fly.left = down(Key::A);    fly.right = down(Key::D);
-                fly.up = down(Key::E);      fly.down = down(Key::Q);
-                fly.fast = down(Key::LeftShift) || down(Key::RightShift);
+                auto held = [&](Key k) { return m_held.count(k) != 0; };
+                fly.forward = held(Key::W); fly.back = held(Key::S);
+                fly.left = held(Key::A);    fly.right = held(Key::D);
+                fly.up = held(Key::E);      fly.down = held(Key::Q);
+                fly.fast = held(Key::LeftShift) || held(Key::RightShift);
             }
             EditorCamera& cam = m_s.camera();
             applyFly(cam, fly, dt);
@@ -339,48 +545,18 @@ private:
         m_gameShown = m_s.renderGameView();
         m_draw.updateViewTextures(m_rt.renderer());
 
-        // The dock: where the pointer and the main window are, in desktop
-        // points. In-app floating tabs live in surface 0.
-        float gx = 0, gy = 0;
-        bool down = false;
-        if (platform.globalPointer(gx, gy, down)) libgui_dock_set_pointer(m_dock, gx, gy, down ? 1 : 0);
-        float ox = 0, oy = 0;
-        platform.contentOrigin(ox, oy);
-        libgui_dock_set_surface_frame(m_dock, 0, ox, oy, 1.0f);
-        libgui_dock_update(m_dock);
-
-        int ww = 0, wh = 0, fbw = 0, fbh = 0;
-        platform.windowSize(ww, wh);
-        platform.framebufferSize(fbw, fbh);
-        if (ww <= 0 || wh <= 0 || fbw <= 0 || fbh <= 0) return;
-
-        libgui::Ui& u = ui();
-        m_keys.clear();
-        edlg::feed(u, m_events, &m_keys);
+        // Each window's UI.
         m_sceneSeen = m_gameSeen = false;
         m_internalSeen = m_profilerSeen = false;
+        m_hierarchyHost = nullptr;
         m_frameMs = dt * 1000.0f;
         m_open = {};
-        u.begin_frame((float)ww, (float)wh, (float)fbw / (float)ww, dt);
-        {
-            using libgui::grow; using libgui::Frame; using libgui::Layout;
-            auto _r = u.container(libgui::id("root"), Layout::column().width(grow()).height(grow()), Frame::none());
-            menuBar();
-            {
-                auto _a = u.container(libgui::id("dock_area"), Layout::column().width(grow()).height(grow()),
-                                      Frame::none());
-                libgui_dock_show(m_dock, u.raw(), 0, &m_viewer);
-            }
-            shortcuts();   // last: libgui_consume_shortcut asks the widgets first
+        for (size_t i = 0; i < m_wins.size(); ++i) {
+            Win& w = *m_wins[i];
+            if (w.visible && !drawWindow(w, dt)) return;
         }
-        u.end_frame();
         m_lastFrame = EditorSession::seconds();
-        if (u.poisoned()) {
-            LOG_ERROR("Editor", "libgui: %s", libgui_last_error());
-            m_poisoned = true;
-            return;
-        }
-        if (!m_sceneSeen) m_sceneHovered = false;
+        if (!m_sceneSeen) { m_sceneHovered = false; m_sceneHost = nullptr; }
         if (!m_gameSeen) m_gameHovered = false;
         if (!m_internalSeen) m_internal.setOpen(false);   // engine detail is recorded only while shown
         m_profilerShown = m_profilerSeen;
@@ -389,20 +565,142 @@ private:
         // session supersamples, as for the ImGui editor).
         if (m_sceneSeen && m_sceneRect.w > 16 && m_sceneRect.h > 16)
             m_s.setSceneViewSize((int)m_sceneRect.w, (int)m_sceneRect.h);
+        if (m_resetLayout) {
+            m_resetLayout = false;
+            defaultDock();   // the tool windows go at the next sync: their surfaces are gone
+        }
+        // OS windows retired a few frames ago: the GPU is done with them.
+        for (auto it = m_retiring.begin(); it != m_retiring.end();)
+            it = (--it->second <= 0) ? m_retiring.erase(it) : std::next(it);
+    }
 
-        const LibguiPlatformOutput po = u.platform();
-        m_textInput = po.has_text_input != 0;
-        edlg::applyOutput(u, platform);
-        m_draw.drawMain(m_ui, (uint16_t)fbw, (uint16_t)fbh);
+    // One window's frame: false if libgui reported misuse (the editor stops).
+    bool drawWindow(Win& w, float dt) {
+        IPlatform& platform = m_rt.platform();
+        int ww = 0, wh = 0, fbw = 0, fbh = 0;
+        if (w.os) { w.os->windowSize(ww, wh); w.os->framebufferSize(fbw, fbh); }
+        else { platform.windowSize(ww, wh); platform.framebufferSize(fbw, fbh); }
+        if (ww <= 0 || wh <= 0 || fbw <= 0 || fbh <= 0) return true;
+
+        libgui::Ui& u = w.ui();
+        w.keys.clear();
+        edlg::feed(u, w.events, &w.keys);
+        m_drawing = &w;
+        u.begin_frame((float)ww, (float)wh, (float)fbw / (float)ww, dt);
+        {
+            using libgui::grow; using libgui::Frame; using libgui::Layout;
+            auto _r = u.container(libgui::id("root"), Layout::column().width(grow()).height(grow()), Frame::none());
+            if (!w.os) menuBar(u);
+            {
+                auto _a = u.container(libgui::id("dock_area"), Layout::column().width(grow()).height(grow()),
+                                      Frame::none());
+                libgui_dock_show(m_dock, u.raw(), w.surface, &m_viewer);
+            }
+            shortcuts(u, w.keys);   // last: libgui_consume_shortcut asks the widgets first
+        }
+        u.end_frame();
+        m_drawing = nullptr;
+        if (u.poisoned()) {
+            LOG_ERROR("Editor", "libgui: %s", libgui_last_error());
+            m_poisoned = true;
+            return false;
+        }
+        w.textInput = u.platform().has_text_input != 0;
+        if (w.os) {
+            edlg::applyOutput(u, *w.os, platform);
+            m_draw.drawWindow(w.slot, w.raw, w.os->nativeWindowHandle(), (uint16_t)fbw, (uint16_t)fbh);
+        } else {
+            edlg::applyOutput(u, platform);
+            m_draw.drawMain(w.raw, (uint16_t)fbw, (uint16_t)fbh);
+        }
+        return true;
+    }
+
+    // ── Tool windows: make the OS match the dock's surfaces ──────────────────
+    void syncWindows() {
+        if (!m_toolWindows) return;
+        const uint64_t n = libgui_dock_surface_count(m_dock);
+        std::vector<LibguiSurface> surfaces(n);
+        for (uint64_t i = 0; i < n; ++i) libgui_dock_surface_at(m_dock, i, &surfaces[i]);
+        auto surfaceOf = [&](uint64_t id) -> const LibguiSurface* {
+            for (const auto& s : surfaces) if (s.id == id) return &s;
+            return nullptr;
+        };
+        // A window whose surface is gone goes (its tabs went back to the main one).
+        for (size_t i = 1; i < m_wins.size();)
+            if (!surfaceOf(m_wins[i]->surface)) closeWindow(i); else ++i;
+        // A surface torn onto the desktop gets a window. libgui makes a dragged
+        // tab a hidden surface at once and shows it only if it is dropped
+        // outside every window, so windows are made for visible ones only.
+        for (const LibguiSurface& s : surfaces) {
+            if (!s.floating || !s.visible) continue;
+            bool have = false;
+            for (const auto& w : m_wins) have = have || w->surface == s.id;
+            if (have) continue;
+            PlatformConfig cfg;
+            cfg.title = "Editor";
+            cfg.width = std::max(200, (int)s.window_size.x);
+            cfg.height = std::max(150, (int)s.window_size.y);
+            auto os = m_rt.platform().createToolWindow(cfg);
+            if (!os) {
+                // This platform makes no windows: panels float inside the main one.
+                m_toolWindows = false;
+                libgui_dock_set_in_app_floating(m_dock, 1);
+                return;
+            }
+            const uint32_t slot = m_draw.addWindow();
+            LibguiUi* u = slot ? makeToolUi() : nullptr;
+            if (!u) {
+                if (slot) m_draw.removeWindow(slot);
+                LOG_WARN("Editor", "no room for another tool window");
+                continue;
+            }
+            auto w = std::make_unique<Win>();
+            w->surface = s.id;
+            w->os = std::move(os);
+            w->raw = u;
+            w->slot = slot;
+            w->visible = false;
+            m_wins.push_back(std::move(w));
+        }
+        for (const auto& w : m_wins) {
+            if (!w->os) continue;
+            const LibguiSurface* s = surfaceOf(w->surface);
+            if (!s) continue;
+            if (s->has_window_pos) w->os->setContentOrigin(s->window_pos.x, s->window_pos.y);
+            if ((s->visible != 0) != w->visible) {
+                w->visible = s->visible != 0;
+                w->os->setVisible(w->visible);
+            }
+            // The OS close button: the window's tabs go back to the main window.
+            if (w->os->closeRequested()) libgui_dock_close_surface(m_dock, w->surface);
+        }
+    }
+    // The Ui and the GPU target now; the OS window a few frames later.
+    void closeWindow(size_t i) {
+        Win& w = *m_wins[i];
+        m_draw.removeWindow(w.slot);
+        if (w.raw) {
+            m_draw.releaseUi(w.raw);
+            libgui_ui_free(w.raw);
+            w.raw = nullptr;
+        }
+        if (w.os) {
+            w.os->setVisible(false);
+            m_retiring.push_back({std::move(w.os), 3});
+        }
+        if (m_sceneHost == &w) m_sceneHost = nullptr;
+        m_wins.erase(m_wins.begin() + (long)i);
     }
 
     // Camera input from this frame's events: the right button over the Scene
     // View starts a look; held keys drive WASD/QE. Also what is held, for the
     // reasons to draw.
-    void readCameraInput() {
+    void readCameraInput(const Win& w) {
         const LibguiRect& r = m_sceneRect;
-        for (const uiin::Event& e : m_events) {
-            const bool inScene = e.x >= r.x && e.y >= r.y && e.x < r.x + r.w && e.y < r.y + r.h;
+        const bool host = m_sceneHost == &w;
+        for (const uiin::Event& e : w.events) {
+            const bool inScene = host && e.x >= r.x && e.y >= r.y && e.x < r.x + r.w && e.y < r.y + r.h;
             switch (e.kind) {
             case uiin::EventKind::PointerButton:
                 if (e.pressed) m_buttons |= 1u << (int)e.button; else m_buttons &= ~(1u << (int)e.button);
@@ -412,7 +710,7 @@ private:
                 }
                 break;
             case uiin::EventKind::PointerMoved:
-                if (m_looking) {
+                if (m_looking && host) {
                     m_lookDx += e.x - m_lastX; m_lookDy += e.y - m_lastY;
                     m_lastX = e.x; m_lastY = e.y;
                 }
@@ -432,9 +730,8 @@ private:
     }
 
     // ── The menu bar ─────────────────────────────────────────────────────────
-    void menuBar() {
+    void menuBar(libgui::Ui& u) {
         using libgui::fit; using libgui::grow; using libgui::Frame; using libgui::Layout;
-        libgui::Ui& u = ui();
         auto bar = Layout::row().width(grow()).height(fit()).padding(8.0f, 8.0f, 4.0f, 4.0f).gap(4.0f).align(0, 1);
         auto _b = u.container(libgui::id("menu_bar"), bar, Frame::none());
         auto item = [&](const char* label, std::string_view command, bool enabled = true) {
@@ -452,21 +749,27 @@ private:
             item("Undo", cmd::Undo, ed.undoStack.canUndo());
             item("Redo", cmd::Redo, ed.undoStack.canRedo());
         }
-        if (auto [open, _m] = u.menu("Window"); open)
+        if (auto [open, _m] = u.menu("Window"); open) {
             for (const Tab& t : tabs()) {
-                // The dock has no close button yet, so a tab once added stays;
+                // The dock has no close button yet, so a tab once added stays
+                // (a closed tool window's tabs come back to the main window);
                 // adding it again would show it twice.
                 auto _e = u.enabled(!m_docked.count(t.id));
                 if (u.menu_item(t.title).clicked) addTab(t.id);
             }
+            u.menu_separator();
+            if (u.menu_item("Reset Layout").clicked) m_resetLayout = true;
+        }
 
         // Play / Pause / Stop, and what the world is doing.
         { auto _g = u.container(libgui::id("menu_gap"), Layout::row().width(grow()).height(fit()), Frame::none()); }
         const SimState st = ed.simState;
         {
             auto _e = u.enabled(st != SimState::Playing);
-            if (u.button_primary(st == SimState::Paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PLAY "  Play").clicked)
-                st == SimState::Paused ? m_s.pause() : play();
+            const LibguiResponse r =
+                u.button_primary(st == SimState::Paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PLAY "  Play");
+            m_menuBottom = r.rect.y + r.rect.h + 4.0f;   // the bar's bottom padding
+            if (r.clicked) st == SimState::Paused ? m_s.pause() : play();
         }
         {
             auto _e = u.enabled(st == SimState::Playing);
@@ -502,23 +805,25 @@ private:
     }
 
     // Shortcuts, after the widgets: a key a text field took is not a command.
-    void shortcuts() {
-        for (const uiin::Event& k : m_keys) {
+    void shortcuts(libgui::Ui& u, const std::vector<uiin::Event>& keys) {
+        for (const uiin::Event& k : keys) {
             if (!k.pressed) continue;
             if (k.key == Key::Escape && m_s.editor().simState != SimState::Editing) { m_s.stop(); continue; }
             const std::string_view id = m_s.shortcuts().match(k.key, k.mods, k.repeat);
             if (id.empty()) continue;
             const uint32_t lk = edlg::toLibguiKey(k.key);
-            if (lk && !libgui_consume_shortcut(m_ui, lk, edlg::toLibguiMods(k.mods))) continue;
+            if (lk && !libgui_consume_shortcut(u.raw(), lk, edlg::toLibguiMods(k.mods))) continue;
             runMenuCommand(id);
         }
     }
 
     // ── The tabs ─────────────────────────────────────────────────────────────
-    void drawTab(uint64_t tab) {
-        libgui::Ui& u = ui();
+    // `raw` is the drawing window's own Ui (libgui_dock_show's borrow).
+    void drawTab(LibguiUi* raw, uint64_t tab) {
+        libgui::Ui& u = *reinterpret_cast<libgui::Ui*>(&raw);
         if (tab == tabId("scene_view")) {
             const LibguiResponse r = u.viewport("scene_view", m_draw.sceneTexture());
+            m_sceneHost = m_drawing;   // the camera's input comes from this window
             m_sceneRect = r.rect;
             m_sceneHovered = r.hovered;
             m_sceneSeen = true;
@@ -531,6 +836,7 @@ private:
                 u.label_muted("No primary camera in the scene.");
             }
         } else if (tab == tabId("hierarchy")) {
+            m_hierarchyHost = m_drawing;
             EngineContext ctx = m_s.buildCtx();
             m_hierarchy.draw(u, ctx);
         } else if (tab == tabId("inspector")) {
@@ -569,7 +875,7 @@ private:
         tc.runtime = &m_rt;
         tc.session = &m_s;
         tc.cook = m_s.cookService();
-        tc.keys = &m_keys;
+        tc.keys = m_drawing ? &m_drawing->keys : nullptr;
         tc.frameMs = m_frameMs;
         return tc;
     }
@@ -586,8 +892,9 @@ private:
         env.assetsRoot = project.assetsRoot;
         env.cook = m_s.cookService();
         env.isLoaded = [this](const std::string& p) { return m_s.loader().isLoaded(p); };
-        int ww = 0, wh = 0;
-        m_rt.platform().windowSize(ww, wh);
+        int ww = 0, wh = 0;   // the modal covers the window the panel is in
+        if (m_drawing && m_drawing->os) m_drawing->os->windowSize(ww, wh);
+        else m_rt.platform().windowSize(ww, wh);
         env.windowW = (float)ww;
         env.windowH = (float)wh;
         return env;
@@ -635,13 +942,28 @@ private:
     ab::OpenRequest m_open;                     // what Assets resolved this frame
     float m_frameMs = 0;
     bool m_internalSeen = false, m_profilerSeen = false, m_profilerShown = false;
-    LibguiUi* m_ui = nullptr;
+    LibguiUi* m_ui = nullptr;      // the main window's; each Win has its own
     LibguiDock* m_dock = nullptr;
     LibguiTabViewer m_viewer{};
     std::vector<char> m_symbols;   // the OS symbol font, kept while the Ui reads it
-    std::vector<uiin::Event> m_events, m_keys;
     double m_lastFrame = 0;
-    bool m_poisoned = false, m_textInput = false;
+    bool m_poisoned = false;
+
+    std::vector<std::unique_ptr<Win>> m_wins;
+    std::vector<std::pair<std::unique_ptr<IToolWindow>, int>> m_retiring;   // OS windows, frames left
+    Win* m_drawing = nullptr;     // the window being built
+    Win* m_sceneHost = nullptr;   // the window showing the Scene View
+    bool m_toolWindows = true;    // the platform makes them (else tabs float inside)
+    bool m_toolInput = false;     // a tool window had input this frame
+    bool m_resetLayout = false;   // Window > Reset Layout, after the frame
+    float m_menuBottom = 0;       // where the dock starts in the main window
+    Win* m_hierarchyHost = nullptr;
+
+    // The smoke's own pointer: events into the main window, and where the
+    // dock thinks the pointer is (it tears a tab off by the desktop position).
+    std::vector<uiin::Event> m_inject;
+    bool m_fakePointer = false, m_fakeDown = false;
+    float m_fakeX = 0, m_fakeY = 0;
 
     // The views, as laid out last frame.
     LibguiRect m_sceneRect{};

@@ -141,4 +141,17 @@ inline void applyOutput(libgui::Ui& ui, IPlatform& platform) {
     }
 }
 
+// The same for a tool window: the cursor and the text field are its own; the
+// clipboard is the platform's.
+inline void applyOutput(libgui::Ui& ui, IToolWindow& window, IPlatform& platform) {
+    const LibguiPlatformOutput po = ui.platform();
+    window.setUiCursor(toUiCursor(po.cursor));
+    window.setTextInput(po.has_text_input != 0, po.text_input_x, po.text_input_y, po.text_input_w, po.text_input_h);
+    if (po.has_copied_text && ui.copied_text()) platform.setClipboardText(ui.copied_text());
+    if (po.paste_requested) {
+        const std::string clip = platform.clipboardText();
+        if (!clip.empty()) ui.paste(clip.c_str());
+    }
+}
+
 }  // namespace edlg

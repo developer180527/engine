@@ -7,7 +7,9 @@
 // other files stay out of the GPU seam (scripts/check_gpu_seam.py).
 //
 // Views from 200: after every renderer view, so the scene and game targets
-// are finished before the UI samples them.
+// are finished before the UI samples them. The main window is view 200; each
+// torn-off panel's OS window (a tool window) is one more, drawn into a
+// framebuffer on that window's own swapchain.
 #include <libgui.h>
 
 #include <cstdint>
@@ -40,6 +42,14 @@ public:
     // The main window's finished frame, over its backbuffer, on a clear of
     // libgui's background colour. Call after libgui_end_frame.
     void drawMain(LibguiUi* ui, uint16_t fbWidth, uint16_t fbHeight);
+
+    // A tool window's target: a slot, 0 when every view is taken. Drawn the
+    // same way, into `nativeWindow`'s swapchain, rebuilt when its size
+    // changes. Remove it before the OS window goes, and keep the window a
+    // few frames more: the GPU may still be presenting to it.
+    uint32_t addWindow();
+    void drawWindow(uint32_t slot, LibguiUi* ui, void* nativeWindow, uint16_t fbWidth, uint16_t fbHeight);
+    void removeWindow(uint32_t slot);
 
 private:
     struct Impl;
