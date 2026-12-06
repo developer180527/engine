@@ -3,15 +3,16 @@
 // A component a C kit registers through engRegisterComponent has no flecs
 // meta, so the reflected section never sees it. Its fields are the list the
 // kit registered (EntitySerde::DynamicField), and this draws them: numbers and
-// vectors as drag widgets, a BOOL32 as a checkbox, a fixed string as text. An
-// entity reference, a blob, a quaternion and a matrix are shown, not edited
-// here.
+// vectors as drag widgets, a BOOL32 as a checkbox, a fixed string as text, an
+// entity reference as its target's name, set by dropping a hierarchy row on
+// it (one undo step, editor/core/entity_link.h, WO-126). A blob, a quaternion
+// and a matrix are shown, not edited here.
 //
 // They appear once the kit has run in a Play: a C kit runs in the simulation
 // world only, and its components are registered in the edited world when it
 // starts (engInternalMirrorComponents). Until then a scene's data for them is
-// kept unread, listed at the end. Like the reflected section, edits do not
-// reach the undo stack yet.
+// kept unread, listed at the end. Like the reflected section, edits other
+// than links do not reach the undo stack yet.
 #include <imgui.h>
 #include <flecs.h>
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include <string>
 
 #include "capi/eng_internal.h"
+#include "editor/core/entity_link.h"
 #include "editor/engine_context.h"
 #include "editor/panels/inspector_panel/utils.h"
 #include "scene/dynamic_schema.h"
@@ -26,8 +28,18 @@
 
 namespace inspector_detail {
 
+// A link to set once the fields are drawn: setting one moves entities between
+// tables, and the bytes being drawn with it.
+struct PendingLink {
+    bool any = false;
+    flecs::entity to;   // empty: clear
+    uint32_t offset = 0;
+    std::string name;
+};
+
 // Widgets for one C component's bytes. True if a value changed.
-inline bool drawKitFields(const std::vector<EntitySerde::DynamicField>& fields, uint8_t* base) {
+inline bool drawKitFields(flecs::world& w, const std::vector<EntitySerde::DynamicField>& fields, uint8_t* base,
+                          PendingLink& link) {
     namespace dyn = EntitySerde::dyn;
     bool edited = false;
     int i = 0;
@@ -72,12 +84,34 @@ inline bool drawKitFields(const std::vector<EntitySerde::DynamicField>& fields, 
                 edited |= ImGui::InputText("##v", s, f.count);
                 break;
             }
-            case dyn::Entity: {
-                uint64_t id;
-                std::memcpy(&id, p, 8);
-                ImGui::TextDisabled(id ? "entity %llu" : "(none)", (unsigned long long)id);
+            case dyn::Entity:
+                for (int k = 0; k < n; ++k) {
+                    const uint8_t* slot = p + 8 * k;
+                    uint64_t raw = 0;
+                    std::memcpy(&raw, slot, 8);
+                    ImGui::PushID(k);
+                    if (k) { ImGui::Text(" "); ImGui::SameLine(110.f); }
+                    const std::string text = elink::label(w, slot);
+                    if (elink::target(w, slot)) ImGui::Text("%s", text.c_str());
+                    else ImGui::TextDisabled("%s  (drop an entity here)", text.c_str());
+                    const std::string name = f.name + (n > 1 ? "[" + std::to_string(k) + "]" : "");
+                    if (ImGui::BeginDragDropTarget()) {
+                        if (const ImGuiPayload* pl = ImGui::AcceptDragDropPayload("ENTITY_ID");
+                            pl && pl->DataSize == sizeof(flecs::entity_t)) {
+                            flecs::entity_t id = 0;
+                            std::memcpy(&id, pl->Data, sizeof id);
+                            if (ecs_is_valid(w.c_ptr(), id) && ecs_is_alive(w.c_ptr(), id))
+                                link = {true, w.entity(id), f.offset + 8u * (uint32_t)k, name};
+                        }
+                        ImGui::EndDragDropTarget();
+                    }
+                    if (raw) {
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Clear")) link = {true, flecs::entity{}, f.offset + 8u * (uint32_t)k, name};
+                    }
+                    ImGui::PopID();
+                }
                 break;
-            }
             case dyn::Blob:
                 ImGui::TextDisabled("(bytes; set by the kit)");
                 break;
@@ -97,10 +131,14 @@ inline void drawKitComponentSections(EngineContext& ctx, flecs::entity e) {
         ImGui::PushID((int)(uintptr_t)k.id);
         sectionHeader(k.name);
         if (k.flags & ENG_COMPONENT_TRANSIENT) ImGui::TextDisabled("runtime state: not saved with the scene");
-        if (void* ptr = ecs_get_mut_id(w, e, k.id); ptr && drawKitFields(*k.fields, static_cast<uint8_t*>(ptr))) {
+        PendingLink link;
+        if (void* ptr = ecs_get_mut_id(w, e, k.id); ptr && drawKitFields(w, *k.fields, static_cast<uint8_t*>(ptr), link)) {
             ecs_modified_id(w, e, k.id);
             ctx.editor.sceneDirty = true;
         }
+        if (link.any)
+            elink::set(ctx.editor, e, k.name, k.id, link.offset, link.to,
+                       (link.to ? "Link " : "Unlink ") + std::string(k.name) + "." + link.name);
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.1f, 0.1f, 1.f));
         if (ImGui::Button((std::string("Remove ") + k.name).c_str(), {-1, 0})) {
             ecs_remove_id(w, e, k.id);

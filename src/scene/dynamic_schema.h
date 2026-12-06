@@ -310,54 +310,61 @@ inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision,
         }
         std::vector<uint8_t> b = defaults;
         if (const void* have = ecs_get_id(w, e.id(), id)) std::memcpy(b.data(), have, size);
-        for (const DynamicField& f : fields) {
-            auto it = in.find(f.name);
-            if (it == in.end()) continue;
-            uint8_t* p = b.data() + f.offset;
-            if (f.type == dyn::FixedString) {
-                if (!it->is_string()) continue;
-                const std::string str = it->get<std::string>();
-                std::memset(p, 0, f.count);
-                std::memcpy(p, str.data(), std::min<size_t>(str.size(), f.count - 1));
-                continue;
-            }
-            if (f.type == dyn::Blob) {
-                // A new blob from the text; the field then holds it, and the
-                // one it held before is freed (the store's OnSet does both).
-                std::vector<uint8_t> bytes;
-                if (!it->is_string() || !dyn::unbase64(it->get<std::string>(), bytes)) continue;
-                uint64_t h = 0;
-                if (!bytes.empty()) {
-                    const DynamicBlobsRef* ref = e.world().try_get<DynamicBlobsRef>();
-                    if (!ref || !ref->store) continue;   // no store in this world: keep what is there
-                    h = ref->store->create(bytes.data(), (uint32_t)bytes.size());
-                    if (!h) continue;
+        // A load of this component alone (undo restoring it) brings no list
+        // of references: it owns one, resolved once the component is set, or
+        // an entity field is left naming nothing (BUG-0263).
+        const bool ownRefs = beginEntityRefs(ctx);
+        try {
+            for (const DynamicField& f : fields) {
+                auto it = in.find(f.name);
+                if (it == in.end()) continue;
+                uint8_t* p = b.data() + f.offset;
+                if (f.type == dyn::FixedString) {
+                    if (!it->is_string()) continue;
+                    const std::string str = it->get<std::string>();
+                    std::memset(p, 0, f.count);
+                    std::memcpy(p, str.data(), std::min<size_t>(str.size(), f.count - 1));
+                    continue;
                 }
-                std::memcpy(p, &h, 8);
-                continue;
-            }
-            const uint32_t vs = dyn::valueSize(f.type);
-            auto one = [&](uint32_t index, const nlohmann::json& v) {
-                uint8_t* q = p + index * vs;
-                if (f.type != dyn::Entity) { dyn::loadValue(f.type, q, v); return; }
-                std::memset(q, 0, 8);   // never a flecs id from another world or session
-                const uint64_t sid = u64From(JsonValue{&v});   // signed or unsigned, as SchemaBuilder reads it
-                if (!sid) return;
-                const uint32_t at = f.offset + index * 8;
-                deferEntityRef(ctx, e, sid, [id, at](flecs::entity o, flecs::entity target) {
-                    flecs::world_t* ow = o.world().c_ptr();
-                    if (void* c = ecs_get_mut_id(ow, o.id(), id)) {
-                        const uint64_t t = target.id();
-                        std::memcpy(static_cast<uint8_t*>(c) + at, &t, 8);
-                        ecs_modified_id(ow, o.id(), id);
+                if (f.type == dyn::Blob) {
+                    // A new blob from the text; the field then holds it, and the
+                    // one it held before is freed (the store's OnSet does both).
+                    std::vector<uint8_t> bytes;
+                    if (!it->is_string() || !dyn::unbase64(it->get<std::string>(), bytes)) continue;
+                    uint64_t h = 0;
+                    if (!bytes.empty()) {
+                        const DynamicBlobsRef* ref = e.world().try_get<DynamicBlobsRef>();
+                        if (!ref || !ref->store) continue;   // no store in this world: keep what is there
+                        h = ref->store->create(bytes.data(), (uint32_t)bytes.size());
+                        if (!h) continue;
                     }
-                });
-            };
-            if (f.count <= 1) { one(0, *it); continue; }
-            if (!it->is_array()) continue;
-            for (uint32_t i = 0; i < f.count && i < it->size(); ++i) one(i, (*it)[i]);
-        }
-        ecs_set_id(w, e.id(), id, size, b.data());
+                    std::memcpy(p, &h, 8);
+                    continue;
+                }
+                const uint32_t vs = dyn::valueSize(f.type);
+                auto one = [&](uint32_t index, const nlohmann::json& v) {
+                    uint8_t* q = p + index * vs;
+                    if (f.type != dyn::Entity) { dyn::loadValue(f.type, q, v); return; }
+                    std::memset(q, 0, 8);   // never a flecs id from another world or session
+                    const uint64_t sid = u64From(JsonValue{&v});   // signed or unsigned, as SchemaBuilder reads it
+                    if (!sid) return;
+                    const uint32_t at = f.offset + index * 8;
+                    deferEntityRef(ctx, e, sid, [id, at](flecs::entity o, flecs::entity target) {
+                        flecs::world_t* ow = o.world().c_ptr();
+                        if (void* c = ecs_get_mut_id(ow, o.id(), id)) {
+                            const uint64_t t = target.id();
+                            std::memcpy(static_cast<uint8_t*>(c) + at, &t, 8);
+                            ecs_modified_id(ow, o.id(), id);
+                        }
+                    });
+                };
+                if (f.count <= 1) { one(0, *it); continue; }
+                if (!it->is_array()) continue;
+                for (uint32_t i = 0; i < f.count && i < it->size(); ++i) one(i, (*it)[i]);
+            }
+            ecs_set_id(w, e.id(), id, size, b.data());
+        } catch (...) { endEntityRefs(ctx, e.world(), ownRefs); throw; }
+        endEntityRefs(ctx, e.world(), ownRefs);
     };
     return s;
 }

@@ -67,6 +67,16 @@ from the Assets panel rests where it was dropped. An entity added or deleted
 is one undo step for its whole tree: deleting a parent used to bring back only
 the parent on undo (`editor_undo_test`).
 
+## Links (WO-126)
+A kit component's entity field ("this key opens that door") shows its
+target's name in the inspector, both front ends; a hierarchy row dropped on
+it sets it, Clear empties it, each one undo step (`core/entity_link.h`). The
+reference is saved by the target's stable id, so it holds through save and
+load; Duplicate and prefabs point one inside the copied tree at the copy and
+keep one outside (`editor_link_test`, and the drop in
+`editor_libgui_panels_test`). A kit's components appear once it has run in a
+Play. RigidBody's Sensor box makes a trigger volume.
+
 ## Prefabs (WO-126)
 `core/prefab_tools.h` runs the commands, which the Edit menu lists:
 - Create Prefab: the selection's tree becomes `assets/prefabs/<name>.prefab`

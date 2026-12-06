@@ -153,7 +153,13 @@ ENG_API EngResult engCreateMaterial(EngWorld* world, const EngMaterialDesc* desc
  * a box the mesh's bounds, a sphere that holds them, or an upright capsule as
  * wide as its widest side, and half_extent, radius, half_height and center
  * are written with what was found. 0, or no mesh: the sizes as set. A
- * zero-filled struct is 0. Sizes are in the entity's scale. */
+ * zero-filled struct is 0. Sizes are in the entity's scale.
+ *
+ * sensor (0 in a new one): a trigger volume. Nothing collides with it or is
+ * pushed by it; each body or character that comes to overlap it, and each
+ * that stops, is a contact record (engGetContacts, eng_physics.h) with kind
+ * ENG_CONTACT_BEGAN or ENG_CONTACT_ENDED, point the other's position and
+ * normal and speed 0. A sensor's own motion is as its body_type says. */
 typedef uint32_t EngBodyType;
 enum { ENG_BODY_STATIC = 0, ENG_BODY_KINEMATIC = 1, ENG_BODY_DYNAMIC = 2 };
 typedef uint32_t EngBodyShape;
@@ -166,7 +172,8 @@ typedef struct EngRigidBody {
     float friction;          /* default 0.6 */
     uint8_t use_gravity;     /* default 1 */
     uint8_t fit_to_mesh;     /* default 1: see above */
-    uint8_t reserved[2];
+    uint8_t sensor;          /* default 0: see above */
+    uint8_t reserved;
     EngVec3 half_extent;     /* box; default 0.5 each */
     float radius;            /* sphere and capsule; default 0.5 */
     float half_height;       /* capsule, the cylinder's half; default 0.5 */

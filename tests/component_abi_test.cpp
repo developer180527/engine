@@ -157,7 +157,8 @@ int main() {
     AT(RigidBody, friction,   16);
     AT(RigidBody, useGravity, 20);
     AT(RigidBody, fitToMesh,  21);   // was padding: a zero-filled struct does not fit
-    AT(RigidBody, halfExtent, 24);   // 2 bytes of padding after the flags
+    AT(RigidBody, sensor,     22);   // was padding too (WO-126)
+    AT(RigidBody, halfExtent, 24);   // 1 byte of padding after the flags
     AT(RigidBody, radius,     36);
     AT(RigidBody, halfHeight, 40);
     AT(RigidBody, center,     44);

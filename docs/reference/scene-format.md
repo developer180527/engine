@@ -71,8 +71,7 @@ The player uses only its **stem**: it loads
 `.cache/scenes/<stem-of-lastScene>.cooked`. So `lastScene` may point at the source
 `.scene` — which is what you want, since that is the file you edit — and the
 directory part is not used to find the cooked output. Two scenes with the same
-filename in different directories therefore collide in `.cache/scenes/`; give
-scenes distinct filenames.
+filename in different directories collide in `.cache/scenes/`: name them apart.
 
 Nothing else in the directory matters. Subdirectories are **not** scanned — the
 walk is one level deep per directory.
@@ -394,6 +393,7 @@ missing.
 | `halfHeight` | float (capsule) | `0.5` |
 | `fitToMesh` | bool: sized from its mesh when made; written only when true | `false` |
 | `center` | 3 floats: the shape's middle; written only when not zero | `[0, 0, 0]` |
+| `sensor` | bool: a trigger volume that reports what enters and leaves; written only when true | `false` |
 
 ### `script`
 

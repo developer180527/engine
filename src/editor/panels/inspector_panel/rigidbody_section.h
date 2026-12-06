@@ -45,6 +45,16 @@ inline void drawRigidBodySection(EngineContext& ctx, flecs::entity e) {
           }
         }
 
+        // A trigger volume (WO-126): reports what enters and leaves, stops nothing.
+        ImGui::Text("Sensor"); ImGui::SameLine(100.f);
+        { auto bk = UndoStack::snapshotComponent(e, "rigidBody");
+          if (ImGui::Checkbox("##sensor", &rb.sensor)) {
+              ctx.editor.undoStack.pushPropertyEdit(e, "rigidBody", bk,
+                  UndoStack::snapshotComponent(e, "rigidBody"), "Make body a sensor");
+              ctx.editor.sceneDirty = true;
+          }
+        }
+
         // Fit to mesh (WO-124): the sizes come from the entity's mesh, shown
         // as found and not edited; off, they are yours.
         ImGui::Text("Fit Mesh"); ImGui::SameLine(100.f);

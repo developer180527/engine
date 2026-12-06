@@ -14,6 +14,8 @@
 //   - a character walks, two contributions in one step add up, and it jumps
 //     when grounded (core.CharacterState);
 //   - an entity with no CharacterController is refused, a stale one too;
+//   - a sensor made through the C API (core.RigidBody's sensor, WO-126): the
+//     character walks through it, and both see it enter once and leave once;
 //   - debug draw reaches the frame's collector;
 //   - an action reads pressed and held from the live device, an axis its
 //     value, an unknown action as up, and a short EngActionState is written
@@ -421,6 +423,64 @@ int main() {
     engCreateEntity(world, nullptr, &gone);
     engDestroyEntity(world, gone);
     CHECK(engMoveCharacter(world, gone, 1, 0) == ENG_ERROR_STALE_HANDLE, "a destroyed entity: refused");
+
+    std::printf("-- a sensor --\n");
+    {
+        steps(engine, 60);   // down from the jump above
+        EngTransform ht{};
+        engGetComponent(world, hero, transform, &ht, sizeof ht);
+        const EngComponent rigid = engFindComponent(world, "core.RigidBody");
+        EngEntity trigger = 0;
+        engCreateEntity(world, "Trigger", &trigger);
+        EngTransform tt = {{ht.position.x + 3.0f, 1.0f, ht.position.z}, {0, 0, 0, 1}, {1, 1, 1}};
+        engAddComponent(world, trigger, transform, &tt, sizeof tt);
+        EngRigidBody tb{};
+        engAddComponent(world, trigger, rigid, nullptr, 0);
+        engGetComponent(world, trigger, rigid, &tb, sizeof tb);
+        CHECK(tb.sensor == 0, "a new body is not a sensor");
+        tb.body_type = ENG_BODY_STATIC;
+        tb.fit_to_mesh = 0;
+        tb.half_extent = {1.0f, 1.0f, 1.0f};
+        tb.sensor = 7;
+        CHECK(engSetComponent(world, trigger, rigid, &tb, sizeof tb) == ENG_OK &&
+                  engGetComponent(world, trigger, rigid, &tb, sizeof tb) == ENG_OK && tb.sensor == 1,
+              "sensor set through the C API, any nonzero read as 1");
+        ensureEntityId(flecs::entity(w, trigger));
+        steps(engine, 2);
+        int in = 0, out = 0, mirrored = 0, wrong = 0;
+        float highest = -1e9f;
+        s.who = hero;
+        s.calls = 1;
+        s.vx = 3.0f;
+        for (int i = 0; i < 150; ++i) {   // 2.5 s at 3 m/s: in at about 1.7 m, out at about 4.3 m
+            if (i == 120) s.vx = 0.0f;
+            steps(engine, 1);
+            EngTransform at{};
+            engGetComponent(world, hero, transform, &at, sizeof at);
+            highest = std::max(highest, at.position.y);
+            const EngContact* tc = nullptr;
+            uint32_t tn = 0;
+            engGetEntityContacts(world, trigger, &tc, &tn);
+            for (uint32_t k = 0; k < tn; ++k) {
+                if (tc[k].other != hero) { ++wrong; continue; }
+                (tc[k].kind == ENG_CONTACT_BEGAN ? in : out) += 1;
+            }
+            const EngContact* hc = nullptr;
+            uint32_t hn = 0;
+            engGetEntityContacts(world, hero, &hc, &hn);
+            for (uint32_t k = 0; k < hn; ++k) mirrored += hc[k].other == trigger;
+        }
+        s.calls = 0;
+        EngTransform past{};
+        engGetComponent(world, hero, transform, &past, sizeof past);
+        CHECK(past.position.x > tt.position.x + 1.3f, "the character walked through it (x %.2f y %.2f, its far side %.2f)",
+              past.position.x, past.position.y, tt.position.x + 1.0f);
+        CHECK(in == 1 && out == 1 && wrong == 0, "the sensor saw it enter once and leave once (%d in, %d out, %d other)",
+              in, out, wrong);
+        CHECK(mirrored == 2, "and the character saw the same from its side (%d records)", mirrored);
+        engDestroyEntity(world, trigger);
+        steps(engine, 2);
+    }
 
     std::printf("-- debug draw --\n");
     dbg::DebugDraw* draw = rt->ctx().scriptHost ? rt->ctx().scriptHost->debugDraw() : nullptr;

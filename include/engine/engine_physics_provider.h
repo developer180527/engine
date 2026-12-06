@@ -73,6 +73,9 @@ typedef uint64_t EnginePhysicsCharacterId;  /* 0: none */
 #define ENGINE_PHYSICS_CAP_CHARACTERS     (1u << 1)
 /* Bodies move: the null provider keeps them and never steps them. */
 #define ENGINE_PHYSICS_CAP_SIMULATES      (1u << 2)
+/* ENGINE_PHYSICS_BODY_F_SENSOR is honoured (WO-126). A provider without it
+ * makes a sensor an ordinary body: one that collides. */
+#define ENGINE_PHYSICS_CAP_SENSORS        (1u << 3)
 
 /* ── Host services: everything the provider may use of the engine's ──────── */
 /* Not null, and it outlives the instance. A provider that brings its own
@@ -116,6 +119,14 @@ typedef struct EnginePhysicsDesc {
 
 /* Created asleep: the body starts inactive (a static always is). */
 #define ENGINE_PHYSICS_BODY_F_START_ASLEEP  (1u << 0)
+/* A sensor (WO-126): nothing collides with it, rays pass through it, and it
+ * pushes nothing. Each movable body or character that comes to overlap it is
+ * a contact that begins (userA the sensor, userB the other, point the
+ * other's position, normal and speed zero), and one that ends when it no
+ * longer does, asleep or not. Static bodies and other sensors are not
+ * reported. Something destroyed while inside ends silently, as a destroyed
+ * body's contacts do. */
+#define ENGINE_PHYSICS_BODY_F_SENSOR        (1u << 1)
 
 typedef struct EnginePhysicsBodyDesc {
     uint32_t structSize;

@@ -18,6 +18,9 @@
 //     bit-identical;
 //   - ENGINE_PHYSICS_CAP_CHARACTERS: a character stands on the floor, walks,
 //     and keeps only the turn about up (BUG-0059); without it the group is NULL.
+//   - ENGINE_PHYSICS_CAP_SENSORS (with SIMULATES): a body falls through a
+//     sensor and a character walks through one, each reported entering once
+//     and leaving once, asleep or not; a ray passes through it (WO-126).
 #include <engine/engine_physics_provider.h>
 
 #include "core/jobs/jobs.h"
@@ -117,7 +120,9 @@ void run(const EnginePhysicsProviderV1* t) {
     const bool sim = t->caps & ENGINE_PHYSICS_CAP_SIMULATES;
     const bool chars = t->caps & ENGINE_PHYSICS_CAP_CHARACTERS;
     const bool det = t->caps & ENGINE_PHYSICS_CAP_DETERMINISTIC;
-    std::printf("  caps:%s%s%s\n", sim ? " simulates" : "", chars ? " characters" : "", det ? " deterministic" : "");
+    const bool sensors = (t->caps & ENGINE_PHYSICS_CAP_SENSORS) && sim;
+    std::printf("  caps:%s%s%s%s\n", sim ? " simulates" : "", chars ? " characters" : "", det ? " deterministic" : "",
+                sensors ? " sensors" : "");
 
     std::printf("-- the table --\n");
     CHECK(t->structSize == sizeof(EnginePhysicsProviderV1) && t->version == ENGINE_PHYSICS_PROVIDER_V && t->name,
@@ -504,6 +509,96 @@ void run(const EnginePhysicsProviderV1* t) {
         t->destroy(w3);
     }
     t->destroy(w);
+
+    if (sensors) {
+        std::printf("-- sensors --\n");
+        void* w4 = nullptr;
+        CHECK(t->create(&desc, &host, &w4) == ENGINE_PHYSICS_OK && w4, "a world with a floor");
+        EnginePhysicsBodyDesc fd4 = floorAt0(700);
+        EnginePhysicsBodyId floor4 = 0, trigger = 0, crate = 0;
+        t->createBody(w4, &fd4, &floor4);
+        // A 2 m cube standing on the floor at x 10: y 0 to 2.
+        EnginePhysicsBodyDesc sd = box(ENGINE_PHYSICS_MOTION_STATIC, 1.0f, 701, 1.0f);
+        sd.position[0] = 10.0f;
+        sd.flags = ENGINE_PHYSICS_BODY_F_SENSOR;
+        CHECK(t->createBody(w4, &sd, &trigger) == ENGINE_PHYSICS_OK && trigger, "a static sensor");
+        EnginePhysicsBodyDesc cd = box(ENGINE_PHYSICS_MOTION_DYNAMIC, 5.0f, 702, 0.5f);
+        cd.position[0] = 10.0f;
+        t->createBody(w4, &cd, &crate);
+        std::vector<EnginePhysicsContact> seen;
+        auto run = [&](int n) { for (int i = 0; i < n; ++i) { steps(t, w4, 1); const auto c = contacts(t, w4); seen.insert(seen.end(), c.begin(), c.end()); } };
+        run(240);
+        const EnginePhysicsBodyState cs4 = stateOf(t, w4, crate);
+        CHECK(std::fabs(cs4.position[1] - 0.5f) < 0.05f, "a crate dropped onto it falls through to the floor: y %g", cs4.position[1]);
+        CHECK(count(seen, 701, 702, 1) == 1 && count(seen, 701, 702, 0) == 0,
+              "it entered the sensor once and has not left (%u in, %u out)", count(seen, 701, 702, 1), count(seen, 701, 702, 0));
+        CHECK(count(seen, 702, 700, 1) == 1, "and touched the floor once");
+        CHECK(count(seen, 701, 700, 1) == 0, "the sensor reports nothing of the static floor");
+        bool shaped = false;
+        for (const auto& c : seen)
+            if (c.began && c.userA == 701 && c.userB == 702)
+                shaped = std::fabs(c.point[0] - 10.0f) < 0.05f && c.normal[0] == 0 && c.normal[1] == 0 && c.normal[2] == 0 && c.speed == 0;
+        CHECK(shaped, "the sensor is userA, the crate userB, the point the crate's position");
+        CHECK(!(stateOf(t, w4, crate).flags & ENGINE_PHYSICS_STATE_F_ACTIVE), "the crate is asleep");
+        seen.clear();
+        run(120);
+        CHECK(seen.empty(), "asleep inside it: nothing more reported (%zu)", seen.size());
+
+        EnginePhysicsRay ray{};
+        ray.origin[0] = 10.8f; ray.origin[1] = 5.0f; ray.direction[1] = -1.0f; ray.maxDistance = 10.0f;
+        EnginePhysicsRayHit hit{};
+        t->raycast(w4, &ray, 1, sizeof ray, &hit, sizeof hit);
+        CHECK(hit.userId == 700 && std::fabs(hit.point[1]) < 0.01f, "a ray passes through the sensor to the floor (user %llu)",
+              (unsigned long long)hit.userId);
+
+        EnginePhysicsBodyWrite tw{};
+        tw.body = crate; tw.op = ENGINE_PHYSICS_WRITE_TELEPORT;
+        tw.position[0] = 20.0f; tw.position[1] = 0.5f; tw.rotation[3] = 1.0f;
+        t->writeBodies(w4, &tw, 1, sizeof tw);
+        run(2);
+        CHECK(count(seen, 701, 702, 0) == 1, "teleported out: it left");
+
+        if (chars) {
+            EnginePhysicsCharacterDesc chd{};
+            chd.structSize = sizeof chd;
+            chd.radius = 0.3f; chd.height = 1.8f; chd.maxSlopeDeg = 45; chd.stepHeight = 0.3f; chd.mass = 70; chd.gravityScale = 1;
+            chd.position[0] = 6.0f; chd.position[1] = 0.05f; chd.userId = 800;
+            EnginePhysicsCharacterId walker = 0;
+            t->createCharacter(w4, &chd, &walker);
+            run(60);
+            seen.clear();
+            CHECK(count(seen, 701, 800, 1) == 0, "a character standing outside it is not in it");
+            EnginePhysicsCharacterWrite cw{};
+            cw.character = walker; cw.op = ENGINE_PHYSICS_CHAR_SET_MOVE; cw.vector[0] = 3.0f;
+            t->writeCharacters(w4, &cw, 1, sizeof cw);
+            run(120);   // 2 s at 3 m/s: from x 6, through 9 to 11, to 12
+            cw.vector[0] = 0.0f;
+            t->writeCharacters(w4, &cw, 1, sizeof cw);
+            run(30);
+            EnginePhysicsCharacterState st[2]{};
+            t->readCharacters(w4, st, 2, sizeof st[0]);
+            CHECK(st[0].position[0] > 11.5f, "a character walks through it, not stopped: x %g", st[0].position[0]);
+            CHECK(count(seen, 701, 800, 1) == 1 && count(seen, 701, 800, 0) == 1,
+                  "it entered once and left once (%u in, %u out)", count(seen, 701, 800, 1), count(seen, 701, 800, 0));
+            bool order = false;
+            for (const auto& c : seen) if (c.userA == 701 && c.userB == 800) { order = c.began == 1; break; }
+            CHECK(order, "in before out");
+            // Standing still, inside: teleported in, then nothing moves.
+            cw.op = ENGINE_PHYSICS_CHAR_TELEPORT;
+            cw.vector[0] = 10.0f; cw.vector[1] = 0.05f; cw.vector[2] = 0.0f;
+            t->writeCharacters(w4, &cw, 1, sizeof cw);
+            seen.clear();
+            run(120);
+            CHECK(count(seen, 701, 800, 1) == 1 && count(seen, 701, 800, 0) == 0, "teleported in and resting there: in, once");
+            CHECK(t->destroyCharacter(w4, walker) == ENGINE_PHYSICS_OK, "the character destroyed inside it");
+            seen.clear();
+            run(10);
+            CHECK(count(seen, 701, 800, 0) == 0, "ends silently, as a destroyed body's contacts do");
+        }
+        CHECK(t->destroyBody(w4, trigger) == ENGINE_PHYSICS_OK, "the sensor destroyed");
+        run(10);
+        t->destroy(w4);
+    }
 
     if (det) {
         std::printf("-- determinism --\n");

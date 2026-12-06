@@ -27,6 +27,13 @@ tuned rotations by eye, or used `bx::mtxFromQuaternion`, must use `rotationMatri
 
 ## RigidBody
 
+### Revision 2 (WO-126, 2026-12-07)
+
+`sensor` took the next padding byte (still 56 bytes): a body can be a trigger
+volume that reports what enters and leaves it. A kit that wrote anything but
+zero to that byte would now make a sensor, so an older kit is refused. Scenes
+are still saved with revision 0; a body without `"sensor"` is not one.
+
 ### Revision 1 (WO-124, 2026-12-06)
 
 `fitToMesh` took a padding byte and `center` was appended (44 to 56 bytes): a

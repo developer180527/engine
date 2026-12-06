@@ -60,6 +60,18 @@ NULL and its cap clear. A feature a provider does not have answers
 - Contact callbacks on the provider's side are its own business; what the
   engine sees is the resolved array.
 
+## Sensors
+A body made with `ENGINE_PHYSICS_BODY_F_SENSOR`, by a provider with
+`ENGINE_PHYSICS_CAP_SENSORS` (WO-126), stops nothing and is not hit by rays.
+Each movable body or character that comes to overlap it is a contact row
+that begins (userA the sensor, userB the other, point the other's position,
+normal and speed zero), and one that ends when it stops overlapping, whether
+either is awake or not. Static bodies and other sensors are not reported;
+something destroyed inside ends silently. A provider without the cap makes
+the body an ordinary one. Jolt asks the world what overlaps each sensor after
+any step that could have moved something, since its own sensor contacts miss
+sleeping bodies and characters; with nothing moving it asks nothing.
+
 ## Timing
 - **Per substep:** `writeBodies` then `step(dt)`, characters stepped inside
   it. A provider may skip a character whose update could not move it (Jolt

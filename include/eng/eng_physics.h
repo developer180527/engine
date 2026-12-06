@@ -47,7 +47,11 @@ ENG_API EngResult engRaycast(EngWorld* world, const EngRay* rays, uint32_t count
  * (core.CollisionEvents.tick is that step's EngSystemContext.tick). UPDATE
  * and LATE_UPDATE run once a frame and see only its last step's, so a frame
  * that caught up several steps loses the others there.
- * core.CollisionEvents (eng_components.h) is an entity's counts. */
+ * core.CollisionEvents (eng_components.h) is an entity's counts.
+ *
+ * A sensor (core.RigidBody's sensor) stops nothing: what comes to overlap it
+ * begins, and ends when it no longer does, asleep or not. On its begin, point
+ * is the other's position, normal and speed zero. */
 typedef uint32_t EngContactKind;
 enum { ENG_CONTACT_ENDED = 0, ENG_CONTACT_BEGAN = 1 };
 /* 48 bytes. */

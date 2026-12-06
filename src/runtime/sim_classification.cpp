@@ -70,6 +70,7 @@ void hRigidBody(flecs::entity, const void* p, Digest& d) {
     d.f32(r.radius); d.f32(r.halfHeight);
     d.boolean(r.fitToMesh);
     hashVec3(r.center, d);
+    d.boolean(r.sensor);
 }
 
 void hCharacterController(flecs::entity, const void* p, Digest& d) {

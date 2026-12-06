@@ -484,6 +484,7 @@ private:
         d.restitution = rb.restitution;
         d.friction = rb.friction;
         d.gravityFactor = rb.useGravity ? 1.0f : 0.0f;
+        if (rb.sensor) d.flags |= ENGINE_PHYSICS_BODY_F_SENSOR;
         // The WORLD pose: Transform is local to the parent, if any.
         float wm[16];
         getWorldMatrix(e, wm);

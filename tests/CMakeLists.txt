@@ -1295,6 +1295,8 @@ engine_test(editor_gizmo_test LIB engine_capi engine_cooking editor_core)
 # The editor's prefab commands (WO-126): create, place, apply, revert, a
 # duplicated instance, save and open, through EditorSession headless.
 engine_test(editor_prefab_test LIB engine_capi engine_cooking editor_core)
+# A field naming another entity, through undo, duplicate, prefabs, save and load (WO-126).
+engine_test(editor_link_test LIB engine_capi engine_cooking editor_core)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
 if(ENGINE_GAME_UI)

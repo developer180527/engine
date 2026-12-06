@@ -14,6 +14,9 @@
 //     Inspector's Script slot becomes the script (relative to the project),
 //     and a file onto the Animation slot its clip asset, each one undo step;
 //     a double-click on a script asks to view it.
+//   - Links (WO-126): a hierarchy row dropped on a kit component's entity
+//     field points it at that entity, one undo step.
+#include "capi/eng_internal.h"
 #include "editor/core/session.h"
 // s_robotoRegularTtf, the editor's face, comes in with project_hub.h (editor_ui.h)
 #include "components/animator.h"
@@ -28,6 +31,7 @@
 #include <libgui.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -348,6 +352,41 @@ int main() {
         CHECK(ed.undoStack.stepsDone() == n3 + 1, "as one undo step");
         s.runCommand(cmd::Undo);
         CHECK(t.get<Animator>().clipPath.empty(), "which undoes");
+
+        // A field naming another entity: a hierarchy row dropped on it.
+        {
+            EngWorld* kit = engInternalAcquireKitWorld(&rt, ecs);
+            const EngFieldDesc fields[] = {{"door", ENG_FIELD_ENTITY, 0, 1, 0}};
+            EngComponentDesc d = ENG_INIT(EngComponentDesc);
+            d.name = "test.Key"; d.size = 8; d.align = 8; d.fields = fields; d.field_count = 1;
+            EngComponent c = 0;
+            CHECK(engRegisterComponent(kit, &d, &c) == ENG_OK, "a kit's component with an entity field");
+            const flecs::entity_t keyId = engInternalComponentId(kit, c);
+            flecs::entity door;
+            hier::forEachRoot(ecs, [&](flecs::entity e) { if (!door && e != t) door = e; });
+            t.remove<ScriptComponent>();   // the sections above: the slot on screen
+            t.remove<Animator>();
+            ecs_add_id(ecs.c_ptr(), t.id(), keyId);
+            ed.selected = t;
+            p.frame(3);
+            LibguiRect rl{}, rr{};
+            CHECK(p.inspector.fieldRect("test.Key.door.Link", rl) && rl.w > 0, "its link slot is shown");
+            const int n4 = ed.undoStack.stepsDone();
+            CHECK(p.row(door, rr), "the door's row is listed");
+            p.drag(cx(rr), cy(rr), cx(rl), cy(rl), 12);
+            uint64_t v = 0;
+            std::memcpy(&v, ecs_get_id(ecs.c_ptr(), t.id(), keyId), 8);
+            CHECK(v == door.id() && ed.selected == t, "a row dropped on it names that entity (%s)", hier::label(door).c_str());
+            CHECK(ed.undoStack.stepsDone() == n4 + 1, "as one undo step");
+            s.runCommand(cmd::Undo);
+            std::memcpy(&v, ecs_get_id(ecs.c_ptr(), t.id(), keyId), 8);
+            CHECK(v == 0, "which undoes");
+            s.runCommand(cmd::Redo);
+            std::memcpy(&v, ecs_get_id(ecs.c_ptr(), t.id(), keyId), 8);
+            CHECK(v == door.id(), "and redoes");
+            ecs_remove_id(ecs.c_ptr(), t.id(), keyId);
+            engInternalReleaseKitWorld(kit);
+        }
 
         // A double-click on a script asks the editor to show it.
         p.file("spin.lua", rf);

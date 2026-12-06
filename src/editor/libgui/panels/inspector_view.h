@@ -15,6 +15,7 @@
 // is an undo step.
 #include "editor/libgui/panels/asset_drag.h"
 #include "editor/libgui/panels/inspector_edits.h"
+#include "editor/core/entity_link.h"
 #include "editor/panels/inspector_panel/model.h"
 
 #include "animation/clip_library.h"
@@ -416,6 +417,7 @@ private:
         static const char* kShapes[] = {"Box", "Sphere", "Capsule"};
         choice("Shape", kShapes, 3, "rigidBody", "Change physics shape", [&] { return (uint64_t)rb.shape; },
                [&](uint64_t v) { rb.shape = (PhysicsShape)v; });
+        check("Sensor", rb.sensor, "rigidBody", "Make body a sensor");   // a trigger volume (WO-126)
         check("Fit Mesh", rb.fitToMesh, "rigidBody", "Fit body to mesh");
         // Fit to mesh (WO-124): the sizes come from the mesh, shown, not edited.
         bool fitted = false;
@@ -685,6 +687,9 @@ private:
                     const std::string key = std::string(k.name) + "#" + std::to_string(fi++);
                     auto _r = row(key.c_str());
                     m_ui->label(f.name.c_str());
+                    // A link set moves entities between tables: base is stale
+                    // after one, and the rest are drawn next frame.
+                    if (f.type == dyn::Entity) { if (entityLinks(k, f)) break; continue; }
                     edited |= kitField(f, base + f.offset);
                 }
             }
@@ -704,6 +709,44 @@ private:
                 m_ui->label_muted((key + "  (not loaded here; press Play once if a kit adds it)").c_str());
         }
     }
+    // A field naming another entity (WO-126): its target's name, a hierarchy
+    // row dropped on it to set it, Select to go there and Clear, each set one
+    // undo step. Noted as "<component>.<field>.Link" ("[i]" before ".Link"
+    // for one of several). True if one was set.
+    static constexpr const char* kEntityDrag = "entity";   // HierarchyView's rows
+    bool entityLinks(const EngInternalKitComponent& k, const EntitySerde::DynamicField& f) {
+        flecs::world w = m_e.world();
+        const uint32_t n = f.count ? f.count : 1;
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t at = f.offset + 8 * i;
+            const std::string name = std::string(k.name) + "." + f.name + (n > 1 ? "[" + std::to_string(i) + "]" : "");
+            const std::string rk = name + ".Link";
+            const auto* slot = static_cast<const uint8_t*>(ecs_get_id(w, m_e, k.id)) + at;
+            const flecs::entity to = elink::target(w, slot);
+            uint64_t raw = 0;
+            std::memcpy(&raw, slot, 8);
+            flecs::entity set;
+            bool clear = false;
+            {
+                using libgui::fit; using libgui::grow; using libgui::Frame; using libgui::Layout;
+                auto _c = m_ui->container(libgui_id_from_name(rk.c_str()),
+                                          Layout::row().width(grow()).height(fit()).gap(6.0f).align(0, 1), Frame::none());
+                if (to) m_ui->label(elink::label(w, slot).c_str());
+                else m_ui->label_muted((elink::label(w, slot) + "  (drop an entity here)").c_str());
+                if (to && m_ui->button("Select").clicked) m_ctx->editor.selected = to;
+                if (raw && m_ui->button("Clear").clicked) clear = true;
+                LibguiDropZone z{};
+                const char* kinds[] = {kEntityDrag};
+                libgui_drop_zone(m_ui->raw(), kinds, 1, &z);
+                m_rects[rk] = z.rect;
+                if (z.dropped && ecs_is_valid(w.c_ptr(), z.value) && ecs_is_alive(w.c_ptr(), z.value)) set = w.entity(z.value);
+            }
+            if (set && elink::set(m_ctx->editor, m_e, k.name, k.id, at, set, "Link " + name)) return true;
+            if (clear && elink::set(m_ctx->editor, m_e, k.name, k.id, at, flecs::entity{}, "Unlink " + name)) return true;
+        }
+        return false;
+    }
+
     bool kitField(const EntitySerde::DynamicField& f, uint8_t* p) {
         namespace dyn = EntitySerde::dyn;
         const uint32_t n = f.count ? f.count : 1;
@@ -769,12 +812,6 @@ private:
                 s[len] = '\0';
                 edited = true;
             }
-            break;
-        }
-        case dyn::Entity: {
-            uint64_t id;
-            std::memcpy(&id, p, 8);
-            m_ui->label_muted(id ? ("entity " + std::to_string(id)).c_str() : "(none)");
             break;
         }
         case dyn::Blob: m_ui->label_muted("(bytes; set by the kit)"); break;

@@ -129,6 +129,7 @@ ENG_SAME_FIELD(EngRigidBody, radius, RigidBody, radius);
 ENG_SAME_FIELD(EngRigidBody, half_height, RigidBody, halfHeight);
 ENG_SAME_FIELD(EngRigidBody, fit_to_mesh, RigidBody, fitToMesh);
 ENG_SAME_FIELD(EngRigidBody, center, RigidBody, center);
+ENG_SAME_FIELD(EngRigidBody, sensor, RigidBody, sensor);
 static_assert((uint32_t)PhysicsBodyType::Static == ENG_BODY_STATIC && (uint32_t)PhysicsBodyType::Kinematic == ENG_BODY_KINEMATIC &&
               (uint32_t)PhysicsBodyType::Dynamic == ENG_BODY_DYNAMIC, "EngBodyType is PhysicsBodyType");
 static_assert((uint32_t)PhysicsShape::Box == ENG_SHAPE_BOX && (uint32_t)PhysicsShape::Sphere == ENG_SHAPE_SPHERE &&
@@ -634,6 +635,7 @@ CapiComponents* tableOf(flecs::world& w) {
             if (r->shape > ENG_SHAPE_CAPSULE) return "shape " + std::to_string(r->shape) + " is not an EngBodyShape";
             r->use_gravity = r->use_gravity ? 1 : 0;
             r->fit_to_mesh = r->fit_to_mesh ? 1 : 0;
+            r->sensor = r->sensor ? 1 : 0;
             return {};
         }));
         comps.back().olderSizes.push_back(44);   // before center (WO-124)

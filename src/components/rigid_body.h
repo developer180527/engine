@@ -14,7 +14,8 @@ struct RigidBody {
     // The MEANING of this component in the kit ABI (WO-051). Bump it when the same
     // bytes start to mean something else, and add a note to docs/guides/kit-abi-revisions.md.
     // 1 (WO-124): fitToMesh took a padding byte and center was appended.
-    static constexpr uint32_t kAbiRevision = 1;
+    // 2 (WO-126): sensor took the next padding byte.
+    static constexpr uint32_t kAbiRevision = 2;
 
     PhysicsBodyType bodyType    = PhysicsBodyType::Dynamic;
     PhysicsShape    shape       = PhysicsShape::Box;
@@ -27,6 +28,10 @@ struct RigidBody {
     // was found. Off, or with no mesh bounds, the sizes below are used as set.
     // A new body fits; a saved one with no "fitToMesh" does not (scene format).
     bool            fitToMesh   = true;
+    // A trigger volume (WO-126): nothing collides with it, and what enters
+    // and leaves it is reported as contacts (CollisionEvents, engGetContacts).
+    // Taken from padding: a zero-filled struct is not one.
+    bool            sensor      = false;
     // Box: half-extents on each axis
     // Sphere: only radius used
     // Capsule: radius + halfHeight used

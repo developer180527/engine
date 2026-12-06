@@ -763,6 +763,7 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .booleanAdded("fitToMesh",       &RigidBody::fitToMesh, false)   // WO-124
         .savedRevision(0)   // revision 1 added fields a scene without them reads as before
         .vec3Added("center",             &RigidBody::center)
+        .booleanAdded("sensor",          &RigidBody::sensor, false)      // WO-126
         .build());
     // The path only: instanceId and started are the script backend's, at run time.
     r.add(SchemaBuilder<ScriptComponent>("core.Script", "script")

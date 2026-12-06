@@ -48,6 +48,8 @@
 #include <Jolt/Physics/Collision/ShapeFilter.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 
 #include "physics/jolt_capacity.h"       // the tiers, shared with JoltPlugin
@@ -189,6 +191,7 @@ public:
         JPH::BodyID id;
         uint64_t userId = 0;
         uint32_t motion = 0;
+        bool sensor = false;               // ENGINE_PHYSICS_BODY_F_SENSOR
         bool hasTarget = false;            // a kinematic target, kept until changed
         JPH::RVec3 targetPos;
         JPH::Quat targetRot = JPH::Quat::sIdentity();
@@ -257,6 +260,19 @@ public:
     std::vector<EnginePhysicsContact> contactsOut;   // resolved, waiting for readContacts
     size_t contactsRead = 0;
 
+    // ── Sensors (WO-126) ───────────────────────────────────────────────────
+    // Each sensor's overlaps, sorted: a body by its handle, a character by its
+    // handle with kCharacterKey set. Handles survive a rebuild, so these do.
+    // Jolt's own sensor contacts would miss a sleeping body and every
+    // character (its inner body is kinematic and moved without waking), so
+    // each sensor asks the world what overlaps it after a step that could
+    // have moved something.
+    static constexpr uint64_t kCharacterKey = 1ull << 63;
+    std::map<EnginePhysicsBodyId, std::vector<uint64_t>> sensors;   // in handle order
+    std::vector<JPH::BodyID> m_sensorHits;
+    std::vector<uint64_t> m_sensorNow;
+    bool charactersRan = false;   // a character ran its update in this step
+
     // Dynamic bodies whose pose may have changed since the last readBodies.
     // Tracked only once a moved-only read has been asked for: a caller that
     // reads with READ_ALL (the engine does) pays nothing for it. The first
@@ -285,7 +301,9 @@ public:
             // Jolt's normal already points from body 1 towards body 2.
             // A character's inner body is not one of ours (user data 0): a
             // character reports no contacts, as before it had one.
-            if (!b1.GetUserData() || !b2.GetUserData()) return;
+            // A sensor's overlaps are found by stepSensors, which sees sleeping
+            // bodies and characters too: Jolt's own sensor contacts do not.
+            if (!b1.GetUserData() || !b2.GetUserData() || b1.IsSensor() || b2.IsSensor()) return;
             Pending p{b1.GetUserData(), b2.GetUserData(), true, {}, {}, 0.0f};
             JPH::Vec3 mid = JPH::Vec3::sZero();
             const JPH::uint n = m.mRelativeContactPointsOn1.size();
@@ -307,6 +325,7 @@ public:
             // it from the workers is safe.
             auto a = owner->byJoltId.find(pair.GetBody1ID()), b = owner->byJoltId.find(pair.GetBody2ID());
             if (a == owner->byJoltId.end() || b == owner->byJoltId.end()) return;
+            if (owner->sensors.count(a->second) || owner->sensors.count(b->second)) return;
             std::lock_guard lock(owner->contactMutex);
             owner->pending.push_back({a->second, b->second, false, {}, {}, 0.0f});
         }
@@ -433,6 +452,7 @@ public:
         }
         bodies.clear();
         byJoltId.clear();
+        sensors.clear();
         characters.clear();
         physics.reset();
         jobs.reset();
@@ -474,7 +494,8 @@ public:
         // update after.
         const uint32_t awake = physics->GetNumActiveBodies(JPH::EBodyType::RigidBody);
         JPH::EPhysicsUpdateError err = JPH::EPhysicsUpdateError::None;
-        if (awake > 0 || edited || ranAwake) {
+        const bool updates = awake > 0 || edited || ranAwake;
+        if (updates) {
             JPH::JobSystem* js = awake < kPoolBodies
                 ? static_cast<JPH::JobSystem*>(inlineJobs.get()) : static_cast<JPH::JobSystem*>(jobs.get());
             err = physics->Update(dt, 1, temp.get(), js);
@@ -491,6 +512,84 @@ public:
         resolveContacts();
         if (err != JPH::EPhysicsUpdateError::None) growForOverflow(err);
         stepCharacters(dt);
+        // Nothing moved (no update, every character resting): what overlaps
+        // each sensor is what did.
+        if (updates || charactersRan) stepSensors();
+    }
+
+    // Every sensor's overlaps against the last step's, as begins and ends:
+    // userA the sensor, userB what entered or left. Sensors in handle order,
+    // each one's ends before its begins, each in key order. Whatever left
+    // the world (destroyed) ends silently, as a destroyed body's contacts do.
+    void stepSensors() {
+        if (sensors.empty()) return;
+        struct Ignore final : JPH::BodyFilter {
+            JPH::BodyID self;
+            bool ShouldCollide(const JPH::BodyID& id) const override { return id != self; }
+            bool ShouldCollideLocked(const JPH::Body& b) const override { return !b.IsSensor(); }
+        } bodyFilter;
+        struct Ids final : JPH::CollideShapeCollector {
+            std::vector<JPH::BodyID>* out = nullptr;
+            void AddHit(const JPH::CollideShapeResult& r) override { out->push_back(r.mBodyID2); }
+        } collector;
+        collector.out = &m_sensorHits;
+        // Only what moves: the static layer's filters pass the dynamic layer,
+        // which holds every movable body and each character's inner body.
+        const JPH::DefaultBroadPhaseLayerFilter bpFilter = physics->GetDefaultBroadPhaseLayerFilter(Layers::STATIC);
+        const JPH::DefaultObjectLayerFilter objFilter = physics->GetDefaultLayerFilter(Layers::STATIC);
+        const JPH::ShapeFilter shapeFilter;
+        const JPH::CollideShapeSettings settings;
+        const JPH::BodyInterface& bi = physics->GetBodyInterfaceNoLock();
+        const JPH::NarrowPhaseQuery& query = physics->GetNarrowPhaseQueryNoLock();
+        for (auto& [h, inside] : sensors) {
+            const Body& b = bodies.at(h);
+            const JPH::TransformedShape ts = bi.GetTransformedShape(b.id);
+            if (!ts.mShape) continue;
+            m_sensorHits.clear();
+            collector.Reset();
+            bodyFilter.self = b.id;
+            query.CollideShape(ts.mShape, ts.GetShapeScale(), ts.GetCenterOfMassTransform(), settings,
+                               JPH::RVec3::sZero(), collector, bpFilter, objFilter, bodyFilter, shapeFilter);
+            m_sensorNow.clear();
+            for (const JPH::BodyID& id : m_sensorHits) {
+                if (auto it = byJoltId.find(id); it != byJoltId.end()) { m_sensorNow.push_back(it->second); continue; }
+                for (const auto& [ch, c] : characters)
+                    if (c.ch && c.ch->GetInnerBodyID() == id) { m_sensorNow.push_back(ch | kCharacterKey); break; }
+            }
+            std::sort(m_sensorNow.begin(), m_sensorNow.end());
+            m_sensorNow.erase(std::unique(m_sensorNow.begin(), m_sensorNow.end()), m_sensorNow.end());
+            if (m_sensorNow == inside) continue;
+            auto userOf = [&](uint64_t key, uint64_t& user, JPH::RVec3& at) {
+                if (key & kCharacterKey) {
+                    auto c = characters.find(key & ~kCharacterKey);
+                    if (c == characters.end() || !c->second.ch) return false;
+                    user = c->second.userId;
+                    at = c->second.ch->GetPosition();
+                    return true;
+                }
+                auto o = bodies.find(key);
+                if (o == bodies.end()) return false;
+                user = o->second.userId;
+                at = bi.GetCenterOfMassPosition(o->second.id);
+                return true;
+            };
+            auto emit = [&](uint64_t key, bool began) {
+                uint64_t user = 0;
+                JPH::RVec3 at = JPH::RVec3::sZero();
+                if (!userOf(key, user, at)) return;
+                EnginePhysicsContact c{};
+                c.userA = b.userId;
+                c.userB = user;
+                c.began = began ? 1u : 0u;
+                if (began) { c.point[0] = (float)at.GetX(); c.point[1] = (float)at.GetY(); c.point[2] = (float)at.GetZ(); }
+                contactsOut.push_back(c);
+            };
+            for (uint64_t k : inside)
+                if (!std::binary_search(m_sensorNow.begin(), m_sensorNow.end(), k)) emit(k, false);
+            for (uint64_t k : m_sensorNow)
+                if (!std::binary_search(inside.begin(), inside.end(), k)) emit(k, true);
+            inside.swap(m_sensorNow);
+        }
     }
 
     // The world changed shape: a resting character's floor may be gone, or
@@ -503,6 +602,7 @@ public:
     bool ranAwake = false;  // the last update had a body awake
 
     void stepCharacters(float dt) {
+        charactersRan = false;
         if (characters.empty()) return;
         const JPH::Vec3 g = physics->GetGravity();
         JPH::DefaultBroadPhaseLayerFilter bpFilter = physics->GetDefaultBroadPhaseLayerFilter(Layers::DYNAMIC);
@@ -527,6 +627,7 @@ public:
             const bool still = grounded && c.vertVel == 0.0f && c.desiredHoriz.IsNearZero() && !dynamicAwake &&
                                (ground.IsInvalid() || !bi.IsActive(ground));
             if (still && c.resting) continue;
+            charactersRan = true;
             const JPH::RVec3 before = c.ch->GetPosition();
             c.vertVel += g.GetY() * c.gravityScale * dt;
             c.ch->SetLinearVelocity(c.desiredHoriz + JPH::Vec3(0, c.vertVel, 0));
@@ -674,6 +775,9 @@ EnginePhysicsResult createBody(void* p, const EnginePhysicsBodyDesc* in, EngineP
                                 motion, layer);
     s.mRestitution = d.restitution;
     s.mFriction = d.friction;
+    // Nothing collides with it; stepSensors reports what overlaps it.
+    const bool sensor = (d.flags & ENGINE_PHYSICS_BODY_F_SENSOR) != 0;
+    s.mIsSensor = sensor;
     s.mGravityFactor = motion == JPH::EMotionType::Dynamic ? d.gravityFactor : 0.0f;
     if (motion == JPH::EMotionType::Dynamic) {
         s.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -692,6 +796,8 @@ EnginePhysicsResult createBody(void* p, const EnginePhysicsBodyDesc* in, EngineP
     b.id = id;
     b.userId = d.userId;
     b.motion = d.motion;
+    b.sensor = sensor;
+    if (sensor) w->sensors[h];   // overlapping nothing until its first step
     w->byJoltId[id] = h;
     if (isMovable) ++w->movable;
     w->wakeCharacters();
@@ -712,6 +818,7 @@ EnginePhysicsResult destroyBody(void* p, EnginePhysicsBodyId h) {
     w->wakeCharacters();
     w->moved.erase(h);
     w->targeted.erase(h);
+    w->sensors.erase(h);   // a destroyed sensor's overlaps end silently, as its contacts do
     w->bodies.erase(it);
     return ENGINE_PHYSICS_OK;
 }
@@ -850,7 +957,11 @@ EnginePhysicsResult raycast(void* p, const EnginePhysicsRay* rays, uint32_t coun
         dir = dir / len;
         const JPH::RRayCast ray(JPH::RVec3(r.origin[0], r.origin[1], r.origin[2]), dir * r.maxDistance);
         JPH::RayCastResult res;
-        if (!w->physics->GetNarrowPhaseQuery().CastRay(ray, res)) continue;
+        // A ray passes through a sensor: a trigger volume is not a surface.
+        struct NotSensor final : JPH::BodyFilter {
+            bool ShouldCollideLocked(const JPH::Body& b) const override { return !b.IsSensor(); }
+        } notSensor;
+        if (!w->physics->GetNarrowPhaseQuery().CastRay(ray, res, {}, {}, notSensor)) continue;
         const JPH::RVec3 pt = ray.GetPointOnRay(res.mFraction);
         if (auto h = w->byJoltId.find(res.mBodyID); h != w->byJoltId.end()) {
             out.body = h->second;
@@ -1016,7 +1127,8 @@ uint32_t readCharacters(void* p, EnginePhysicsCharacterState* out, uint32_t max,
 
 const EnginePhysicsProviderV1 kTable = {
     (uint32_t)sizeof(EnginePhysicsProviderV1), ENGINE_PHYSICS_PROVIDER_V, "jolt",
-    ENGINE_PHYSICS_CAP_DETERMINISTIC | ENGINE_PHYSICS_CAP_CHARACTERS | ENGINE_PHYSICS_CAP_SIMULATES,
+    ENGINE_PHYSICS_CAP_DETERMINISTIC | ENGINE_PHYSICS_CAP_CHARACTERS | ENGINE_PHYSICS_CAP_SIMULATES |
+        ENGINE_PHYSICS_CAP_SENSORS,
     0u,
     create, destroy, createBody, destroyBody, writeBodies, step, readBodies, readContacts,
     getBodyState, raycast, readBounds, getStats, setParam,

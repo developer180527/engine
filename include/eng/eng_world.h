@@ -77,7 +77,10 @@ typedef uint32_t EngFieldType;
 enum {
     ENG_FIELD_BOOL32 = 0, ENG_FIELD_I32, ENG_FIELD_U32, ENG_FIELD_I64, ENG_FIELD_U64,
     ENG_FIELD_F32, ENG_FIELD_F64, ENG_FIELD_VEC3, ENG_FIELD_QUAT,
-    ENG_FIELD_ENTITY,          /* an EngEntity; saved as the entity's stable id */
+    ENG_FIELD_ENTITY,          /* an EngEntity; saved as the entity's stable id. The
+                                  editor sets one by a hierarchy row dropped on it;
+                                  a copy (duplicate, prefab) of what it names inside
+                                  the copied tree names the copy (WO-126) */
     ENG_FIELD_ASSET,           /* not in this version: refused at registration */
     ENG_FIELD_FIXED_STRING,    /* count bytes of NUL-terminated UTF-8 */
     /* Appended, never reordered. */

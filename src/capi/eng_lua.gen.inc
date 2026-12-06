@@ -528,6 +528,7 @@
     lua_pushnumber(L, (lua_Number)v.friction); lua_setfield(L, -2, "friction");
     lua_pushinteger(L, (lua_Integer)v.use_gravity); lua_setfield(L, -2, "use_gravity");
     lua_pushinteger(L, (lua_Integer)v.fit_to_mesh); lua_setfield(L, -2, "fit_to_mesh");
+    lua_pushinteger(L, (lua_Integer)v.sensor); lua_setfield(L, -2, "sensor");
     luaeng::pushVec3(L, v.half_extent); lua_setfield(L, -2, "half_extent");
     lua_pushnumber(L, (lua_Number)v.radius); lua_setfield(L, -2, "radius");
     lua_pushnumber(L, (lua_Number)v.half_height); lua_setfield(L, -2, "half_height");
@@ -535,7 +536,7 @@
 }
 [[maybe_unused]] static void check_EngRigidBody(lua_State* L, int idx, EngRigidBody& v) {
     luaL_checktype(L, idx, LUA_TTABLE);
-    static const char* const kKeys[] = {"body_type", "shape", "mass", "restitution", "friction", "use_gravity", "fit_to_mesh", "half_extent", "radius", "half_height", "center"};
+    static const char* const kKeys[] = {"body_type", "shape", "mass", "restitution", "friction", "use_gravity", "fit_to_mesh", "sensor", "half_extent", "radius", "half_height", "center"};
     luaeng::checkKeys(L, idx, "EngRigidBody", kKeys, sizeof kKeys / sizeof kKeys[0]);
     if (lua_getfield(L, idx, "body_type") != LUA_TNIL) v.body_type = luaeng::checkInt<EngBodyType>(L, "body_type");
     lua_pop(L, 1);
@@ -550,6 +551,8 @@
     if (lua_getfield(L, idx, "use_gravity") != LUA_TNIL) v.use_gravity = luaeng::checkInt<uint8_t>(L, "use_gravity");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "fit_to_mesh") != LUA_TNIL) v.fit_to_mesh = luaeng::checkInt<uint8_t>(L, "fit_to_mesh");
+    lua_pop(L, 1);
+    if (lua_getfield(L, idx, "sensor") != LUA_TNIL) v.sensor = luaeng::checkInt<uint8_t>(L, "sensor");
     lua_pop(L, 1);
     if (lua_getfield(L, idx, "half_extent") != LUA_TNIL) v.half_extent = luaeng::checkVec3(L, lua_gettop(L));
     lua_pop(L, 1);
