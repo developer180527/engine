@@ -5,8 +5,8 @@ title: The editor on libgui — every panel at parity, then the default
 program: providers
 priority: P1
 size: L
-state: todo
-depends: [WO-104, WO-102]
+state: active
+depends: [WO-104]
 touches:
   - src/editor/main.cpp
   - src/editor/editor_app.h
@@ -46,23 +46,23 @@ So this order moves the sandbox into the editor and finishes it. It does not sta
 
 ## Done when
 - [ ] parity, each item against the ImGui editor and checked off here as it lands:
-  - [ ] dock and tool windows, with the layout persisted in `editor.json`
-  - [ ] menu bar and every shortcut in `imgui_shortcuts.h`
+  - [x] dock and tool windows, with the layout persisted (slice 4: per user in `~/.engine/editor_layout_libgui.toml`, as the ImGui layout is, not `editor.json`). Not yet: closing a single tab, a tool window's title
+  - [ ] menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus are not: libgui has File, Edit and Window, and the ImGui editor also has View, Tools, Profiler, Plugins, Help and the backend menus
   - [x] project hub
-  - [ ] window chrome: the hidden title bar on macOS, and the drawn buttons on Windows
-  - [ ] theme and icons
-  - [ ] hierarchy: drag to reparent, rename, delete, with undo
-  - [ ] inspector: every component, add component, and every edit through `UndoStack`
-  - [ ] asset browser
-  - [ ] console, internal console and terminal
-  - [ ] profiler
-  - [ ] plugins, including kits' `onEditorUI`: the `engineUi*` facade gets a libgui backend, so a kit's panel draws unchanged
-  - [ ] input bindings and project settings
-  - [ ] script viewer
-  - [ ] scene view with editor-camera navigation gated on hover, and game view
-  - [ ] Play, Pause and Stop with the play boundary (`EditorState::playing()` gates every authoring tool)
+  - [ ] window chrome: the hidden title bar on macOS, and the drawn buttons on Windows. macOS done (slice 5); the Windows buttons are drawn but unchecked on Windows
+  - [x] theme and icons
+  - [x] hierarchy: drag to reparent, rename, delete, with undo (rename is the Inspector's Name, in both editors)
+  - [x] inspector: every component, add component, and every edit through `UndoStack`
+  - [x] asset browser. Not yet: the grid view's thumbnails
+  - [x] console, internal console and terminal
+  - [x] profiler
+  - [ ] plugins, including kits' `onEditorUI`: the `engineUi*` facade gets a libgui backend, so a kit's panel draws unchanged. The Plug-ins panel and its kits are in (slice 3); the per-plugin windows are not
+  - [x] input bindings and project settings
+  - [x] script viewer
+  - [x] scene view with editor-camera navigation gated on hover, and game view
+  - [x] Play, Pause and Stop with the play boundary (`EditorState::playing()` gates every authoring tool)
 - [x] the transform gizmo without ImGuizmo: translate, rotate and scale, local and world space, snapping, with undo. How it is drawn (libgui primitives over the viewport, or the renderer's debug lines) and how it is picked are decided and recorded here. Decided: drawn with libgui's painter (lines, polylines, filled polygons) in the Scene View's own leaf, over the scene texture, so it costs nothing in the renderer and is drawn only when the UI is; picked in screen space (distance to the projected arrow, ring or box, inside a plane's quad), dragged in world space (the pointer's ray against the axis line, or against the plane or the ring's plane); scale is dragged in screen space along the axis as drawn. `editor/core/transform_gizmo.h`, UI-free.
-- [ ] panels are tested headless: a panel test drives libgui's C ABI over the editor models with no window. `libgui_soft` (its software renderer) is the candidate for screenshot comparisons. The editor's `info.md` stops calling the panels untested.
+- [x] panels are tested headless (`editor_libgui_panels_test`, 38 checks; screenshots not yet compared): a panel test drives libgui's C ABI over the editor models with no window. `libgui_soft` (its software renderer) is the candidate for screenshot comparisons. The editor's `info.md` stops calling the panels untested.
 - [ ] idle cost: an editor with nothing moving does no UI layout or draw work per frame (libgui sleeps when nothing changes), measured with WO-061's pacing if that has landed, or recorded with its number if it has not
 - [ ] the editor's screenshot on libgui compared with the ImGui editor's, for the default layout
 - [ ] libgui becomes the editor's default; the ImGui path stays selectable until WO-106
@@ -79,3 +79,4 @@ Nothing in a contract. Kits that draw editor UI through `engineUi*` keep working
 - 2026-12-06 slice 4, tool windows and the saved layout: a tab dragged onto the desktop becomes an OS window of its own (`IPlatform::createToolWindow`, GLFW and SDL3), with its own libgui Ui sharing the main one's fonts, theme and keymap, its own input, cursor and text field, and drawn into its own swapchain (`EditorUiDraw::addWindow`/`drawWindow`, views 201 on); dragged back it docks, and its close button sends its tabs to the main window. libgui's dock says which windows exist and the editor makes the OS match, retiring an OS window three frames after its GPU target. The Scene View works from any window: the fly camera reads the window it is drawn in. The layout, torn-off windows included, is saved on quit to `~/.engine/editor_layout_libgui.toml` (per user, as the ImGui layout) and restored at start; a script's tab is kept as a `# code <id> <path>` line above it and reopened; a layout libgui refuses falls back to the default; Window > Reset Layout puts the default back. `editor_libgui --smoke` adds 4 checks on both backends (16): the Hierarchy's tab dragged onto the desktop (the smoke's own pointer) becomes a tool window and draws there, closing it docks the tab again, and the saved layout restores as it was. Not yet: a tool window's title is "Editor" (IToolWindow has no title setter), where a torn-off window was is not saved (libgui leaves it to the host), an asset dragged from one window onto a panel in another does not drop (a libgui drag lives in one Ui), and closing a single tab.
 - 2026-12-06 slice 5, the hub, the title bar, mouse-look and Settings: with no project named, `editor_libgui` opens the project hub (`libgui/project_hub.h`) on its window before the editor exists: the known projects (select, double-click or Open, Remove from list), a folder by path, and New Project from a template through the same `project::create` as the CLI. The title bar is hidden as in the ImGui editor (`cfg.hideTitleBar`): the menu bar (and the hub's band) starts past the window buttons, is a drag strip that moves the window and zooms it on a double-click, names the project, and draws its own buttons where the OS needs them (`libgui/chrome.h`, over `runtime/platform/title_bar.h`). The fonts, theme and keymap are made once in `libgui/editor_ui.h`, shared by the hub and the editor. Play captures the cursor for a game's mouse-look when the Game View is in the main window (and again on a click into it); the first Esc frees it, the second stops Play, and losing focus frees it, as in the ImGui editor. File has Reload Scene, Edit names the step Undo and Redo will take and has Delete. The Settings window is Project Settings on the Settings shortcut (slice 3). `editor_libgui --smoke` adds the capture, Esc and Stop checks on both backends (18 on GLFW); `editor_libgui_panels_test` adds the hub (38): New Project, a name and Create make and pick the project and list it; a new hub lists it; Open path on a folder with no project says so; a double-click opens it. Found on the way: the hub drew one frame and then waited, and that frame never reached the screen (a blank window); it now draws for a moment after each reason, through the editor's `edui::Redraw`. Not yet: the drawn window buttons are unchecked on Windows; a tool window has the OS title bar.
 - 2026-12-06 slice 6, the transform gizmo on libgui: the ImGui editor's gizmo is ImGuizmo, so its drawing and picking do not come across; its edit does. `editor/core/transform_gizmo.h` (UI-free) has both: `Manipulator` picks and drags translate (axes and planes), rotate (rings) and scale (axes and the centre, all three) from a camera, in local or world space, with snapping (0.5 m, 15 degrees, 0.1 by default), and gives back what to draw; `target`/`write` are the edit lifted from `editor/gizmo.h` (the selection's world pose through its parent chain, written back while dragging, one undo step on release, nothing while playing), which the ImGui gizmo now uses too, passing its snapping to ImGuizmo. The libgui Scene View is one leaf painting the scene texture with the gizmo over it (`libgui/gizmo_view.h`), under a row of tools: Move, Rotate, Scale, Local or World, Snap (the toggle, flipped while Cmd or Ctrl is held). The tool keys are editor commands now (`gizmo.translate` T, `gizmo.rotate` R, `gizmo.scale` Y, `gizmo.space` X), so both editors take them through the shortcut map and they can be rebound; neither runs them while a text field has the keyboard. `editor_gizmo_test` (25 checks): each handle picked where it is drawn and dragged, along its axis or plane only, snapped in whole steps, local against world on a turned box, a child moved in its parent's space, each drag one undo step, nothing while playing. `editor_libgui --smoke` adds 4 (22 on GLFW and SDL3): the gizmo is drawn on the selection, its X arrow pressed and dragged through the window's own input moves it as one undo step, which undoes, and the Rotate command. The audit's accepted bx include moved from `editor/gizmo.h` to the core with the code (`audit_baseline.json`; the update also dropped a KIT-01 entry already fixed). Not yet: the ImGui gizmo after the move is checked by build and smoke only (the smoke does not drag ImGuizmo); clicking an object in the Scene View to select it (neither editor does).
+- 2026-12-06 the checklist brought up to the log (slices 1 to 6), each item checked against the code; state active. Left open: the menus (libgui has three of the ImGui editor's top-level menus), the Windows window buttons, the per-plugin windows, idle cost, the screenshot comparison and the default. WO-102 (SDL3 the default backend) is no longer a dependency: it is parked for a raw-mouse measurement on real Windows and Linux machines, and the libgui editor does not wait on it (`editor_libgui --smoke` passes on GLFW and SDL3 alike).
