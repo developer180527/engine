@@ -58,3 +58,7 @@ So this order moves the sandbox into the editor and finishes it. It does not sta
 
 ## Contract
 Nothing in a contract. Kits that draw editor UI through `engineUi*` keep working unchanged; that is a done-when above, not a contract change.
+
+## Log
+- 2026-12-06 started, in slices, each committed with both editors working: (1) the editor's UI-free half shared; (2) the libgui shell: a build option, the window, theme and fonts, dock and menu bar, Scene and Game views, Play and Stop, `--smoke`; (3) the panels one by one, from the sandbox and the ImGui code, each with a headless test; then the gizmo, tool windows, the hub, the idle-cost check, the screenshot comparison and the default.
+- 2026-12-06 slice 1: `EditorSession` (`src/editor/core/session.h`) holds what `EditorApp` did that is not drawing: boot, the project and scene, Save, Play, Pause, Stop, a kit's quit and a kit that failed to load, the commands, the redraw reasons and frame caps (a front end reports its `UiActivity` and focus), the scene target's size, the world's tick and the Game View's camera. `EditorApp` is the ImGui front end over it, 375 lines shorter. `editor_session_test` drives it headless; `editor --smoke` passes on it. `EditorPrefs` no longer includes ImGui, so `editor_prefs_test` links none.

@@ -43,6 +43,7 @@
 #include "editor/gizmo.h"
 #include "editor/core/editor_commands.h"
 #include "editor/core/redraw.h"
+#include "editor/core/session.h"
 #include "core/jobs/jobs.h"
 #include "components/animator.h"
 #include "components/spinner.h"
@@ -61,121 +62,25 @@ public:
     // it; the editor operates on it only through wsi:: (runtime/platform/window_ops.h)
     // for focus, key polling and cursor capture. See that header for why.
     EditorApp(EngineRuntime& rt, wsi::WindowHandle window)
-        : m_rt(rt), m_window(window) {}
+        : m_rt(rt), m_window(window), m_s(rt, window) {}
     ~EditorApp() = default;
 
     EditorApp(const EditorApp&)            = delete;
     EditorApp& operator=(const EditorApp&) = delete;
 
-    void setRegistry(assetlib::AssetRegistry* r)          { m_assetLib = r; m_loader.setRegistry(r); }
-    void setProjectRoot(const std::filesystem::path& root){ m_loader.setProjectRoot(root); }
-    // The editor is the "real" cook provider (assets/cook_requests.h): an
-    // uncooked asset the loader is asked for becomes a cook request here, with
-    // a placeholder on screen until it lands (WO-018).
-    void setCookService(CookService* cs) { m_cookService = cs; m_loader.setCookRequests(cs); }
-    void requestAssetRefresh() {
-        if (m_cookService) m_cookService->requestRefresh();
-    }
+    void setRegistry(assetlib::AssetRegistry* r)           { m_s.setRegistry(r); }
+    void setProjectRoot(const std::filesystem::path& root) { m_s.setProjectRoot(root); }
+    void setCookService(CookService* cs)                   { m_s.setCookService(cs); }
+    void requestAssetRefresh()                             { m_s.requestAssetRefresh(); }
     void setProject(const ProjectContext& ctx) {
-        m_projectRoot = ctx.projectRoot;
-        m_scenePath   = ctx.projectRoot / ctx.lastScene;
         getTerminal().setProjectRoot(ctx.projectRoot.string());
-
-        // Restore editor camera first (independent of scene)
-        std::string selName;
-        EditorPrefs::load(m_projectRoot, m_cam, selName);
-
-        // Load scene ASYNC — JSON parsed immediately, assets stream in.
-        // Engine is interactive while meshes/textures load in background.
-        AssetStorage storage{m_rt.ctx().assets,
-                             m_rt.ctx().textures,
-                             m_rt.ctx().materials,
-                             m_rt.ctx().skeletons,
-                             m_rt.ctx().clips};
-        SceneSerializer::loadAsync(m_scenePath,
-                                   m_rt.ctx().ecs,
-                                   storage,
-                                   sceneAssetsFor(m_rt.ctx().assetService, &m_loader),
-                                   m_rt.ctx().primitives,
-                                   ctx.projectRoot,
-                                   m_rt.ctx().assetLib,
-                                   &m_rt.clipLibrary());
-
-        // Selection restore: entities with Name exist immediately after
-        // loadAsync (transform + name are set synchronously).
-        if (!selName.empty()) {
-            flecs::entity e = m_rt.ctx().ecs.lookup(selName.c_str());
-            if (e.id() != 0 && e.is_alive())
-                m_editor.selected = e;
-        }
+        m_s.setProject(ctx);
     }
-
-    void saveScene() {
-        if (m_scenePath.empty()) return;
-        // Bodies that fit their mesh are saved at the mesh's size, so a host
-        // without the mesh (a server) makes the same body (WO-124).
-        m_rt.fitBodiesToMeshes(m_rt.ctx().ecs);
-        const SceneAssets sa = sceneAssetsFor(m_rt.ctx().assetService, nullptr);
-        SceneSerializer::save(m_scenePath, m_rt.ctx().ecs, m_rt.ctx().assets,
-                              m_assetLib, m_projectRoot, &sa);
-
-        // Auto-cook: JSON → binary so the runtime format is always in sync.
-        // Runs on the main thread (fast — just JSON parse + memcpy writes).
-        {
-            namespace fs = std::filesystem;
-            auto cacheDir   = m_projectRoot / ".cache" / "scenes";
-            auto cookedPath = cacheDir / (m_scenePath.stem().string() + ".cooked");
-            if (SceneSerializer::cookScene(m_scenePath, cookedPath,
-                                           m_assetLib, m_projectRoot))
-                LOG_INFO("Project", "Binary scene updated → %s",
-                         cookedPath.filename().string().c_str());
-        }
-
-        // Persist editor state
-        std::string selName;
-        if (m_editor.selected.is_alive())
-            if (const Name* n = m_editor.selected.try_get<Name>())
-                selName = n->value;
-        EditorPrefs::save(m_projectRoot, m_cam, selName);
-        LOG_SUCCESS("Project", "Scene saved");
-    }
+    void saveScene() { m_s.saveScene(); }
 
     // Requires ImGui to be initialized already (main.cpp does imguiInit +
     // applyEditorTheme before the project hub, which also draws ImGui).
-    void init() {
-        initShortcuts();
-        // Input system — register window callbacks + default action bindings
-        InputSystem::get().init(m_window);
-        auto& map = InputMap::get();
-        map.bindAction("Jump",        Key::Space);
-        map.bindAxis  ("MoveForward", Key::W,    Key::S);
-        map.bindAxis  ("MoveRight",   Key::D,    Key::A);
-        map.bindAxis  ("MoveUp",      Key::E,    Key::Q);
-        map.bindAction("Interact",    Key::F);
-        map.bindAction("Sprint",      Key::LeftShift);
-
-        // Component meta schemas are registered by the RUNTIME (initSystems +
-        // each fresh game world) — the reflection backbone is engine-owned now.
-        // Providers by NAME from the project's "providers" block (see
-        // stock_plugins.h); the editor runs whatever the game ships with. A
-        // name this build does not have is refused and logged by name, and the
-        // editor opens without providers rather than with different ones.
-        addProviders(m_rt);
-        engInternalHostLua(&m_rt);   // `eng`, the C API, in scripts: before the scripting provider attaches
-        m_rt.attachPlugins();
-        // The project's C kits (eng_module.h) load at Play beside its C++
-        // ones, through the C API (WO-094).
-        engInternalHostCModules(&m_rt, nullptr, [this] { m_kitQuit = true; });
-
-        // ── Engine detail becomes demand-driven from here on ─────────────────
-        // Armed AFTER init, not before: boot is the one stretch of the session
-        // during which nobody can open a panel, and it is also the stretch whose
-        // log matters most when a project fails to load. Everything above this
-        // line is recorded in full; from here, engine categories record detail
-        // only while the Internal Console is open (or pinned). Warnings and
-        // errors are never gated, and game-facing categories are untouched.
-        elog::armDemandGating();
-    }
+    void init() { m_s.init(); }
 
     // frameLimit > 0 exits after that many frames — for scripted profiling
     // runs, where a session whose length depends on when someone closes the
@@ -218,20 +123,20 @@ public:
         std::printf("=== editor --smoke (%s) ===\n", windowBackendName());
         bool alive = frames(30);
         check(alive, "the editor runs its first 30 frames");
-        check(m_editor.simState == SimState::Editing && !m_rt.simulating(), "it opens editing");
+        check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "it opens editing");
         check(m_sceneHostWindow != nullptr && m_sceneHostWindow == m_window,
               "the Scene View is drawn, in the main window");
 
         onPlay();
         alive = alive && frames(60);
-        check(m_editor.simState == SimState::Playing && m_rt.simulating(), "Play starts the simulation");
+        check(m_s.editor().simState == SimState::Playing && m_rt.simulating(), "Play starts the simulation");
         const uint64_t ticks = m_rt.simulationTicks();
         alive = alive && frames(30);
         check(m_rt.simulationTicks() > ticks, "and it advances while playing");
 
         onStop();
         alive = alive && frames(10);
-        check(m_editor.simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
+        check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "Stop returns to editing");
 
         // Left alone it stops drawing; a Spinner, or work another thread
         // finished, starts it again. The user's mouse crossing the window is a
@@ -248,7 +153,7 @@ public:
                 cpu = 100.0 * (double)(std::clock() - c) / CLOCKS_PER_SEC / 3.0;
                 if (n <= 6) break;
             }
-            std::printf("        left alone: %d frames in 3 s, %.1f %% of a core (last reason: %s)\n", n, cpu, m_redraw.why());
+            std::printf("        left alone: %d frames in 3 s, %.1f %% of a core (last reason: %s)\n", n, cpu, m_s.redraw().why());
             check(alive && n <= 6, "left alone it draws about once a second");
             auto spin = m_rt.ctx().ecs.entity().set<Spinner>({1.0f, 0.0f});
             n = stepFor(2.0, alive);
@@ -260,9 +165,9 @@ public:
             jobs::onMain([&] { ran = true; });
             stepFor(0.5, alive);
             check(ran, "a job's main-thread callback is picked up while idle");
-            m_redraw.continuous = true;
+            m_s.redraw().continuous = true;
             n = stepFor(2.0, alive);
-            m_redraw.continuous = false;
+            m_s.redraw().continuous = false;
             check(alive && n >= 15, "Update Continuously draws every frame");
         }
 
@@ -281,18 +186,18 @@ private:
     // One turn of the editor's loop. False: the window closed.
     bool step() {
         float dt = 0.0f;
-        if (!waitForReason()) return true;
+        if (!m_s.waitForReason([this] { return uiActivity(); })) return true;
         if (!m_rt.frameBegin(dt)) return false;
         drawOrTick(dt);
         return true;
     }
     // --smoke: turns of the loop for a time; the frames drawn.
     int stepFor(double secs, bool& alive) {
-        const uint64_t before = m_redraw.frames();
+        const uint64_t before = m_s.redraw().frames();
         for (const double end = seconds() + secs; alive && seconds() < end;) alive = step();
-        return (int)(m_redraw.frames() - before);
+        return (int)(m_s.redraw().frames() - before);
     }
-    static double seconds() { return steadyNowNs() / 1e9; }
+    static double seconds() { return EditorSession::seconds(); }
 
     // Whether any of the editor can be seen: the main window, or a detached
     // panel, which can be on another display while the main window is covered.
@@ -304,104 +209,42 @@ private:
         return false;
     }
 
-    // False: nothing to draw yet, and a wait has passed. With no reason to
-    // draw this waits for an event, waking ten times a second to look for work
-    // other threads finished.
-    bool waitForReason() {
-        findReasons();
-        if (m_editor.simState == SimState::Playing || m_redraw.active(seconds()) ||
-            m_rt.platform().shouldClose()) return true;
-        if (m_rt.platform().waitEvents(0.1)) m_redraw.request(seconds(), "event");
-        findReasons();
-        // A blinking text cursor needs a few frames a second.
-        return m_rt.platform().shouldClose() ||
-               m_redraw.due(seconds(), ImGui::GetIO().WantTextInput ? 0.25 : edui::Redraw::kKeepAlive);
-    }
-
-    // Everything that changes the picture, or that a frame must pick up. It is
-    // asked ten times a second while idle, so each question is cheap.
-    void findReasons() {
-        const double now = seconds();
+    // What ImGui is doing, for the session's redraw reasons. Held keys and
+    // buttons (a fly camera, a drag) send no events, so they count too.
+    UiActivity uiActivity() {
         const ImGuiContext& g = *ImGui::GetCurrentContext();
         bool key = false;
         for (const ImGuiKeyData& k : g.IO.KeysData) key = key || k.Down;
-        // Held keys and buttons (a fly camera, a drag) send no events.
-        if (g.InputEventsQueue.Size > 0 || key || ImGui::IsAnyMouseDown()) m_redraw.request(now, "input");
-        if (m_editor.simState == SimState::Playing) m_redraw.request(now, "playing");
-        if (m_editor.simState != m_redrawnState) { m_redrawnState = m_editor.simState; m_redraw.request(now, "play state"); }
-        if (m_showProfiler) m_redraw.request(now, "profiler");
-        if (m_loader.pendingCount() > 0 || m_loader.parkedCount() > 0 ||
-            m_rt.assetService().pendingCount() > 0) m_redraw.request(now, "loading");
-        if (m_cookService && m_cookService->isCooking()) m_redraw.request(now, "cooking");
-        if (jobs::mainPending()) m_redraw.request(now, "job finished");
-        if (const uint64_t n = elog::written(); n != m_logSeen) { m_logSeen = n; m_redraw.request(now, "log"); }
-        // Spinners and animators play in the viewport while editing.
-        if (m_editor.simState == SimState::Editing && !m_redraw.active(now) && animating()) m_redraw.request(now, "animation");
-    }
-    bool animating() {
-        bool on = false;
-        auto& ecs = m_rt.ctx().ecs;
-        ecs.each([&](const Spinner& s) { on = on || s.speedYaw != 0.0f || s.speedPitch != 0.0f; });
-        if (!on) ecs.each([&](const Animator& a) { on = on || a.playing; });
-        return on;
+        UiActivity a;
+        a.input = g.InputEventsQueue.Size > 0 || key || ImGui::IsAnyMouseDown();
+        a.textInput = ImGui::GetIO().WantTextInput;
+        a.profilerOpen = m_showProfiler;
+        return a;
     }
 
     // One frame, after frameBegin. Nothing of it can be seen: no drawing, but
     // loading and a running simulation go on.
     void drawOrTick(float dt) {
         if (anythingVisible()) {
-            findReasons();   // what frameBegin's events brought
-            m_redraw.drawn(seconds());
+            m_s.findReasons(uiActivity());   // what frameBegin's events brought
+            m_s.redraw().drawn(seconds());
             frame(dt);
             m_rt.frameEnd();
             return;
         }
-        updateFrameCap();
-        InputSystem::get().processEvents();
-        drainLoader();
-        if (m_editor.simState == SimState::Playing) m_rt.tickNoRender(dt);
-        else                                        jobs::pumpMain();
-        m_rt.frameEnd(false);
+        m_s.tickHidden(dt, anyFocused());
     }
-    void drainLoader() {
-        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials,
-                             m_rt.ctx().skeletons, m_rt.ctx().clips};
-        m_loader.drainOne(storage);   // legacy loader — one per frame
-    }
-    edui::Redraw m_redraw;
-    uint64_t     m_logSeen = 0;
-    SimState     m_redrawnState = SimState::Editing;
-
-    // Editing in no focused window: ten frames a second (DR-0040). A detached
-    // panel is a window too. Playing, it is the game, under the game's caps.
-    void updateFrameCap() {
-        const bool playing = m_editor.simState == SimState::Playing;
+    // Whether the main window or a detached panel's window has focus.
+    bool anyFocused() {
         bool focused = wsi::isFocused(m_window);
         for (ImGuiViewport* vp : ImGui::GetPlatformIO().Viewports)
             if (wsi::WindowHandle w = imguiViewportWindow(vp)) focused = focused || wsi::isFocused(w);
-        const auto& g = m_rt.project().graphics;
-        const double cap  = playing ? g.maxFps : 0.0;
-        const double away = playing ? g.unfocusedMaxFps : focused ? 0.0 : kUnfocusedEditorFps;
-        // The game's vsync choice is for the game, not for editing it.
-        if (const bool vs = !playing || g.vsync; vs != m_vsync) { m_vsync = vs; m_rt.setVsync(vs); }
-        if (cap == m_cap && away == m_unfocusedCap) return;
-        m_cap = cap; m_unfocusedCap = away;
-        m_rt.setFrameCap(cap, away);
+        return focused;
     }
-    static constexpr double kUnfocusedEditorFps = 10.0;
-    bool   m_vsync = false;   // as last set; the first frame sets it
-    double m_cap = -1.0, m_unfocusedCap = -1.0;   // as last set
-
-    bool   m_kitQuit = false;   // a kit asked to quit: its Play stops between frames
 
     void frame(float dt) {
-            if (std::exchange(m_kitQuit, false)) onStop();
-            updateFrameCap();
-            // ---- Events (platform polled by runtime in frameBegin) ----
-            InputSystem::get().processEvents(); // drain queue → update double-buffer
-
-            // ---- Drain legacy async loader (runtime drains AssetService) ----
-            drainLoader();
+            // A kit's quit, the frame cap, input, one loaded asset.
+            m_s.beginFrame(anyFocused());
 
             // ---- ImGui frame start (must come before any ImGui calls) ----
             imguiNewFrame();
@@ -412,7 +255,7 @@ private:
             // silently disabling shooting mid-play. Freeing the cursor (Esc)
             // restores normal ImGui gating so panels stay clickable.
             { auto& io = ImGui::GetIO();
-              const bool __playing = (m_editor.simState == SimState::Playing);
+              const bool __playing = m_s.playing();
               const bool __cursorLocked =
                   wsi::cursorMode(m_window) == CursorMode::Captured;
               InputSystem::get().setUICapture(
@@ -435,7 +278,7 @@ private:
             // Use the OS window that currently hosts the Scene View panel.
             // When docked: main window. When detached: the OS child window.
             wsi::WindowHandle camWin = m_sceneHostWindow ? m_sceneHostWindow : m_window;
-            updateEditorCamera(m_cam, m_input, camWin, dt, m_sceneViewHovered);
+            updateEditorCamera(m_s.camera(), m_input, camWin, dt, m_sceneViewHovered);
             // ---- Play-mode cursor capture (FPS mouse-look) ----
             {
                 // Capture on the window that HOSTS the Game View — detached
@@ -444,7 +287,7 @@ private:
                 if (m_lastCaptureWin && m_lastCaptureWin != gw)
                     wsi::setCursorMode(m_lastCaptureWin, CursorMode::Normal);
                 m_lastCaptureWin = gw;
-                const bool playing = (m_editor.simState == SimState::Playing);
+                const bool playing = m_s.playing();
                 if (playing && !m_wasPlaying) m_playCursorLocked = true;
                 // FAIL-SAFE: losing focus always releases the cursor (the
                 // alt-tab rule) — a hidden cursor can never strand the UI.
@@ -472,56 +315,10 @@ private:
 
             }
 
-            // ---- Camera matrices ----
+            // ---- The scene target, the world, the simulation ----
             float view[16], proj[16];
-            m_cam.getViewMatrix(view);
-            // Guarded like the game-view path below. Unreachable while the
-            // editor always has a device, but sceneH() is 0 on any renderer
-            // without a framebuffer (render/renderer_null.h), and the two
-            // paths disagreeing was a latent divide by zero.
-            const float sceneAspect = m_rt.sceneH() > 0
-                ? float(m_rt.sceneW()) / float(m_rt.sceneH()) : 16.0f / 9.0f;
-            viewmath::perspective(proj, m_rt.fov(), sceneAspect,
-                                  0.1f, 1000.0f,
-                                  bgfx::getCaps()->homogeneousDepth);
-
-            // ---- Runtime tick (ECS systems + scene render) ----
-            // Resize scene FB before rendering — avoids race condition
-            // where tick() renders to old FB while panel shows new empty FB.
-            // The FB aspect MUST equal the panel aspect: the Scene View
-            // stretches the texture to fill the panel, so any mismatch
-            // distorts the image (a strip-shaped panel squishes the scene).
-            // Supersample by a UNIFORM factor (capped 2x) for free SSAA —
-            // per-axis max() would change the aspect.
-            const float ssaa = std::min(2.0f, std::max(1.0f,
-                std::min((float)m_rt.width()  / (float)m_desiredSceneW,
-                         (float)m_rt.height() / (float)m_desiredSceneH)));
-            const int renderW = (int)(m_desiredSceneW * ssaa);
-            const int renderH = (int)(m_desiredSceneH * ssaa);
-            // Debounce: recreate the FB only once the panel size has been
-            // stable for a few frames (a live drag changes it every frame —
-            // recreating per frame churns 6 GPU resources each time), and
-            // only when it differs by > 8px (resize-animation hysteresis).
-            if (m_desiredSceneW == m_lastDesiredW &&
-                m_desiredSceneH == m_lastDesiredH) {
-                if (m_desiredStableFrames < 1000) ++m_desiredStableFrames;
-            } else {
-                m_desiredStableFrames = 0;
-                m_lastDesiredW = m_desiredSceneW;
-                m_lastDesiredH = m_desiredSceneH;
-            }
-            const int dw = std::abs(renderW - m_rt.sceneW());
-            const int dh = std::abs(renderH - m_rt.sceneH());
-            if ((dw > 8 || dh > 8) && m_desiredStableFrames >= 5)
-                m_rt.createSceneFB(renderW, renderH);
-
-            m_rt.tick(dt, view, proj, ImGuizmo::IsUsing());
-
-            // ---- Game world update (plugins tick during play) ----
-            // Paused skips this — the runtime no-ops only when not simulating,
-            // so pause is purely "don't call tickSimulation".
-            if (m_editor.simState == SimState::Playing)
-                m_rt.tickSimulation(dt);
+            m_s.sceneCamera(view, proj);
+            m_s.tickWorld(dt, view, proj, ImGuizmo::IsUsing());
 
             // ---- Editor UI (all ImGui panel draws) ----
             renderUI(view, proj);
@@ -535,7 +332,7 @@ public:
     void shutdown() {
         // Cached world queries must die BEFORE the runtime destroys their
         // worlds (cmd+q during play crashed here: query_fini on a dead world).
-        m_cameraFinder.reset();
+        m_s.shutdown();
         // Plugins detach in EngineRuntime::shutdown() — runtime owns them.
         imguiShutdown();
     }
@@ -543,16 +340,8 @@ public:
 private:
     EngineRuntime&  m_rt;
     wsi::WindowHandle m_window = nullptr; // owned by the runtime's platform
-    std::filesystem::path m_projectRoot;
-    std::filesystem::path m_scenePath;
-    AsyncLoader      m_loader;
-    assetlib::AssetRegistry* m_assetLib    = nullptr;
-    CookService*             m_cookService = nullptr;
-    EditorCamera   m_cam;
+    EditorSession  m_s;   // the editor without its UI: project, Play, redraw, the world
     EditorInput    m_input;
-    PrimaryCameraFinder m_cameraFinder; // game-view camera (cached query)
-    EditorState    m_editor;
-    GizmoState     m_gizmo;
     bool           m_sceneViewHovered = true;
     bool           m_playCursorLocked = false;
     bool           m_escPrev          = false;
@@ -562,11 +351,6 @@ private:
     bool           m_smokeDetachScene = false;      // --smoke: tear the Scene View off
     wsi::WindowHandle m_gameHostWindow  = nullptr; // window hosting Game View
     wsi::WindowHandle m_lastCaptureWin  = nullptr; // un-hide cursor on host switch
-    int            m_desiredSceneW    = 1280;
-    int            m_desiredSceneH    = 720;
-    int            m_lastDesiredW     = 0;    // FB-recreate debounce
-    int            m_lastDesiredH     = 0;
-    int            m_desiredStableFrames = 0;
     // Play mode — sim state/world owned by the runtime (m_rt.simWorld()).
     bool                          m_showProjectSettings = false;
     bool                          m_showProfiler        = false;
@@ -576,73 +360,16 @@ private:
     PluginWindows                 m_pluginWindows;   // per-plugin dockable windows
     PanelVisibility               m_panels;          // View > Panels toggles
     bool                          m_resetLayout      = false;
-    // Commands and their chords, per keyboard convention (editor/core). The
-    // same map the libgui front end uses; ImGui feeds it through
-    // imgui_shortcuts.h.
-    shortcuts::ShortcutMap        m_shortcuts;
     ProjectSettingsState          m_projectSettingsState;
 
-    // Build a fresh EngineContext for this frame's panels.
-    // Stack-allocated — valid only for the duration of renderUI().
-    EngineContext buildCtx() {
-        auto& rc = m_rt.ctx();
-        return EngineContext{
-            rc.ecs, rc.assets, rc.textures,
-            rc.materials, rc.project,
-            m_editor, m_gizmo, rc.assetLib, rc.primitives,
-            rc.assetService, rc.sceneService,
-            rc.skeletons, rc.clips, rc.clipLibrary
-        };
-    }
-
-    // The platform says which keyboard convention it follows (Cmd vs Ctrl);
-    // the user's rebindings live in ~/.engine/shortcuts.json. A bad file is
-    // reported and ignored whole — the defaults still work.
-    void initShortcuts() {
-        m_shortcuts.setConvention(m_rt.platform().keyboardConvention());
-        shortcuts::defineEditorCommands(m_shortcuts);
-        const auto path = ProjectContext::homeDir() / ".engine" / "shortcuts.json";
-        if (std::ifstream in{path}) {
-            std::stringstream ss; ss << in.rdbuf();
-            std::string err;
-            if (!m_shortcuts.overridesFromJson(ss.str(), err))
-                LOG_WARN("Editor", "%s ignored: %s", path.string().c_str(), err.c_str());
-        }
-        for (const auto& c : m_shortcuts.conflicts())
-            LOG_WARN("Editor", "shortcut %s is bound to both %s and %s",
-                     m_shortcuts.spell(c.chord).c_str(), c.first.c_str(), c.second.c_str());
-    }
+    EngineContext buildCtx() { return m_s.buildCtx(); }
 
     void onPlay() {
-        if (m_editor.simState == SimState::Paused) {
-            m_editor.simState = SimState::Playing; return;
-        }
-        if (m_editor.simState != SimState::Editing) return;
-        // Assets still streaming in snapshot WITHOUT their meshes — the game
-        // world is populated instantly and won't receive late async fixups.
-        if (m_loader.pendingCount() > 0)
-            LOG_WARN("Sim", "%d asset(s) still loading — they will be missing "
-                     "from this play session", m_loader.pendingCount());
-        // Snapshot mode: the runtime serializes the editor world and
-        // simulates a fresh copy, so Stop restores editing state untouched.
-        if (m_rt.startSimulation(EngineRuntime::SimMode::Snapshot)) {
-            m_editor.simState = SimState::Playing;
-            // Surface any kit that failed to load (bad path, ABI mismatch).
-            if (m_rt.kits().anyFailed()) m_showKitErrorModal = true;
-        }
+        m_s.play();
+        if (m_s.takeKitLoadFailed()) m_showKitErrorModal = true;   // a kit that failed to load: say which
     }
-    void onPause() {
-        if (m_editor.simState == SimState::Playing)
-            m_editor.simState = SimState::Paused;
-        else if (m_editor.simState == SimState::Paused)
-            m_editor.simState = SimState::Playing;
-    }
-    void onStop() {
-        if (m_editor.simState == SimState::Editing) return;
-        m_rt.stopSimulation();
-        m_cameraFinder.reset(); // sim world died — drop its cached query
-        m_editor.simState = SimState::Editing;
-    }
+    void onPause() { m_s.pause(); }
+    void onStop()  { m_s.stop(); }
     // Rebuild the dockspace to a sane default (View > Reset Layout). Also
     // un-hides every panel, so this recovers a lost/broken layout in one click.
     void buildDefaultLayout(ImGuiID root) {
@@ -705,8 +432,7 @@ private:
         // Projection matrix uses sceneW/sceneH so circles are always circles.
         // A portrait panel shows less horizontal content (narrower hFOV),
         // a wide panel shows more. No distortion, just different FOV coverage.
-        m_desiredSceneW = std::max((int)avail.x, 64);
-        m_desiredSceneH = std::max((int)avail.y, 64);
+        m_s.setSceneViewSize((int)avail.x, (int)avail.y);
 
         ImTextureID tid = (ImTextureID)(uintptr_t)m_rt.renderer().sceneColorTexture().idx;
         ImVec2 cursorPos = ImGui::GetCursorScreenPos();
@@ -763,17 +489,17 @@ private:
         // ── Menu bar ─────────────────────────────────────────────
         drawMenuBar({
             [this]{ saveScene(); },
-            [this]{ setProject(m_rt.ctx().project); },
+            [this]{ m_s.reloadScene(); },
             [this]{ wsi::requestClose(m_window); },
             [this]{ m_showProjectSettings = true; },
-            [this]{ m_editor.undoStack.undo(m_rt.ctx().ecs); },
-            [this]{ m_editor.undoStack.redo(m_rt.ctx().ecs); },
-            m_editor.undoStack.canUndo(),
-            m_editor.undoStack.canRedo(),
-            m_editor.undoStack.undoDescription(),
-            m_editor.undoStack.redoDescription(),
-            m_projectRoot.empty() ? std::string{}
-                : m_projectRoot.filename().string(),
+            [this]{ m_s.runCommand(cmd::Undo); },
+            [this]{ m_s.runCommand(cmd::Redo); },
+            m_s.editor().undoStack.canUndo(),
+            m_s.editor().undoStack.canRedo(),
+            m_s.editor().undoStack.undoDescription(),
+            m_s.editor().undoStack.redoDescription(),
+            m_s.projectRoot().empty() ? std::string{}
+                : m_s.projectRoot().filename().string(),
             &m_showProfiler,
             &m_showPlugins,
             &m_focusPlugins,
@@ -788,58 +514,31 @@ private:
             [this]{ platwin::toggleWindowZoom(m_rt.platform().nativeWindowHandle()); },
             [this]{ platwin::minimizeWindow(m_rt.platform().nativeWindowHandle()); },
             platwin::titleBarNeedsCustomButtons(),
-            &m_shortcuts,
-            &m_redraw.continuous
+            &m_s.shortcuts(),
+            &m_s.redraw().continuous
         });
 
         // Editor commands (editor/core/editor_commands.h). These were
         // "LeftSuper + key" checks, i.e. Cmd on a Mac and the Windows key
         // everywhere else — so none of them worked off macOS. Escape (stop)
         // is handled with the cursor-capture logic above.
-        imgui_shortcuts::dispatch(m_shortcuts, [this](std::string_view id) {
-            if      (id == cmd::Save)     saveScene();
-            else if (id == cmd::Undo)     m_editor.undoStack.undo(m_rt.ctx().ecs);
-            else if (id == cmd::Redo)     m_editor.undoStack.redo(m_rt.ctx().ecs);
+        imgui_shortcuts::dispatch(m_s.shortcuts(), [this](std::string_view id) {
+            if (id == cmd::PlayPause)     m_s.editor().simState == SimState::Editing ? onPlay() : onPause();
             else if (id == cmd::Settings) m_showProjectSettings = true;
-            else if (id == cmd::PlayPause) {
-                if (m_editor.simState == SimState::Editing) onPlay();
-                else onPause();
-            }
+            else                          m_s.runCommand(id);
         });
 
         auto ctx = buildCtx();
 
         if (m_panels.sceneView) drawSceneViewPanel(view, proj, ctx);
         if (m_panels.inputBindings)
-            drawInputBindingsPanel(m_projectRoot, m_rt.inputManager(),
+            drawInputBindingsPanel(m_s.projectRoot(), m_rt.inputManager(),
                                    &m_panels.inputBindings);
 
         // ── Game view ────────────────────────────────────────────
-        float gameView[16], gameProj[16], gameClear[4];
-        float aspect = m_rt.sceneW() > 0
-            ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 16.0f/9.0f;
-        // During play: use sim world camera + render sim world entities
-        // During edit: use editor world camera (simWorld() == editor world)
-        const bool inSim = m_editor.simState != SimState::Editing
-                           && m_rt.simulating();
-        flecs::world& camWorld = inSim ? m_rt.simWorld() : m_rt.ctx().ecs;
-        const ColourGrading* gameGrading = nullptr;
-        bool hasCam = m_cameraFinder.find(camWorld, gameView, gameProj,
-                                          aspect, gameClear,
-                                          bgfx::getCaps()->homogeneousDepth,
-                                          &gameGrading);
-        if (hasCam) {
-            // Colour stage B: the game view shows the camera's grade, exactly as
-            // the standalone player will. The scene viewport keeps the defaults.
-            m_rt.renderer().setDisplayTransform(
-                DisplayView::Game,
-                resolveDisplayTransform(gameGrading, m_rt.luts(),
-                                        m_rt.project().projectRoot));
-            flecs::world* renderWorld = inSim ? &m_rt.simWorld() : nullptr;
-            m_rt.renderGameView(gameView, gameProj, gameClear, renderWorld);
-        }
+        const bool hasCam = m_s.renderGameView();
         drawGameViewPanel(gpu::toBgfx(m_rt.renderer().gameColorTex()), hasCam,
-                         m_editor.simState,
+                         m_s.editor().simState,
                          m_rt.sceneW(), m_rt.sceneH(),
                          [this]{ onPlay(); },
                          [this]{ onPause(); },
@@ -855,16 +554,16 @@ private:
 #if !defined(NDEBUG)
         // The redraw indicator: it turns once a frame, so drawing for nothing
         // shows at once, and it names the reason.
-        ImGui::Text("Redraw: %c  %s", "|/-\\"[m_redraw.frames() % 4], m_redraw.why());
+        ImGui::Text("Redraw: %c  %s", "|/-\\"[m_s.redraw().frames() % 4], m_s.redraw().why());
 #endif
         ImGui::Text("Renderer: Metal");
         ImGui::Text("Camera: (%.2f, %.2f, %.2f)",
-                    m_cam.position.x, m_cam.position.y, m_cam.position.z);
-        ImGui::Text("Yaw: %.2f  Pitch: %.2f", m_cam.yaw, m_cam.pitch);
+                    m_s.camera().position.x, m_s.camera().position.y, m_s.camera().position.z);
+        ImGui::Text("Yaw: %.2f  Pitch: %.2f", m_s.camera().yaw, m_s.camera().pitch);
         ImGui::Separator();
         ImGui::TextDisabled("Hold RMB + WASD/QE to fly. Shift = faster.");
-        if (m_cookService) {
-            auto cs = m_cookService->stats();
+        if (m_s.cookService()) {
+            auto cs = m_s.cookService()->stats();
             ImGui::Separator();
             if (cs.active) {
                 ImGui::TextColored({1.0f,0.8f,0.2f,1.0f},
@@ -882,7 +581,7 @@ private:
 
         drawHierarchyPanel(ctx, &m_panels.hierarchy);
         drawInspectorPanel(ctx, &m_panels.inspector);
-        drawAssetBrowserPanel(ctx, m_loader, m_cookService, &m_panels.assets);
+        drawAssetBrowserPanel(ctx, m_s.loader(), m_s.cookService(), &m_panels.assets);
         drawConsolePanel(&m_panels.console);
         drawInternalConsolePanel(&m_panels.internalConsole);
         drawPluginsPanel(&m_showPlugins, &m_focusPlugins, m_rt.plugins(),
@@ -894,7 +593,7 @@ private:
         drawKitErrorModal(&m_showKitErrorModal, m_rt.kits());
         drawProfilerPanel(&m_showProfiler, m_rt.frameArena());
         drawProjectSettings(&m_showProjectSettings,
-                            m_editor.simState,
+                            m_s.editor().simState,
                             m_projectSettingsState);
     }
 };

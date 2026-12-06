@@ -1,0 +1,389 @@
+#pragma once
+// ── EditorSession — the editor without its UI (WO-105) ──────────────────────
+// What every editor front end does the same: boot the providers and plugins,
+// open a project and its scene, save it, Play, Pause and Stop, decide when a
+// frame is drawn (WO-061) and at what rate, keep the scene's render target the
+// size of its view, and tick the world. The ImGui editor (editor_app.h) and the
+// libgui editor (WO-105, DR-0045) each draw their panels over one of these, so
+// the two cannot drift in what a button does, only in how it looks.
+//
+// No GUI toolkit here: a front end tells the session what its UI is doing
+// (UiActivity) and which of its windows has focus; the session never asks.
+// Header-only, like the rest of the editor; a test drives it headless
+// (editor_session_test).
+#include "assets/cookers/cook_service.h"
+#include "capi/eng_internal.h"   // engInternalHostCModules: C kits at Play
+#include "components/animator.h"
+#include "components/name.h"
+#include "components/spinner.h"
+#include "core/jobs/jobs.h"
+#include "core/logger.h"
+#include "editor/core/editor_commands.h"
+#include "editor/core/redraw.h"
+#include "editor/core/shortcuts.h"
+#include "editor/editor_prefs.h"
+#include "editor/engine_context.h"
+#include "editor/fly_camera.h"
+#include "plugins/stock_plugins.h"
+#include "project/project_context.h"
+#include "render/view_math.h"
+#include "runtime/camera_util.h"
+#include "runtime/input/input.h"
+#include "runtime/platform/window_ops.h"
+#include "runtime/runtime.h"
+#include "runtime/services/async_loader.h"
+#include "runtime/services/lut_library.h"   // resolveDisplayTransform
+#include "runtime/services/scene_assets_host.h"
+#include "scene/scene_serializer.h"
+
+#include <assetlib/asset_registry.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+
+// What the front end's UI is doing this turn of the loop.
+struct UiActivity {
+    bool input = false;         // events waiting, or a key or button held
+    bool textInput = false;     // a text field has the keyboard: a caret blinks
+    bool profilerOpen = false;  // a panel that changes every frame is showing
+};
+
+class EditorSession {
+public:
+    EditorSession(EngineRuntime& rt, wsi::WindowHandle window) : m_rt(rt), m_window(window) {}
+    EditorSession(const EditorSession&) = delete;
+    EditorSession& operator=(const EditorSession&) = delete;
+
+    // ── Boot ────────────────────────────────────────────────────────────────
+    void setRegistry(assetlib::AssetRegistry* r) { m_assetLib = r; m_loader.setRegistry(r); }
+    void setProjectRoot(const std::filesystem::path& root) { m_loader.setProjectRoot(root); }
+    // The editor is the "real" cook provider (assets/cook_requests.h): an
+    // uncooked asset the loader is asked for becomes a cook request here, with
+    // a placeholder on screen until it lands (WO-018).
+    void setCookService(CookService* cs) { m_cookService = cs; m_loader.setCookRequests(cs); }
+    CookService* cookService() const { return m_cookService; }
+    void requestAssetRefresh() { if (m_cookService) m_cookService->requestRefresh(); }
+
+    // The providers, plugins and kits, as the game ships with them; then the
+    // engine's own log detail becomes demand-driven. Before setProject.
+    void init() {
+        initShortcuts();
+        if (m_window) InputSystem::get().init(m_window);
+        auto& map = InputMap::get();
+        map.bindAction("Jump", Key::Space);
+        map.bindAxis("MoveForward", Key::W, Key::S);
+        map.bindAxis("MoveRight", Key::D, Key::A);
+        map.bindAxis("MoveUp", Key::E, Key::Q);
+        map.bindAction("Interact", Key::F);
+        map.bindAction("Sprint", Key::LeftShift);
+        // Providers by NAME from the project's "providers" block (see
+        // stock_plugins.h); the editor runs whatever the game ships with. A
+        // name this build does not have is refused and logged by name, and the
+        // editor opens without providers rather than with different ones.
+        addProviders(m_rt);
+        engInternalHostLua(&m_rt);   // `eng`, the C API, in scripts: before the scripting provider attaches
+        m_rt.attachPlugins();
+        // The project's C kits (eng_module.h) load at Play beside its C++
+        // ones, through the C API (WO-094).
+        engInternalHostCModules(&m_rt, nullptr, [this] { m_kitQuit = true; });
+        // Armed AFTER init: boot is the stretch whose log matters most when a
+        // project fails to load. From here engine categories record detail only
+        // while the Internal Console is open (or pinned); warnings and errors
+        // are never gated, and game-facing categories are untouched.
+        elog::armDemandGating();
+    }
+
+    // Opens the project's scene: the JSON at once, its assets streaming in.
+    void setProject(const ProjectContext& ctx) {
+        m_projectRoot = ctx.projectRoot;
+        m_scenePath = ctx.projectRoot / ctx.lastScene;
+        std::string selName;
+        EditorPrefs::load(m_projectRoot, m_cam, selName);   // the camera first: independent of the scene
+        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials, m_rt.ctx().skeletons,
+                             m_rt.ctx().clips};
+        SceneSerializer::loadAsync(m_scenePath, m_rt.ctx().ecs, storage,
+                                   sceneAssetsFor(m_rt.ctx().assetService, &m_loader), m_rt.ctx().primitives,
+                                   ctx.projectRoot, m_rt.ctx().assetLib, &m_rt.clipLibrary());
+        // Entities with a Name exist as soon as loadAsync returns.
+        if (!selName.empty()) {
+            flecs::entity e = m_rt.ctx().ecs.lookup(selName.c_str());
+            if (e.id() != 0 && e.is_alive()) m_editor.selected = e;
+        }
+    }
+    // The open scene again, as it is on disk.
+    void reloadScene() { setProject(m_rt.ctx().project); }
+
+    void saveScene() {
+        if (m_scenePath.empty()) return;
+        // Bodies that fit their mesh are saved at the mesh's size, so a host
+        // without the mesh (a server) makes the same body (WO-124).
+        m_rt.fitBodiesToMeshes(m_rt.ctx().ecs);
+        const SceneAssets sa = sceneAssetsFor(m_rt.ctx().assetService, nullptr);
+        SceneSerializer::save(m_scenePath, m_rt.ctx().ecs, m_rt.ctx().assets, m_assetLib, m_projectRoot, &sa);
+        // Auto-cook: JSON → binary, so the runtime format is always in sync.
+        const auto cookedPath = m_projectRoot / ".cache" / "scenes" / (m_scenePath.stem().string() + ".cooked");
+        if (SceneSerializer::cookScene(m_scenePath, cookedPath, m_assetLib, m_projectRoot))
+            LOG_INFO("Project", "Binary scene updated → %s", cookedPath.filename().string().c_str());
+        std::string selName;
+        if (m_editor.selected.is_alive())
+            if (const Name* n = m_editor.selected.try_get<Name>()) selName = n->value;
+        EditorPrefs::save(m_projectRoot, m_cam, selName);
+        LOG_SUCCESS("Project", "Scene saved");
+    }
+
+    // ── Play ────────────────────────────────────────────────────────────────
+    void play() {
+        if (m_editor.simState == SimState::Paused) { m_editor.simState = SimState::Playing; return; }
+        if (m_editor.simState != SimState::Editing) return;
+        // Assets still streaming are snapshotted WITHOUT their meshes: the game
+        // world is populated at once and gets no late async fixups.
+        if (m_loader.pendingCount() > 0)
+            LOG_WARN("Sim", "%d asset(s) still loading — they will be missing from this play session",
+                     m_loader.pendingCount());
+        // Snapshot mode: the runtime simulates a fresh copy of the edited
+        // world, so Stop returns to the edit untouched.
+        if (m_rt.startSimulation(EngineRuntime::SimMode::Snapshot)) {
+            m_editor.simState = SimState::Playing;
+            if (m_rt.kits().anyFailed()) m_kitLoadFailed = true;   // a kit failed to load: the UI says which
+        }
+    }
+    void pause() {
+        if (m_editor.simState == SimState::Playing) m_editor.simState = SimState::Paused;
+        else if (m_editor.simState == SimState::Paused) m_editor.simState = SimState::Playing;
+    }
+    void stop() {
+        if (m_editor.simState == SimState::Editing) return;
+        m_rt.stopSimulation();
+        m_cameraFinder.reset();   // the sim world died: drop its cached query
+        m_editor.simState = SimState::Editing;
+    }
+    void togglePlay() { m_editor.simState == SimState::Editing ? play() : pause(); }
+    bool playing() const { return m_editor.simState == SimState::Playing; }
+    // Set when Play found a kit that would not load; the UI shows it once.
+    bool takeKitLoadFailed() { return std::exchange(m_kitLoadFailed, false); }
+
+    // An editor command (editor/core/editor_commands.h) the session carries
+    // out. False: the front end's (Settings, which opens its window).
+    bool runCommand(std::string_view id) {
+        if (id == cmd::Save) saveScene();
+        else if (id == cmd::Undo) m_editor.undoStack.undo(m_rt.ctx().ecs);
+        else if (id == cmd::Redo) m_editor.undoStack.redo(m_rt.ctx().ecs);
+        else if (id == cmd::PlayPause) togglePlay();
+        else return false;
+        return true;
+    }
+
+    // ── Drawing only for a reason (WO-061) ──────────────────────────────────
+    // False: nothing to draw yet, and a wait has passed. With no reason this
+    // waits for an event, waking ten times a second for other threads' work.
+    template <class UiFn> bool waitForReason(UiFn&& ui) {
+        findReasons(ui());
+        if (playing() || m_redraw.active(seconds()) || m_rt.platform().shouldClose()) return true;
+        if (m_rt.platform().waitEvents(0.1)) m_redraw.request(seconds(), "event");
+        const UiActivity a = ui();
+        findReasons(a);
+        // A blinking text cursor needs a few frames a second.
+        return m_rt.platform().shouldClose() ||
+               m_redraw.due(seconds(), a.textInput ? 0.25 : edui::Redraw::kKeepAlive);
+    }
+    // Everything that changes the picture or that a frame must pick up. Asked
+    // ten times a second while idle, so each question is cheap.
+    void findReasons(const UiActivity& ui) {
+        const double now = seconds();
+        if (ui.input) m_redraw.request(now, "input");
+        if (playing()) m_redraw.request(now, "playing");
+        if (m_editor.simState != m_redrawnState) { m_redrawnState = m_editor.simState; m_redraw.request(now, "play state"); }
+        if (ui.profilerOpen) m_redraw.request(now, "profiler");
+        if (m_loader.pendingCount() > 0 || m_loader.parkedCount() > 0 || m_rt.assetService().pendingCount() > 0)
+            m_redraw.request(now, "loading");
+        if (m_cookService && m_cookService->isCooking()) m_redraw.request(now, "cooking");
+        if (jobs::mainPending()) m_redraw.request(now, "job finished");
+        if (const uint64_t n = elog::written(); n != m_logSeen) { m_logSeen = n; m_redraw.request(now, "log"); }
+        // Spinners and animators play in the viewport while editing.
+        if (m_editor.simState == SimState::Editing && !m_redraw.active(now) && animating())
+            m_redraw.request(now, "animation");
+    }
+    edui::Redraw& redraw() { return m_redraw; }
+    static double seconds() { return steadyNowNs() / 1e9; }
+
+    // A turn of the loop in which nothing can be seen: no drawing, but loading
+    // and a running simulation go on. After frameBegin.
+    void tickHidden(float dt, bool anyFocused) {
+        updateFrameCap(anyFocused);
+        InputSystem::get().processEvents();
+        drainLoader();
+        if (playing()) m_rt.tickNoRender(dt);
+        else jobs::pumpMain();
+        m_rt.frameEnd(false);
+    }
+
+    // ── A drawn frame ───────────────────────────────────────────────────────
+    // First in a drawn frame, after frameBegin: a kit's quit, the frame cap,
+    // input, and one asset from the loader.
+    void beginFrame(bool anyFocused) {
+        if (std::exchange(m_kitQuit, false)) stop();
+        updateFrameCap(anyFocused);
+        InputSystem::get().processEvents();
+        drainLoader();
+    }
+
+    // The Scene View's size in its own pixels, as laid out this frame. Its
+    // render target follows once the size has held for a few frames.
+    void setSceneViewSize(int w, int h) {
+        m_desiredSceneW = std::max(w, 64);
+        m_desiredSceneH = std::max(h, 64);
+    }
+    // The editor camera's view and projection for the scene target.
+    void sceneCamera(float view[16], float proj[16]) const {
+        m_cam.getViewMatrix(view);
+        // sceneH() is 0 on a renderer without a framebuffer (render/renderer_null.h).
+        const float aspect = m_rt.sceneH() > 0 ? float(m_rt.sceneW()) / float(m_rt.sceneH()) : 16.0f / 9.0f;
+        viewmath::perspective(proj, m_rt.fov(), aspect, 0.1f, 1000.0f, m_rt.renderer().homogeneousDepth());
+    }
+    // The scene target to the view's size, the editor world drawn, and the
+    // simulation stepped while playing. gizmoInUse: a drag in progress.
+    void tickWorld(float dt, const float view[16], const float proj[16], bool gizmoInUse) {
+        resizeSceneTarget();
+        m_rt.tick(dt, view, proj, gizmoInUse);
+        // Paused skips this: pause is "don't call tickSimulation".
+        if (playing()) m_rt.tickSimulation(dt);
+    }
+    // The Game View: the primary camera of the world being shown (the
+    // simulation's while it runs), drawn into the game target with its grade.
+    // False: no camera to draw from.
+    bool renderGameView() {
+        float view[16], proj[16], clear[4];
+        const float aspect = m_rt.sceneW() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 16.0f / 9.0f;
+        const bool inSim = m_editor.simState != SimState::Editing && m_rt.simulating();
+        flecs::world& camWorld = inSim ? m_rt.simWorld() : m_rt.ctx().ecs;
+        const ColourGrading* grading = nullptr;
+        if (!m_cameraFinder.find(camWorld, view, proj, aspect, clear, m_rt.renderer().homogeneousDepth(), &grading))
+            return false;
+        // The game view shows the camera's grade, as the player will; the scene
+        // view keeps the defaults.
+        m_rt.renderer().setDisplayTransform(
+            DisplayView::Game, resolveDisplayTransform(grading, m_rt.luts(), m_rt.project().projectRoot));
+        m_rt.renderGameView(view, proj, clear, inSim ? &m_rt.simWorld() : nullptr);
+        return true;
+    }
+
+    // This frame's panels' context. Valid only for the frame.
+    EngineContext buildCtx() {
+        auto& rc = m_rt.ctx();
+        return EngineContext{rc.ecs, rc.assets, rc.textures, rc.materials, rc.project, m_editor, m_gizmo,
+                             rc.assetLib, rc.primitives, rc.assetService, rc.sceneService, rc.skeletons,
+                             rc.clips, rc.clipLibrary};
+    }
+
+    // Before the runtime shuts down: cached queries die before their worlds.
+    void shutdown() { m_cameraFinder.reset(); }
+
+    // ── What the front ends read and drive ──────────────────────────────────
+    EngineRuntime& runtime() { return m_rt; }
+    wsi::WindowHandle window() const { return m_window; }
+    EditorState& editor() { return m_editor; }
+    GizmoState& gizmo() { return m_gizmo; }
+    EditorCamera& camera() { return m_cam; }
+    AsyncLoader& loader() { return m_loader; }
+    shortcuts::ShortcutMap& shortcuts() { return m_shortcuts; }
+    const std::filesystem::path& projectRoot() const { return m_projectRoot; }
+
+private:
+    void initShortcuts() {
+        // The platform says which convention it follows (Cmd vs Ctrl); the
+        // user's rebindings live in ~/.engine/shortcuts.json. A bad file is
+        // reported and ignored whole: the defaults still work.
+        m_shortcuts.setConvention(m_rt.platform().keyboardConvention());
+        shortcuts::defineEditorCommands(m_shortcuts);
+        const auto path = ProjectContext::homeDir() / ".engine" / "shortcuts.json";
+        if (std::ifstream in{path}) {
+            std::stringstream ss;
+            ss << in.rdbuf();
+            std::string err;
+            if (!m_shortcuts.overridesFromJson(ss.str(), err))
+                LOG_WARN("Editor", "%s ignored: %s", path.string().c_str(), err.c_str());
+        }
+        for (const auto& c : m_shortcuts.conflicts())
+            LOG_WARN("Editor", "shortcut %s is bound to both %s and %s", m_shortcuts.spell(c.chord).c_str(),
+                     c.first.c_str(), c.second.c_str());
+    }
+
+    bool animating() {
+        bool on = false;
+        auto& ecs = m_rt.ctx().ecs;
+        ecs.each([&](const Spinner& s) { on = on || s.speedYaw != 0.0f || s.speedPitch != 0.0f; });
+        if (!on) ecs.each([&](const Animator& a) { on = on || a.playing; });
+        return on;
+    }
+
+    void drainLoader() {
+        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials, m_rt.ctx().skeletons,
+                             m_rt.ctx().clips};
+        m_loader.drainOne(storage);   // the legacy loader: one a frame
+    }
+
+    // Editing in no focused window: ten frames a second (DR-0040). A detached
+    // panel is a window too, so the front end says whether any has focus.
+    // Playing, it is the game, under the game's caps.
+    void updateFrameCap(bool anyFocused) {
+        const auto& g = m_rt.project().graphics;
+        const double cap = playing() ? g.maxFps : 0.0;
+        const double away = playing() ? g.unfocusedMaxFps : anyFocused ? 0.0 : kUnfocusedEditorFps;
+        // The game's vsync choice is for the game, not for editing it.
+        if (const bool vs = !playing() || g.vsync; vs != m_vsync) { m_vsync = vs; m_rt.setVsync(vs); }
+        if (cap == m_cap && away == m_unfocusedCap) return;
+        m_cap = cap;
+        m_unfocusedCap = away;
+        m_rt.setFrameCap(cap, away);
+    }
+
+    // The scene target's aspect must equal the view's: the view stretches the
+    // texture over itself. Supersampled by one factor (at most 2x); per-axis
+    // factors would change the aspect. Recreated only once the size has held
+    // for 5 frames (a live drag changes it every frame, and each recreation
+    // churns 6 GPU resources) and differs by more than 8 px.
+    void resizeSceneTarget() {
+        const float ssaa = std::min(2.0f, std::max(1.0f, std::min((float)m_rt.width() / (float)m_desiredSceneW,
+                                                                  (float)m_rt.height() / (float)m_desiredSceneH)));
+        const int renderW = (int)(m_desiredSceneW * ssaa), renderH = (int)(m_desiredSceneH * ssaa);
+        if (m_desiredSceneW == m_lastDesiredW && m_desiredSceneH == m_lastDesiredH) {
+            if (m_desiredStableFrames < 1000) ++m_desiredStableFrames;
+        } else {
+            m_desiredStableFrames = 0;
+            m_lastDesiredW = m_desiredSceneW;
+            m_lastDesiredH = m_desiredSceneH;
+        }
+        if ((std::abs(renderW - m_rt.sceneW()) > 8 || std::abs(renderH - m_rt.sceneH()) > 8) &&
+            m_desiredStableFrames >= 5)
+            m_rt.createSceneFB(renderW, renderH);
+    }
+
+    static constexpr double kUnfocusedEditorFps = 10.0;
+
+    EngineRuntime& m_rt;
+    wsi::WindowHandle m_window = nullptr;   // owned by the runtime's platform
+    std::filesystem::path m_projectRoot, m_scenePath;
+    AsyncLoader m_loader;
+    assetlib::AssetRegistry* m_assetLib = nullptr;
+    CookService* m_cookService = nullptr;
+    EditorCamera m_cam;
+    PrimaryCameraFinder m_cameraFinder;   // the game view's camera (a cached query)
+    EditorState m_editor;
+    GizmoState m_gizmo;
+    shortcuts::ShortcutMap m_shortcuts;
+    edui::Redraw m_redraw;
+    uint64_t m_logSeen = 0;
+    SimState m_redrawnState = SimState::Editing;
+    bool m_vsync = false;                     // as last set; the first frame sets it
+    double m_cap = -1.0, m_unfocusedCap = -1.0;
+    bool m_kitQuit = false;                   // a kit asked to quit: its Play stops between frames
+    bool m_kitLoadFailed = false;
+    int m_desiredSceneW = 1280, m_desiredSceneH = 720;
+    int m_lastDesiredW = 0, m_lastDesiredH = 0, m_desiredStableFrames = 0;
+};

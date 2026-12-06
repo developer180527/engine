@@ -1,0 +1,104 @@
+// editor_session_test — the editor without its UI (WO-105).
+//
+// EditorSession is what the ImGui and libgui editors share: open a project
+// and its scene, Play, Pause, Stop, save, the commands, and the reasons to
+// draw. Driven here headless, with no window and no GUI toolkit, so what a
+// button does is checked once for both front ends.
+#include "editor/core/session.h"
+#include "project/project_scaffold.h"
+#include "runtime/platform/headless_platform.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
+namespace fs = std::filesystem;
+namespace { int g_failures = 0; }
+#define CHECK(cond, ...) do {                                                       \
+    if (!(cond)) { std::printf("  FAIL  " __VA_ARGS__); std::printf("  (%s:%d)\n", __FILE__, __LINE__); ++g_failures; } \
+    else { std::printf("  ok    " __VA_ARGS__); std::printf("\n"); }            \
+} while (0)
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("editor_session_test: the editor's UI-free half\n");
+
+    const fs::path root = fs::temp_directory_path() / "engine_editor_session_test";
+    fs::remove_all(root);
+    std::string error;
+    if (!project::create(root, "Session", "basic3d", error)) {
+        std::printf("  FAIL  the project could not be made: %s\n", error.c_str());
+        return 1;
+    }
+    // A kit that is not there: Play still starts, and the session says so once.
+    {
+        nlohmann::json j;
+        { std::ifstream in(root / "project.json"); in >> j; }
+        j["kits"] = nlohmann::json::array({{{"name", "missing"}, {"module", "no/such/kit.so"}}});
+        std::ofstream(root / "project.json") << j.dump(2);
+    }
+
+    EngineRuntime rt;
+    EngineConfig cfg;
+    cfg.projectRoot = root;
+    cfg.defaultScene = false;
+    CHECK(rt.init(cfg, std::make_unique<HeadlessPlatform>()) && rt.hasProject(), "the project opens headless");
+
+    {
+        EditorSession s(rt, nullptr);
+        s.setRegistry(&rt.assetLib());
+        s.setProjectRoot(rt.project().projectRoot);
+        s.init();
+        s.setProject(rt.project());
+        int named = 0;
+        rt.ctx().ecs.each([&](flecs::entity, const Name&) { ++named; });
+        CHECK(named > 0 && s.projectRoot() == rt.project().projectRoot, "its scene is open: %d named entities", named);
+        CHECK(&s.buildCtx().ecs == &rt.ctx().ecs, "the panels' context is the edited world");
+
+        std::printf("\n-- Play, Pause, Stop --\n");
+        CHECK(!s.playing() && s.editor().simState == SimState::Editing, "it opens editing");
+        s.play();
+        CHECK(s.playing() && rt.simulating(), "Play starts the simulation");
+        CHECK(s.takeKitLoadFailed() && !s.takeKitLoadFailed(), "a kit that would not load is reported, once");
+        s.pause();
+        CHECK(s.editor().simState == SimState::Paused && rt.simulating(), "Pause holds it");
+        s.togglePlay();
+        CHECK(s.playing(), "Play/Pause again resumes it");
+        CHECK(s.runCommand(cmd::PlayPause) && s.editor().simState == SimState::Paused, "and the command pauses it");
+        s.stop();
+        CHECK(s.editor().simState == SimState::Editing && !rt.simulating(), "Stop returns to editing");
+        s.stop();
+        CHECK(s.editor().simState == SimState::Editing, "Stop again does nothing");
+
+        std::printf("\n-- commands --\n");
+        const fs::path scene = root / rt.project().lastScene;
+        const fs::path cooked = root / ".cache" / "scenes" / (scene.stem().string() + ".cooked");
+        fs::remove(cooked);
+        CHECK(s.runCommand(cmd::Save) && fs::exists(scene) && fs::exists(cooked), "Save writes the scene and cooks it");
+        CHECK(s.runCommand(cmd::Undo) && s.runCommand(cmd::Redo), "Undo and Redo are the session's");
+        CHECK(!s.runCommand(cmd::Settings), "Settings is the front end's: it opens a window");
+
+        std::printf("\n-- reasons to draw --\n");
+        const double now = EditorSession::seconds();
+        s.redraw().drawn(now);
+        UiActivity typing;
+        typing.input = true;
+        s.findReasons(typing);
+        CHECK(s.redraw().active(EditorSession::seconds()), "input is a reason to draw");
+        s.play();
+        s.findReasons({});
+        CHECK(s.redraw().active(EditorSession::seconds()), "and so is playing");
+        s.stop();
+        s.shutdown();
+    }
+    rt.shutdown();
+    fs::remove_all(root);
+
+    if (g_failures) {
+        std::printf("\neditor_session_test: %d FAILURE(S)\n", g_failures);
+        return 1;
+    }
+    std::printf("\neditor_session_test: all passed\n");
+    return 0;
+}

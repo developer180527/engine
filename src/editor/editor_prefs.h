@@ -2,7 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
-#include "editor/editor_camera.h"
+#include "editor/fly_camera.h"   // EditorCamera, GUI-free
 #include "core/logger.h"
 #include "core/json_read.h"
 

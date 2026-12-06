@@ -1254,13 +1254,12 @@ engine_test(editor_panel_models_test)
 engine_test(editor_tool_panels_test)
 # editor.json comes back FROM DISK, which makes EditorPrefs::load untrusted
 # input on the project-open path — a crash there means the project cannot be
-# opened at all. Needs imgui only because EditorCamera's header includes it.
+# opened at all. GUI-free: EditorCamera is fly_camera.h's.
 engine_test(editor_prefs_test)
-# imgui only because EditorCamera's header includes it; no ImGui context is
-# ever created and none of its window-ops calls are referenced, so this links
-# headless. engine_test's LIB is a single-value keyword, hence the explicit
-# second library here rather than a list.
-target_link_libraries(editor_prefs_test PRIVATE imgui)
+# WO-105: the editor without its UI (EditorSession), shared by the ImGui and
+# libgui front ends: project, scene, Play, Pause, Stop, Save, the commands and
+# the reasons to draw, headless. Links no GUI toolkit.
+engine_test(editor_session_test LIB engine_capi engine_cooking editor_core)
 # One cooked mesh must cost ONE pair of GPU buffers. Pins the fix for a bug that
 # rendered 8% of a 50 000-entity scene: loadMesh created buffers per CALL, and bgfx's
 # pool is 4096, so the rest failed with "bgfx buffer creation failed" and nothing

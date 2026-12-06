@@ -8,6 +8,7 @@ tests:
   - tests/editor_redraw_test.cpp  # when a frame is drawn
   - tests/editor_undo_test.cpp    # UndoStack: the editor's most consequential logic
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
+  - tests/editor_session_test.cpp # EditorSession: project, Play, Save, commands, redraw reasons
 ---
 # Editor
 
@@ -45,7 +46,7 @@ That was the fourth instance of one defect (five sites in
 shared `core/json_read.h` rather than a fourth copy of the same three lines.
 
 ## Purpose
-The ImGui editor application on top of the `engine_runtime` SDK. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). This is the
+The ImGui editor application on top of the `engine_runtime` SDK. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it, and the libgui one will be another. This is the
 only layer that links ImGui/ImGuizmo — the runtime stays UI-free. libgui's bgfx renderer, for the move to libgui (WO-105), lives in `src/render/ui/`, shared with game UI (WO-067); nothing in the editor uses it yet.
 
 ## Play Mode
