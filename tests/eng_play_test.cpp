@@ -679,6 +679,60 @@ int main() {
               "empty bounds fit nothing, and change nothing");
     }
 
+    std::printf("-- pausing the simulation --\n");
+    {
+        // engSetSimulationPaused (WO-124, a pause menu): no step while paused,
+        // frames and per-frame systems go on, no burst of steps after.
+        struct Count { int n = 0; };
+        Count fixedRuns, frameRuns;
+        auto count = [](const EngSystemContext* c, const EngQueryBatch*) { ++static_cast<Count*>(c->user)->n; };
+        EngSystem fixedSys = 0, frameSys = 0;
+        EngSystemDesc fd = ENG_INIT(EngSystemDesc);
+        fd.phase = ENG_PHASE_FIXED_UPDATE; fd.name = "test.pause.fixed"; fd.fn = count; fd.user = &fixedRuns;
+        EngSystemDesc ud = ENG_INIT(EngSystemDesc);
+        ud.phase = ENG_PHASE_UPDATE; ud.name = "test.pause.frame"; ud.fn = count; ud.user = &frameRuns;
+        CHECK(engCreateSystem(world, &fd, &fixedSys) == ENG_OK && engCreateSystem(world, &ud, &frameSys) == ENG_OK,
+              "a fixed-step system and a per-frame one");
+        // A ball falling, far from everything else.
+        uint32_t sphere = 0;
+        engGetPrimitiveMesh(world, ENG_PRIMITIVE_SPHERE, &sphere);
+        EngEntity ball = 0;
+        engCreateEntity(world, "falling", &ball);
+        const EngTransform bt = {{-300, 50, 0}, {0, 0, 0, 1}, {0.2f, 0.2f, 0.2f}};
+        engAddComponent(world, ball, transform, &bt, sizeof bt);
+        const EngMeshRenderer br{sphere, 0};
+        engAddComponent(world, ball, engFindComponent(world, "core.MeshRenderer"), &br, sizeof br);
+        engAddComponent(world, ball, engFindComponent(world, "core.RigidBody"), nullptr, 0);
+        steps(engine, 10);
+        auto ballY = [&] { EngTransform t{}; engGetComponent(world, ball, transform, &t, sizeof t); return t.position.y; };
+
+        CHECK(engIsSimulationPaused(world) == ENG_FALSE, "a simulation starts unpaused");
+        CHECK(engSetSimulationPaused(world, ENG_TRUE) == ENG_OK && engIsSimulationPaused(world) == ENG_TRUE, "paused");
+        const float y0 = ballY();
+        const uint64_t ticks0 = rt->simulationTicks();
+        const int fixed0 = fixedRuns.n, frame0 = frameRuns.n;
+        uint32_t pausedSteps = 0;
+        for (int i = 0; i < 30; ++i) {
+            EngStepInfo info = ENG_INIT(EngStepInfo);
+            engStepWithDelta(engine, kDt, &info);
+            pausedSteps += info.simulation_steps;
+        }
+        CHECK(pausedSteps == 0 && rt->simulationTicks() == ticks0, "thirty frames, no step (%u)", pausedSteps);
+        CHECK(fixedRuns.n == fixed0 && ballY() == y0, "the fixed-step system did not run, and the ball hangs (%g)", ballY());
+        CHECK(frameRuns.n == frame0 + 30, "the per-frame system ran each frame (%d)", frameRuns.n - frame0);
+        CHECK(engSetSimulationPaused(world, ENG_TRUE) == ENG_OK, "paused again: fine");
+
+        CHECK(engSetSimulationPaused(world, ENG_FALSE) == ENG_OK && engIsSimulationPaused(world) == ENG_FALSE, "resumed");
+        EngStepInfo first = ENG_INIT(EngStepInfo);
+        engStepWithDelta(engine, kDt, &first);
+        CHECK(first.simulation_steps == 1 && fixedRuns.n == fixed0 + 1 && ballY() < y0,
+              "the next frame is one step, not the pause's thirty (%u), and the ball falls again", first.simulation_steps);
+        CHECK(engSetSimulationPaused(nullptr, ENG_TRUE) == ENG_ERROR_INVALID_ARGUMENT, "no world: refused");
+        engDestroySystem(world, fixedSys);
+        engDestroySystem(world, frameSys);
+        engDestroyEntity(world, ball);
+    }
+
     std::printf("-- a navigation mesh baked from the world --\n");
     {
         // engNavBuild (WO-124): nothing in the engine baked a mesh, so every
@@ -846,6 +900,8 @@ int main() {
         // A material is the engine's: made and released with no simulation
         // running, as a game builds its looks before the first step.
         rt->stopSimulation();
+        CHECK(engSetSimulationPaused(world, ENG_TRUE) == ENG_ERROR_UNSUPPORTED && engIsSimulationPaused(world) == ENG_FALSE,
+              "no simulation: nothing to pause");
         const EngMaterialDesc md{sizeof md, {1, 0.8f, 0.4f}, 0.5f, 0};
         uint32_t lamp = 0;
         CHECK(!rt->simulating(), "the simulation is stopped");

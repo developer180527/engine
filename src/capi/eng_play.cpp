@@ -400,6 +400,23 @@ EngResult engStopSound(EngWorld* w, EngSound sound) {
 // ── Navigation ───────────────────────────────────────────────────────────────
 static_assert(sizeof(EngVec3) == 3 * sizeof(float), "EngVec3 is three packed floats, as a waypoint is");
 
+// ── Pausing ──────────────────────────────────────────────────────────────────
+EngResult engSetSimulationPaused(EngWorld* w, EngBool paused) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        engInternalWorldRuntime(w)->setSimulationPaused(paused != ENG_FALSE);
+        return ENG_OK;
+    });
+}
+
+EngBool engIsSimulationPaused(EngWorld* w) {
+    return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
+        if (checkWorld(w) != ENG_OK || !hostOf(w)) return ENG_FALSE;
+        return engInternalWorldRuntime(w)->simulationPaused() ? ENG_TRUE : ENG_FALSE;
+    });
+}
+
 EngResult engNavBuild(EngWorld* w, const EngNavBuildDesc* desc) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;

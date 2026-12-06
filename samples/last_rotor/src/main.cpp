@@ -8,8 +8,10 @@
 //                                        alive with at least N killed (ctest)
 //
 // WASD walk, mouse look, Shift sprint, Space jump, left mouse fire, R reload,
-// Escape frees the mouse. Code-first: no project yet, so the input is the
-// engine's default actions and the level is built in code (level.cpp).
+// Escape pauses. Code-first: no project yet, so the input is the engine's
+// default actions and the level is built in code (level.cpp). Without game UI
+// (headless, or a build without it) there is no title: play starts at once,
+// Escape frees the mouse and the window's title is the HUD.
 #include "game.h"
 
 #include <cstdio>
@@ -48,17 +50,39 @@ void showStatus(Loop& l, EngEngine* engine) {
     engSetWindowTitle(engine, l.window, title);
 }
 
+// What the screen asks of the engine: paused or not, the mouse captured or not.
+void applyScreen(Game& g) {
+    EngWorld* w = g.world.get();
+    const Screen s = g.ui.screen;
+    const bool paused = s == Screen::Title || s == Screen::Paused;
+    if ((engIsSimulationPaused(w) == ENG_TRUE) != paused) {
+        // Before the first step there is no simulation to pause: the first
+        // frame's step runs, and the next frame pauses it.
+        const EngResult r = engSetSimulationPaused(w, paused ? ENG_TRUE : ENG_FALSE);
+        if (r != ENG_ERROR_UNSUPPORTED) ok(r, "pause or resume");
+    }
+    const bool capture = s == Screen::Playing;
+    if ((engIsCursorCaptured(w) == ENG_TRUE) != capture) engSetCursorCaptured(w, capture ? ENG_TRUE : ENG_FALSE);
+}
+
 void frame(void* user, EngEngine* engine) {
     Loop& l = *static_cast<Loop*>(user);
-    EngWorld* w = l.game->world.get();
-    // The device, not the intent: freeing the mouse changes no simulation.
-    EngActionState esc = ENG_INIT(EngActionState);
-    if (engGetActionState(w, "ToggleCursor", &esc) == ENG_OK && esc.pressed)
-        engSetCursorCaptured(w, engIsCursorCaptured(w) ? ENG_FALSE : ENG_TRUE);
-    EngActionState fire = ENG_INIT(EngActionState);
-    if (!engIsCursorCaptured(w) && engGetActionState(w, "Fire", &fire) == ENG_OK && fire.pressed)
-        engSetCursorCaptured(w, ENG_TRUE);
-    if (l.window) showStatus(l, engine);
+    Game& g = *l.game;
+    EngWorld* w = g.world.get();
+    uiFrame(g);
+    if (g.ui.available) {
+        applyScreen(g);
+        if (g.ui.quit) engRequestQuit(engine);
+    } else {
+        // No UI: the device, not the intent; freeing the mouse changes no simulation.
+        EngActionState esc = ENG_INIT(EngActionState);
+        if (engGetActionState(w, "ToggleCursor", &esc) == ENG_OK && esc.pressed)
+            engSetCursorCaptured(w, engIsCursorCaptured(w) ? ENG_FALSE : ENG_TRUE);
+        EngActionState fire = ENG_INIT(EngActionState);
+        if (!engIsCursorCaptured(w) && engGetActionState(w, "Fire", &fire) == ENG_OK && fire.pressed)
+            engSetCursorCaptured(w, ENG_TRUE);
+        if (l.window) showStatus(l, engine);
+    }
     if (l.framesLeft >= 0 && l.framesLeft-- == 0) engRequestQuit(engine);
 }
 
@@ -154,7 +178,10 @@ int main(int argc, char** argv) {
             addZombieSystems(g);
             loop.game = &g;
             loop.framesLeft = frames;
-            if (!headless) engSetCursorCaptured(w, ENG_TRUE);
+            // With a window and game UI: the title first, unless a bot plays.
+            g.ui.available = !headless && LAST_ROTOR_UI;
+            g.ui.screen = g.ui.available && !autoplay ? Screen::Title : Screen::Playing;
+            if (!headless && !g.ui.available) engSetCursorCaptured(w, ENG_TRUE);
             if (headless) {
                 // A fixed clock, faster than real time: the same run every time.
                 while (engine->running() && code == 0) {

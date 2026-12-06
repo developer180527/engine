@@ -63,6 +63,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | L | blocked by WO-122 | kit-abi |
+| [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | L | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 

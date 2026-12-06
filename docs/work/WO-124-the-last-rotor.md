@@ -13,8 +13,6 @@ touches:
   - samples/last_rotor
   - src/physics/jolt_provider.cpp
   - src/runtime/input/input_manager.cpp
-  - src/runtime/runtime.cpp
-  - src/runtime/services/nav_service.cpp
 source: the owner, 2026-12-05 (first person: a third-person character needs animation blending, not built yet)
 ---
 ## Why
@@ -48,5 +46,8 @@ Third person, animation blending and state machines, networking, a level editor.
 - Friction, fixed 2026-12-06: `engCreateMaterial` makes a standard material from a colour, roughness and metallic, with no project and no simulation, headless too; `engUnloadMaterial` releases it without a simulation. The grey box is coloured with it (asphalt, brick, plaster, rust, wood, sick skin, rags, glowing bulbs).
 - Review 2026-12-06: `engUnloadMaterial` could free a UI panel's or a model's material, whose slot the next `engCreateMaterial` then shared (BUG-0252); `eng::Engine::run` did not compile with a named lambda (BUG-0253).
 - 2026-12-06 kept honest, part one: ctest `last_rotor_autoplay` (label unit, so every CI leg, sanitizers included) runs the bot headless for 600 fixed frames and fails unless the player ends alive with at least 2 killed (`--expect-kills`); 3 on an M4 Pro, the second by 2 s. The box stays open until the run also opens a door and loads the next level, which do not exist yet.
-- 2026-12-06 grey box, nav: `engNavBuild` bakes the town square's mesh from its static blocks after it is built (93 polygons, for the zombies' capsule), and the zombies walk its paths round houses and wrecks; none falls back to steering straight. Nothing had ever baked a mesh (BUG-0254). The grey box is done; the HUD is the UI box's.
+- 2026-12-06 grey box, nav: the town square's mesh is baked by `engNavBuild` after it is built, and the zombies walk its paths. Nothing had ever baked a mesh (BUG-0254); baking belongs to WO-125. The grey box is done; the HUD is the UI box's.
+- 2026-12-06 UI, part one (`ui.cpp`, libgui through `eng_ui.h`): a title (Play, Quit) over the paused square, the HUD (objective, kills, health bar, ammunition, crosshair), a pause menu on Escape (Resume, Quit to title, Quit game) and a game over (Try again, Quit to title). Each is built only when what it shows changed or libgui asks. Keyboard and mouse; the menus take Tab and Enter. Without game UI (headless, or a build without it) the game plays as before. The paint callbacks are handed their own copy of their text, since libgui paints after the builder returns.
+- Friction, fixed 2026-12-06: a game could not pause its simulation; `engSetSimulationPaused` stops the steps while frames, per-frame systems and the UI go on, and nothing pressed or moved in a pause reaches the step after (`eng_play_test`, `eng_input_test`). It is not in Lua: a script runs only in steps, so a paused one could never resume.
+- Friction, open: the engine reads no gamepad, so the menus' gamepad path (`engUiPushNav`) has nothing to feed it. The UI box stays open for it.
 - Friction, open: a code-first program has no "world started" moment, so intents are declared on the first step.

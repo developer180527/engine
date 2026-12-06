@@ -68,7 +68,7 @@ pieces itself, because it must never pump or wait (DR-0030):
 `frameHousekeeping()`, then `canPresent()` (false while minimised), then
 `tick(dt)` or `tickNoRender(dt)` (the simulation keeps its rate while nothing
 can be shown), then `frameEnd(present)` (`present=false` resets the frame's
-lists without presenting). `simulationTicks()` counts fixed steps.
+lists without presenting). `simulationTicks()` counts fixed steps. `setSimulationPaused` stops them (`engSetSimulationPaused`): the frame goes on, input is folded per frame as with no simulation, and the look the step would take is dropped.
 `primitiveMesh(name)` hands the C API a built-in mesh's handle (its
 `engGetPrimitiveMesh`) without it including `src/render`; headless too, where a
 primitive has its bounds and no GPU buffers. `assetService().addStandardMaterial`

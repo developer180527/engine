@@ -82,6 +82,7 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     // handed the renderer a non-zero interpolation alpha on frame one
     // (visible jump) — audit H.5.
     m_simAccumulator = 0.0f;
+    m_simPaused = false;
     // Bind the script surface to the sim world BEFORE plugins start — Lua
     // instantiates script instances during broadcastSimStart.
     m_scriptHost->setWorld(&simWorld());
@@ -205,6 +206,7 @@ void EngineRuntime::stopSimulation() {
     m_gameWorld.reset();
     m_simSnapshot.clear();
     m_simulating = false;
+    m_simPaused = false;
     syncTickLook();
     // A take outlives its session (stopTakeRecording returns it after this);
     // recording and replay do not.
@@ -214,6 +216,12 @@ void EngineRuntime::stopSimulation() {
     m_replaying     = false;
     m_replayStatus.active = false;
     LOG_SUCCESS("Sim", "Simulation stopped");
+}
+
+void EngineRuntime::setSimulationPaused(bool paused) {
+    if (!m_simulating || paused == m_simPaused) return;
+    m_simPaused = paused;
+    m_simAccumulator = 0.0f;
 }
 
 void EngineRuntime::tickSimulation(float dt) {
@@ -239,7 +247,8 @@ void EngineRuntime::tickSimulation(float dt) {
     // still runs per frame off the latest state (interpolation between the
     // last two sim states is the planned follow-up); camera look stays fresh
     // via the late-latch channel.
-    m_simAccumulator += dt;
+    // Paused: no step, and no time owed for the pause when it ends.
+    m_simAccumulator = m_simPaused ? 0.0f : m_simAccumulator + dt;
     if (m_simAccumulator > 4.0f * kSimDt) m_simAccumulator = 4.0f * kSimDt;
     // The frame's one clock reading: when input was pumped. Each step's input
     // window ends where sim_clock.h says, so the step reads no clock (DET-01)
@@ -387,7 +396,9 @@ void EngineRuntime::tickSimulation(float dt) {
     }
 
     m_input.endTicks();   // from here, actions answer for the frame
-    m_renderer->setSimAlpha(m_simAccumulator / kSimDt);   // leftover fraction
+    // The leftover fraction; paused, the last step as it ended (0 would draw
+    // the step before it).
+    m_renderer->setSimAlpha(m_simPaused ? 1.0f : m_simAccumulator / kSimDt);
 
     // Render-rate hook: presentation work (late-latched camera) runs once
     // per FRAME with real dt, after the fixed steps — this is what keeps
@@ -893,7 +904,10 @@ void EngineRuntime::tickSystems(float dt, bool paused) {
                          InputSystem::get().uiCapturesMouse());
     m_input.pump();
     // Editor preview: one snapshot per frame, ending when input was pumped.
-    if (!m_simulating) m_input.beginTick(m_inputTickEndNs = std::max(m_inputTickEndNs, m_input.lastPumpNs()));
+    if (!m_simulating || m_simPaused) m_input.beginTick(m_inputTickEndNs = std::max(m_inputTickEndNs, m_input.lastPumpNs()));
+    // Paused: the look the fixed step would take is dropped, not kept for the
+    // first step after the pause.
+    if (m_simPaused) m_input.takeTickLook(input::InputManager::kAllLook, nullptr, nullptr);
     // ── EDITOR PREVIEW ONLY, and the guard is the whole point ───────────────
     // Spinner writes Transform, a component the determinism gate hashes. Run at
     // FRAME dt it advanced at render rate, so identical content simulated at

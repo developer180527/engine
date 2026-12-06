@@ -182,6 +182,27 @@ int main() {
     for (int i = 0; i < 4; ++i) { motion(10); rt.tick(kDt); }
     CHECK(look.reads >= 4 && look.sum == 40.0f, "its intents hold the mouse's movement (%g of 40, %d reads)", look.sum, look.reads);
 
+    std::printf("-- what is pressed in a pause stays in the pause --\n");
+    {
+        // A pause menu (engSetSimulationPaused): its frame systems see the
+        // click; the steps after it see neither the click nor the mouse.
+        CHECK(engSetSimulationPaused(w, ENG_TRUE) == ENG_OK, "paused");
+        clear();
+        const float lookBefore = look.sum;
+        motion(25); button(1);
+        rt.tick(kDt);
+        motion(25); button(0);
+        rt.tick(kDt);
+        CHECK(fixed.calls == 0 && frame.calls == 2 && frame.pressed == 1 && frame.released == 1,
+              "no step; a frame system saw the click (%d steps, %d pressed)", fixed.calls, frame.pressed);
+        CHECK(engSetSimulationPaused(w, ENG_FALSE) == ENG_OK, "resumed");
+        clear();
+        rt.tick(kDt); rt.tick(kDt);
+        CHECK(fixed.calls == 2 && fixed.pressed == 0 && fixed.released == 0 && fixed.lookX == 0.0f,
+              "the steps after saw no click and no movement (%d pressed, look %g)", fixed.pressed, fixed.lookX);
+        CHECK(look.sum == lookBefore, "and no intent carried the pause's look (%g)", look.sum - lookBefore);
+    }
+
     std::printf("-- a character moved at the wrong time --\n");
     Walk wrong{player}, right{player};
     system(w, "t.walk.frame", ENG_PHASE_UPDATE, walk, &wrong);

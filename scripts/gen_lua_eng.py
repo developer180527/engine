@@ -81,6 +81,8 @@ EXCLUDED = {
     "engRunOnMain": "a script already runs on the main thread",
     "engCheckComponentSize": "C struct sizes; a script reads and writes components as tables",
     "engGetComponentSize": "C struct sizes; a script reads and writes components as tables",
+    "engSetSimulationPaused": "a script runs in the simulation's steps: paused, none runs to resume it; a pause is the program's, from its frame",
+    "engIsSimulationPaused": "a script runs in the simulation's steps, so it is never paused while one runs (engSetSimulationPaused)",
 }
 
 # Written in src/capi/eng_lua.cpp, as ENG_LUA_MANUAL(name), with the Lua shape.

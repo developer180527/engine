@@ -112,13 +112,13 @@ void playerStep(Game& g, const eng::Step& s) {
     else if (engGetIntent(g.world.get(), p.body, &in) != ENG_OK) return;   // none yet
     const float dt = (float)s.dt;
 
-    if (p.dead) {
-        if (in.pressed & g.jumpBit) {   // Jump to try again
-            respawnPlayer(g);
-            respawnZombies(g);
-        }
+    if (g.restart || (p.dead && (in.pressed & g.jumpBit))) {   // Play, Try again, or Jump when dead
+        g.restart = false;
+        respawnPlayer(g);
+        respawnZombies(g);
         return;
     }
+    if (p.dead) return;
 
     p.yaw -= in.look_dx * tune::kLookRadians;
     p.pitch = std::clamp(p.pitch - in.look_dy * tune::kLookRadians, -tune::kPitchLimit, tune::kPitchLimit);

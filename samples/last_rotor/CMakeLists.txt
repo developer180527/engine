@@ -4,8 +4,17 @@ add_executable(sample_last_rotor
     src/main.cpp
     src/level.cpp
     src/player.cpp
+    src/ui.cpp
     src/zombies.cpp)
 target_link_libraries(sample_last_rotor PRIVATE engine_capi)
+# The title, HUD and menus are libgui's widgets (eng_ui.h), where the engine
+# has game UI; without it the game plays with no screens.
+if(ENGINE_GAME_UI)
+    target_link_libraries(sample_last_rotor PRIVATE engine::libgui)
+    target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=1)
+else()
+    target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=0)
+endif()
 target_compile_features(sample_last_rotor PRIVATE cxx_std_17)
 set_target_properties(sample_last_rotor PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

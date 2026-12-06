@@ -260,6 +260,18 @@ ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or
  * Within a phase, systems run in the order they were created, moved only as
  * run_after requires. */
 typedef uint32_t EngPhase;
+
+/* Pausing: the simulation takes no step while paused. FIXED_UPDATE and
+ * POST_PHYSICS systems, physics, animation and the simulation's clock stand
+ * still; frames, rendering, UPDATE and LATE_UPDATE systems and the game's UI
+ * go on, and a frame's actions (engGetActionState) still answer, for a pause
+ * menu. Nothing pressed or moved while paused reaches the first step after.
+ * A simulation starts unpaused. ENG_ERROR_UNSUPPORTED with no simulation
+ * running in this world. */
+ENG_API EngResult engSetSimulationPaused(EngWorld* world, EngBool paused);
+/* ENG_FALSE with no simulation running, or a world that is not valid. */
+ENG_API EngBool engIsSimulationPaused(EngWorld* world);
+
 enum {
     ENG_PHASE_FIXED_UPDATE = 0,
     ENG_PHASE_UPDATE = 1,

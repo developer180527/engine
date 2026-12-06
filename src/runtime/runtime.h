@@ -271,6 +271,14 @@ public:
     void tickSimulation(float dt);
 
     bool          simulating() const { return m_simulating; }
+    // Paused, the simulation takes no step: the fixed-step systems, physics,
+    // animation and the simulation clock stand still, while frames, rendering,
+    // the per-frame systems and the UI go on. Input is folded per frame, as
+    // with no simulation, and the look made while paused is dropped, so
+    // nothing pressed or moved in a pause menu reaches the first step after
+    // it. Starting or stopping a simulation unpauses it.
+    void          setSimulationPaused(bool paused);
+    bool          simulationPaused() const { return m_simPaused; }
     // The world being simulated: the snapshot game world if one exists,
     // otherwise the runtime's own world. Always safe to call.
     flecs::world& simWorld() { return m_gameWorld ? *m_gameWorld : m_ecs; }
@@ -628,6 +636,7 @@ private:
 
     // Simulation state — game world only exists in Snapshot mode.
     bool                          m_simulating = false;
+    bool                          m_simPaused = false;   // see setSimulationPaused
     std::unique_ptr<flecs::world> m_gameWorld;
     std::string                   m_simSnapshot;
     // Takes (R1). The override lets startReplay hand startSimulation the take's

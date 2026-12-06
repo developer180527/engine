@@ -4,8 +4,8 @@
 // engine's own C++ wrapper <eng/eng.hpp>. Nothing under src/ is included.
 //
 // Gameplay runs as FIXED_UPDATE systems and reads intents (eng_input.h), so a
-// step depends only on the world and the player's recorded input. The window
-// title stands in for the HUD until the game UI lands.
+// step depends only on the world and the player's recorded input. The UI
+// (ui.cpp) is per frame, on the engine's game UI where there is one.
 #pragma once
 
 #include <eng/eng.hpp>
@@ -86,8 +86,22 @@ struct Meshes { uint32_t cube = 0, plane = 0, sphere = 0; };   // headless too: 
 // Colours made in code (engCreateMaterial): no project needed, headless too.
 struct Looks { uint32_t asphalt = 0, brick = 0, plaster = 0, rust = 0, wood = 0, skin = 0, rags = 0, bulb = 0; };
 
+// The screen that is up. The title and the pause menu pause the simulation.
+enum class Screen { Title, Playing, Paused, Dead };
+struct UiState {
+    bool available = false;   // a window and game UI in this build; false headless
+    Screen screen = Screen::Playing;
+    bool quit = false;        // Quit was pressed
+    float width = 0, height = 0;
+    uint64_t lastKey = 0;     // what the last frame built showed (ui.cpp)
+};
+
 struct Game {
     eng::World world;
+    UiState ui;
+    // A new run asked for (Play, Try again): done in the next step, since a
+    // teleport is a step's command.
+    bool restart = false;
     Meshes mesh;
     Looks look;
     eng::Component<EngTransform> transform;
@@ -117,6 +131,9 @@ EngEntity block(Game& g, V3 at, V3 half, uint32_t material, const char* name = n
 bool spawnPlayer(Game& g);
 void addPlayerSystems(Game& g);
 void respawnPlayer(Game& g);
+
+// ui.cpp: the screen that is up, built when it changed. A no-op without game UI.
+void uiFrame(Game& g);
 
 // zombies.cpp
 EngEntity spawnZombie(Game& g, V3 at);

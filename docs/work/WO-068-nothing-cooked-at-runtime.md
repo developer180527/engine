@@ -22,7 +22,7 @@ A shipped game should only load and use data. All building, converting and compi
 - **Animation:** every clip is compiled into ozz's runtime form when it loads (`clip_library.h` → `anim::bindRawClip` → ozz `AnimationBuilder`), per skeleton.
 - **Scripts:** Lua ships as source and is compiled when it loads (`luaL_loadfile`, `lua_script_plugin.h`).
 - **Audio:** source `.wav`/`.mp3`/`.ogg`/`.flac` files ship, and the audio provider decodes whatever format each file happens to be in.
-- **Navigation:** Recast's navmesh builder (`nav_service.cpp`) is compiled into the runtime. No caller was found, and there is no cooked navmesh to load instead. Since 2026-12-06 `engNavBuild` (WO-124) calls it: see Not in scope.
+- **Navigation:** Recast's navmesh builder (`nav_service.cpp`) is compiled into the runtime. No caller was found, and there is no cooked navmesh to load instead. Since 2026-12-06 `engNavBuild` (WO-125) calls it: see Not in scope.
 
 ## The rule
 **At runtime the engine loads cooked data and uses it. It never builds, converts, resamples, optimises or compiles.** Decompressing a format chosen at cook time is allowed (a streamed Opus or Vorbis track, BC7 textures), because that is reading data, not making it.
@@ -54,5 +54,5 @@ Nothing: a development build may still build things on demand (the editor's cook
 ## Not in scope
 - Text the game only knows at runtime (player names, chat), which needs glyphs rasterised at runtime. That is the game UI's question (WO-067), and the order there should decide whether it is a second exception.
 - Procedural content a game generates on purpose (`engCreateMesh`, `engCreateTexture` in the API draft). That is the game's own data, not cooking.
-- A nav mesh a code-first game bakes from the level it built in code (`engNavBuild`, WO-124): the game's own data, like `engCreateMesh`. A cooked scene's mesh is still baked at cook time. Whether the builder stays in a shipped player for `engNavBuild`, or the call there loads only a cooked mesh, is this order's to decide.
+- A nav mesh a code-first game bakes from the level it built in code (`engNavBuild`, WO-125): the game's own data, like `engCreateMesh`. A cooked scene's mesh is still baked at cook time. Whether the builder stays in a shipped player for `engNavBuild`, or the call there loads only a cooked mesh, is decided with WO-125.
 - Designing the animation and audio formats themselves: that is WO-069, which this order builds on.
