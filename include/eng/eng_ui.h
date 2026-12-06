@@ -82,7 +82,7 @@ ENG_API EngResult engUiPushNav(EngWorld* world, EngUiNav nav, EngBool pressed);
  * showing the built-in plane (ENG_PRIMITIVE_PLANE). The panel IS that plane:
  * the entity's local XZ square, -0.5 to 0.5, facing +Y, its top edge at -Z.
  * Scale the Transform to the panel's shape (x = width, z = height, in any
- * units). Turned -90 degrees about X (rotation x = -0.7071, w = 0.7071) it
+ * units). Turned +90 degrees about X (rotation x = 0.7071, w = 0.7071) it
  * faces +Z, top up: toward a camera looking along -Z. The material is lit
  * like any surface.
  *

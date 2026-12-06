@@ -10,6 +10,7 @@
 
 #include <eng/eng.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -91,9 +92,14 @@ enum class Screen { Title, Playing, Paused, Dead };
 struct UiState {
     bool available = false;   // a window and game UI in this build; false headless
     Screen screen = Screen::Playing;
+    Screen shown = Screen::Playing;   // the screen the last frame built
+    int sel = 0;              // the menu item selected
     bool quit = false;        // Quit was pressed
     float width = 0, height = 0;
     uint64_t lastKey = 0;     // what the last frame built showed (ui.cpp)
+    float hurt = 0;           // 1 on a hit, fading: the red at the screen's edges
+    float lastHealth = tune::kPlayerHealth;
+    std::chrono::steady_clock::time_point lastFrame{};
 };
 
 struct Game {
@@ -114,6 +120,7 @@ struct Game {
     eng::Component<Zombie> zombie;
 
     Player player;
+    EngEntity titleCamera = 0;   // the title's view over the square; primary while the title is up
     std::vector<V3> zombieSpawns;
     std::vector<EngEntity> zombies;   // the living, and some just killed
     uint32_t fireBit = 0, jumpBit = 0, sprintBit = 0, reloadBit = 0, interactBit = 0;

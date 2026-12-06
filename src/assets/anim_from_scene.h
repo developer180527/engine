@@ -25,18 +25,17 @@
 namespace imp {
 
 // imp::Bone -> the engine's Bone. Matrices share one memory layout
-// (translation in m[12..14]) and copy across. The bind ROTATION is stored
-// conjugated: the engine's Bone keeps the conjugate so that its SQT recomposes
-// to localBindMatrix under bx's convention; anim::restTransform() undoes it for
-// ozz. The returned skeleton has no ozz data yet: call anim::buildOzzSkeleton.
+// (translation in m[12..14]) and copy across. The bind rotation is the
+// source's, which is the engine's convention (BUG-0255): its SQT recomposes to
+// localBindMatrix. The returned skeleton has no ozz data yet: call
+// anim::buildOzzSkeleton.
 ::Skeleton toAnimSkeleton(const Skeleton& in);
 
 // One clip as a compressed ozz Animation, bound BY BONE NAME to `bound`, which
 // must have its ozz data. Tracks naming no bone of `bound` are skipped and
 // counted (AnimClip::mappedTracks of totalTracks); joints the clip does not
 // animate hold their rest pose. Keys are in the clip's own bone frames, as
-// ImportedScene keeps them; rotations are not conjugated (ozz uses the source
-// convention). An invalid AnimClip on failure, already logged.
+// ImportedScene keeps them, rotations as the source has them. An invalid AnimClip on failure, already logged.
 ::AnimClip buildOzzClip(const Clip& clip, const ::Skeleton& bound);
 
 // The clip's keys by bone name, in the source's convention and seconds, key

@@ -20,34 +20,36 @@
 #include "core/logger.h"
 
 // ── quatFromMatrix ─────────────────────────────────────────────────────────
-// Extract quaternion from the upper-left 3x3 of a bgfx row-major matrix.
-// Row-major layout: R[row][col] = m[row*4 + col]
-//   R[0][0..2] = right,  R[1][0..2] = up,  R[2][0..2] = back
-// Uses Shoemake (1994) stable branch selection.
+// The rotation of the upper-left 3x3 of a row-vector matrix, the inverse of
+// rotationMatrix (core/transform.h). Row i is where axis i goes, so
+// m[r*4 + c] = R[c][r] of the column-vector matrix R the textbook formulas
+// read: the off-diagonal differences below are the textbook's, transposed.
+// Rows must be unit length (decomposeMatrix divides scale out first).
+// Shoemake (1994) stable branch selection.
 inline bx::Quaternion quatFromMatrix(const float m[16]) {
     float t = m[0] + m[5] + m[10]; // trace
     float x, y, z, w;
     if (t > 0.0f) {
         float s = 2.0f * sqrtf(t + 1.0f); // s = 4w
         w = 0.25f * s;
-        x = (m[9]  - m[6]) / s; // R[2][1] - R[1][2]
-        y = (m[2]  - m[8]) / s; // R[0][2] - R[2][0]
-        z = (m[4]  - m[1]) / s; // R[1][0] - R[0][1]
+        x = (m[6]  - m[9]) / s;   // R[2][1] - R[1][2]
+        y = (m[8]  - m[2]) / s;   // R[0][2] - R[2][0]
+        z = (m[1]  - m[4]) / s;   // R[1][0] - R[0][1]
     } else if (m[0] > m[5] && m[0] > m[10]) {
         float s = 2.0f * sqrtf(1.0f + m[0] - m[5] - m[10]);
-        w = (m[9]  - m[6]) / s;
+        w = (m[6]  - m[9]) / s;
         x = 0.25f * s;
         y = (m[1]  + m[4]) / s;
         z = (m[2]  + m[8]) / s;
     } else if (m[5] > m[10]) {
         float s = 2.0f * sqrtf(1.0f + m[5] - m[0] - m[10]);
-        w = (m[2]  - m[8]) / s;
+        w = (m[8]  - m[2]) / s;
         x = (m[1]  + m[4]) / s;
         y = 0.25f * s;
         z = (m[6]  + m[9]) / s;
     } else {
         float s = 2.0f * sqrtf(1.0f + m[10] - m[0] - m[5]);
-        w = (m[4]  - m[1]) / s;
+        w = (m[1]  - m[4]) / s;
         x = (m[2]  + m[8]) / s;
         y = (m[6]  + m[9]) / s;
         z = 0.25f * s;
@@ -159,7 +161,7 @@ inline bool worldToLocalMatrix(float outLocal[16], const float world[16],
     // Scale then rotate then translate, through the QUATERNION rather than
     // bx::mtxSRT's Euler angles, so a rotated parent survives the repair
     // unchanged instead of going through a conversion that need not round-trip.
-    float rot[16]; bx::mtxFromQuaternion(rot, r);
+    float rot[16]; rotationMatrix(r, rot);
     float scl[16]; bx::mtxScale(scl, s.x, s.y, s.z);
     float fixed[16]; bx::mtxMul(fixed, scl, rot);
     fixed[12] = p.x; fixed[13] = p.y; fixed[14] = p.z;

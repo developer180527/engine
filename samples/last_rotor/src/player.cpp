@@ -156,7 +156,7 @@ bool spawnPlayer(Game& g) {
         c->fov_degrees = 75;
         c->near_plane = 0.05f;
         c->far_plane = 200;
-        c->clear_color[0] = 0.015f; c->clear_color[1] = 0.02f; c->clear_color[2] = 0.035f; c->clear_color[3] = 1;
+        c->clear_color[0] = 0.07f; c->clear_color[1] = 0.085f; c->clear_color[2] = 0.13f; c->clear_color[3] = 1;
         c->is_primary = 1;
         cam->set(g.camera, *c);
     }

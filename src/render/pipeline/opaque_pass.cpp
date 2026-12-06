@@ -305,7 +305,12 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                                      "shader \"%s\" has no skinned variant; skinned "
                                      "meshes using it draw with the built-in program",
                                      mat->shaderName.c_str());
-                        drawProgram = skinned ? defaultProg : mp;
+                        // The same for an instanced run (BUG-0256): taking the
+                        // material's program drew the run's first object
+                        // alone, at its own transform, and none of the rest.
+                        // A run instances only on the built-in program
+                        // (`instanceable`), so the instanced variant is it.
+                        drawProgram = skinned ? defaultProg : m_instancing ? m_instancedProgram : mp;
                         return;
                     }
                     // programFor() cannot fail any more: it falls back to the

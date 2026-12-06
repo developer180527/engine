@@ -115,6 +115,9 @@ ENG_API uint32_t engGetApiVersion(void);
 
 /* Frozen value types: no struct_size, and they can never grow. */
 typedef struct EngVec3 { float x, y, z; } EngVec3;
+/* A rotation: a right-handed unit quaternion, (axis * sin(a/2), cos(a/2)) as
+ * glTF, Jolt and the textbook have it. Y is up and a camera looks down -Z, so
+ * +90 degrees about Y turns forward (-Z) to -X: counter-clockwise from above. */
 typedef struct EngQuat { float x, y, z, w; } EngQuat;
 typedef struct EngTransform {
     EngVec3 position;

@@ -259,6 +259,28 @@ int main() {
               "a ray at the character stops at its capsule (entity %llu, %g away)",
               (unsigned long long)hh.entity, hh.distance);
     }
+    {
+        // A rotated body is drawn where it collides (BUG-0255). A bar 8 long,
+        // turned +45 degrees about Y, lies along (1, 0, -1): physics and the
+        // world matrix the renderer draws with must agree. The renderer turned
+        // it the other way, along (1, 0, 1).
+        RigidBody rb{};
+        rb.bodyType = PhysicsBodyType::Static;
+        rb.halfExtent = {4.0f, 0.5f, 0.3f};
+        const float s45 = 0.38268343f, c45 = 0.92387953f;   // sin and cos of 22.5 degrees
+        flecs::entity bar = w.entity("turned_bar").set<Transform>({{20, 1, 20}, {0, s45, 0, c45}, {1, 1, 1}}).set<RigidBody>(rb);
+        steps(engine, 2);
+        const EngRay down[2] = {{{22, 5, 18}, {0, -1, 0}, 20.0f}, {{22, 5, 22}, {0, -1, 0}, 20.0f}};
+        EngRayHit dh[2]{};
+        CHECK(engRaycast(world, down, 2, dh) == ENG_OK && dh[0].hit && dh[0].entity == bar.id() &&
+                  !(dh[1].hit && dh[1].entity == bar.id()),
+              "physics: the bar is under (22, 18), not under (22, 22)");
+        float wm[16];
+        getWorldMatrix(bar, wm);
+        CHECK(std::fabs(wm[0] - 0.70710678f) < 1e-4f && std::fabs(wm[1]) < 1e-4f && std::fabs(wm[2] + 0.70710678f) < 1e-4f,
+              "drawn: its long axis is (0.707, 0, -0.707), where physics has it (%g %g %g)", wm[0], wm[1], wm[2]);
+        bar.destruct();
+    }
     CHECK(engRaycast(world, rays, 0, nullptr) == ENG_OK, "no rays: fine");
     CHECK(engRaycast(world, nullptr, 1, hits) == ENG_ERROR_INVALID_ARGUMENT, "rays NULL with a count: refused");
 

@@ -37,6 +37,7 @@ EngEntity lamp(Game& g, V3 at, float r, float gr, float b, float intensity, floa
         l.intensity = intensity;
         l.range = range;
     });
+    block(g, {at.x, at.y * 0.5f, at.z}, {0.07f, at.y * 0.5f - 0.08f, 0.07f}, g.look.rust, "Lamp Post");
     if (eng::Result<eng::Entity> bulb = g.world.createEntity("Bulb"); bulb) {   // the bulb
         bulb->add(g.transform, EngTransform{ev(at), {0, 0, 0, 1}, {0.12f, 0.12f, 0.12f}});
         bulb->add(g.renderer, EngMeshRenderer{g.mesh.sphere, g.look.bulb});
@@ -83,17 +84,37 @@ bool buildLevel(Game& g) {
 
     // Moonlight, low and cold, and a few street lamps still burning.
     if (eng::Result<eng::Entity> moon = g.world.createEntity("Moon"); moon) {
-        moon->add(g.transform, EngTransform{{0, 20, 0}, mul(yawQuat(0.6f), pitchQuat(-0.9f)), {1, 1, 1}});
+        moon->add(g.transform, EngTransform{{0, 20, 0}, mul(yawQuat(-1.15f), pitchQuat(-0.7f)), {1, 1, 1}});
         addDefaults(*moon, g.light, [](EngLight& l) {
             l.type = ENG_LIGHT_DIRECTIONAL;
             l.color = {0.55f, 0.62f, 0.85f};
-            l.intensity = 0.6f;
+            l.intensity = 1.1f;
             l.cast_shadows = 1;
         });
     }
-    lamp(g, {-18, 3.5f, 0}, 1.0f, 0.72f, 0.4f, 6, 14);
-    lamp(g, {0, 3.5f, -6}, 1.0f, 0.72f, 0.4f, 6, 14);
-    lamp(g, {14, 3.5f, 7}, 1.0f, 0.55f, 0.3f, 4, 10);   // dimmer, failing
+    lamp(g, {-18, 3.5f, -4.5f}, 1.0f, 0.72f, 0.4f, 12, 16);   // at the street's edge, off the spawn's line of sight
+    lamp(g, {0, 3.5f, -6}, 1.0f, 0.72f, 0.4f, 12, 16);
+    lamp(g, {14, 3.5f, 7}, 1.0f, 0.55f, 0.3f, 7, 12);   // dimmer, failing
+
+    // The title's view: high in the south-west corner, down the street past
+    // the lamps. Primary only while the title is up (main.cpp).
+    if (eng::Result<eng::Entity> cam = g.world.createEntity("Title Camera"); cam) {
+        const V3 from{-28.5f, 2.4f, 5.5f}, to{4, 0.8f, -3};
+        const V3 d = to - from;
+        const float yaw = yawOf(d), pitch = std::atan2(d.y, lengthXZ(d));
+        cam->add(g.transform, EngTransform{ev(from), mul(yawQuat(yaw), pitchQuat(pitch)), {1, 1, 1}});
+        if (ok(cam->add(g.camera), "the title camera")) {
+            if (eng::Result<EngCamera> c = cam->get(g.camera); c) {
+                c->fov_degrees = 55;
+                c->near_plane = 0.1f;
+                c->far_plane = 200;
+                c->clear_color[0] = 0.07f; c->clear_color[1] = 0.085f; c->clear_color[2] = 0.13f; c->clear_color[3] = 1;
+                c->is_primary = 0;
+                cam->set(g.camera, *c);
+            }
+            g.titleCamera = cam->id();
+        }
+    }
 
     g.player.spawn = {-26, 0.1f, 0};
     g.player.yaw = -1.5708f;   // facing east, down the street

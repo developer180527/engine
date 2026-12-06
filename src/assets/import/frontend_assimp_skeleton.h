@@ -45,16 +45,9 @@ inline void decomposeAiMatrix(const aiMatrix4x4& m,
     aiQuaternion aiRot;
     m.Decompose(aiScl, aiRot, aiPos);
     pos = { aiPos.x, aiPos.y, aiPos.z };
-    // CONJUGATE (negate xyz): Assimp quaternions are column-vector convention,
-    // but bx::mtxFromQuaternion emits column-vector MEMORY into our row-vector
-    // pipeline (see aiMat4ToFloat16's transpose) — so an Assimp quaternion
-    // recomposes as the INVERSE rotation. The conjugate's matrix is exactly
-    // the transpose, making toMatrix(SQT) agree with localBindMatrix. Without
-    // this, every rotated bone recomposed inverted — invisible at bind pose
-    // (the raw-matrix fallback masked it) and catastrophic on the first real
-    // animation (exploded skinned meshes). Clip rotation keys get the same
-    // treatment in extractAnimClip — the two MUST stay consistent.
-    rot = { -aiRot.x, -aiRot.y, -aiRot.z, aiRot.w };
+    // As it comes: Assimp's quaternion is the engine's (a right-handed Hamilton
+    // rotation, BUG-0255), so rotationMatrix(rot) is localBindMatrix's 3x3.
+    rot = { aiRot.x, aiRot.y, aiRot.z, aiRot.w };
     scl = { aiScl.x, aiScl.y, aiScl.z };
 }
 

@@ -216,7 +216,7 @@ static void testPrevTransformInterpolation() {
 // non-uniform scale and unnormalised-ish rotations.
 static void referenceGetMatrix(const Transform& t, float out[16]) {
     float rotMtx[16];
-    bx::mtxFromQuaternion(rotMtx, t.rotation);
+    rotationMatrix(t.rotation, rotMtx);   // the row-vector matrix (BUG-0255)
     float scaleMtx[16];
     bx::mtxScale(scaleMtx, t.scale.x, t.scale.y, t.scale.z);
     float sr[16];

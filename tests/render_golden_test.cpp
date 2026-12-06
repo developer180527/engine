@@ -64,8 +64,10 @@ struct Scene {
     bx::Vec3 eye, at;
 };
 
-bx::Quaternion aim(float pitch, float yaw) {   // radians; the light shines along local -Z
-    return bx::mul(bx::fromAxisAngle({1, 0, 0}, pitch), bx::fromAxisAngle({0, 1, 0}, yaw));
+// Radians, as a camera turns: pitch (negative is down), then yaw about world Y
+// (0 faces -Z, +pi/2 faces -X). A light shines along its local -Z.
+bx::Quaternion aim(float pitch, float yaw) {
+    return bx::mul(bx::fromAxisAngle({0, 1, 0}, yaw), bx::fromAxisAngle({1, 0, 0}, pitch));
 }
 
 void place(flecs::world& w, MeshHandle mesh, bx::Vec3 pos, bx::Vec3 scale = {1, 1, 1}) {
@@ -77,7 +79,7 @@ void place(flecs::world& w, MeshHandle mesh, bx::Vec3 pos, bx::Vec3 scale = {1, 
 
 void sun(flecs::world& w, float intensity, bool shadows) {
     Transform t;
-    t.rotation = aim(-0.9f, 0.6f);
+    t.rotation = aim(-0.7f, 2.31f);   // down, from behind the cube and to the right: its shadow falls toward the camera's left
     Light l;
     l.type = LightType::Directional;
     l.intensity = intensity;
@@ -125,10 +127,26 @@ void spotSphere(flecs::world& w, const PrimitiveLibrary& p, bool drop) {
     if (!drop) w.entity().set<Transform>(t).set<Light>(l);
 }
 
+// Five cubes sharing a mesh and a material made in code (as engCreateMaterial
+// makes one), and one sphere: the cubes are one instanced run. The material's
+// program replaced the instanced one, so the run drew its first cube alone
+// (BUG-0256).
+MaterialHandle g_rowMaterial;
+void cubeRow(flecs::world& w, const PrimitiveLibrary& p, bool drop) {
+    place(w, p.plane(), {0, 0, 0}, {8, 1, 8});
+    for (int i = 0; i < 5; ++i)   // the cube is 2 across: 0.8 wide, 0.4 apart
+        w.entity()
+            .set<Transform>({{-2.4f + 1.2f * (float)i, 0.4f, -0.6f}, {0, 0, 0, 1}, {0.4f, 0.4f, 0.4f}})
+            .set<MeshRenderer>({p.cube(), g_rowMaterial});
+    place(w, p.sphere(), {0, 0.35f, 1.0f}, {0.7f, 0.7f, 0.7f});
+    if (!drop) sun(w, 3.0f, true);
+}
+
 const Scene kScenes[] = {
     {"lit_cube",     litCube,     {3.0f, 2.5f, 4.0f}, {0, 0.4f, 0}},
     {"three_shapes", threeShapes, {0.0f, 2.5f, 5.0f}, {0, 0.4f, 0}},
     {"spot_sphere",  spotSphere,  {2.5f, 3.0f, 3.5f}, {0, 0.3f, 0}},
+    {"cube_row",     cubeRow,     {1.5f, 3.5f, 5.5f}, {0, 0.2f, 0}},
 };
 
 // Draws the scene until the read back hands over a frame. Three frames first,
@@ -202,6 +220,8 @@ int main(int argc, char** argv) {
     r.createSceneFB(kSize, kSize);
     PrimitiveLibrary prims;
     prims.init(assets);
+    const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
+    g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
 
     // ── The capture part's contract, before any frame ───────────────────────
     {

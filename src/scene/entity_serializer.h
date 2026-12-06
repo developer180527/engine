@@ -669,6 +669,7 @@ inline void registerBuiltinSchemas(SchemaRegistry& r) {
         .vec3("position", &Transform::position)
         .quat("rotation", &Transform::rotation)
         .vec3("scale",    &Transform::scale)
+        .savedRevision(0)   // revision 1 draws rotation as physics read it all along: the saved numbers keep their meaning (BUG-0255)
         .build());
     // Name's saved form is a bare string, not an object: the one legacy shape kept.
     {

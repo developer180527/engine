@@ -7,7 +7,9 @@
 
 class MeshCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 27; // 27: no asset uuid in the header (an in-process
+    static constexpr uint32_t kVersion = 28; // 28: bind rotations stored as the source has them,
+                                             //     not conjugated (BUG-0255)
+                                             // 27: no asset uuid in the header (an in-process
                                              //     cook wrote it, a worker's did not), and
                                              //     assimp's sqrt(float) is float on Linux (WO-118)
                                              // 26: a sibling already there is used, never

@@ -17,6 +17,14 @@ doing the wrong thing.
 
 Each component starts at revision 0. Only bumps are listed.
 
+## Transform
+
+### Revision 1 (BUG-0255, 2026-12-06)
+
+`rotation` is drawn as physics always read it (right-handed Hamilton); the
+renderer drew it inverted. Layout and saved numbers are unchanged. A kit that
+tuned rotations by eye, or used `bx::mtxFromQuaternion`, must use `rotationMatrix`.
+
 ## RigidBody
 
 ### Revision 1 (WO-124, 2026-12-06)

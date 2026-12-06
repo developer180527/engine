@@ -191,8 +191,8 @@ int main(void) {
         engCreateEntity(w, "Camera", &cam);
         engAddComponent(w, cam, transform, &t, sizeof t);
         engAddComponent(w, cam, engFindComponent(w, "core.Camera"), NULL, 0);
-        /* A 4 x 2 screen 5 ahead, its face turned to the camera, top up: -90 degrees about X. */
-        t.position.z = -5; t.rotation.x = -0.7071068f; t.rotation.w = 0.7071068f;
+        /* A 4 x 2 screen 5 ahead, its face turned to the camera, top up: +90 degrees about X. */
+        t.position.z = -5; t.rotation.x = 0.7071068f; t.rotation.w = 0.7071068f;
         t.scale.x = 4; t.scale.z = 2;
         engCreateEntity(w, "Screen", &screen);
         engAddComponent(w, screen, transform, &t, sizeof t);

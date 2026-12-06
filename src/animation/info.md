@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-02
+verified: 2026-12-06
 parses-external-input: true
 covers:
   - src/animation/
@@ -23,16 +23,12 @@ debt). Clips and skeletons reach it as engine types:
   convert the import format and call it. The mesh cook back end and the
   standalone-clip reader both use them, so every clip is built identically.
 - The Assimp-typed helpers (`extractSkeleton`, `extractBoneWeights`) live in
-  the Assimp front end (`assets/import/frontend_assimp_skeleton.h`). WO-018
-  deleted the two runtime importers that also used them, and the legacy
-  `buildOzzClip(aiAnimation*)` only they called.
+  the Assimp front end (`assets/import/frontend_assimp_skeleton.h`).
 
-Rotation keys are **not** conjugated (ozz uses the source convention), and bind
-rotations **are** (`toAnimSkeleton`). `mesh_backend_test` samples a cooked clip
-to pin the first, and reads a rotated bone back to pin the second. Moving the
-standalone-clip path onto the front end was checked on the 12 Mixamo zombie
-clips: every joint's model matrix, sampled 25 times per clip, is bit-identical
-to the old direct-Assimp path.
+Rotations, bind and keys, are the source's right-handed Hamilton quaternions,
+unconjugated; `rotationMatrix` (core/transform.h) is their row-vector matrix.
+They were conjugated while the renderer drew rotations inverted (BUG-0255).
+Pinned by `mesh_backend_test`, `anim_pose_test` and `rotation_convention_test`.
 
 ## Purpose
 Skeletal animation: skeleton extraction from FBX (via Assimp), clip sampling,
@@ -44,19 +40,6 @@ pointer handed to the renderer must stay valid while the GPU upload reads it.
 `at()` is deliberately LOCK-FREE (an atomic chunk-pointer table): extraction calls
 it once per skinned item from inside `jobs::parallelFor`, and the mutex it used to
 take serialized every worker thread on the one path the pool exists to speed up.
-
-## The Quaternion Convention (critical — root cause of exploded meshes)
-Assimp quaternions MUST be **conjugated** (negate xyz) at the import boundary
-(`decomposeAiMatrix` for bind — ozz-bound clip keys stay UNCONJUGATED, since
-ozz shares Assimp's convention; `ozz_bridge.h` owns that seam). Why: `bx::mtxFromQuaternion` emits column-vector-
-convention memory into our row-vector pipeline (`aiMat4ToFloat16` transposes;
-`mtxMul(world, local, parent)` is v·L·P), so an unconjugated Assimp quaternion
-recomposes as the INVERSE rotation. Diagnosed numerically: `toMatrix(bindSQT)`
-vs raw `localBindMatrix` had per-element error 1.47 on rotated bones (toes,
-thumbs) — invisible at bind pose (raw-matrix fallback masked it), catastrophic
-the moment a clip actually played (skin translations of 200–380 cm ≡ the
-"exploded zombie"). After the fix the round-trip error is 0.000 and a
-near-bind take gives skin ≈ identity. Regression: `anim_pose_test`.
 
 ## The Palette Layout Contract (GPU handoff)
 Bone palettes upload as a RAW `vec4[512]` uniform array — bgfx does NOT prep

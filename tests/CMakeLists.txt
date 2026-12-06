@@ -907,6 +907,10 @@ target_compile_definitions(render_pipeline_test PRIVATE ENGINE_SOURCE_DIR="${CMA
 # without semantics. Also the only coverage of the SNAPSHOT extraction path, since
 # HeadlessPlatform skips bgfx and the editor's Play mode has no other test.
 engine_test(extract_partition_test)
+# What a rotation means (BUG-0255): a right-handed Hamilton quaternion, the
+# one Jolt and glTF use, and the matrix the renderer draws with turns a vector
+# the same way. The renderer drew every rotation mirrored from physics.
+engine_test(rotation_convention_test)
 # The PrevTransform interpolation snapshot's contract. Rebuilt for speed (12.7 ms
 # -> 0.6 ms per step at 50 k objects, issues.md H.0) into an in-place overwrite pass
 # plus a structural-add pass, and its failure modes are all invisible to timing and

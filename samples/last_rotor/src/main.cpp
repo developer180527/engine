@@ -61,6 +61,20 @@ void applyScreen(Game& g) {
         const EngResult r = engSetSimulationPaused(w, paused ? ENG_TRUE : ENG_FALSE);
         if (r != ENG_ERROR_UNSUPPORTED) ok(r, "pause or resume");
     }
+    // The title looks over the square from its own camera; play, through the eyes.
+    const bool fromTitle = s == Screen::Title;
+    auto primary = [&](EngEntity e, bool on) {
+        eng::Entity en = g.world.entity(e);
+        eng::Result<EngCamera> c = en.get(g.camera);
+        if (c && (c->is_primary != 0) != on) {
+            c->is_primary = on ? 1 : 0;
+            en.set(g.camera, *c);
+        }
+    };
+    if (g.titleCamera) {
+        primary(g.titleCamera, fromTitle);
+        primary(g.player.camera, !fromTitle);
+    }
     const bool capture = s == Screen::Playing;
     if ((engIsCursorCaptured(w) == ENG_TRUE) != capture) engSetCursorCaptured(w, capture ? ENG_TRUE : ENG_FALSE);
 }
@@ -153,7 +167,7 @@ int main(int argc, char** argv) {
         };
         if (code == 0 && !(look(g.look.asphalt, {0.09f, 0.09f, 0.1f}, 0.95f, 0, "asphalt") &&
                            look(g.look.brick, {0.32f, 0.13f, 0.09f}, 0.9f, 0, "brick") &&
-                           look(g.look.plaster, {0.45f, 0.42f, 0.36f}, 0.85f, 0, "plaster") &&
+                           look(g.look.plaster, {0.3f, 0.28f, 0.25f}, 0.85f, 0, "plaster") &&
                            look(g.look.rust, {0.35f, 0.17f, 0.08f}, 0.6f, 0.7f, "rust") &&
                            look(g.look.wood, {0.36f, 0.24f, 0.13f}, 0.8f, 0, "wood") &&
                            look(g.look.skin, {0.32f, 0.4f, 0.26f}, 0.7f, 0, "sick skin") &&

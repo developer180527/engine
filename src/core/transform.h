@@ -21,7 +21,7 @@
 struct Transform {
     // The MEANING of this component in the kit ABI (WO-051). Bump it when the same
     // bytes start to mean something else, and add a note to docs/guides/kit-abi-revisions.md.
-    static constexpr uint32_t kAbiRevision = 0;
+    static constexpr uint32_t kAbiRevision = 1;   // 1: rotation is drawn as physics turns it (BUG-0255)
 
     bx::Vec3       position { 0.0f, 0.0f, 0.0f };
     bx::Quaternion rotation { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -54,22 +54,45 @@ struct Transform {
     // Equivalence to the reference two-multiply form is asserted over randomised
     // transforms in tests/extract_partition_test.cpp — it is not an eyeballed
     // refactor.
-    void getMatrix(float out[16]) const {
-        // Rotation only. The single-argument overload writes a zero translation
-        // row, which is why the rows below can be scaled independently.
-        float r[16];
-        bx::mtxFromQuaternion(r, rotation);
-
-        out[ 0] = r[ 0] * scale.x; out[ 1] = r[ 1] * scale.x;
-        out[ 2] = r[ 2] * scale.x; out[ 3] = 0.0f;
-
-        out[ 4] = r[ 4] * scale.y; out[ 5] = r[ 5] * scale.y;
-        out[ 6] = r[ 6] * scale.y; out[ 7] = 0.0f;
-
-        out[ 8] = r[ 8] * scale.z; out[ 9] = r[ 9] * scale.z;
-        out[10] = r[10] * scale.z; out[11] = 0.0f;
-
-        out[12] = position.x; out[13] = position.y; out[14] = position.z;
-        out[15] = 1.0f;
-    }
+    void getMatrix(float out[16]) const;
 };
+
+// ── rotationMatrix ─────────────────────────────────────────────────────────
+// The row-vector matrix of a rotation: v' = v M turns v as q v q* does
+// (bx::mul(v, q)). `rotation` is a right-handed Hamilton quaternion, as Jolt,
+// glTF and Assimp have it, so +90 degrees about Y takes forward (-Z) to -X.
+//
+// Row i is where axis i goes. That is the TRANSPOSE of what
+// bx::mtxFromQuaternion writes: bx's is the column-vector matrix, and used as
+// it came in this row-vector pipeline it turned everything the opposite way
+// from physics (BUG-0255, tests/rotation_convention_test.cpp). Never hand
+// bx::mtxFromQuaternion's output to a matrix that is multiplied as v M.
+inline void rotationMatrix(const bx::Quaternion& q, float out[16]) {
+    const float x2 = q.x + q.x, y2 = q.y + q.y, z2 = q.z + q.z;
+    const float xx = q.x * x2, yy = q.y * y2, zz = q.z * z2;
+    const float xy = q.x * y2, xz = q.x * z2, yz = q.y * z2;
+    const float wx = q.w * x2, wy = q.w * y2, wz = q.w * z2;
+    out[ 0] = 1.0f - (yy + zz); out[ 1] = xy + wz;          out[ 2] = xz - wy;          out[ 3] = 0.0f;
+    out[ 4] = xy - wz;          out[ 5] = 1.0f - (xx + zz); out[ 6] = yz + wx;          out[ 7] = 0.0f;
+    out[ 8] = xz + wy;          out[ 9] = yz - wx;          out[10] = 1.0f - (xx + yy); out[11] = 0.0f;
+    out[12] = 0.0f;             out[13] = 0.0f;             out[14] = 0.0f;             out[15] = 1.0f;
+}
+
+inline void Transform::getMatrix(float out[16]) const {
+    // Rotation only: a zero translation row, so the rows below can be scaled
+    // independently.
+    float r[16];
+    rotationMatrix(rotation, r);
+
+    out[ 0] = r[ 0] * scale.x; out[ 1] = r[ 1] * scale.x;
+    out[ 2] = r[ 2] * scale.x; out[ 3] = 0.0f;
+
+    out[ 4] = r[ 4] * scale.y; out[ 5] = r[ 5] * scale.y;
+    out[ 6] = r[ 6] * scale.y; out[ 7] = 0.0f;
+
+    out[ 8] = r[ 8] * scale.z; out[ 9] = r[ 9] * scale.z;
+    out[10] = r[10] * scale.z; out[11] = 0.0f;
+
+    out[12] = position.x; out[13] = position.y; out[14] = position.z;
+    out[15] = 1.0f;
+}

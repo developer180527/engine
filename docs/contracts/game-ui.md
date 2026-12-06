@@ -16,7 +16,7 @@ tests:
 covers:
   - include/eng/eng_ui.h
   - src/runtime/ui/game_ui.h
-verified: 2026-12-05
+verified: 2026-12-06
 ---
 
 # game-ui — a game's HUD and menus, on libgui (WO-067)

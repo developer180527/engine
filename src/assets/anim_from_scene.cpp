@@ -60,7 +60,7 @@ void decompose(const Float4x4& t, Float3& pos, Quat& rot, Float3& scl) {
         Float3 p, s; Quat q;
         decompose(b.bindLocal, p, q, s);
         ab.bindPosition = {p.x, p.y, p.z};
-        ab.bindRotation = {-q.x, -q.y, -q.z, q.w};
+        ab.bindRotation = {q.x, q.y, q.z, q.w};   // the engine's convention is the source's (BUG-0255)
         ab.bindScale    = {s.x, s.y, s.z};
         std::memcpy(ab.localBindMatrix,   b.bindLocal.m,   sizeof ab.localBindMatrix);
         std::memcpy(ab.inverseBindMatrix, b.inverseBind.m, sizeof ab.inverseBindMatrix);

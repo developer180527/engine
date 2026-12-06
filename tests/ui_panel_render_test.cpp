@@ -139,11 +139,11 @@ int main() {
     CHECK(r.prepareUiPanel(ui, 400, 200) == material, "preparing it again gives the same material");
 
     // A 1.3 x 0.65 plane 3 ahead of the camera and left of centre, its face
-    // (+Y) turned to it (-90 degrees about X), its top (-Z) up; a sun behind
+    // (+Y) turned to it (+90 degrees about X), its top (-Z) up; a sun behind
     // the camera shining along -Z onto it.
     Transform pt;
     pt.position = {-0.7f, 0.0f, -3.0f};
-    pt.rotation = bx::fromAxisAngle({1, 0, 0}, -1.5707963f);
+    pt.rotation = bx::fromAxisAngle({1, 0, 0}, 1.5707963f);
     pt.scale = {1.3f, 1.0f, 0.65f};
     MeshRenderer mr;
     mr.mesh = prims.plane();

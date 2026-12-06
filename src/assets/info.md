@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-05
+verified: 2026-12-06
 parses-external-input: true
 covers:
   - src/assets/

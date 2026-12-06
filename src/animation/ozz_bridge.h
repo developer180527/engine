@@ -13,9 +13,9 @@
 // finishOzzClip.
 //
 // CONVENTIONS (the hard-won part — see animation/info.md):
-//  • ozz math is column-vector (Assimp/GL-style). Assimp quaternions feed ozz
-//    UNCONJUGATED. Our stored bind SQT rotations are conjugated for the bx
-//    row-vector pipeline, so rest-pose keys conjugate BACK ({-x,-y,-z,w}).
+//  • ozz math is column-vector (Assimp/GL-style). Its quaternions, the
+//    source's and the engine's are one convention (right-handed Hamilton,
+//    BUG-0255), so bind rotations and keys pass through as they are.
 //  • ozz Float4x4 column-major memory is byte-identical to bx row-major
 //    row-vector memory for the same transform — model matrices from
 //    LocalToModelJob store straight into bx float[16], no transpose.
@@ -40,12 +40,11 @@
 
 namespace anim {
 
-// Assimp-convention rest SQT for a bone (undo the bx conjugation on rotation).
+// A bone's rest SQT, as ozz takes it.
 inline ozz::math::Transform restTransform(const Bone& b) {
     ozz::math::Transform t;
     t.translation = { b.bindPosition.x, b.bindPosition.y, b.bindPosition.z };
-    t.rotation    = { -b.bindRotation.x, -b.bindRotation.y, -b.bindRotation.z,
-                       b.bindRotation.w };
+    t.rotation    = { b.bindRotation.x, b.bindRotation.y, b.bindRotation.z, b.bindRotation.w };
     t.scale       = { b.bindScale.x, b.bindScale.y, b.bindScale.z };
     return t;
 }
@@ -109,8 +108,7 @@ inline bool buildOzzSkeleton(Skeleton& skel) {
 // The format-independent half of building a clip: give every joint the clip
 // does not animate one rest-pose key, validate, and build the compressed ozz
 // Animation. `raw.tracks` must already be sized to the ozz skeleton's joints and
-// hold the source keys (seconds; rotations NOT conjugated — ozz uses the source
-// convention). Every clip builder ends here (imp::buildOzzClip, and the Assimp
+// hold the source keys (seconds; rotations as the source has them). Every clip builder ends here (imp::buildOzzClip, and the Assimp
 // front end's legacy one), so all of them build clips identically.
 inline AnimClip finishOzzClip(ozz::animation::offline::RawAnimation& raw, const Skeleton& skel,
                               const std::string& name, int mappedTracks, int totalTracks) {

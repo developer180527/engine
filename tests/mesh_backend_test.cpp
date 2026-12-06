@@ -290,16 +290,17 @@ int main() {
               near(std::fabs(qw[spine % 4]), 0.92387953f, 1e-3f) && qz[spine % 4] * qw[spine % 4] > 0,
               "the clip samples to Spine at +45° about Z at its end (z %.4f, w %.4f)", ran ? qz[spine % 4] : 0.f, ran ? qw[spine % 4] : 0.f);
 
-        // A rotated bind bone: the engine's Bone keeps the CONJUGATE rotation.
+        // A rotated bind bone: stored as the source turns it (BUG-0255; it was
+        // stored conjugated, for a renderer that drew rotations mirrored).
         ImportedScene rot = impcontract::expected(Case::SkinnedColumn);
         Float4x4& L = rot.skeleton->bones[1].bindLocal;   // 90° about Z, then (0, 0.5, 0)
         L.m[0] = 0; L.m[1] = 1; L.m[4] = -1; L.m[5] = 0;
         Float4x4& I = rot.skeleton->bones[1].inverseBind; // inverse of T(0,0.5,0)·Rz(90) = Rz(-90)·T(0,-0.5,0)
         I = {}; I.m[0] = 0; I.m[1] = -1; I.m[4] = 1; I.m[5] = 0; I.m[12] = -0.5f; I.m[13] = 0;
         Cooked rc = cook(rot, "rotated_bone");
-        CHECK(rc.loaded && near(rc.asset.bones[1].bindRotation[2], -0.70710678f, 1e-4f) &&
+        CHECK(rc.loaded && near(rc.asset.bones[1].bindRotation[2], 0.70710678f, 1e-4f) &&
               near(rc.asset.bones[1].bindRotation[3], 0.70710678f, 1e-4f),
-              "a bone turned +90° about Z is stored as its conjugate (z %.4f, w %.4f) (%s)",
+              "a bone turned +90° about Z is stored as +90° about Z (z %.4f, w %.4f) (%s)",
               rc.loaded ? rc.asset.bones[1].bindRotation[2] : 0.f, rc.loaded ? rc.asset.bones[1].bindRotation[3] : 0.f,
               rc.result.error.c_str());
     }

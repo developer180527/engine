@@ -646,7 +646,7 @@ private:
                 flecs::entity par = e.target(flecs::ChildOf);
                 if (par && par.is_alive() && par.has<Transform>()) {
                     float world[16];
-                    bx::mtxFromQuaternion(world, bx::Quaternion{s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]});
+                    rotationMatrix(bx::Quaternion{s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]}, world);
                     world[12] = s.position[0]; world[13] = s.position[1]; world[14] = s.position[2];
                     float parentWorld[16];
                     getWorldMatrix(par, parentWorld);

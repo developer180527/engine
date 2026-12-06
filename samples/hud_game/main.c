@@ -58,10 +58,10 @@ static EngTransform pose(float x, float y, float z, float pitch) {
 }
 
 /* The console: the built-in plane, 3 x 1.5 (the panel's 2:1), stood up to
- * face the camera (-90 degrees about X faces it +Z, top up) and tipped back a
+ * face the camera (+90 degrees about X faces it +Z, top up) and tipped back a
  * little, with the panel's material on it. No UI here: no console. */
 static void build_console(Game* g) {
-    EngTransform t = pose(0.0f, 1.2f, 0.0f, -1.5708f + 0.2f);
+    EngTransform t = pose(0.0f, 1.2f, 0.0f, 1.5708f - 0.2f);
     t.scale.x = 3.0f; t.scale.z = 1.5f;
     g->screen = spawn(g->world, "Console", t);
 
