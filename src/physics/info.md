@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - src/physics/
   - include/engine/engine_physics_provider.h
@@ -20,7 +20,7 @@ Physics as a provider behind `EnginePhysicsProviderV1`
 | `physics_plugin.h` | the ENGINE's half: `PhysicsPlugin`, the sync with the ECS over any provider's table (flecs, by design) |
 | `physics_host_services.h` | the ENGINE's half: the Physics heap, the job pool and the log, as `EnginePhysicsHostServices` |
 | `jolt_capacity.h` | Jolt's capacity tiers (WO-050), shared by the provider and `JoltPlugin`'s stats |
-| `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header. A world with fewer than 64 active rigid bodies steps on Jolt's single-threaded job system, in the caller: handing a small step to the pool cost more in waking and spinning workers than the work (a Last Rotor bot run: 1.10 s of CPU to 0.06 s, same result, 2026-12-06) |
+| `jolt_provider.cpp` | Jolt behind the table: no flecs, no engine C++ header. A world with fewer than 64 active rigid bodies steps on Jolt's single-threaded job system, in the caller: handing a small step to the pool cost more in waking and spinning workers than the work (a Last Rotor bot run: 1.10 s of CPU to 0.06 s, same result, 2026-12-06). A character standing still on still ground, with no move asked, skips its update while no dynamic body is awake; adding, removing or teleporting any body wakes them all (idle zombies were 60 % of The Last Rotor's physics step) |
 | `jolt_jobs_adapter.h` | Jolt's `JobSystem` over the host's `submit` (moved from `src/plugins/`); since Jolt 5.7 it implements `CreateJobs` too, which `PhysicsSystem::Update` uses for its per-step jobs (WO-101 stage 4) |
 | `null_physics_provider.cpp` | the null provider: bodies kept and never moved, no contacts, rays miss, no characters |
 

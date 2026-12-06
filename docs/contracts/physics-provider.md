@@ -13,7 +13,7 @@ tests:
 covers:
   - include/engine/engine_physics_provider.h
   - src/physics/
-verified: 2026-12-06
+verified: 2026-12-07
 ---
 
 # physics-provider — physics, replaceable behind a C table
@@ -62,7 +62,10 @@ NULL and its cap clear. A feature a provider does not have answers
 
 ## Timing
 - **Per substep:** `writeBodies` then `step(dt)`, characters stepped inside
-  it.
+  it. A provider may skip a character whose update could not move it (Jolt
+  skips one standing still on still ground while no dynamic body is awake);
+  what that must not break is pinned by the conformance test's "a character
+  at rest".
 - **After each substep:** `readContacts` (only begins and ends), so the
   engine knows which substep made each (WO-052). A provider owes nothing
   more than "since the last read"; reading less often is still correct.

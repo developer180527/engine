@@ -461,7 +461,7 @@ public:
     // SetVelocity / Impulse / Jump commands executed this session.
     uint64_t physicsCommandsDispatched() const { return m_physicsCmdsDispatched; }
     // The authority backstop: who wrote a pose field physics owns. Compiled out
-    // in retail (ENGINE_TRANSFORM_AUTHORITY 0); a backstop, not the mechanism —
+    // in release (ENGINE_TRANSFORM_AUTHORITY 0); a backstop, not the mechanism —
     // stages 1-3a removed the reasons to write these fields at all.
     authority::Watcher& transformAuthority() { return m_authority; }
     // One recorded tick: what was ASKED, what it was TOLD to do, and WHICH

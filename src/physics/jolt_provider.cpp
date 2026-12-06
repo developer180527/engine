@@ -211,6 +211,9 @@ public:
         bool grounded = false;
         float gravityScale = 1.0f;
         float stepHeight = 0.3f;
+        // Its last update moved it nowhere, standing still on still ground:
+        // the next is skipped while nothing changes (stepCharacters).
+        bool resting = false;
     };
     std::map<EnginePhysicsCharacterId, Character> characters;   // stepped in creation order
     EnginePhysicsCharacterId nextCharacter = 1;
@@ -377,6 +380,7 @@ public:
             c2.ch = new JPH::CharacterVirtual(c2.settings.GetPtr(), s.p, s.r, physics.get());
             c2.ch->SetLinearVelocity(s.v);
         }
+        wakeCharacters();   // new characters: no floor found yet
         touchingAtRebuild = touching;
         suppressReadds = true;
         stepsSinceRebuild = 0;
@@ -476,6 +480,12 @@ public:
         stepCharacters(dt);
     }
 
+    // The world changed shape: a resting character's floor may be gone, or
+    // something may now overlap it. Each runs its next update.
+    void wakeCharacters() {
+        for (auto& [h, c] : characters) c.resting = false;
+    }
+
     void stepCharacters(float dt) {
         if (characters.empty()) return;
         const JPH::Vec3 g = physics->GetGravity();
@@ -483,15 +493,32 @@ public:
         JPH::DefaultObjectLayerFilter objFilter = physics->GetDefaultLayerFilter(Layers::DYNAMIC);
         JPH::BodyFilter bodyFilter;
         JPH::ShapeFilter shapeFilter;
+        // A character standing still is skipped: its update would find the
+        // same floor and move it nowhere (The Last Rotor's idle zombies were
+        // 60 % of its physics step, Instruments, 2026-12-06). Only while no
+        // dynamic body is awake, since one could roll into it; character
+        // against character is not collided, so another character cannot.
+        const JPH::BodyInterface& bi = physics->GetBodyInterfaceNoLock();
+        bool dynamicAwake = false;
+        m_awake.clear();
+        physics->GetActiveBodies(JPH::EBodyType::RigidBody, m_awake);
+        for (const JPH::BodyID& id : m_awake)
+            if (bi.GetMotionType(id) == JPH::EMotionType::Dynamic) { dynamicAwake = true; break; }
         for (auto& [h, c] : characters) {
             const bool grounded = c.ch->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
             if (grounded && c.vertVel < 0.0f) c.vertVel = 0.0f;
+            const JPH::BodyID ground = c.ch->GetGroundBodyID();
+            const bool still = grounded && c.vertVel == 0.0f && c.desiredHoriz.IsNearZero() && !dynamicAwake &&
+                               (ground.IsInvalid() || !bi.IsActive(ground));
+            if (still && c.resting) continue;
+            const JPH::RVec3 before = c.ch->GetPosition();
             c.vertVel += g.GetY() * c.gravityScale * dt;
             c.ch->SetLinearVelocity(c.desiredHoriz + JPH::Vec3(0, c.vertVel, 0));
             JPH::CharacterVirtual::ExtendedUpdateSettings up;
             up.mWalkStairsStepUp = JPH::Vec3(0, c.stepHeight, 0);
             c.ch->ExtendedUpdate(dt, g * c.gravityScale, up, bpFilter, objFilter, bodyFilter, shapeFilter, *temp);
             c.grounded = c.ch->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+            c.resting = still && c.grounded && (c.ch->GetPosition() - before).LengthSq() < 1e-12f;
         }
     }
 
@@ -567,6 +594,7 @@ public:
     }
 
     JPH::BodyIDVector m_active;   // scratch for collectActive
+    JPH::BodyIDVector m_awake;    // scratch for stepCharacters
 };
 
 JoltWorld* W(void* p) { return static_cast<JoltWorld*>(p); }
@@ -650,6 +678,7 @@ EnginePhysicsResult createBody(void* p, const EnginePhysicsBodyDesc* in, EngineP
     b.motion = d.motion;
     w->byJoltId[id] = h;
     if (isMovable) ++w->movable;
+    w->wakeCharacters();
     *out = h;
     return ENGINE_PHYSICS_OK;
 }
@@ -664,6 +693,7 @@ EnginePhysicsResult destroyBody(void* p, EnginePhysicsBodyId h) {
     w->byJoltId.erase(it->second.id);
     bi.RemoveBody(it->second.id);
     bi.DestroyBody(it->second.id);
+    w->wakeCharacters();
     w->moved.erase(h);
     w->targeted.erase(h);
     w->bodies.erase(it);
@@ -709,6 +739,7 @@ EnginePhysicsResult writeBodies(void* p, const EnginePhysicsBodyWrite* rows, uin
             bi.SetPositionAndRotation(b.id, pos, rot, b.motion == ENGINE_PHYSICS_MOTION_STATIC
                                                           ? JPH::EActivation::DontActivate
                                                           : JPH::EActivation::Activate);
+            w->wakeCharacters();
             if (b.motion != ENGINE_PHYSICS_MOTION_STATIC) {
                 bi.SetLinearVelocity(b.id, JPH::Vec3::sZero());
                 bi.SetAngularVelocity(b.id, JPH::Vec3::sZero());
@@ -918,13 +949,16 @@ EnginePhysicsResult writeCharacters(void* p, const EnginePhysicsCharacterWrite* 
         JoltWorld::Character& c = it->second;
         switch (wr.op) {
         case ENGINE_PHYSICS_CHAR_SET_MOVE: c.desiredHoriz = JPH::Vec3(wr.vector[0], 0, wr.vector[2]); break;
-        case ENGINE_PHYSICS_CHAR_JUMP: if (c.grounded) c.vertVel = wr.vector[1]; break;
+        case ENGINE_PHYSICS_CHAR_JUMP: if (c.grounded) { c.vertVel = wr.vector[1]; c.resting = false; } break;
         case ENGINE_PHYSICS_CHAR_SET_ROTATION: {
             // Only the turn about the character's up: pitch and roll belong to
             // the camera, and pushing them tilted the capsule through ceilings.
             JPH::Quat heading;
             const JPH::Quat q = JPH::Quat(wr.vector[0], wr.vector[1], wr.vector[2], wr.vector[3]).Normalized();
-            if (twistAbout(q, c.ch->GetUp(), heading)) c.ch->SetRotation(heading);
+            if (twistAbout(q, c.ch->GetUp(), heading) && heading != c.ch->GetRotation()) {
+                c.ch->SetRotation(heading);
+                c.resting = false;   // a turned shape may meet what it did not
+            }
             break;
         }
         case ENGINE_PHYSICS_CHAR_TELEPORT:
@@ -932,6 +966,7 @@ EnginePhysicsResult writeCharacters(void* p, const EnginePhysicsCharacterWrite* 
             c.ch->SetLinearVelocity(JPH::Vec3::sZero());
             c.vertVel = 0.0f;
             c.desiredHoriz = JPH::Vec3::sZero();
+            c.resting = false;
             break;
         default:
             r = ENGINE_PHYSICS_E_INVALID;

@@ -1,0 +1,106 @@
+Sort a small array by insertion, not by radix
+
+bx::radixSort clears and prefix-sums a 2048-entry histogram on every pass
+(six for 64-bit keys) whatever the size. bgfx sorts each frame's draws with
+it: for The Last Rotor's 23 draws that was 0.14 % of a core (Instruments,
+2026-12-06), nearly all histogram. Up to 64 keys, an insertion sort in
+place. Both are stable, so the result is the same.
+
+diff --git a/include/bx/inline/sort.inl b/include/bx/inline/sort.inl
+index 3291af0..c3e3e0b 100644
+--- a/include/bx/inline/sort.inl
++++ b/include/bx/inline/sort.inl
+@@ -240,10 +240,54 @@ namespace bx
+ 		constexpr uint32_t kHistogramSize = 1<<kBits;
+ 		constexpr uint32_t kBitMask       = kHistogramSize-1;
+ 
++		// Below this many keys a radix sort's fixed cost (clearing and summing
++		// a 2048-entry histogram each pass) dwarfs the sort: an insertion sort
++		// does it in place. Both are stable, so the order is the same.
++		constexpr uint32_t kInsertionMax  = 64;
++
++		template<typename KeyT>
++		inline void insertionSort(KeyT* _keys, uint32_t _size)
++		{
++			for (uint32_t ii = 1; ii < _size; ++ii)
++			{
++				const KeyT key = _keys[ii];
++				uint32_t jj = ii;
++				for (; jj > 0 && _keys[jj-1] > key; --jj)
++				{
++					_keys[jj] = _keys[jj-1];
++				}
++				_keys[jj] = key;
++			}
++		}
++
++		template<typename KeyT, typename Ty>
++		inline void insertionSort(KeyT* _keys, Ty* _values, uint32_t _size)
++		{
++			for (uint32_t ii = 1; ii < _size; ++ii)
++			{
++				const KeyT key = _keys[ii];
++				const Ty value = _values[ii];
++				uint32_t jj = ii;
++				for (; jj > 0 && _keys[jj-1] > key; --jj)
++				{
++					_keys[jj] = _keys[jj-1];
++					_values[jj] = _values[jj-1];
++				}
++				_keys[jj] = key;
++				_values[jj] = value;
++			}
++		}
++
+ 	} // namespace radix_sort_detail
+ 
+ 	inline void radixSort(uint32_t* _keys, uint32_t* _tempKeys, uint32_t _size)
+ 	{
++
++		if (_size <= radix_sort_detail::kInsertionMax)
++		{
++			radix_sort_detail::insertionSort(_keys, _size);
++			return;
++		}
+ 		uint32_t* keys = _keys;
+ 		uint32_t* tempKeys = _tempKeys;
+ 
+@@ -308,6 +352,12 @@ done:
+ 	{
+ 		static_assert(isTriviallyMoveAssignable<Ty>(), "Sort element type must be trivially move assignable");
+ 
++		if (_size <= radix_sort_detail::kInsertionMax)
++		{
++			radix_sort_detail::insertionSort(_keys, _values, _size);
++			return;
++		}
++
+ 		uint32_t* keys = _keys;
+ 		uint32_t* tempKeys = _tempKeys;
+ 		Ty* values = _values;
+@@ -380,6 +430,12 @@ done:
+ 
+ 	inline void radixSort(uint64_t* _keys, uint64_t* _tempKeys, uint32_t _size)
+ 	{
++
++		if (_size <= radix_sort_detail::kInsertionMax)
++		{
++			radix_sort_detail::insertionSort(_keys, _size);
++			return;
++		}
+ 		uint64_t* keys = _keys;
+ 		uint64_t* tempKeys = _tempKeys;
+ 
+@@ -444,6 +500,12 @@ done:
+ 	{
+ 		static_assert(isTriviallyMoveAssignable<Ty>(), "Sort element type must be trivially move assignable");
+ 
++		if (_size <= radix_sort_detail::kInsertionMax)
++		{
++			radix_sort_detail::insertionSort(_keys, _values, _size);
++			return;
++		}
++
+ 		uint64_t* keys = _keys;
+ 		uint64_t* tempKeys = _tempKeys;
+ 		Ty* values = _values;

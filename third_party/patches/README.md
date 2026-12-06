@@ -122,6 +122,14 @@ delete the patch once a release contains it.
   `BGFX_RESET_FLIP_AFTER_RENDER`, so this presents at the same point. Worth
   upstreaming.
 
+- **`bx__radix-sort-small-insertion.patch`** — `bx::radixSort` clears and
+  prefix-sums a 2048-entry histogram on every pass (six for 64-bit keys)
+  whatever the size, and bgfx sorts each frame's draws with it: for The Last
+  Rotor's 23 draws, 0.14 % of a core, nearly all histogram. Up to 64 keys the
+  patch sorts by insertion in place. Both are stable, so the order is the
+  same (checked against `std::stable_sort` for every size up to 200, with
+  heavy duplication). Worth upstreaming.
+
 - **`assimp__obj-float-parse-exact.patch`** — assimp 6.0.6's OBJ parser
   (`ObjFileParser::parseFloatDirect`, from the string_view rewrite, #6974)
   summed a number's fraction in float, digit by digit, so it rounded at every

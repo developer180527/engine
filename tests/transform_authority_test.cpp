@@ -184,9 +184,12 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("transform_authority_test — the backstop, and its blind spots\n");
 
-    CHECK(authority::Watcher::active,
-          "the watcher is compiled in for this build — otherwise every "
-          "assertion below would pass by being switched off");
+    // Compiled out in release (level 0): nothing to test, and every
+    // assertion below would pass by being switched off. Skipped, not passed.
+    if (!authority::Watcher::active) {
+        std::printf("SKIP the watcher is compiled out of this build (release)\n");
+        return 77;
+    }
 
     // ── 1. The rule itself, with no simulation running ─────────────────────
     // The table is the only part worth arguing about; everything else in the
@@ -235,9 +238,9 @@ int main() {
               "and the PHASE is named (%s), so the report points at the writer",
               v.phase.c_str());
 #else
-        // Level 1 (NDEBUG's default) counts and keeps no records: no field,
-        // no phase, no strings. That is the level's contract, so check it
-        // rather than skip it. Not forced to 2 here: Watcher is a member of
+        // Level 1 (a build that sets ENGINE_TRANSFORM_AUTHORITY=1) counts
+        // and keeps no records: no field, no phase, no strings. That is the
+        // level's contract, so check it rather than skip it. Not forced to 2 here: Watcher is a member of
         // EngineRuntime, and a different level in this file than in the
         // engine's would be two layouts of one class.
         CHECK(v.field.empty() && v.phase.empty(),

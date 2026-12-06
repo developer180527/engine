@@ -68,10 +68,13 @@
 // Compile switch, three levels, matching ENGINE_PROFILE's shape:
 //   2  full — per-entity, per-field, per-phase records (debug default)
 //   1  count only — the same comparison without the records or the strings
-//   0  compiled out entirely; every call below becomes nothing
+//   0  compiled out entirely; every call below becomes nothing (release
+//      default: five sweeps of every watched Transform a tick cost a shipped
+//      game 0.26 % of a core for a report nobody reads, The Last Rotor,
+//      2026-12-06)
 #ifndef ENGINE_TRANSFORM_AUTHORITY
   #ifdef NDEBUG
-    #define ENGINE_TRANSFORM_AUTHORITY 1
+    #define ENGINE_TRANSFORM_AUTHORITY 0
   #else
     #define ENGINE_TRANSFORM_AUTHORITY 2
   #endif

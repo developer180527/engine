@@ -438,6 +438,70 @@ void run(const EnginePhysicsProviderV1* t) {
               "it holds only the turn about up (%g %g %g %g)", cs[0].rotation[0], cs[0].rotation[1], cs[0].rotation[2], cs[0].rotation[3]);
         CHECK(t->destroyCharacter(w, ch) == ENGINE_PHYSICS_OK && t->destroyCharacter(w, ch) == ENGINE_PHYSICS_E_NOT_FOUND,
               "destroyed, then stale");
+
+        // A character at rest, in a world where nothing else moves: a
+        // provider may skip its update (Jolt does), so what would break if
+        // a skip were wrong is driven here.
+        std::printf("-- a character at rest --\n");
+        void* w3 = nullptr;
+        CHECK(t->create(&desc, &host, &w3) == ENGINE_PHYSICS_OK && w3, "a world with a floor and a platform");
+        EnginePhysicsBodyDesc fd3 = floorAt0(500);
+        EnginePhysicsBodyDesc pd = box(ENGINE_PHYSICS_MOTION_STATIC, 1.5f, 501, 1.0f);   // top at y 2.5
+        EnginePhysicsBodyId floor3 = 0, platform = 0;
+        t->createBody(w3, &fd3, &floor3);
+        t->createBody(w3, &pd, &platform);
+        chd.position[0] = 0.0f; chd.position[1] = 3.0f; chd.userId = 600;
+        EnginePhysicsCharacterId rest = 0;
+        CHECK(t->createCharacter(w3, &chd, &rest) == ENGINE_PHYSICS_OK && rest, "a character dropped onto the platform");
+        steps(t, w3, 120);
+        n = t->readCharacters(w3, cs, 4, sizeof cs[0]);
+        const float restY = n ? cs[0].position[1] : -1.0f;
+        CHECK(n == 1 && (cs[0].flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) && std::fabs(restY - 2.5f) < 0.05f,
+              "it stands on the platform: feet at y %g", restY);
+        steps(t, w3, 120);
+        n = t->readCharacters(w3, cs, 4, sizeof cs[0]);
+        CHECK(n == 1 && (cs[0].flags & ENGINE_PHYSICS_CHAR_F_GROUNDED) && cs[0].position[1] == restY &&
+                  cs[0].position[0] == 0.0f,
+              "two seconds later it has not moved and is still grounded (y %g)", n ? cs[0].position[1] : -1.0f);
+        cw[0] = EnginePhysicsCharacterWrite{};
+        cw[0].character = rest; cw[0].op = ENGINE_PHYSICS_CHAR_SET_MOVE; cw[0].vector[2] = 1.0f;
+        t->writeCharacters(w3, cw, 1, sizeof cw[0]);
+        steps(t, w3, 30);
+        cw[0].vector[2] = 0.0f;
+        t->writeCharacters(w3, cw, 1, sizeof cw[0]);
+        n = t->readCharacters(w3, cs, 4, sizeof cs[0]);
+        CHECK(n == 1 && cs[0].position[2] > 0.3f, "told to walk, it walks at once: z %g after 0.5 s at 1 m/s",
+              n ? cs[0].position[2] : -1.0f);
+        steps(t, w3, 120);   // at rest again
+        CHECK(t->destroyBody(w3, platform) == ENGINE_PHYSICS_OK, "the platform under it removed");
+        steps(t, w3, 120);
+        n = t->readCharacters(w3, cs, 4, sizeof cs[0]);
+        CHECK(n == 1 && std::fabs(cs[0].position[1]) < 0.05f && (cs[0].flags & ENGINE_PHYSICS_CHAR_F_GROUNDED),
+              "it fell to the floor: feet at y %g", n ? cs[0].position[1] : -1.0f);
+        // A static body teleported from under a resting character: nothing
+        // awake, and the character falls.
+        EnginePhysicsBodyDesc pd2 = box(ENGINE_PHYSICS_MOTION_STATIC, 1.5f, 503, 1.0f);
+        pd2.position[0] = 8.0f;
+        EnginePhysicsBodyId platform2 = 0;
+        t->createBody(w3, &pd2, &platform2);
+        chd.position[0] = 8.0f; chd.position[1] = 3.0f; chd.userId = 601;
+        EnginePhysicsCharacterId rest2 = 0;
+        t->createCharacter(w3, &chd, &rest2);
+        steps(t, w3, 240);   // both at rest
+        auto feetOf = [&](uint64_t user) {
+            EnginePhysicsCharacterState all[4]{};
+            const uint32_t k = t->readCharacters(w3, all, 4, sizeof all[0]);
+            for (uint32_t i = 0; i < k; ++i) if (all[i].userId == user) return all[i].position[1];
+            return -100.0f;
+        };
+        CHECK(std::fabs(feetOf(601) - 2.5f) < 0.05f, "a second character at rest on a second platform: y %g", feetOf(601));
+        EnginePhysicsBodyWrite tw{};
+        tw.body = platform2; tw.op = ENGINE_PHYSICS_WRITE_TELEPORT;
+        tw.position[0] = 30.0f; tw.position[1] = 1.5f; tw.rotation[3] = 1.0f;
+        CHECK(t->writeBodies(w3, &tw, 1, sizeof tw) == ENGINE_PHYSICS_OK, "its platform teleported away");
+        steps(t, w3, 120);
+        CHECK(std::fabs(feetOf(601)) < 0.05f, "it fell to the floor: feet at y %g", feetOf(601));
+        t->destroy(w3);
     }
     t->destroy(w);
 

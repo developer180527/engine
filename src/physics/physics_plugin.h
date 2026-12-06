@@ -116,6 +116,10 @@ public:
         // Cached for the per-step runtime sync (clones and spawns during play).
         m_bodySyncQ = ecs.query_builder<const Transform, const RigidBody>().build();
         m_charSyncQ = ecs.query_builder<const Transform, const CharacterController>().build();
+        // And for the per-step write-backs: building one each step was 12 % of
+        // The Last Rotor's physics step (Instruments, 2026-12-06).
+        m_bodyBackQ = ecs.query_builder<Transform, const RigidBody>().build();
+        m_charBackQ = ecs.query_builder<Transform, const CharacterController, CharacterState*>().build();
         LOG_SUCCESS("Physics", "Simulation start — %d bodies%s", (int)m_bodies.size(),
                     m_hasContent ? "" : " (no physics content: nothing allocated)");
     }
@@ -127,6 +131,8 @@ public:
         endWorld();
         m_bodySyncQ = {};   // queries must die before their world
         m_charSyncQ = {};
+        m_bodyBackQ = {};
+        m_charBackQ = {};
         LOG_INFO("Physics", "Simulation stop");
     }
 
@@ -326,6 +332,8 @@ private:
 
     flecs::query<const Transform, const RigidBody> m_bodySyncQ;
     flecs::query<const Transform, const CharacterController> m_charSyncQ;
+    flecs::query<Transform, const RigidBody> m_bodyBackQ;
+    flecs::query<Transform, const CharacterController, CharacterState*> m_charBackQ;
     // ── std::map, NOT unordered_map: ITERATION order is observed ─────────
     // syncRuntimeBodies destroys bodies in m_bodies' order, and a deterministic
     // provider depends on the order of its add and remove calls (Jolt recycles
@@ -634,8 +642,7 @@ private:
             return it != m_rowOf.end() ? &m_rows[it->second] : nullptr;
         };
         const changes::Marks<Transform> marks(ecs);
-        ecs.query_builder<Transform, const RigidBody>().build()
-            .each([&](flecs::entity e, Transform& t, const RigidBody& rb) {
+        m_bodyBackQ.each([&](flecs::entity e, Transform& t, const RigidBody& rb) {
                 if (rb.bodyType != PhysicsBodyType::Dynamic) return;
                 const EnginePhysicsBodyState* row = rowOf(e.id());
                 if (!row) return;
@@ -678,8 +685,7 @@ private:
         }
         std::vector<flecs::entity_t> fresh;
         const changes::Marks<Transform> marks(ecs);
-        ecs.query_builder<Transform, const CharacterController, CharacterState*>().build()
-            .each([&](flecs::entity e, Transform& t, const CharacterController& cc, CharacterState* cs) {
+        m_charBackQ.each([&](flecs::entity e, Transform& t, const CharacterController& cc, CharacterState* cs) {
                 auto it = m_charState.find(e.id());
                 if (it == m_charState.end() || !m_chars.count(e.id())) return;
                 const bx::Vec3 was = t.position;

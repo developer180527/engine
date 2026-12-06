@@ -15,7 +15,7 @@ covers:
   - src/runtime/transform_authority.h
   - src/components/rigid_body.h
   - src/components/character_controller.h
-verified: 2026-12-06
+verified: 2026-12-07
 ---
 
 # transform-authority — who may write each Transform field
@@ -27,8 +27,8 @@ report. The ECS component contract the other components do not yet have
 
 ## Nothing
 `null: none` because the null is a compile level: `ENGINE_TRANSFORM_AUTHORITY=0`
-compiles every call out, `1` counts only, `2` records per entity, field and
-phase (the debug default). With nothing to watch (no physics components) there
+compiles every call out (the release default), `1` counts only, `2` records
+per entity, field and phase (the debug default). With nothing to watch (no physics components) there
 is nothing to report.
 
 ## Ownership
