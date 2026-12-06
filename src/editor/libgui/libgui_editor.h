@@ -4,11 +4,12 @@
 // (editor/core/session.h) does everything that is not drawing, and the ImGui
 // editor (editor_app.h) shares that session until WO-106 removes it.
 //
-// Slice 2, the shell: the main window, the theme and fonts, the dock in the
-// ImGui editor's default layout, the menu bar, Play / Pause / Stop, and the
-// Scene and Game views showing the renderer's targets, with the fly camera in
-// the Scene View. The other panels hold their places in the layout and are
-// filled one by one (slice 3). A tab dragged out floats inside the main window
+// The main window, the theme and fonts, the dock in the ImGui editor's default
+// layout, the menu bar, Play / Pause / Stop, the Scene and Game views showing
+// the renderer's targets with the fly camera in the Scene View, and the panels
+// (panels/): Hierarchy, Inspector, Assets, Console, Internal Console, Stats,
+// Profiler, Plug-ins, Input Bindings, Project Settings, and a tab for each
+// script opened from Assets. A tab dragged out floats inside the main window
 // until tool windows come (libgui_dock_set_in_app_floating).
 //
 // The frame (after frameBegin): the session's frame start; this window's UI
@@ -20,16 +21,22 @@
 #include "editor/imgui/fa_solid_900.ttf.h"   // the ImGui editor's fonts: data only,
 #include "editor/imgui/roboto_regular.ttf.h" // no ImGui in them
 #include "editor/libgui/input.h"
+#include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
+#include "editor/libgui/panels/tool_views.h"
+#include "editor/panels/asset_browser/spawn.h"
+#include "assets/cookers/mesh/mesh_cooker.h"
 #include "editor/libgui/theme.h"
 #include "editor/libgui/ui_draw.h"
 
 #include <libgui.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <map>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -45,7 +52,10 @@ public:
     void setRegistry(assetlib::AssetRegistry* r) { m_s.setRegistry(r); }
     void setProjectRoot(const std::filesystem::path& root) { m_s.setProjectRoot(root); }
     void setCookService(CookService* cs) { m_s.setCookService(cs); }
-    void setProject(const ProjectContext& ctx) { m_s.setProject(ctx); }
+    void setProject(const ProjectContext& ctx) {
+        m_console.terminal().setProjectRoot(ctx.projectRoot.string());
+        m_s.setProject(ctx);
+    }
     void saveScene() { m_s.saveScene(); }
     EditorSession& session() { return m_s; }
 
@@ -61,6 +71,7 @@ public:
         }
         if (!makeUi()) return false;
         makeDock();
+        m_inspector.setAssetPaths(&m_assets.paths());
         return true;
     }
 
@@ -182,6 +193,11 @@ private:
             {libgui_id_from_name("console"), ICON_FA_TERMINAL "  Console"},
             {libgui_id_from_name("stats"), ICON_FA_CHART_LINE "  Stats"},
             {libgui_id_from_name("plugins"), ICON_FA_SCREWDRIVER_WRENCH "  Plug-in Manager"},
+            // Not in the default layout: the Window menu opens them.
+            {libgui_id_from_name("internal_console"), ICON_FA_BUG "  Internal Console"},
+            {libgui_id_from_name("profiler"), ICON_FA_CHART_LINE "  Profiler"},
+            {libgui_id_from_name("input_bindings"), ICON_FA_GAMEPAD "  Input Bindings"},
+            {libgui_id_from_name("project_settings"), ICON_FA_SLIDERS "  Project Settings"},
         };
         return t;
     }
@@ -235,12 +251,17 @@ private:
         const uint64_t right = S(1, 0.62f, L("inspector"), L("stats"));
         const uint64_t rest = S(0, 0.70f, middle, right);   // wide enough for X, Y, Z in a row
         libgui_dock_set_root(m_dock, 0, S(0, 0.16f, L("hierarchy"), rest));
+        for (const char* t : {"scene_view", "game_view", "assets", "console", "plugins", "inspector", "stats", "hierarchy"})
+            m_docked.insert(tabId(t));
 
         m_viewer.user = this;
-        m_viewer.title = [](uint64_t tab, char* buf, uint64_t cap, void*) {
-            const char* t = "?";
+        m_viewer.title = [](uint64_t tab, char* buf, uint64_t cap, void* user) {
+            std::string t = "?";
             for (const Tab& x : tabs()) if (x.id == tab) t = x.title;
-            std::snprintf(buf, (size_t)cap, "%s", t);
+            const auto& code = static_cast<LibguiEditor*>(user)->m_codeTabs;
+            if (const auto it = code.find(tab); it != code.end())
+                t = std::string(ICON_FA_CODE "  ") + std::filesystem::path(it->second).filename().string();
+            std::snprintf(buf, (size_t)cap, "%s", t.c_str());
         };
         m_viewer.scroll = [](uint64_t, void*) -> uint8_t { return 0; };   // panels scroll themselves
         m_viewer.ui = [](LibguiUi*, uint64_t tab, void* user) { static_cast<LibguiEditor*>(user)->drawTab(tab); };
@@ -279,6 +300,7 @@ private:
                   (m_ui && libgui_needs_frame(m_ui, since)) ||
                   (m_dock && (libgui_dock_needs_frame(m_dock, 0) || libgui_dock_is_dragging(m_dock)));
         a.textInput = m_textInput;
+        a.profilerOpen = m_profilerShown;   // it plots every frame while shown
         return a;
     }
 
@@ -336,6 +358,9 @@ private:
         m_keys.clear();
         edlg::feed(u, m_events, &m_keys);
         m_sceneSeen = m_gameSeen = false;
+        m_internalSeen = m_profilerSeen = false;
+        m_frameMs = dt * 1000.0f;
+        m_open = {};
         u.begin_frame((float)ww, (float)wh, (float)fbw / (float)ww, dt);
         {
             using libgui::grow; using libgui::Frame; using libgui::Layout;
@@ -357,6 +382,9 @@ private:
         }
         if (!m_sceneSeen) m_sceneHovered = false;
         if (!m_gameSeen) m_gameHovered = false;
+        if (!m_internalSeen) m_internal.setOpen(false);   // engine detail is recorded only while shown
+        m_profilerShown = m_profilerSeen;
+        openRequested();
         // The scene target follows the Scene View, in its own points (the
         // session supersamples, as for the ImGui editor).
         if (m_sceneSeen && m_sceneRect.w > 16 && m_sceneRect.h > 16)
@@ -425,8 +453,12 @@ private:
             item("Redo", cmd::Redo, ed.undoStack.canRedo());
         }
         if (auto [open, _m] = u.menu("Window"); open)
-            for (const Tab& t : tabs())
-                if (u.menu_item(t.title).clicked) libgui_dock_add_tab(m_dock, 0, t.id);
+            for (const Tab& t : tabs()) {
+                // The dock has no close button yet, so a tab once added stays;
+                // adding it again would show it twice.
+                auto _e = u.enabled(!m_docked.count(t.id));
+                if (u.menu_item(t.title).clicked) addTab(t.id);
+            }
 
         // Play / Pause / Stop, and what the world is doing.
         { auto _g = u.container(libgui::id("menu_gap"), Layout::row().width(grow()).height(fit()), Frame::none()); }
@@ -459,6 +491,7 @@ private:
             m_hierarchy.deleteSelected(ctx);
             return;
         }
+        if (id == cmd::Settings) { addTab(tabId("project_settings")); return; }
         if (m_s.runCommand(id)) return;
         LOG_INFO("Editor", "%.*s is not on the libgui editor yet (WO-105)", (int)id.size(), id.data());
     }
@@ -503,8 +536,82 @@ private:
         } else if (tab == tabId("inspector")) {
             EngineContext ctx = m_s.buildCtx();
             m_inspector.draw(u, ctx);
-        } else {
-            u.label_muted("Not on libgui yet (WO-105).");
+        } else if (tab == tabId("assets")) {
+            m_open = m_assets.draw(u, assetEnv());
+        } else if (tab == tabId("console")) {
+            m_console.draw(u);
+        } else if (tab == tabId("internal_console")) {
+            m_internal.draw(u, true);
+            m_internalSeen = true;
+        } else if (tab == tabId("stats")) {
+            m_stats.draw(u, toolContext());
+        } else if (tab == tabId("profiler")) {
+            m_profiler.draw(u, toolContext());
+            m_profilerSeen = true;
+        } else if (tab == tabId("plugins")) {
+            m_plugins.draw(u, toolContext());
+        } else if (tab == tabId("input_bindings")) {
+            m_bindings.draw(u, toolContext());
+        } else if (tab == tabId("project_settings")) {
+            m_settings.draw(u, toolContext());
+        } else if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end()) {
+            for (const code::Doc& d : m_codeDocs.docs())
+                if (d.path == it->second) edlg::drawCodeDoc(u, d);
+        }
+    }
+
+    void addTab(uint64_t tab) {
+        if (m_docked.insert(tab).second) libgui_dock_add_tab(m_dock, 0, tab);
+    }
+
+    edlg::ToolContext toolContext() {
+        edlg::ToolContext tc;
+        tc.runtime = &m_rt;
+        tc.session = &m_s;
+        tc.cook = m_s.cookService();
+        tc.keys = &m_keys;
+        tc.frameMs = m_frameMs;
+        return tc;
+    }
+
+    edlg::AssetBrowserView::Env assetEnv() {
+        edlg::AssetBrowserView::Env env;
+        // A file spawns if the mesh cooker takes it: spawning loads its cooked
+        // version, cooking it first if needed (WO-018). As the ImGui browser.
+        static const std::vector<std::string> kExt = MeshCooker().extensions();
+        env.spawnable = [](const std::string& ext) { return std::find(kExt.begin(), kExt.end(), ext) != kExt.end(); };
+        const ProjectContext& project = m_rt.project();
+        env.registry = m_rt.ctx().assetLib;
+        env.projectRoot = project.projectRoot;
+        env.assetsRoot = project.assetsRoot;
+        env.cook = m_s.cookService();
+        env.isLoaded = [this](const std::string& p) { return m_s.loader().isLoaded(p); };
+        int ww = 0, wh = 0;
+        m_rt.platform().windowSize(ww, wh);
+        env.windowW = (float)ww;
+        env.windowH = (float)wh;
+        return env;
+    }
+
+    // What opening an entry in Assets resolved to, after the frame: a model
+    // spawns into the scene (not while playing), a text file opens in a tab.
+    void openRequested() {
+        const ab::OpenRequest req = m_open;
+        m_open = {};
+        if (req.kind == ab::OpenKind::ViewText) {
+            m_codeDocs.open(req.path);
+            const uint64_t tab = libgui_id_from_name(("code:" + req.path).c_str());
+            m_codeTabs.emplace(tab, req.path);
+            addTab(tab);
+        } else if (req.kind == ab::OpenKind::Spawn && req.entry) {
+            if (m_s.editor().playing()) {
+                m_assets.setStatus("Stop Play to add to the scene");
+                return;
+            }
+            EngineContext ctx = m_s.buildCtx();
+            ab::spawnFile(*req.entry, ctx, m_s.loader());
+            ctx.editor.sceneDirty = true;
+            m_assets.setStatus("Spawned " + req.entry->name);
         }
     }
 
@@ -514,6 +621,20 @@ private:
     EditorUiDraw m_draw;
     edlg::HierarchyView m_hierarchy;
     edlg::InspectorView m_inspector;
+    edlg::AssetBrowserView m_assets;
+    edlg::ConsoleView m_console;
+    edlg::InternalConsoleView m_internal;
+    edlg::StatsView m_stats;
+    edlg::ProfilerView m_profiler;
+    edlg::PluginsView m_plugins;
+    edlg::InputBindingsView m_bindings;
+    edlg::ProjectSettingsView m_settings;
+    code::DocSet m_codeDocs;                    // scripts opened from Assets
+    std::map<uint64_t, std::string> m_codeTabs;   // their tabs, to their paths
+    std::set<uint64_t> m_docked;                // every tab in the dock
+    ab::OpenRequest m_open;                     // what Assets resolved this frame
+    float m_frameMs = 0;
+    bool m_internalSeen = false, m_profilerSeen = false, m_profilerShown = false;
     LibguiUi* m_ui = nullptr;
     LibguiDock* m_dock = nullptr;
     LibguiTabViewer m_viewer{};

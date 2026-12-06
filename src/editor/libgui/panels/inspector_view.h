@@ -9,11 +9,15 @@
 // put there here, one step per continuous edit (inspector_edits.h); what it
 // does not undo (materials, Spinner, kit components) this does not either.
 //
-// Not yet: dropping a script or an animation file from the Assets panel onto
-// its slot (it comes with the Assets panel); "Pick..." lists the scripts.
+// A file dragged from the Assets panel drops onto the Script slot (a .lua, kept
+// relative to the project root) and the Animation clip slot (bound to this
+// entity's skeleton by bone name), as in the ImGui inspector; here each drop
+// is an undo step.
+#include "editor/libgui/panels/asset_drag.h"
 #include "editor/libgui/panels/inspector_edits.h"
 #include "editor/panels/inspector_panel/model.h"
 
+#include "animation/clip_library.h"
 #include "animation/clip_registry.h"
 #include "animation/skeleton_registry.h"
 #include "capi/eng_internal.h"
@@ -130,6 +134,10 @@ private:
     }
 
 public:
+    // Where an asset drag's value is turned back into a path (the Assets
+    // panel's table); without one, nothing drops.
+    void setAssetPaths(const AssetPaths* paths) { m_assetPaths = paths; }
+
     bool fieldRect(const std::string& key, LibguiRect& out) const {
         const auto it = m_rects.find(key);
         if (it == m_rects.end()) return false;
@@ -460,6 +468,35 @@ private:
         removeWithUndo<CharacterController>(k, "Character Controller");
     }
 
+    // The innermost container as an asset drop zone, noted as `key`: the
+    // path dropped on it this frame, or nullptr.
+    const std::string* dropped(const char* key) {
+        LibguiDropZone z{};
+        const char* kinds[] = {kAssetDrag};
+        libgui_drop_zone(m_ui->raw(), kinds, 1, &z);
+        m_rects[key] = z.rect;
+        return z.dropped && m_assetPaths ? m_assetPaths->find(z.value) : nullptr;
+    }
+
+    // A clip file onto the Animator: bound to this entity's skeleton by bone
+    // name now if the skeleton is loaded, else when the scene loads. One step.
+    void assignClip(Animator& anim, const std::string& path, bool hasSkin) {
+        EngineContext& ctx = *m_ctx;
+        const nlohmann::json before = UndoStack::snapshotComponent(m_e, "animator");
+        anim.clipPath = path;
+        anim.time = 0.0f;
+        if (ctx.clipLibrary && ctx.skeletons && ctx.clips && hasSkin) {
+            const SkinnedMesh& sm = m_e.get<SkinnedMesh>();
+            if (const Skeleton* sk = ctx.skeletons->get(sm.skeleton)) {
+                const AnimClipHandle h = ctx.clipLibrary->load(path, sm.skeleton, *sk, *ctx.clips);
+                if (h.valid()) { anim.clip = h; anim.playing = true; }
+            }
+        }
+        ctx.editor.undoStack.pushPropertyEdit(m_e, "animator", before, UndoStack::snapshotComponent(m_e, "animator"),
+                                              "Assign clip asset");
+        ctx.editor.sceneDirty = true;
+    }
+
     void script() {
         if (!m_e.has<ScriptComponent>()) return;
         namespace fs = std::filesystem;
@@ -469,17 +506,28 @@ private:
         m_ui->label_muted("Path (relative to project root)");
         const bool typing = m_scriptEdit.active();
         if (m_scriptFor != m_e || !typing) { m_scriptFor = m_e; m_scriptText = sc.scriptPath; }
-        const LibguiTextResponse r = m_ui->text_input("script_path", m_scriptText, "scripts/thing.lua");
-        if (r.response.focused && !typing) m_scriptEdit.begin(m_e, "script");
-        if (r.changed) sc.scriptPath = m_scriptText;
-        if (m_scriptEdit.active() && (r.submitted || r.cancelled || !r.response.focused))
-            m_scriptEdit.commit(ctx, "Edit script path");
+        {
+            // The field's own container is the drop zone: a .lua from Assets.
+            auto _d = row("script_drop");
+            const LibguiTextResponse r = m_ui->text_input("script_path", m_scriptText, "scripts/thing.lua");
+            if (r.response.focused && !typing) m_scriptEdit.begin(m_e, "script");
+            if (r.changed) sc.scriptPath = m_scriptText;
+            if (m_scriptEdit.active() && (r.submitted || r.cancelled || !r.response.focused))
+                m_scriptEdit.commit(ctx, "Edit script path");
+            if (const std::string* path = dropped("Script.Drop"); path && fs::path(*path).extension() == ".lua") {
+                std::error_code ec;
+                const fs::path rel = fs::relative(*path, ctx.project.projectRoot, ec);
+                if (!ec)
+                    m_edits.step(ctx, m_e, "script", "Assign script", 0, [](int& v) { v = 1; },
+                                 [&](const int&) { sc.scriptPath = rel.generic_string(); });
+            }
+        }
         bool found = false;
         if (!sc.scriptPath.empty()) {
             std::error_code ec;
             found = fs::is_regular_file(ctx.project.projectRoot / sc.scriptPath, ec);
         }
-        if (sc.scriptPath.empty()) m_ui->label_muted("Type a path, or Pick");
+        if (sc.scriptPath.empty()) m_ui->label_muted("Drag a .lua here, or Pick");
         else m_ui->label(found ? "Found" : "Not found at this path");
         if (auto [open, _m] = m_ui->menu("Pick..."); open) {
             if (!m_scriptsListed) { m_scripts = luaScripts(ctx.project.projectRoot); m_scriptsListed = true; }
@@ -520,9 +568,11 @@ private:
             else std::snprintf(line, sizeof line, "Clip  %s", name);
             m_ui->label_muted(line);
             {
+                // The row is the drop zone: an animation file from Assets.
                 auto _r = row("anim_clip_asset");
                 m_ui->label("Clip asset");
-                m_ui->label_muted(anim.clipPath.empty() ? "(none: drop one from Assets in the ImGui editor)"
+                if (const std::string* path = dropped("Animation.Drop")) assignClip(anim, *path, hasSkin);
+                m_ui->label_muted(anim.clipPath.empty() ? "(drop an animation file here)"
                                                         : std::filesystem::path(anim.clipPath).filename().string().c_str());
                 if (!anim.clipPath.empty() && m_ui->button("Clear").clicked) {
                     const nlohmann::json before = UndoStack::snapshotComponent(m_e, "animator");
@@ -845,6 +895,7 @@ private:
     bool m_scriptsListed = false;
     std::string m_section;
     std::map<std::string, LibguiRect> m_rects;
+    const AssetPaths* m_assetPaths = nullptr;
 };
 
 }  // namespace edlg

@@ -10,8 +10,15 @@
 //   - Inspector: a drag on Position X moves the entity, as one undo step that
 //     puts it back exactly; a click on a slider (which jumps to the click)
 //     undoes to where it was; a checkbox is a step of its own.
+//   - Assets: the project's files are listed; a .lua dragged onto the
+//     Inspector's Script slot becomes the script (relative to the project),
+//     and a file onto the Animation slot its clip asset, each one undo step;
+//     a double-click on a script asks to view it.
 #include "editor/core/session.h"
 #include "editor/imgui/roboto_regular.ttf.h"   // data only: the editor's face
+#include "components/animator.h"
+#include "components/script_component.h"
+#include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
 #include "project/project_scaffold.h"
@@ -22,6 +29,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 
 namespace fs = std::filesystem;
 namespace { int g_failures = 0; }
@@ -32,19 +40,23 @@ namespace { int g_failures = 0; }
 
 namespace {
 
-// The two panels side by side in an 1100 x 800 window, one frame at a time.
+// Hierarchy, Inspector and Assets side by side in a 1700 x 800 window, one
+// frame at a time.
 struct Panels {
     libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
     EditorSession& s;
     edlg::HierarchyView hierarchy;
     edlg::InspectorView inspector;
+    edlg::AssetBrowserView assets;
+    edlg::AssetBrowserView::Env env;
+    ab::OpenKind opened = ab::OpenKind::None;   // what Assets last resolved
 
-    explicit Panels(EditorSession& session) : s(session) {}
+    explicit Panels(EditorSession& session) : s(session) { inspector.setAssetPaths(&assets.paths()); }
 
     void frame(int n = 1) {
         using libgui::grow; using libgui::Frame; using libgui::Layout;
         for (int i = 0; i < n; ++i) {
-            ui.begin_frame(1100, 800, 1.0f, 1.0f / 60.0f);
+            ui.begin_frame(1700, 800, 1.0f, 1.0f / 60.0f);
             {
                 auto _r = ui.container(libgui::id("root"), Layout::row().width(grow()).height(grow()), Frame::none());
                 EngineContext ctx = s.buildCtx();
@@ -57,6 +69,12 @@ struct Panels {
                     auto _b = ui.container(libgui::id("right"), Layout::column().width(grow()).height(grow()),
                                            Frame::none());
                     inspector.draw(ui, ctx);
+                }
+                {
+                    auto _c = ui.container(libgui::id("assets"),
+                                           Layout::column().width(libgui::fixed(650.0f)).height(grow()), Frame::none());
+                    const ab::OpenRequest r = assets.draw(ui, env);
+                    if (r.kind != ab::OpenKind::None) opened = r.kind;
                 }
             }
             ui.end_frame();
@@ -84,6 +102,12 @@ struct Panels {
         ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
         frame(2);
     }
+    bool file(const std::string& name, LibguiRect& r) const {
+        const auto it = assets.rowRects().find(name);
+        if (it == assets.rowRects().end()) return false;
+        r = it->second;
+        return true;
+    }
     bool row(flecs::entity e, LibguiRect& r) const {
         const auto it = hierarchy.rowRects().find(e.id());
         if (it == hierarchy.rowRects().end()) return false;
@@ -99,7 +123,7 @@ float cy(const LibguiRect& r) { return r.y + r.h * 0.5f; }
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::printf("editor_libgui_panels_test: Hierarchy and Inspector on libgui, headless\n");
+    std::printf("editor_libgui_panels_test: Hierarchy, Inspector and Assets on libgui, headless\n");
 
     const fs::path root = fs::temp_directory_path() / "engine_editor_libgui_panels_test";
     fs::remove_all(root);
@@ -235,6 +259,57 @@ int main() {
         p.ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
         p.frame(2);
         CHECK(ed.undoStack.stepsDone() == n1 + 1, "a drag cut short by a new selection is still one step");
+
+        std::printf("\n-- Assets --\n");
+        const fs::path lua = rt.project().assetsRoot / "spin.lua";
+        { std::ofstream(lua) << "-- spins\n"; }
+        p.env.projectRoot = rt.project().projectRoot;
+        p.env.assetsRoot = rt.project().assetsRoot;
+        p.env.registry = &rt.assetLib();
+        p.env.windowW = 1700;
+        p.env.windowH = 800;
+        p.frame(3);
+        LibguiRect rf{};
+        CHECK(p.file("spin.lua", rf) && rf.w > 0, "the project's files are listed (spin.lua)");
+
+        // A .lua onto the Script slot.
+        t.set<ScriptComponent>({});
+        ed.selected = t;
+        p.frame(3);
+        LibguiRect rd{};
+        CHECK(p.inspector.fieldRect("Script.Drop", rd) && rd.w > 0, "the selection's Script slot is shown");
+        const int n2 = ed.undoStack.stepsDone();
+        p.file("spin.lua", rf);
+        p.drag(cx(rf), cy(rf), cx(rd), cy(rd), 12);
+        CHECK(t.get<ScriptComponent>().scriptPath == "assets/spin.lua", "a .lua dropped on it is the script (%s)",
+              t.get<ScriptComponent>().scriptPath.c_str());
+        CHECK(ed.undoStack.stepsDone() == n2 + 1, "as one undo step");
+        s.runCommand(cmd::Undo);
+        CHECK(t.get<ScriptComponent>().scriptPath.empty(), "which undoes");
+
+        // A file onto the Animation slot: no skeleton here, so the path only.
+        t.set<Animator>({});
+        p.frame(3);
+        CHECK(p.inspector.fieldRect("Animation.Drop", rd) && rd.w > 0, "the Animation clip slot is shown");
+        const int n3 = ed.undoStack.stepsDone();
+        p.file("spin.lua", rf);
+        p.drag(cx(rf), cy(rf), cx(rd), cy(rd), 12);
+        CHECK(t.get<Animator>().clipPath == lua.string(), "a file dropped on it is the clip asset");
+        CHECK(ed.undoStack.stepsDone() == n3 + 1, "as one undo step");
+        s.runCommand(cmd::Undo);
+        CHECK(t.get<Animator>().clipPath.empty(), "which undoes");
+
+        // A double-click on a script asks the editor to show it.
+        p.file("spin.lua", rf);
+        p.ui.pointer_moved(cx(rf), cy(rf));
+        p.frame();
+        for (int i = 0; i < 2; ++i) {
+            p.ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+            p.frame();
+            p.ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+            p.frame();
+        }
+        CHECK(p.opened == ab::OpenKind::ViewText, "a double-click on a script asks to view it");
         CHECK(!p.ui.poisoned(), "libgui reported no misuse");
         s.shutdown();
     }

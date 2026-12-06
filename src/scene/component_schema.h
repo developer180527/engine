@@ -101,7 +101,14 @@ struct ComponentSchema {
     std::string key;           // the entity object's key on disk: "camera"
     uint32_t    revision = 0;  // the component's kAbiRevision
 
+    // Whether the entity's component is SAVED: usually whether it has one,
+    // but a schema can save only some values (savedWhen).
     std::function<bool(flecs::entity)> has;
+    // Whether the entity carries the component at all, saved or not; unset
+    // when that is `has`. Undo snapshots by this: an unsaved value is still
+    // one to go back to (BUG-0259).
+    std::function<bool(flecs::entity)> present;
+    bool isPresent(flecs::entity e) const { return present ? present(e) : has(e); }
     // Writes the component's value into `out` (an object, or for a few legacy
     // components a bare value such as Name's string).
     std::function<void(flecs::entity, nlohmann::json& out, const SerdeContext&)> save;
@@ -543,6 +550,7 @@ public:
     // Saved only while `pred` holds (a script with no path is not saved).
     SchemaBuilder& savedWhen(bool (*pred)(const T&)) {
         m_s.has = [pred](flecs::entity e) { const T* t = e.try_get<T>(); return t && pred(*t); };
+        m_s.present = [](flecs::entity e) { return e.try_get<T>() != nullptr; };
         return *this;
     }
     SchemaBuilder& migration(uint32_t fromRevision, std::function<void(nlohmann::json&)> fn) {

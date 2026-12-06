@@ -9,7 +9,7 @@ tests:
   - tests/editor_undo_test.cpp    # UndoStack: the editor's most consequential logic
   - tests/editor_prefs_test.cpp   # editor.json, untrusted on the project-open path
   - tests/editor_session_test.cpp # EditorSession: project, Play, Save, commands, redraw reasons
-  - tests/editor_libgui_panels_test.cpp # libgui Hierarchy and Inspector, driven headless
+  - tests/editor_libgui_panels_test.cpp # libgui Hierarchy, Inspector and Assets, driven headless
 ---
 # Editor
 
@@ -18,7 +18,7 @@ Two lanes, both headless — no window, no ImGui context, no GPU.
 
 **`editor_undo_test`** — `UndoStack`. The most consequential logic in the
 editor: a wrong undo silently destroys authored work, and the user's only
-signal is a scene that is subtly wrong later. 34 assertions over index
+signal is a scene that is subtly wrong later. 37 assertions over index
 bookkeeping, redo-tail truncation, `kMaxDepth` eviction (the front-eviction /
 back-index arithmetic is right until it is off by one), delete/undo preserving
 the ORIGINAL EntityId — the guarantee that keeps earlier commands in the stack

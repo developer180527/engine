@@ -110,7 +110,7 @@ public:
     static nlohmann::json snapshotComponent(flecs::entity e, const char* key) {
         EntitySerde::SerdeContext sctx; sctx.mode = EntitySerde::SerdeMode::Memory;
         const EntitySerde::ComponentSchema* s = EntitySerde::schemas().byKey(key);
-        if (!s || !s->has(e)) return {};
+        if (!s || !s->isPresent(e)) return {};   // present, not saved: BUG-0259
         nlohmann::json j; s->save(e, j, sctx); return j;
     }
 

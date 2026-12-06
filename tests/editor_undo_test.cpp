@@ -27,6 +27,7 @@
 #include "components/entity_id.h"
 #include "components/camera.h"
 #include "components/light.h"
+#include "components/script_component.h"
 
 static int g_failures = 0;
 #define CHECK(cond, ...) do {                                          \
@@ -311,6 +312,26 @@ int main() {
             CHECK(std::fabs(bc->fov - 77.0f) < 1e-3f,
                   "...with its value (fov %.1f) — proof the snapshot really is "
                   "the shared schema registry and not a private copy", bc->fov);
+    }
+
+    // ── BUG-0259: a value the scene does not save is still one to undo to ──
+    // A Script with no path is not saved (savedWhen), and the snapshot used to
+    // ask "is it saved?": giving a new Script its first path made an edit from
+    // nothing, and undoing it threw out of the schema's load ("not an object").
+    {
+        flecs::world w;
+        UndoStack s;
+        flecs::entity e = makeEntity(w, "Scripted");
+        e.set<ScriptComponent>({});
+        const nlohmann::json before = UndoStack::snapshotComponent(e, "script");
+        CHECK(before.is_object(), "a Script with no path still snapshots (as an object)");
+        e.get_mut<ScriptComponent>().scriptPath = "assets/spin.lua";
+        s.pushPropertyEdit(e, "script", before, UndoStack::snapshotComponent(e, "script"), "Assign script");
+        bool threw = false;
+        try { s.undo(w); } catch (...) { threw = true; }
+        CHECK(!threw && e.has<ScriptComponent>() && e.get<ScriptComponent>().scriptPath.empty(),
+              "and undoing its first path leaves the Script, with no path");
+        CHECK(s.redo(w) && e.get<ScriptComponent>().scriptPath == "assets/spin.lua", "and redo gives it back");
     }
 
     if (g_failures) {
