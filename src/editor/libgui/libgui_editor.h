@@ -23,6 +23,7 @@
 // window's UI events, which also drive the fly camera; the world ticked and the
 // Game View rendered; then each window's UI built (shortcuts last), its
 // requests to the OS applied, and drawn (ui_draw.h).
+#include "components/demo_grid.h"
 #include "editor/core/session.h"
 #include "editor/editor_icons.h"
 #include "editor/libgui/chrome.h"
@@ -140,7 +141,9 @@ public:
         {
             flecs::entity box;
             m_rt.ctx().ecs.each([&](flecs::entity e, const Transform&) {
-                if (!box && !e.target(flecs::ChildOf) && !e.has<Camera>() && !e.has<Light>()) box = e;
+                // The scene's own, not the demo grid's (never picked, as never listed).
+                if (!box && !e.target(flecs::ChildOf) && !e.has<Camera>() && !e.has<Light>() && !e.has<DemoGrid>())
+                    box = e;
             });
             if (!box) std::printf("  skip  the gizmo: the scene has nothing to move\n");
             else {
@@ -178,6 +181,55 @@ public:
                 runMenuCommand(cmd::GizmoRotate);
                 check(m_s.gizmo().operation == GizmoOp::Rotate, "the Rotate command picks the rotate tool");
                 runMenuCommand(cmd::GizmoTranslate);
+
+                // Laying out (WO-126): a click on the box where it is drawn
+                // selects it, Cmd+D copies it as one step, and pressing on
+                // it and dragging slides it over what is under the pointer.
+                auto click = [&](uiin::EventKind kind, float x, float y, bool down) {
+                    uiin::Event e;
+                    e.kind = kind;
+                    e.x = x; e.y = y;
+                    e.button = uiin::PointerButton::Primary;
+                    e.pressed = down;
+                    m_inject.push_back(e);
+                    frames(1);
+                };
+                float vp[16];
+                bx::mtxMul(vp, m_view, m_proj);
+                float bw[16];
+                getWorldMatrix(box, bw);
+                const bx::Vec3 c = bx::mulH({bw[12], bw[13], bw[14]}, vp);
+                const float bx0 = m_sceneRect.x + (c.x * 0.5f + 0.5f) * m_sceneRect.w;
+                const float by0 = m_sceneRect.y + (0.5f - c.y * 0.5f) * m_sceneRect.h;
+                m_s.editor().selected = {};
+                frames(2);
+                click(uiin::EventKind::PointerMoved, bx0, by0, false);
+                click(uiin::EventKind::PointerButton, bx0, by0, true);
+                click(uiin::EventKind::PointerButton, bx0, by0, false);
+                frames(2);
+                check(m_s.editor().selected == box, "a click on an entity in the Scene View selects it");
+                const size_t before = m_s.editor().undoStack.stepsDone();
+                runMenuCommand(cmd::Duplicate);
+                const flecs::entity copy = m_s.editor().selected;
+                check(copy.is_alive() && copy != box && m_s.editor().undoStack.stepsDone() == before + 1,
+                      "Duplicate copies it beside itself, selected, one undo step");
+                m_s.runCommand(cmd::Undo);
+                frames(2);
+                check(!copy.is_alive(), "which undoes");
+                m_s.editor().selected = box;
+                frames(2);
+                const bx::Vec3 p0 = box.get<Transform>().position;
+                click(uiin::EventKind::PointerMoved, bx0 - 3.0f, by0 + 3.0f, false);
+                click(uiin::EventKind::PointerButton, bx0 - 3.0f, by0 + 3.0f, true);
+                for (int i = 1; i <= 8; ++i) click(uiin::EventKind::PointerMoved, bx0 - 3.0f - 12.0f * i, by0 + 3.0f, true);
+                click(uiin::EventKind::PointerButton, bx0 - 99.0f, by0 + 3.0f, false);
+                frames(2);
+                const bx::Vec3 p1 = box.get<Transform>().position;
+                check(bx::length(bx::sub(p1, p0)) > 0.1f && m_s.editor().undoStack.stepsDone() == before + 1,
+                      "dragging the selection slides it over the scene, one undo step");
+                m_s.runCommand(cmd::Undo);
+                frames(2);
+                check(bx::length(bx::sub(box.get<Transform>().position, p0)) < 1e-4f, "which undoes");
             }
         }
 
@@ -923,6 +975,7 @@ private:
             m_gizmo.toolbar(u, m_s.gizmo(), m_s.playing(), m_s.shortcuts(), [this](std::string_view id) { runMenuCommand(id); });
             if (m_gizmo.takeSnapToggle()) m_s.gizmo().snap = !m_s.gizmo().snap;
             const LibguiResponse r = m_gizmo.view(u, m_draw.sceneTexture(), ctx, m_view, m_proj);
+            dropOnScene(ctx);
             m_sceneHost = m_drawing;   // the camera's input comes from this window
             m_sceneRect = r.rect;
             m_sceneHovered = r.hovered;
@@ -1004,6 +1057,33 @@ private:
 
     // What opening an entry in Assets resolved to, after the frame: a model
     // spawns into the scene (not while playing), a text file opens in a tab.
+    // A model from the Assets panel dropped on the Scene View: spawned where
+    // it was dropped, resting on what is there (WO-126).
+    void dropOnScene(EngineContext& ctx) {
+        const edlg::SceneGizmo::Drop d = m_gizmo.takeDrop();
+        if (!d.dropped) return;
+        const std::string* path = m_assets.paths().find(d.value);
+        if (!path) return;
+        if (m_s.editor().playing()) {
+            m_assets.setStatus("Stop Play to add to the scene");
+            return;
+        }
+        static const std::vector<std::string> kExt = MeshCooker().extensions();
+        ab::FileEntry f;
+        f.fullPath = *path;
+        f.name = std::filesystem::path(*path).filename().string();
+        f.ext = std::filesystem::path(*path).extension().string();
+        std::transform(f.ext.begin(), f.ext.end(), f.ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (std::find(kExt.begin(), kExt.end(), f.ext) == kExt.end()) {
+            m_assets.setStatus(f.name + " is not a model");
+            return;
+        }
+        const GizmoState& g = m_s.gizmo();
+        ab::spawnFile(f, ctx, m_s.loader(), d.onSurface ? &d.hit : nullptr, g.snap ? g.snapMove : 0.0f);
+        ctx.editor.sceneDirty = true;
+        m_assets.setStatus("Placed " + f.name);
+    }
+
     void openRequested() {
         const ab::OpenRequest req = m_open;
         m_open = {};

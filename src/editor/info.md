@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - src/editor/
 tests:
@@ -11,6 +11,7 @@ tests:
   - tests/editor_session_test.cpp # EditorSession: project, Play, Save, commands, redraw reasons
   - tests/editor_libgui_panels_test.cpp # libgui Hierarchy, Inspector, Assets and the project hub, driven headless
   - tests/editor_gizmo_test.cpp   # the transform gizmo: pick, drag, snap, local/world, parent, undo
+  - tests/editor_layout_test.cpp  # laying out: pick, rest on a surface, grid snap, Duplicate in place and in a row
 ---
 # Editor
 
@@ -50,6 +51,20 @@ shared `core/json_read.h` rather than a fourth copy of the same three lines.
 ## Purpose
 The ImGui editor application on top of the `engine_runtime` SDK. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it; `LibguiEditor` (`libgui/`, WO-105) is the libgui one (panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place, the transform gizmo drawn with libgui's painter over `core/transform_gizmo.h`, which the ImGui gizmo shares), built as `editor` or `editor_libgui` by `ENGINE_EDITOR_UI`. This is the
 only layer that links ImGui/ImGuizmo — the runtime stays UI-free. libgui's bgfx renderer, for the move to libgui (WO-105), lives in `src/render/ui/`, shared with game UI (WO-067); the libgui editor draws with it through `libgui/ui_draw.cpp`, its only bgfx.
+
+## Laying out (WO-126)
+`core/layout.h`, GUI-free, both front ends: the pointer's ray; `pick` (a mesh
+by its bounds, turned, scaled and parented; an entity with no mesh by a
+0.3 m sphere; the demo grid never); `restOn`/`placeOn` (an entity's bounds
+against a surface along its normal, in its parent's space); grid snapping
+across a surface; `duplicate` (a tree, new ids, references inside it pointing
+at the copy). Duplicate (Cmd+D) runs in `EditorSession::runCommand`, and again
+on a copy that was moved puts the next one the same step on. In the libgui
+Scene View a click off the gizmo selects, pressing on the selection and
+dragging slides it over the surfaces under the pointer, and a model dropped
+from the Assets panel rests where it was dropped. An entity added or deleted
+is one undo step for its whole tree: deleting a parent used to bring back only
+the parent on undo (`editor_undo_test`).
 
 ## Play Mode
 Play calls `m_rt.startSimulation(SimMode::Snapshot)` — the runtime snapshots

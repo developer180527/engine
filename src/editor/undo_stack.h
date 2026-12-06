@@ -2,6 +2,7 @@
 #include "components/change_stream.h"
 #include <string>
 #include <deque>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include <flecs.h>
 #include "core/transform.h"
@@ -76,22 +77,22 @@ public:
         c.after  = serTf(after);  c.after["id"]  = id;
         push(std::move(c));
     }
-    void pushEntityAdd(flecs::entity e) {
+    // An entity and everything under it, as one step: undoing an add takes
+    // the whole tree away, and undoing a delete brings the whole tree back
+    // (flecs deletes the children with their parent). Outside a query: ids are
+    // given to entities that have none.
+    void pushEntityAdd(flecs::entity e, const std::string& verb = "Add") {
         if (!e.is_alive()) return;
-        ensureEntityId(e);   // lazy ids: snapshot must capture a real id, else undo can't find it
-        if (flecs::entity p = e.target(flecs::ChildOf); p && p.is_alive()) ensureEntityId(p);
         UndoCommand c; c.type = UndoCmdType::EntityAdd;
         c.after = snapshot(e);
-        c.description = "Add " + c.after.value("name", std::string("entity"));
+        c.description = verb + " " + nameOf(e);
         push(std::move(c));
     }
     void pushEntityDelete(flecs::entity e) {   // call BEFORE destruct
         if (!e.is_alive()) return;
-        ensureEntityId(e);   // lazy ids: snapshot must capture a real id, else undo can't find it
-        if (flecs::entity p = e.target(flecs::ChildOf); p && p.is_alive()) ensureEntityId(p);
         UndoCommand c; c.type = UndoCmdType::EntityDelete;
         c.before = snapshot(e);
-        c.description = "Delete " + c.before.value("name", std::string("entity"));
+        c.description = "Delete " + nameOf(e);
         push(std::move(c));
     }
     void pushReparent(flecs::entity child, uint64_t oldParentId, const Transform& oldLocal,
@@ -210,21 +211,48 @@ private:
         else                         removeComponentByKey(e, key);
     }
 
-    // ── Full-entity snapshot / respawn via the shared serializer (Memory) ───
-    static nlohmann::json snapshot(flecs::entity e) {
+    // ── Entity-tree snapshot / respawn via the shared serializer (Memory) ───
+    // {"id": the root's id, "entities": [the root, then its descendants,
+    // parents before children]}. Each entity as scene save writes it, with
+    // its parent's id, so a respawn rebuilds the tree.
+    static std::string nameOf(flecs::entity e) {
+        const Name* n = e.try_get<Name>();
+        return n ? n->value : std::string("entity");
+    }
+    static nlohmann::json snapshot(flecs::entity root) {
+        std::vector<flecs::entity> tree{root};
+        for (size_t i = 0; i < tree.size(); ++i)   // parents before children
+            tree[i].children([&](flecs::entity c) { tree.push_back(c); });
+        for (flecs::entity e : tree) ensureEntityId(e);
+        if (flecs::entity p = root.target(flecs::ChildOf); p && p.is_alive()) ensureEntityId(p);
         EntitySerde::SerdeContext ctx; ctx.mode = EntitySerde::SerdeMode::Memory;
-        return EntitySerde::saveEntity(e, ctx);
+        nlohmann::json list = nlohmann::json::array();
+        for (flecs::entity e : tree) list.push_back(EntitySerde::saveEntity(e, ctx));
+        return { {"id", EntitySerde::stableIdOf(root)}, {"entities", std::move(list)} };
     }
     static void spawnFromSnapshot(flecs::world& ecs, const nlohmann::json& j) {
-        uint64_t id = j.value("id", (uint64_t)0);
+        const uint64_t id = j.value("id", (uint64_t)0);
         if (id && findById(ecs, id).is_alive()) return;          // already present
+        auto list = j.find("entities");
+        if (list == j.end() || !list->is_array()) return;
+        // One index for the whole tree: each parent is found by id once, and
+        // references between the tree's entities resolve after all exist.
+        EntityIdIndex index;
+        index.build(ecs);
+        std::vector<EntitySerde::SerdeContext::EntityRef> refs;
         EntitySerde::SerdeContext ctx; ctx.mode = EntitySerde::SerdeMode::Memory;
-        flecs::entity e = EntitySerde::createEntity(ecs, j, ctx, EntitySerde::IdPolicy::Preserve);
-        uint64_t pid = j.value("parentId", (uint64_t)0);         // restore parent link
-        if (pid) {
-            flecs::entity p = findById(ecs, pid);
+        ctx.idIndex = &index;
+        ctx.entityRefs = &refs;
+        for (const nlohmann::json& je : *list) {
+            flecs::entity e = EntitySerde::createEntity(ecs, je, ctx, EntitySerde::IdPolicy::Preserve);
+            const uint64_t pid = je.value("parentId", (uint64_t)0);   // restore parent link
+            if (!pid) continue;
+            const auto it = index.map.find(pid);
+            if (it == index.map.end()) continue;
+            const flecs::entity p = it->second;
             if (p.is_alive() && p != e && !isAncestorOf(e, p)) e.add(flecs::ChildOf, p);
         }
+        EntitySerde::resolveEntityRefs(ecs, ctx);
     }
 
     // ── Bare Transform <-> json (lightweight transform / reparent commands) ─

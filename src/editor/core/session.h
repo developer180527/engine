@@ -19,6 +19,7 @@
 #include "core/jobs/jobs.h"
 #include "core/logger.h"
 #include "editor/core/editor_commands.h"
+#include "editor/core/layout.h"
 #include "editor/core/redraw.h"
 #include "editor/core/shortcuts.h"
 #include "editor/editor_prefs.h"
@@ -177,6 +178,9 @@ public:
         else if (id == cmd::Undo) m_editor.undoStack.undo(m_rt.ctx().ecs);
         else if (id == cmd::Redo) m_editor.undoStack.redo(m_rt.ctx().ecs);
         else if (id == cmd::PlayPause) togglePlay();
+        // The selection and everything under it, beside itself; again after
+        // moving the copy, the same step on (WO-126).
+        else if (id == cmd::Duplicate) lay::duplicateSelected(m_rt.ctx().ecs, m_editor, m_duplicateRow);
         else if (cmd::isGizmoCommand(id)) {
             if (playing()) return true;   // the play boundary: no authoring tool changes while playing
             if (id == cmd::GizmoTranslate) m_gizmo.operation = GizmoOp::Translate;
@@ -395,4 +399,5 @@ private:
     bool m_kitLoadFailed = false;
     int m_desiredSceneW = 1280, m_desiredSceneH = 720;
     int m_lastDesiredW = 0, m_lastDesiredH = 0, m_desiredStableFrames = 0;
+    lay::DuplicateRow m_duplicateRow;   // Duplicate's "in a row" (WO-126)
 };

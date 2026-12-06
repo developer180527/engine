@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/core/layout.h"
 #include "types.h"
 #include "editor/engine_context.h"
 #include "runtime/services/async_loader.h"
@@ -60,14 +61,26 @@ inline const Transform kSpawnTransform{};
 // be a second route for uncooked glTF (the runtime cgltf importer, static
 // geometry only) and a third for everything else (Assimp in the loader); both
 // parsed the source in-process, so a model looked different until it cooked.
-inline void spawnFile(const FileEntry& f, EngineContext& ctx, AsyncLoader& loader) {
+//
+// `at`: dropped where the pointer was (WO-126): the model goes there, and once
+// its mesh is in, it is fitted and rests on that surface, its bounds against
+// it along the surface's normal (the point snapped to `gridStep` if > 0).
+inline void spawnFile(const FileEntry& f, EngineContext& ctx, AsyncLoader& loader,
+                      const lay::Hit* at = nullptr, float gridStep = 0.0f) {
     auto& ecs = ctx.ecs;
     const std::string en = uniqueEntityName(ecs, baseName(f.name));
 
+    Transform placed = kSpawnTransform;
+    bx::Vec3 point{0, 0, 0}, normal{0, 1, 0};
+    if (at) {
+        point = lay::snapToGrid(at->point, at->normal, gridStep);
+        normal = at->normal;
+        placed.position = point;
+    }
     nlohmann::json authored;
     assetref::toJson(assetref::make(f.fullPath, ctx.project.projectRoot, ctx.assetLib), authored);
     flecs::entity ent = ecs.entity(en.c_str())
-        .set<Transform>(Transform{}).set<Name>({en})
+        .set<Transform>(placed).set<Name>({en})
         .set<UnresolvedMesh>({authored.dump(), "loading", true});
     if (ctx.primitives && ctx.primitives->ready()) {
         const MeshHandle cube = ctx.primitives->cube();
@@ -78,7 +91,8 @@ inline void spawnFile(const FileEntry& f, EngineContext& ctx, AsyncLoader& loade
     auto& assets = ctx.assets;
     const flecs::entity_t id = ent.id();
     loader.load(f.fullPath, en,
-        [&ecs, &assets, id, en](const AsyncLoadResult& r, const std::string&) {
+        [&ecs, &assets, id, en, placed, point, normal, dropped = at != nullptr](const AsyncLoadResult& r,
+                                                                               const std::string&) {
             flecs::entity e = ecs.entity(id);
             if (e.id() == 0 || !e.is_alive()) return;   // deleted while cooking
             if (!r.mesh.valid()) {
@@ -93,9 +107,13 @@ inline void spawnFile(const FileEntry& f, EngineContext& ctx, AsyncLoader& loade
             // Fit it to ~2 units on the ground, unless someone moved it while
             // it cooked: their placement wins.
             if (const Transform* cur = e.try_get<Transform>();
-                cur && std::memcmp(cur, &kSpawnTransform, sizeof(Transform)) == 0) {
+                cur && std::memcmp(cur, &placed, sizeof(Transform)) == 0) {
                 const float sc = autoScale(mesh), yo = groundOffset(mesh, sc);
                 Transform t; t.position = {0,yo,0}; t.scale = {sc,sc,sc};
+                if (dropped)
+                    t.position = mesh && mesh->hasBounds()
+                               ? lay::restOn(point, normal, mesh->boundsMin, mesh->boundsMax, t.rotation, t.scale)
+                               : point;
                 e.set<Transform>(t);
             }
             e.set<MeshRenderer>({r.mesh});

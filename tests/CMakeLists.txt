@@ -1257,6 +1257,9 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
 # sits outside the try/catch that only covers json::parse.
 engine_test(scene_parents_test)
 engine_test(editor_undo_test)
+# Laying out a level (WO-126): picking, resting on a surface, grid snap and
+# Duplicate, as editor/core/layout.h gives them to both front ends.
+engine_test(editor_layout_test)
 # The asset browser's behaviour, with no GUI: AssetBrowserModel is what the
 # ImGui panel draws and what the libgui experiment will draw, so both front
 # ends share one definition of what a click does. Fails to BUILD if model.h

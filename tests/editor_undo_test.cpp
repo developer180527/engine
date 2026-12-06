@@ -209,6 +209,54 @@ int main() {
         }
     }
 
+    // ── A tree is one step: deleting a parent takes its children with it ────
+    // flecs deletes the children with their parent, and the snapshot used to
+    // be the parent alone: undoing the delete of a door brought back its
+    // frame and lost the panels under it (2026-12-07, WO-126).
+    {
+        flecs::world w;
+        UndoStack s;
+        flecs::entity door  = makeEntity(w, "Door", 4, 0, 0);
+        flecs::entity frame = makeEntity(w, "Frame", 0, 1, 0);
+        flecs::entity panel = makeEntity(w, "Panel", 0, 0, 0.1f);
+        frame.add(flecs::ChildOf, door);
+        panel.add(flecs::ChildOf, frame);
+        const uint64_t doorId = ensureEntityId(door), frameId = ensureEntityId(frame),
+                       panelId = ensureEntityId(panel);
+
+        s.pushEntityDelete(door);
+        door.destruct();
+        CHECK(!findById(w, frameId).is_alive() && !findById(w, panelId).is_alive(),
+              "deleting the door deletes what is under it");
+        CHECK(s.undoDescription() == "Delete Door", "one step, named for the door (\"%s\")",
+              s.undoDescription().c_str());
+        s.undo(w);
+        flecs::entity d = findById(w, doorId), f = findById(w, frameId), p = findById(w, panelId);
+        CHECK(d.is_alive() && f.is_alive() && p.is_alive(), "undo brings back the door, its frame and the panel");
+        CHECK(f.is_alive() && f.target(flecs::ChildOf) == d && p.is_alive() && p.target(flecs::ChildOf) == f,
+              "...each under the parent it had");
+        CHECK(p.is_alive() && vec3Near(p.get<Transform>().position, 0, 0, 0.1f), "...with its own transform");
+        s.redo(w);
+        CHECK(!findById(w, doorId).is_alive() && !findById(w, panelId).is_alive(), "redo deletes the tree again");
+    }
+    // An added tree (a duplicate, a dropped model) goes in one undo.
+    {
+        flecs::world w;
+        UndoStack s;
+        flecs::entity root  = makeEntity(w, "Crate");
+        flecs::entity child = makeEntity(w, "Lid");
+        child.add(flecs::ChildOf, root);
+        const uint64_t rootId = ensureEntityId(root), childId = ensureEntityId(child);
+        s.pushEntityAdd(root, "Duplicate");
+        CHECK(s.undoDescription() == "Duplicate Crate", "named by the verb it was given (\"%s\")",
+              s.undoDescription().c_str());
+        s.undo(w);
+        CHECK(!findById(w, rootId).is_alive() && !findById(w, childId).is_alive(), "undo removes the whole tree");
+        s.redo(w);
+        flecs::entity r = findById(w, rootId), c = findById(w, childId);
+        CHECK(r.is_alive() && c.is_alive() && c.target(flecs::ChildOf) == r, "redo puts it back, parented");
+    }
+
     // ── Reparent undo cannot build a cycle ──────────────────────────────────
     // applyReparent guards with isAncestorOf. A cycle here hangs every
     // transform walk in the editor, which presents as a freeze, not an error.
