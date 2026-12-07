@@ -482,7 +482,9 @@ private:
             ImGui::PopStyleVar(3);
 
             ImGuiID dsid = ImGui::GetID("MainDockSpace");
-            if (m_resetLayout) { buildDefaultLayout(dsid); m_resetLayout = false; }
+            // No dockspace node: no saved layout (a first run), so the default
+            // one, not every panel floating where ImGui first puts it.
+            if (m_resetLayout || !ImGui::DockBuilderGetNode(dsid)) { buildDefaultLayout(dsid); m_resetLayout = false; }
             ImGui::DockSpace(dsid, ImVec2(0,0),
                 ImGuiDockNodeFlags_None);
 

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-07
+verified: 2026-12-08
 parses-external-input: true
 covers:
   - src/runtime/
@@ -155,7 +155,7 @@ one.
 - One `EngineRuntime` per process. Not thread-safe; tick on the main thread.
 - bgfx runs single-threaded (`renderFrame` called before `init`).
 - The transform-authority watcher runs in debug builds only: release compiles it out (`ENGINE_TRANSFORM_AUTHORITY` 0).
-- A frame is presented at the end of its own render (`BGFX_RESET_FLIP_AFTER_RENDER`), so the still-frame check (`still_frame.h`) needs no extra frame after the last change.
+- A frame is presented at the end of its own render (`BGFX_RESET_FLIP_AFTER_RENDER`), so the still-frame check (`still_frame.h`) needs no extra frame after the last change. A running world is drawn only while something moves: a step is no reason, a reported change or an interpolation in flight is.
 - GPU uploads must happen on the main thread (drain queues, not workers).
 - Since G1a the asset path names no graphics API: staging and handle creation go
   through `render/gpu.h`, and `AsyncLoader`'s `MeshGPUData`/`TextureGPUData`

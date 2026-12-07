@@ -7,7 +7,14 @@
 // it is not drawn, not presented, and the loop waits for input.
 //
 // The reasons, each seen without looking at a pixel:
-//   * the simulation stepped (a running world moves);
+//   * the picture is still interpolating: a change was reported and no fixed
+//     step since has reported none, and the interpolation fraction moved.
+//     The renderer lerps PrevTransform to Transform by it, so a moving
+//     object's matrix changes every frame between two steps with no write.
+//     A step that reports nothing (the history snapshot marks only poses that
+//     moved, WO-072) leaves every history equal to its pose: still. A running
+//     world at rest is not drawn; it used to be, every frame, because "the
+//     simulation stepped" was a reason (10 to 27 % of a core, 2026-12-07);
 //   * a component that shapes the picture was written: Transform and its
 //     history, the mesh, skin, LODs, camera, lights, grading, animator,
 //     placeholder, and what moves an entity in or out of the draw (Disabled,
@@ -50,7 +57,8 @@ public:
     // What the runtime saw this frame, besides the world.
     struct Frame {
         double   now = 0;               // seconds, the caller's clock
-        bool     simStepped = false;
+        bool     stepped = false;       // a fixed sim step ran this frame
+        float    alpha = 1.0f;          // the renderer's interpolation fraction
         uint64_t uiRevision = 0;        // GameUi::revision(), 0 without UI
         uint64_t meshRevision = 0, skeletonRevision = 0, materialRevision = 0;
         bool     uploadDrained = false;
@@ -89,11 +97,15 @@ private:
         // not leave this frame's changes to be reported as the next one's.
         const bool fresh = subscribe(world);
         const bool written = drain(world);
+        // Moving from a reported change until a step reports none: that step's
+        // snapshot set every history to its pose, so no alpha moves a matrix.
+        if (written) m_moving = true;
+        else if (f.stepped) m_moving = false;
         const char* why = nullptr;
         if (fresh)                                   why = "a new world";
         else if (m_startFrames > 0)                  why = "starting";
-        else if (f.simStepped)                       why = "the simulation stepped";
         else if (written)                            why = "the world changed";
+        else if (m_moving && f.alpha != m_alpha)     why = "interpolating";
         else if (f.uiRevision != m_uiRevision)       why = "the UI changed";
         else if (f.meshRevision != m_meshRevision || f.skeletonRevision != m_skeletonRevision ||
                  f.materialRevision != m_materialRevision || f.uploadDrained)
@@ -105,6 +117,7 @@ private:
         // No frame after the last change to flip it: the renderer presents a
         // frame at the end of its own render (BGFX_RESET_FLIP_AFTER_RENDER).
         if (m_startFrames > 0) --m_startFrames;
+        m_alpha = f.alpha;
         m_uiRevision = f.uiRevision;
         m_meshRevision = f.meshRevision;
         m_skeletonRevision = f.skeletonRevision;
@@ -130,6 +143,7 @@ private:
         m_epoch = s.epoch();
         m_started = true;
         m_startFrames = kStartFrames;
+        m_moving = false;
         return true;
     }
 
@@ -153,6 +167,8 @@ private:
     uint64_t    m_epoch = 0;
     std::vector<changes::StreamId> m_streams;
     int         m_startFrames = 0;
+    bool        m_moving = false;       // a history may differ from its pose
+    float       m_alpha = 1.0f;
     const char* m_why = nullptr;
     double      m_lastDrawn = -1e9;
     uint64_t    m_uiRevision = 0, m_meshRevision = 0, m_skeletonRevision = 0, m_materialRevision = 0;

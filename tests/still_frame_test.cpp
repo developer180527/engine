@@ -2,7 +2,8 @@
 // runtime/still_frame.h decides, each frame of a program's engine, whether the
 // frame would show the last picture again; then nothing is drawn or presented
 // and the loop waits for input. A title, pause or game-over screen over a still
-// world cost 14 % of a core drawing the same picture (Instruments, 2026-12-06).
+// world cost 14 % of a core drawing the same picture (Instruments, 2026-12-06),
+// and so did a running world at rest (10 to 27 %, 2026-12-07).
 //
 // Missing a reason freezes the screen, so each reason is driven here, and so is
 // what is NOT a reason (a component the picture does not show). Pure: a flecs
@@ -90,13 +91,45 @@ int main() {
     box.get_mut<Transform>().position.y = 9;   // written, never marked: the writer's bug
     CHECK(!r.step(), "an unmarked write is not seen (a writer must mark, WO-072): still");
 
-    std::printf("-- a running simulation draws every frame --\n");
-    r.f.simStepped = true;
+    std::printf("-- a running world at rest is still --\n");
+    // 120 Hz frames over a 60 Hz sim: a step every other frame, and the
+    // interpolation fraction moving between 0 and 0.5 every frame.
+    auto running = [&](int frame, bool write) {
+        r.f.stepped = frame % 2 == 0;
+        r.f.alpha = r.f.stepped ? 0.0f : 0.5f;
+        if (write) { box.get_mut<Transform>().position.z += 1; changes::markChanged<Transform>(box); }
+        const bool drawn = r.step();
+        r.f.stepped = false;
+        return drawn;
+    };
+    r.f.stepped = true;   // a step reporting nothing: what came before has settled
+    CHECK(!r.step(), "a step that reports nothing, the fraction unmoved: still");
     int drawn = 0;
-    for (int i = 0; i < 10; ++i) drawn += r.step() ? 1 : 0;
-    CHECK(drawn == 10, "10 of 10 frames drawn while it runs");
-    r.f.simStepped = false;
+    for (int i = 0; i < 10; ++i) drawn += running(i, false) ? 1 : 0;
+    CHECK(drawn == 0, "steps run, the fraction moves, nothing changed: %d of 10 drawn", drawn);
+
+    std::printf("-- a moving world draws every frame, and stops with it --\n");
+    drawn = 0;
+    for (int i = 0; i < 10; ++i) drawn += running(i, i % 2 == 0) ? 1 : 0;   // a step moves it
+    CHECK(drawn == 10, "moved each step: 10 of 10 drawn (the frames between steps interpolate)");
+    // It came to rest at step 8. Step 10's history snapshot catches up and
+    // reports it (prevSnapshot marks a history that moved), the frame after
+    // is drawn once more for it, and step 12 reports nothing: still.
+    CHECK(running(10, true), "the history catches up: drawn (%s)", why(r.s));
+    CHECK(running(11, false) && std::string(why(r.s)) == "interpolating",
+          "between steps after it: drawn (%s)", why(r.s));
+    CHECK(!running(12, false), "a step that reports nothing: still");
+    CHECK(!running(13, false), "and stays still while the fraction moves");
+
+    std::printf("-- pausing moves the fraction to 1: one frame --\n");
+    running(14, true);
+    r.f.alpha = 1.0f;
+    CHECK(r.step() && std::string(why(r.s)) == "interpolating", "paused mid-move: drawn at alpha 1 (%s)", why(r.s));
     CHECK(!r.step(), "paused: still at once");
+    r.f.alpha = 1.0f;
+    r.f.stepped = true;   // a step, so the next section starts at rest
+    r.step();
+    r.f.stepped = false;
 
     std::printf("-- a still screen is drawn once a second, whatever was missed --\n");
     const double wait = r.s.keepAliveIn(r.f.now);

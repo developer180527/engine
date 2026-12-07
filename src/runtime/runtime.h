@@ -319,6 +319,8 @@ public:
     // How long a still frame may wait for input: until the keep-alive frame,
     // the UI's own wake-up, or a tenth of a second while loads or main-thread
     // callbacks are pending (nothing else would wake the loop for them).
+    // A running simulation is not stopped by a still picture: it wakes for
+    // its next step, no sooner than the frame cap allows.
     double stillWaitSeconds();
     // Waits that long for an event (they are held for the next pump).
     void waitWhileStill();
@@ -708,6 +710,7 @@ private:
     std::unique_ptr<InputLatencyChannel> m_inputLatency;   // profiler channel
     std::unique_ptr<FrameStatsChannel>   m_frameStats;     // profiler channel
     float m_simAccumulator = 0.0f;
+    float m_simAlpha = 1.0f;   // what the renderer was last given (StillFrame reads it)
     uint64_t m_inputTickEndNs = 0;     // the last fixed step's input boundary (sim_clock.h)
     dbg::DebugDraw      m_debugDraw;     // per-frame debug lines (engineDraw*)
 

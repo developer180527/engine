@@ -11,6 +11,7 @@
 //   4. SDL3: minimised, engStep's wait takes OS events off the queue, and the
 //      host's next pump still gets every one (a restore, here)
 //   5. ENG_PACING_HOST: engSetFrameCap and EngStepInfo.next_frame_seconds
+//   6. a running world at rest presents nothing and still steps at 60 Hz
 // A watchdog fails the test, instead of hanging it, if any wait never ends.
 #include <eng/engine.h>
 
@@ -183,6 +184,24 @@ int main() {
             old.frame_rate = -7; old.next_frame_seconds = -7;
             engStep(e, &old);
             CHECK(old.frame_rate == -7 && old.next_frame_seconds == -7, "an older EngStepInfo is not written past its size");
+            // 6. A running world at rest draws nothing, and still steps: the
+            //    wait is for the next step, not for input. Waiting for input
+            //    froze game time until the keep-alive (review, 2026-12-08).
+            engSetFrameCap(e, 0, 0);
+            for (int i = 0; i < 10; ++i) { engPumpEvents(e); engStep(e, &si); }   // past the starting frames
+            uint64_t steps = 0; int drawn = 0; longest = 0;
+            start = wall();
+            while (wall() - start < 1.0) {
+                engPumpEvents(e);
+                engStep(e, &si);
+                steps += si.simulation_steps;
+                drawn += si.windows_presented ? 1 : 0;
+                longest = std::max(longest, si.next_frame_seconds);
+                std::this_thread::sleep_for(std::chrono::duration<double>(si.next_frame_seconds));
+            }
+            CHECK(drawn <= 2, "a world at rest is not drawn (%d frames presented in 1 s)", drawn);
+            CHECK(steps >= 55 && steps <= 62, "and steps on at the sim's rate (%llu steps in 1 s)", (unsigned long long)steps);
+            CHECK(longest < 0.02, "the wait is for the next step: at most %.1f ms", longest * 1000);
         }
     }
     finished = true;

@@ -442,7 +442,8 @@ void EngineRuntime::tickSimulation(float dt) {
     m_input.endTicks();   // from here, actions answer for the frame
     // The leftover fraction; paused, the last step as it ended (0 would draw
     // the step before it).
-    m_renderer->setSimAlpha(m_simPaused ? 1.0f : m_simAccumulator / kSimDt);
+    m_simAlpha = m_simPaused ? 1.0f : m_simAccumulator / kSimDt;
+    m_renderer->setSimAlpha(m_simAlpha);
 
     // Render-rate hook: presentation work (late-latched camera) runs once
     // per FRAME with real dt, after the fixed steps — this is what keeps

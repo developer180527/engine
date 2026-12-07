@@ -208,12 +208,21 @@ double EngineRuntime::stillWaitSeconds() {
 #endif
     if (jobs::mainPending() || (m_assetService && m_assetService->pendingCount() > 0))
         wait = std::min(wait, 0.1);
+    // Running: not drawn is not stopped. Timers, AI and spawns step on at the
+    // sim's rate, and the frame cap still holds (the pacer keeps its cadence,
+    // so the frame that is drawn next is not a burst). Waiting for input here
+    // froze game time until the keep-alive.
+    if (m_simulating && !m_simPaused) {
+        const double step = std::max(0.0, double(kSimDt - m_simAccumulator));
+        wait = std::min(wait, std::max(step, planNextFrame().seconds()));
+    }
     return wait;
 }
 
 void EngineRuntime::waitWhileStill() {
     if (!m_platform) return;
-    m_pacer.reset();   // the next drawn frame starts the rate again, not a burst
+    if (!m_simulating || m_simPaused)
+        m_pacer.reset();   // the next drawn frame starts the rate again, not a burst
     const double wait = stillWaitSeconds();
     if (wait > 0) { ENGINE_PROFILE_SCOPE("StillWait"); m_platform->waitEvents(wait); }
 }
@@ -274,13 +283,15 @@ void EngineRuntime::tick(float dt, const float view[16],
 
 bool EngineRuntime::tick(float dt) {
     tickSystems(dt, false);
+    const uint64_t ticksBefore = m_simFrame;
     tickSimulation(dt);
     m_frameStill = false;
     if (m_headless) return false;
     if (m_drawOnChange) {
         StillFrame::Frame f;
         f.now = steadyNowNs() / 1e9;
-        f.simStepped = m_simulating && !m_simPaused;   // running: it moves, or interpolates
+        f.stepped = m_simFrame != ticksBefore;
+        f.alpha = m_simAlpha;
 #if ENGINE_WITH_GAME_UI
         f.uiRevision = m_gameUi ? m_gameUi->revision() : 0;
 #endif

@@ -162,6 +162,12 @@ public:
         check(frames(30) && !m_poisoned, "the libgui editor runs its first 30 frames");
         check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "it opens editing");
         check(m_sceneRect.w > 16 && m_sceneRect.h > 16, "the Scene View is drawn, in the default layout");
+        {
+            LibguiDock* d = libgui_dock_new();
+            check(libgui_dock_restore_from_toml(d, defaultLayoutToml().c_str()) == 0,
+                  "libgui takes the default layout, panes of several tabs as the ImGui editor's");
+            libgui_dock_free(d);
+        }
         frames(10);   // the scene target follows the view once its size has held
         const float viewAspect = m_sceneRect.h > 0 ? m_sceneRect.w / m_sceneRect.h : 0.0f;
         const float targetAspect = m_rt.sceneH() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 0.0f;
@@ -541,10 +547,11 @@ private:
         }
     }
 
-    // The ImGui editor's default layout: Hierarchy on the left; Scene and Game
-    // in the middle over Assets | Console | Plug-in Manager; Inspector over
-    // Stats on the right. Scene and Game start side by side: the C API builds
-    // a pane from one tab. Drag one onto the other's bar to stack them.
+    // The ImGui editor's default layout (its buildDefaultLayout): Hierarchy on
+    // the left; Scene and Game stacked in the middle over Assets and Console
+    // stacked, beside the Plug-in Manager; Inspector and Stats stacked on the
+    // right. Stacked, not side by side: at 1280 by 720 eight panes in a row
+    // clipped the Console, the Stats and the asset toolbar.
     void makeDock() {
         m_viewer.user = this;
         m_viewer.title = [](uint64_t tab, char* buf, uint64_t cap, void* user) {
@@ -562,19 +569,48 @@ private:
         return d;
     }
     void defaultDock() {
-        if (m_dock) libgui_dock_free(m_dock);
-        m_dock = newDock();
-        m_docked.clear();
-        auto L = [&](const char* name) { return libgui_dock_leaf(m_dock, tabId(name)); };
-        auto S = [&](uint32_t axis, float f, uint64_t a, uint64_t b) { return libgui_dock_split(m_dock, axis, f, a, b); };
-        const uint64_t views = S(0, 0.5f, L("scene_view"), L("game_view"));
-        const uint64_t bottom = S(0, 0.55f, L("assets"), S(0, 0.55f, L("console"), L("plugins")));
-        const uint64_t middle = S(1, 0.66f, views, bottom);
-        const uint64_t right = S(1, 0.62f, L("inspector"), L("stats"));
-        const uint64_t rest = S(0, 0.70f, middle, right);   // wide enough for X, Y, Z in a row
-        libgui_dock_set_root(m_dock, 0, S(0, 0.16f, L("hierarchy"), rest));
-        for (const char* t : {"scene_view", "game_view", "assets", "console", "plugins", "inspector", "stats", "hierarchy"})
-            m_docked.insert(tabId(t));
+        // A pane of several tabs is said in the layout's TOML, which libgui
+        // reads as it reads a saved layout; its C API builds a pane from one.
+        if (applyLayout(defaultLayoutToml())) return;
+        LOG_ERROR("Editor", "the default layout was refused: %s", libgui_last_error());
+        if (m_dock) return;   // the one in use stays
+        m_dock = newDock();   // a first run: every panel as a tab of one pane
+        libgui_dock_set_root(m_dock, 0, libgui_dock_leaf(m_dock, tabId("scene_view")));
+        m_docked = {tabId("scene_view")};
+        for (const char* t : {"game_view", "hierarchy", "inspector", "assets", "console", "plugins", "stats"})
+            if (m_docked.insert(tabId(t)).second) libgui_dock_add_tab(m_dock, 0, tabId(t));
+    }
+    std::string defaultLayoutToml() const {
+        std::string t = "version = 2\n\n[[surfaces]]\nfloating = false\n\n"
+                        "[surfaces.size]\nx = 1280.0\ny = 720.0\n\n"
+                        "[surfaces.rect]\nx = 0.0\ny = 0.0\nw = 1280.0\nh = 720.0\n\n";
+        auto split = [&](const std::string& at, const char* axis, float f) {
+            char b[64];
+            std::snprintf(b, sizeof b, "%.4f", f);
+            t += "[" + at + ".split]\naxis = \"" + axis + "\"\nfraction = " + b + "\n\n";
+        };
+        auto leaf = [&](const std::string& at, std::initializer_list<const char*> names) {
+            std::string tabs, titles;
+            for (const char* n : names) {
+                char hex[24];
+                std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)tabId(n));
+                tabs += std::string("\"") + hex + "\", ";
+                titles += "\"\", ";
+            }
+            t += "[" + at + ".leaf]\ntabs = [" + tabs + "]\nactive = 0\ntitles = [" + titles + "]\n\n";
+        };
+        const std::string r = "surfaces.root", rest = r + ".split.second", mid = rest + ".split.first",
+                          bottom = mid + ".split.second";
+        split(r, "x", 0.18f);
+        leaf(r + ".split.first", {"hierarchy"});
+        split(rest, "x", 0.70f);                     // the right column: wide enough for X, Y, Z in a row
+        split(mid, "y", 0.68f);
+        leaf(mid + ".split.first", {"scene_view", "game_view"});
+        split(bottom, "x", 0.60f);
+        leaf(bottom + ".split.first", {"assets", "console"});
+        leaf(bottom + ".split.second", {"plugins"});
+        leaf(rest + ".split.second", {"inspector", "stats"});
+        return t;
     }
     std::string tabTitle(uint64_t tab) const {
         for (const Tab& x : tabs())
@@ -847,7 +883,12 @@ private:
         bool asked = false;
         const bool wish = m_rt.gameCursorWish(asked);
         m_gameOwnsCursor = playing && asked;
-        if (playing && !m_wasPlaying) m_cursorLocked = inMain;
+        // Play captures it once the Game View is in the main window: a frame
+        // after Play, when Play brought it forward from behind the Scene View.
+        // A game that says what it wants gets that instead.
+        if (playing && !m_wasPlaying) m_capturePending = true;
+        if (!playing) m_capturePending = false;
+        if (m_capturePending && inMain) { m_cursorLocked = !m_gameOwnsCursor || wish; m_capturePending = false; }
         if (m_gameOwnsCursor) {
             if (wish != m_gameWish || !m_gameWishSeen) m_cursorLocked = wish && inMain;
             if (m_gameClicked && inMain && wish) m_cursorLocked = true;
@@ -1493,6 +1534,7 @@ private:
     Win* m_sceneHost = nullptr;   // the window showing the Scene View
     bool m_toolWindows = true;    // the platform makes them (else tabs float inside)
     bool m_toolInput = false;     // a tool window had input this frame
+    bool m_capturePending = false;   // Play's capture, until the Game View is in the main window
     bool m_resetLayout = false;   // Window > Reset Layout, after the frame
     float m_menuBottom = 0;       // where the dock starts in the main window
     bool m_nativeMenus = false;   // the menus are in the Mac's menu bar, not the strip
