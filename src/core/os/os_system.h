@@ -55,6 +55,35 @@ ProcessResult runProcess(const std::filesystem::path& exe,
                          const std::vector<std::string>& args,
                          const std::filesystem::path& outputLog);
 
+// A child that runs while the caller does other work (WO-131: the editor's
+// Build window runs engine_build as one). Its output goes to a file the caller
+// reads as it grows: a pipe would have to be drained or the child blocks. The
+// child leads its own process group (POSIX) or job object (Windows), so
+// stopping it stops every process it started: cmake, the compilers, a cook.
+struct Child {
+    uintptr_t value = 0;   // pid, or the process handle
+    uintptr_t group = 0;   // Windows: the job object
+    bool running() const { return value != 0; }
+};
+struct SpawnOptions {
+    std::filesystem::path cwd;         // empty: the caller's
+    std::filesystem::path outputLog;   // stdout and stderr, truncated; empty: the caller's
+    // Its own group, so stopProcessTree reaches what it starts. runProcess
+    // keeps its children in the caller's, so a terminal's Ctrl-C ends them too.
+    bool ownGroup = true;
+};
+bool spawnProcess(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                  const SpawnOptions& opt, Child& out, std::string& why);
+// Without waiting: true once the child has ended, with `out` filled and the
+// Child released (running() false). False while it runs.
+bool pollProcess(Child& c, ProcessResult& out);
+// Waits for the end; the Child is released.
+ProcessResult waitProcess(Child& c);
+// Asks the child and everything it started to end (SIGTERM to the group);
+// `force` ends them at once (SIGKILL; Windows always ends the job at once).
+// Still poll or wait afterwards to release the Child.
+void stopProcessTree(const Child& c, bool force) noexcept;
+
 // ── Threads ──────────────────────────────────────────────────────────────────
 // Only core/thread_start.h and core/thread_stack.h call these. Starts fn(ctx)
 // on a new thread with a stack of `stackBytes`, a reservation: pages are

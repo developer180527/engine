@@ -24,8 +24,10 @@
   "userDir": "${XDG_DATA_HOME:-~/.local/share}/{appId}",
   "sign": { "step": "none" },
   "package": { "steps": ["tar.gz"], "default": "tar.gz" },
-  "verify": ["max-glibc", "rpath-origin", "runs-from-other-cwd", "reproducible-packs"],
+  "verify": ["max-glibc", "rpath-origin", "runs-from-other-cwd", "packs-intact"],
+  "defaultChannel": "local",
   "channels": {
+    "local": {},
     "direct": {},
     "steam":  { "requires": ["built-in-sniper-sdk"] },
     "appimage": { "status": "not-built" },
@@ -34,7 +36,8 @@
   "rules": [
     { "id": "linux.steam-sniper", "kind": "recommended",
       "text": "New native Linux games on Steam build in the sniper SDK and pick the sniper runtime in Steamworks (Installation > Linux Runtime).",
-      "source": "https://gitlab.steamos.cloud/steamrt/steam-runtime-tools/-/blob/cd00db77560112238b683e532bfd589ce30bc79f/docs/slr-for-game-developers.md", "checked": "2026-12-07" },
+      "source": "https://gitlab.steamos.cloud/steamrt/steam-runtime-tools/-/blob/cd00db77560112238b683e532bfd589ce30bc79f/docs/slr-for-game-developers.md", "checked": "2026-12-07",
+      "value": { "image": "registry.gitlab.steamos.cloud/steamrt/sniper/sdk", "digest": "" } },
     { "id": "linux.xdg-dirs", "kind": "recommended",
       "text": "Saves and settings under XDG_DATA_HOME / XDG_CONFIG_HOME, caches under XDG_CACHE_HOME; a .desktop entry and an icon for the formats that install into menus.",
       "source": "https://specifications.freedesktop.org/basedir-spec/latest/", "checked": "2026-12-07" }

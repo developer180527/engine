@@ -1,4 +1,5 @@
 #include "render/shader/shader_library.h"
+#include "core/content/content_mount.h"
 #include "core/logger.h"
 
 namespace fs = std::filesystem;
@@ -44,21 +45,18 @@ void ShaderLibrary::buildIndex() {
     m_indexed = true;
     if (m_searchRoot.empty()) return;
 
-    std::error_code ec;
     const fs::path dir = m_searchRoot / "shaders";
-    if (!fs::exists(dir, ec)) return;
-
-    for (const auto& e : fs::directory_iterator(dir, ec)) {
-        if (!e.is_regular_file(ec)) continue;
+    // Through the mount (WO-128): a shipped game's shaders are in its packs.
+    for (const fs::path& file : content::mount().list(dir)) {
         // Read the header to learn the shader's own name. Cheap: the parse
         // stops caring after the interface, and there are a handful of files.
         assetlib::ShaderAsset sh;
-        if (!assetlib::loadShader(sh, e.path()) || sh.name.empty()) continue;
+        if (!assetlib::loadShader(sh, file) || sh.name.empty()) continue;
         // First writer wins, deterministically by filename, so a stale
         // duplicate from an older cook can't shadow the current one at random.
         auto it = m_byName.find(sh.name);
-        if (it == m_byName.end() || e.path().filename() < it->second.filename())
-            m_byName[sh.name] = e.path();
+        if (it == m_byName.end() || file.filename() < it->second.filename())
+            m_byName[sh.name] = file;
     }
     LOG_INFO("ShaderLibrary", "indexed %zu cooked shader(s) under %s",
              m_byName.size(), dir.string().c_str());

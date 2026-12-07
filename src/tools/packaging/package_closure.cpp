@@ -74,6 +74,7 @@ SceneRefs sceneMeshRefs(const fs::path& scenesDir) {
             continue;
         }
         ++out.scenesRead;
+        out.byScene[path.filename().string()] = meshes;
         // Each entity's mesh and its LOD levels (WO-091: the levels a scene names
         // are loaded by the player now, so they ship too), from either encoding.
         for (std::string& p : meshes)

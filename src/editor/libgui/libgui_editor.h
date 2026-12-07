@@ -35,6 +35,7 @@
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/panels/tool_views.h"
+#include "editor/libgui/panels/build_view.h"
 #include "editor/panels/asset_browser/spawn.h"
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "editor/libgui/theme.h"
@@ -489,6 +490,7 @@ private:
             {libgui_id_from_name("profiler"), ICON_FA_CHART_LINE "  Profiler"},
             {libgui_id_from_name("input_bindings"), ICON_FA_GAMEPAD "  Input Bindings"},
             {libgui_id_from_name("project_settings"), ICON_FA_SLIDERS "  Project Settings"},
+            {libgui_id_from_name("build_game"), ICON_FA_HAMMER "  Build Game"},
         };
         return t;
     }
@@ -698,6 +700,8 @@ private:
             a.textInput = a.textInput || w->textInput;
         }
         a.profilerOpen = m_profilerShown;   // it plots every frame while shown
+        // A build running beside the editor: a frame when it printed or ended.
+        a.input = m_build.tick() || a.input;
         return a;
     }
 
@@ -1106,6 +1110,10 @@ private:
                 if (u.menu_item("Reload Scene").clicked) m_s.reloadScene();
             }
             u.menu_separator();
+            // engine_build as a separate process, in its own tab (WO-131).
+            if (u.menu_item(m_build.running() ? "Build Game…  (building)" : "Build Game…").clicked)
+                addTab(tabId("build_game"));
+            u.menu_separator();
             item("Quit", cmd::Quit);
         }
         if (auto [open, _m] = u.menu("Edit"); open) {
@@ -1306,6 +1314,8 @@ private:
             m_bindings.draw(u, toolContext());
         } else if (tab == tabId("project_settings")) {
             m_settings.draw(u, toolContext());
+        } else if (tab == tabId("build_game")) {
+            m_build.draw(u, toolContext());
         } else if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end()) {
             for (const code::Doc& d : m_codeDocs.docs())
                 if (d.path == it->second) edlg::drawCodeDoc(u, d);
@@ -1430,6 +1440,7 @@ private:
     edlg::ProfilerView m_profiler;
     edlg::PluginsView m_plugins;
     edlg::InputBindingsView m_bindings;
+    edlg::BuildView m_build;   // File > Build Game… (WO-131)
     edlg::ProjectSettingsView m_settings;
     code::DocSet m_codeDocs;                    // scripts opened from Assets
     std::map<uint64_t, std::string> m_codeTabs;   // their tabs, to their paths

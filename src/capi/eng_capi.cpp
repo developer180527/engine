@@ -10,6 +10,8 @@
 // one window, created before the first engStep; VSYNC presentation only; no
 // frame limit (WO-061); no module list; no log callback.
 #include <eng/engine.h>
+#include "core/content/content_mount.h"
+#include "core/content/user_folder.h"
 #include "capi/eng_internal.h"
 #if ENGINE_WITH_GAME_UI
 #include <libgui.h>   // libgui_procs.inc names its functions
@@ -501,10 +503,16 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
             // must never happen for a path that is not a project.
             if (!fs::exists(fs::path(d.project_path) / "project.json"))
                 return fail(ENG_ERROR_NOT_FOUND, std::string("no project.json at ") + d.project_path);
+            // The project's packs, when it is a shipped game's content (WO-128):
+            // mounted before anything reads, so the scene below is found in them.
+            std::string mountWhy;
+            if (!content::mount().mountRoot(d.project_path, mountWhy))
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "the game's content is damaged: " + mountWhy);
+            content::installAssetlibReader();
             const ProjectContext p = ProjectContext::load(d.project_path);
             const std::string stem = fs::path(p.lastScene).stem().string();
             const fs::path cooked = fs::path(d.project_path) / ".cache" / "scenes" / (stem + ".cooked");
-            if (!fs::exists(cooked))
+            if (!content::mount().exists(cooked))
                 return fail(ENG_ERROR_NOT_FOUND, "cooked scene missing: " + cooked.string() +
                                                  " (package the project with engine_build, or open it in the editor once)");
         }
@@ -576,6 +584,35 @@ EngResult engRequestQuit(EngEngine* e) {
         if (EngResult r = checkEngine(e); r != ENG_OK) return r;
         e->quit = true;
         if (e->onQuit) e->onQuit();
+        return ENG_OK;
+    });
+}
+
+EngResult engGetUserDataDir(EngEngine* e, char* buffer, uint32_t capacity, uint32_t* outLength) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!outLength) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_length is NULL");
+        if (capacity && !buffer) return fail(ENG_ERROR_INVALID_ARGUMENT, "capacity is not zero but buffer is NULL");
+        if (e->projectPath.empty()) return fail(ENG_ERROR_NOT_FOUND, "the engine was made without a project");
+        const fs::path root = e->projectPath;
+        std::string text;
+        content::mount().readText(root / "project.json", text);
+        const fs::path dir = content::userFolder(root, content::mount().packed(), content::gameIdentity(text));
+        if (dir.empty()) return fail(ENG_ERROR_UNSUPPORTED, "the OS gives no per-user folder (HOME is not set)");
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        if (ec || !fs::is_directory(dir, ec))
+            return fail(ENG_ERROR_UNSUPPORTED, "cannot make " + dir.string() + ": " + ec.message());
+        const auto u8 = dir.lexically_normal().generic_u8string();   // UTF-8 on every OS
+        std::string v(u8.begin(), u8.end());
+        while (v.size() > 1 && v.back() == '/') v.pop_back();
+        if (v.size() > UINT32_MAX - 1) return fail(ENG_ERROR_INTERNAL, "the path is too long for a uint32_t length");
+        *outLength = (uint32_t)v.size();
+        if (capacity) {
+            const size_t k = std::min<size_t>(v.size(), capacity - 1);
+            std::memcpy(buffer, v.data(), k);
+            buffer[k] = '\0';
+        }
         return ENG_OK;
     });
 }

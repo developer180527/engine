@@ -18,7 +18,9 @@
   "userDir": "{container}/Library/Application Support",
   "sign": { "step": "xcodebuild", "identity": "secret:ios.team", "profile": "secret:ios.provisioning" },
   "package": { "steps": ["ipa"], "default": "ipa" },
-  "channels": { "app-store": { "requires": ["privacy-manifest", "sdk-floor"] }, "testflight": { "requires": ["privacy-manifest", "sdk-floor"] } },
+  "defaultChannel": "local",
+  "channels": {
+    "local": {}, "app-store": { "requires": ["privacy-manifest", "sdk-floor"] }, "testflight": { "requires": ["privacy-manifest", "sdk-floor"] } },
   "rules": [
     { "id": "ios.sdk-floor", "kind": "mandated",
       "text": "Uploads must be built with Xcode 26 and the iOS 26 SDK (since 2026-04-28). The next floor is expected to be the iOS 27 SDK from April 2027 (unconfirmed).",

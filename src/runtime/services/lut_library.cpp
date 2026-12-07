@@ -1,5 +1,6 @@
 // ── LutLibrary — implementation ─────────────────────────────────────────────
 #include "runtime/services/lut_library.h"
+#include "core/content/content_mount.h"
 
 #include <fstream>
 #include <system_error>
@@ -40,13 +41,14 @@ std::shared_ptr<const CubeLut> LutLibrary::get(const std::filesystem::path& proj
     }
 
     const fs::path full = projectRoot / norm;
-    std::error_code ec;
-    const uintmax_t bytes = fs::file_size(full, ec);
-    if (ec) {
+    // Through the mount (WO-128): a shipped game's LUTs are in its packs.
+    std::string text, readWhy;
+    if (!content::mount().readText(full, text, &readWhy)) {
         LOG_WARN("Colour", "grading LUT '%s' could not be read (%s) — the view "
-                 "renders ungraded", relPath.c_str(), ec.message().c_str());
+                 "renders ungraded", relPath.c_str(), readWhy.c_str());
         return nullptr;
     }
+    const uintmax_t bytes = text.size();
     if (bytes > kMaxFileBytes) {
         LOG_WARN("Colour", "grading LUT '%s' is %llu bytes, over the %llu MB limit "
                  "— refused", relPath.c_str(), (unsigned long long)bytes,
@@ -54,13 +56,6 @@ std::shared_ptr<const CubeLut> LutLibrary::get(const std::filesystem::path& proj
         return nullptr;
     }
 
-    std::string text((size_t)bytes, '\0');
-    std::ifstream in(full, std::ios::binary);
-    if (!in.read(text.data(), (std::streamsize)bytes)) {
-        LOG_WARN("Colour", "grading LUT '%s' could not be read — the view renders "
-                 "ungraded", relPath.c_str());
-        return nullptr;
-    }
 
     auto lut = std::make_shared<CubeLut>();
     std::string err;

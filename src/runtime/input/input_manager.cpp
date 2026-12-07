@@ -1,4 +1,5 @@
 #include "runtime/input/input_manager.h"
+#include "core/content/content_mount.h"
 
 #include <cerrno>
 #include <cstdlib>
@@ -79,11 +80,14 @@ void InputManager::init(const std::filesystem::path& projectRoot) {
 void InputManager::loadProjectBindings(const std::filesystem::path& projectRoot) {
     if (projectRoot.empty()) return;   // projectless boot: editor hub
     const auto path = projectRoot / "input.json";
-    std::ifstream f(path);
-    if (f) {
-        std::stringstream ss; ss << f.rdbuf();
-        if (!loadConfigText(ss.str()))
+    std::string text;
+    if (content::mount().readText(path, text)) {   // packed in a shipped game (WO-128)
+        if (!loadConfigText(text))
             LOG_ERROR("Input", "input.json invalid — no bindings loaded");
+    } else if (content::mount().packed()) {
+        // A shipped game's folder is read-only (a signed bundle): the
+        // defaults, in memory, never a file written beside the game.
+        loadConfigText(kDefaultConfig);
     } else {
         std::ofstream out(path);
         out << kDefaultConfig;

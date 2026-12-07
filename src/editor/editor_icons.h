@@ -37,6 +37,8 @@
 #define ICON_FA_CIRCLE_PLAY         "\xef\x85\x84"  // U+f144
 #define ICON_FA_CIRCLE_PAUSE        "\xef\x8a\x8b"  // U+f28b
 #define ICON_FA_CIRCLE_STOP         "\xef\x8a\x8d"  // U+f28d
+#define ICON_FA_HAMMER              "\xef\x9b\xa3"  // U+f6e3  build the game
+#define ICON_FA_CHECK               "\xef\x80\x8c"  // U+f00c  a stage done
 
 // ── Components / entities ───────────────────────────────────────────────────
 #define ICON_FA_CUBE                "\xef\x86\xb2"  // U+f1b2  mesh / entity

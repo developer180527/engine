@@ -764,6 +764,20 @@ int l_navFindPath(lua_State* L) {
     return 1;
 }
 
+// ── The game's folder ───────────────────────────────────────────────────────
+ENG_LUA_MANUAL(engGetUserDataDir)
+int l_getUserDataDir(lua_State* L) {
+    EngEngine* const e = luaeng::engine(L);
+    uint32_t len = 0;
+    EngResult r = engGetUserDataDir(e, nullptr, 0, &len);
+    if (r != ENG_OK) return luaeng::failed(L, r);
+    char* buf = static_cast<char*>(lua_newuserdatauv(L, (size_t)len + 1, 0));
+    r = engGetUserDataDir(e, buf, len + 1, &len);
+    if (r != ENG_OK) return luaeng::failed(L, r);
+    lua_pushlstring(L, buf, len);
+    return 1;
+}
+
 // ── Monitors ─────────────────────────────────────────────────────────────────
 ENG_LUA_MANUAL(engGetMonitors)
 int l_getMonitors(lua_State* L) {
@@ -819,6 +833,7 @@ const luaL_Reg kManual[] = {
     {"navFindPath", l_navFindPath},
     {"getMonitors", l_getMonitors},
     {"getMonitorModes", l_getMonitorModes},
+    {"getUserDataDir", l_getUserDataDir},
     {nullptr, nullptr},
 };
 

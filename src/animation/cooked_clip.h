@@ -24,6 +24,7 @@
 // is checked first, the read goes through a GuardedStream, and the decoded
 // animation must match the names and pass RawAnimation::Validate.
 #include "animation/animation_clip.h"
+#include "core/content/content_mount.h"
 #include "animation/cooked_skin.h"   // GuardedStream
 #include "animation/skeleton.h"
 
@@ -117,9 +118,8 @@ inline bool decodeCookedClip(const uint8_t* data, size_t size, CookedClip& out, 
 }
 
 inline bool readCookedClipFile(const std::filesystem::path& path, CookedClip& out, std::string& why) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) { why = "cannot open " + path.string(); return false; }
-    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    std::vector<uint8_t> bytes;
+    if (!content::mount().read(path, bytes)) { why = "cannot open " + path.string(); return false; }
     return decodeCookedClip(bytes.data(), bytes.size(), out, why);
 }
 

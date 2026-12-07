@@ -15,7 +15,7 @@ found" (BUG-0169, BUG-0170). So this takes the page's own blocks tagged `kit`:
 and then:
   1. the module project.json names exists, relative to the project;
   2. the folder two above it holds the CMakeLists.txt, which is where
-     engine_build rebuilds a kit from (src/tools/engine_build.cpp, step 3);
+     engine_build rebuilds a kit from (src/tools/engine_build.cpp, the compile stage);
   3. engine_player plays it headless (cooked by engine_cook) with no kit error,
      and refuses, by name and with exit 3, when the kit's file is not there.
 

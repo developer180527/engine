@@ -12,10 +12,14 @@ with this list instead of compiling and misbehaving. Windows, macOS and
 Linux implement all of it. An OS that really is POSIX-family is one line in
 `src/core/os_family.h`.
 
-**13 item(s)**
+**17 item(s)**
 
 | file | the port must provide |
 |---|---|
+| `src/core/content/pack_reader.cpp` | a 64-bit seek for this OS |
+| `src/core/content/pack_reader.cpp` | open a file by its native path on this OS |
+| `src/core/content/user_folder.cpp` | Android's user folder is the app's files dir (Context.getFilesDir), not XDG |
+| `src/core/content/user_folder.cpp` | where this OS keeps a user's app data |
 | `src/core/math/cr_libm.c` | name the maths functions this C library's compilers emit on their own (WO-118) |
 | `src/core/os/port.cpp` | core/thread_qos.h: thread classes for the OS scheduler |
 | `src/core/os/port.cpp` | core/thread_stack.h: a thread whose stack size can be set |

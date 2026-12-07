@@ -21,6 +21,7 @@
 // drift from what the runtime resolves, because it is the same string.
 #include <filesystem>
 #include <assetlib/asset_registry.h>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,9 @@ struct SceneRefs {
     // Scenes read successfully. Zero, with a directory that exists, means the
     // package has no content: worth saying out loud.
     size_t scenesRead = 0;
+    // Each readable scene's own mesh paths, by the scene's file name: which
+    // level pack an asset belongs in (WO-128).
+    std::map<std::string, std::vector<std::string>> byScene;
 };
 
 // Walks <cache>/scenes/*.cooked and collects every mesh the entities reference.

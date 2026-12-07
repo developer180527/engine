@@ -5,14 +5,14 @@
 {
   "schema": 1,
   "id": "windows",
-  "status": "not-built",
+  "status": "target",
   "family": "windows",
   "archs": { "supported": ["x86_64", "arm64"], "default": ["x86_64"] },
   "minOs": {
     "default": "10.0.19045", "floor": "10.0.19045",
     "kind": "chosen",
     "why": "Windows 10 22H2, the last Windows 10; its support ended 2025-10-14, so it is the floor, not a target to grow below",
-    "appliesTo": ["compile:_WIN32_WINNT", "metadata:manifest:supportedOS", "verify:PE.MajorSubsystemVersion"]
+    "appliesTo": ["compile:_WIN32_WINNT"]
   },
   "layout": {
     "step": "flat-folder",
@@ -23,8 +23,10 @@
   "userDir": "%LOCALAPPDATA%\\{company}\\{product}",
   "sign": { "step": "signtool", "identity": "secret:windows.signing", "fallback": "unsigned-warning" },
   "package": { "steps": ["zip"], "default": "zip" },
-  "verify": ["authenticode", "manifest-embedded", "runs-from-other-cwd", "reproducible-packs"],
+  "verify": ["authenticode", "runs-from-other-cwd", "packs-intact"],
+  "defaultChannel": "local",
   "channels": {
+    "local": {},
     "direct": { "requires": ["signed"] },
     "steam":  {},
     "microsoft-store": { "status": "not-built", "requires": ["msix-or-msixvc"] }

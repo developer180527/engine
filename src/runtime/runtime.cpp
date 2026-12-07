@@ -10,6 +10,7 @@
 // NO <bgfx/bgfx.h> in any of them — GPU work goes exclusively through
 // Renderer / PrimitiveLibrary (audit A.1).
 #include "components/mesh_renderer.h"
+#include "core/content/content_mount.h"
 #include "components/rigid_body.h"
 #include "components/transform_hierarchy.h"
 #include "runtime/nav_bake.h"
@@ -294,6 +295,21 @@ bool EngineRuntime::openProject(const std::filesystem::path& root) {
     if (!fs::exists(root / "project.json")) {
         LOG_WARN("Project", "No project.json at: %s", root.string().c_str());
         return false;
+    }
+    // Every read from here on goes through the mount (WO-128): the project's
+    // packs when it is a shipped game, its loose files otherwise. Mounted
+    // again only for another folder, so the C API's early mount is kept.
+    {
+        std::error_code mec;
+        const auto want = std::filesystem::absolute(root, mec).lexically_normal();
+        if (content::mount().root() != want) {
+            std::string why;
+            if (!content::mount().mountRoot(root, why)) {
+                LOG_ERROR("Project", "the content of %s is damaged: %s", root.string().c_str(), why.c_str());
+                return false;
+            }
+        }
+        content::installAssetlibReader();
     }
     m_project = ProjectContext::load(root);
     if (m_scriptHost) m_scriptHost->setTimeLimit(m_project.scripting.timeLimitSeconds);

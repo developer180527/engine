@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-04
+verified: 2026-12-07
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -45,6 +45,12 @@ assets/x.png: Permission denied"), once (WO-117).
 - A worker's result file is accepted only as `cookresult::write` writes it.
 - Manifest member names refuse device names (`assetlib/file_names.h`, shared
   with script paths) and names Windows would shorten.
+
+## Where the readers get their bytes (WO-128)
+Every cooked-format reader reads its whole file through `assetlib::readFile`
+(`assetlib/file_io.h`) and parses from memory. With no reader installed that
+is the disk; the engine installs `content::mount()` at boot, so a shipped game
+reads the same formats out of its packs. The reader is set once before any read.
 
 ## Concurrency Model
 WAL mode: exactly one writer connection (the cook thread / CLI) plus any

@@ -7,8 +7,12 @@ covers:
 tests:
   - tests/package_closure_test.cpp
   - tests/clip_cook_test.cpp
+  - tests/platform_profile_test.cpp
+  - tests/build_layout_test.cpp
+  - tests/binary_inspect_test.cpp
+  - tests/pack_test.cpp
 ---
-# Packaging closure
+# Packaging: what a package holds, and how each platform lays it out
 
 ## Purpose
 Answer what a shipped `dist/` must contain, as functions that can be tested
@@ -32,8 +36,14 @@ cooked clip `.cache/anim/<assetlib::packagedClipFileName(source path)>`, the
 name `ClipLibrary` looks up from the path a scene stores (WO-016: before it, a
 dist carried only the clips someone had played in the editor).
 
-`platforms/<id>.platform.json`: what each platform requires of a package (layout, min OS,
-signing, rules with sources). Read by nothing yet; `docs/architecture/build-pipeline.md` (WO-127).
+## The pipeline's testable pieces (WO-127..130; `build-pipeline.md`)
+
+| File | Does | Test |
+|---|---|---|
+| `platforms/<id>.platform.json`, `platform_profile` | each platform's layout, min OS floor and default, signing, packages, channels, verify steps, and rules with source and `checked` date; the project's `"build"` block resolved against it | `platform_profile_test` (an unknown step, a rule with no source, a min OS below the floor: each refused by name) |
+| `build_layout` | an `.app`'s `Info.plist`, where each file goes in the layout, `checkMachO` (min OS and archs of every slice), `checkGlibc` (highest `GLIBC_` symbol), `Digest` (XXH64 keys for skipping unchanged stages) | `build_layout_test` (the plist passes `plutil -lint`) |
+| `binary_inspect` | reads Mach-O (thin and fat), ELF and PE headers: each slice's min OS and arch, the highest `GLIBC_` symbol, `DT_RUNPATH`/`DT_RPATH`, the PE subsystem version; refuses truncated or hostile bytes | `binary_inspect_test` (synthetic binaries and 15000 mutations) |
+| `pack_writer` | writes packs (`docs/contracts/pack-format.md`) and plans them: one per level, one shared | `pack_test` |
 
 ## The rule
 > **Ship what the cooked asset REFERENCES, never what its filename suggests.**
@@ -59,17 +69,12 @@ the difference would only ever surface as a mysterious diff in shipped bytes.
   clip through the real pipeline, packages it with `packagedClips` and loads it
   in a registry-free `ClipLibrary`; `package_closure_test` has no case of its
   own for it.
-- **Not everything in `engine_build` is covered.** Kit compilation, the player
-  copy and `assets/` whitelisting are still inline and untested. They fail
-  loudly (a missing `.so` or player binary is immediately obvious), which is why
-  they were left; worth revisiting when the Windows port makes packaging
-  cross-platform.
-- **The ordering assertions are partly vacuous.** They detect an unsorted walk
-  only on a filesystem that returns creation order; on one that returns sorted
-  entries they pass either way. Stated here and in the test, because a test that
-  cannot fail is worse than no test if you believe it can. Measured on APFS
-  2026-08-02: deleting the sort in `meshClosure`/`shaderFiles` fails 1 assertion,
-  but deleting it in `materialFiles` fails **none** — that fixture's filenames
-  happen to come back ordered. So `materialFiles`' determinism rests on reading
-  the code, not on the test. Fixing it needs a fixture whose creation order is
-  deliberately the reverse of its sort order.
+- **Not everything in `engine_build` is covered by unit tests.** Compile, sign,
+  package and the verify run are exercised end to end by
+  `scripts/shipped_player_check.py` and by building a project, not by a ctest
+  case. The Linux (rpath, docker sniper) and Windows (signtool, Authenticode)
+  paths have not been run on their own hosts yet.
+- **The ordering assertions are partly vacuous**: they catch an unsorted walk
+  only where the filesystem returns creation order. On APFS (2026-08-02),
+  deleting the sort in `materialFiles` fails no assertion, so its determinism
+  rests on reading the code until a fixture is created in reverse sort order.

@@ -5,6 +5,14 @@
 
 include(${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/cmake/bgfxToolUtils.cmake)
 
+# The Windows generation a shipped game is built for: engine_build passes it
+# from the windows profile's min OS (WO-127, build-pipeline.md §3). Empty in a
+# development build, which takes the SDK's default.
+set(ENGINE_WIN32_WINNT "" CACHE STRING "_WIN32_WINNT for the engine's own code (engine_build sets it)")
+if(WIN32 AND ENGINE_WIN32_WINNT)
+    add_compile_definitions(_WIN32_WINNT=${ENGINE_WIN32_WINNT} WINVER=${ENGINE_WIN32_WINNT})
+endif()
+
 # ── Shaders — compiled to embeddable headers, consumed by the renderer ──────
 set(SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
 set(BGFX_SHADER_INCLUDES
@@ -116,6 +124,12 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         # "build/": .gitignore's unanchored `build/` matches at any depth and
         # silently excluded the whole directory from the repo.
         tools/packaging/package_closure.cpp
+        # The build pipeline's policy and checks (WO-127): profiles, a
+        # project's build settings, what a finished binary needs, and packs.
+        tools/packaging/platform_profile.cpp
+        tools/packaging/binary_inspect.cpp
+        tools/packaging/pack_writer.cpp
+        tools/packaging/build_layout.cpp
         # Texture targets: which block family this cook is for, and the EAC
         # encoder bimg does not have (ETC2 alpha + RG11 normals).
         assets/cookers/texture/texture_target.cpp
@@ -191,6 +205,28 @@ else()
     endif()
 endif()
 
+# zstd (third_party/zstd, a submodule): packs compress each entry with it
+# (WO-128). Compiled into the targets that use it, as tlsf is, so the SDK
+# bundles no new archive: the decompressor into engine_core (every player), the
+# compressor into engine_cooking (tools only, never shipped). No assembly: the
+# x86-64 Huffman kernel is a .S, and the C path is what every platform builds.
+set(_zstd ${CMAKE_SOURCE_DIR}/third_party/zstd/lib)
+set(ENGINE_ZSTD_DECOMPRESS_SOURCES
+    ${_zstd}/common/debug.c ${_zstd}/common/entropy_common.c ${_zstd}/common/error_private.c
+    ${_zstd}/common/fse_decompress.c ${_zstd}/common/xxhash.c ${_zstd}/common/zstd_common.c
+    ${_zstd}/decompress/huf_decompress.c ${_zstd}/decompress/zstd_ddict.c
+    ${_zstd}/decompress/zstd_decompress.c ${_zstd}/decompress/zstd_decompress_block.c)
+set(ENGINE_ZSTD_COMPRESS_SOURCES
+    ${_zstd}/compress/fse_compress.c ${_zstd}/compress/hist.c ${_zstd}/compress/huf_compress.c
+    ${_zstd}/compress/zstd_compress.c ${_zstd}/compress/zstd_compress_literals.c
+    ${_zstd}/compress/zstd_compress_sequences.c ${_zstd}/compress/zstd_compress_superblock.c
+    ${_zstd}/compress/zstd_double_fast.c ${_zstd}/compress/zstd_fast.c ${_zstd}/compress/zstd_lazy.c
+    ${_zstd}/compress/zstd_ldm.c ${_zstd}/compress/zstd_opt.c ${_zstd}/compress/zstd_preSplit.c)
+# Vendored, and decompression is on the load path: optimised in every build.
+set_source_files_properties(${ENGINE_ZSTD_DECOMPRESS_SOURCES} ${ENGINE_ZSTD_COMPRESS_SOURCES} PROPERTIES
+    COMPILE_DEFINITIONS "ZSTD_DISABLE_ASM=1;XXH_NAMESPACE=ZSTD_"
+    COMPILE_OPTIONS "$<$<C_COMPILER_ID:Clang,AppleClang,GNU>:-O2>")
+
 add_library(engine_core STATIC
     # NO cook stack here (WO-017): the cookers, import front ends and encoders
     # are the engine_cooking library below, and engine_core links none of them.
@@ -230,9 +266,15 @@ add_library(engine_core STATIC
     core/os/port.cpp
     core/thread_stack.cpp    # runWithStack, over os::startThread
     core/assetlib_log.cpp  # assetlib's log hook, into elog (WO-117)
+    # Content: packs and the mount every runtime read goes through (WO-128).
+    core/content/pack_reader.cpp
+    core/content/content_mount.cpp
+    core/content/user_folder.cpp
     ${CMAKE_SOURCE_DIR}/third_party/tlsf/tlsf.c
+    ${ENGINE_ZSTD_DECOMPRESS_SOURCES}
 )
 
+target_include_directories(engine_core PRIVATE ${CMAKE_SOURCE_DIR}/third_party/zstd/lib)
 target_include_directories(engine_core PUBLIC
     ${CMAKE_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -294,7 +336,8 @@ add_library(engine::core ALIAS engine_core)
 #
 # Named engine_cooking because `engine_cook` is already the CLI executable.
 if(ENGINE_WITH_SOURCE_IMPORTERS)
-    add_library(engine_cooking STATIC ${ENGINE_COOKER_SOURCES})
+    add_library(engine_cooking STATIC ${ENGINE_COOKER_SOURCES} ${ENGINE_ZSTD_COMPRESS_SOURCES})
+    target_include_directories(engine_cooking PRIVATE ${CMAKE_SOURCE_DIR}/third_party/zstd/lib)
     target_link_libraries(engine_cooking PUBLIC engine_core assimp)
     # BC1/3/5/7 texture encoding (texture_encode.cpp) via vendored
     # rgbcx/bc7enc. Offline-only: shipped runtimes read blocks, never encode.
@@ -887,9 +930,14 @@ if(ENGINE_PLAYER_CONFORMANCE)
     else()
         set(_conf_lib ${_conf_target_dir}/release/libengine_audio_conformance_ffi.a)
     endif()
+    # The tree's min OS reaches Rust too (build-pipeline.md §3).
+    set(_conf_env "")
+    if(APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(_conf_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
     add_custom_command(
         OUTPUT  ${_conf_lib}
-        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_conf_target_dir}"
+        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_conf_target_dir}" ${_conf_env}
                 ${CARGO_EXECUTABLE} build --release --manifest-path ${_conf_dir}/ffi/Cargo.toml
         DEPENDS ${_conf_dir}/src/lib.rs ${_conf_dir}/src/reference.rs ${_conf_dir}/Cargo.toml
                 ${_conf_dir}/ffi/src/lib.rs ${_conf_dir}/ffi/Cargo.toml

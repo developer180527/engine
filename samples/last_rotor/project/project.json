@@ -3,5 +3,6 @@
   "assetRoot": "assets",
   "lastScene": "scenes/town_square.scene",
   "window": {"mode": "borderless_fullscreen", "userModeChange": false},
-  "kits": [{"name": "last_rotor", "module": "../../../build/kits/last_rotor_kit.so"}]
+  "kits": [{"name": "last_rotor", "module": "../../../build/kits/last_rotor_kit.so", "target": "last_rotor_kit"}],
+  "build": {"appId": "com.example.lastrotor", "name": "The Last Rotor", "executable": "LastRotor"}
 }

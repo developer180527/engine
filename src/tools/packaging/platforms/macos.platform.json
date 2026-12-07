@@ -24,8 +24,10 @@
   "userDir": "~/Library/Application Support/{appId}",
   "sign": { "step": "codesign", "identity": "secret:macos.identity", "fallback": "ad-hoc" },
   "package": { "steps": ["zip", "dmg"], "default": "dmg" },
-  "verify": ["codesign-strict", "minos-matches", "runs-from-root-cwd", "bundle-unchanged-after-run", "reproducible-packs"],
+  "verify": ["codesign-strict", "minos-matches", "runs-from-root-cwd", "bundle-unchanged-after-run", "packs-intact"],
+  "defaultChannel": "local",
   "channels": {
+    "local": {},
     "direct": { "requires": ["notarize"] },
     "steam":  { "requires": ["notarize"] },
     "mac-app-store": { "status": "not-built", "requires": ["app-sandbox", "mas-certificate", "productbuild-pkg"] }

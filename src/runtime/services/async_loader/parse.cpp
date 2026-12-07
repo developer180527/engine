@@ -14,6 +14,7 @@
 // NotCooked, and loader.cpp turns that into a cook request (ICookRequests) or,
 // in a build with no cooker, a failure.
 #include "runtime/services/async_loader.h"
+#include "core/content/content_mount.h"
 #include "runtime/services/texture_colour.h"
 #include "core/logger.h"
 #include "render/vertex.h"
@@ -73,7 +74,7 @@ std::filesystem::path AsyncLoader::cookedPathFor(const std::string& path) const 
     if (!rec || rec->cookedPath.empty() || rec->state != assetlib::AssetState::Ready) return {};
     // cooked_path in DB is relative to .cache/ dir
     std::filesystem::path cookedAbs = m_projectRoot / ".cache" / rec->cookedPath;
-    return std::filesystem::exists(cookedAbs) ? cookedAbs : std::filesystem::path{};
+    return content::mount().exists(cookedAbs) ? cookedAbs : std::filesystem::path{};
 }
 
 // -----------------------------------------------------------------------

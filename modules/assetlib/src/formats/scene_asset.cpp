@@ -1,4 +1,6 @@
 #include "assetlib/scene_asset.h"
+#include "assetlib/file_io.h"
+#include "../io/mem_reader.h"
 #include "assetlib/log.h"
 #include <cstdio>
 #include <fstream>
@@ -34,17 +36,14 @@ bool loadScene(SceneAsset& out, const std::filesystem::path& inPath, std::string
         if (why) *why = std::move(reason);
         return false;
     };
-    std::error_code ec;
-    const auto fileSizeRaw = std::filesystem::file_size(inPath, ec);
-    if (ec) return refuse("cannot stat");
-    const uint64_t fileSize = static_cast<uint64_t>(fileSizeRaw);
-
-    std::ifstream f(inPath, std::ios::binary);
-    if (!f) return refuse("cannot open");
+    std::vector<uint8_t> bytes;
+    if (!readFile(inPath, bytes)) return refuse("cannot open");
+    const uint64_t fileSize = bytes.size();
+    MemReader f{bytes};
     if (fileSize < sizeof(SceneHeader)) return refuse("truncated (no header)");
 
-    f.read(reinterpret_cast<char*>(&out.header), sizeof(SceneHeader));
-    if (!f || out.header.magic != kSceneMagic) return refuse("bad magic");
+    f.pod(out.header);
+    if (out.header.magic != kSceneMagic) return refuse("bad magic");
     if (out.header.version != kSceneVersion)
         return refuse("cooked scene format " + std::to_string(out.header.version)
                       + ", this engine reads " + std::to_string(kSceneVersion)
@@ -61,13 +60,7 @@ bool loadScene(SceneAsset& out, const std::filesystem::path& inPath, std::string
                       + " B of payload but the file holds "
                       + std::to_string(fileSize - sizeof(SceneHeader)));
 
-    out.payload.resize(static_cast<size_t>(out.header.payloadSize));
-    if (!out.payload.empty())
-        f.read(reinterpret_cast<char*>(out.payload.data()),
-               static_cast<std::streamsize>(out.payload.size()));
-    // The size check proved the bytes are there, so a short read here means the
-    // file changed underneath us; eof() is not accepted.
-    if (!f.good()) return refuse("short read");
+    out.payload.assign(bytes.begin() + sizeof(SceneHeader), bytes.end());
     return true;
 }
 

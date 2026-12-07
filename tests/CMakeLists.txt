@@ -374,6 +374,11 @@ engine_test(component_abi_test)
 # display; eng_header_check compiles the headers as strict C99 with no implicit
 # padding; eng_exports checks the shared library exports eng* and nothing else.
 engine_test(eng_step_test LIB engine_capi)
+# engGetUserDataDir in development and shipped (a pack): WO-128. Needs the pack writer.
+if(TARGET engine_cooking)
+    engine_test(eng_user_data_dir_test LIB engine_capi engine_cooking)
+    target_include_directories(eng_user_data_dir_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+endif()
 # The C API's job calls, with no pool and with the engine's (WO-079).
 engine_test(eng_jobs_test LIB engine_capi)
 # The C API in game scripts, as `eng`: entities, components as tables, queries,
@@ -970,6 +975,19 @@ engine_test(shader_select_test)
 # surface untextured, from an ordinary clean-rebuild-against-a-warm-DDC, and
 # nothing caught it because the logic lived inline in engine_build's main flow.
 engine_test(package_closure_test LIB engine_cooking)
+# The build pipeline (WO-127..129): each platform's rules in data, refused by
+# name; the min OS read back from what was built; packs and the mount every
+# runtime read goes through; where a package's parts go.
+set(_platforms ${CMAKE_SOURCE_DIR}/src/tools/packaging/platforms)
+engine_test(platform_profile_test LIB engine_cooking ARGS ${_platforms})
+engine_test(build_layout_test LIB engine_cooking ARGS ${_platforms})
+engine_test(binary_inspect_test LIB engine_cooking)
+engine_test(pack_test LIB engine_cooking)
+engine_test(content_mount_test LIB engine_cooking)
+# The editor's Build window runs engine_build as a child (WO-131): its model,
+# through a stub tool (the test itself).
+engine_test(editor_build_window_test LIB engine_core)
+target_include_directories(editor_build_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
 
 # ── Rust FFI seam ────────────────────────────────────────────────────────────
 # Only when the Rust module is actually built. Links engine_net directly rather
@@ -1225,6 +1243,10 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     engine_fuzz_target(fuzz_cook_result_test cook_result)
     engine_fuzz_target(fuzz_take_decode       take_decode)
     engine_fuzz_target(fuzz_cube_lut          cube_lut)
+    # A shipped game's every read comes out of a pack (WO-128).
+    if(TARGET engine_cooking)
+        engine_fuzz_target(fuzz_pack_test     pack LIB engine_cooking)
+    endif()
     engine_fuzz_target(fuzz_mesh_loader_test  mesh_loader)
     engine_fuzz_target(fuzz_scene_loader_test scene_loader)
     # The JSON and CBOR scene readers agree (WO-092): one random entity, both readers.
@@ -1311,6 +1333,9 @@ engine_test(scene_change_test LIB engine_capi engine_cooking)
 # where libgui links (game UI: Rust, and not Apple TSan).
 if(ENGINE_GAME_UI)
     engine_test(editor_libgui_panels_test LIB engine_capi engine_cooking editor_core)
+    if(TARGET engine_build)   # Build Game lists the targets of the engine_build beside it
+        add_dependencies(editor_libgui_panels_test engine_build)
+    endif()
 endif()
 # One cooked mesh must cost ONE pair of GPU buffers. Pins the fix for a bug that
 # rendered 8% of a 50 000-entity scene: loadMesh created buffers per CALL, and bgfx's
@@ -2070,7 +2095,9 @@ set_tests_properties(eng_two_worlds_test PROPERTIES LABELS unit TIMEOUT 120)
 # The game's window as project data, and the Game View's fit (game_screen.h).
 engine_test(game_screen_test LIB engine_capi)
 target_include_directories(game_screen_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-if(ENGINE_BUILD_SAMPLES)
+# engine_test skips a test whose dev library is absent (no engine_cooking under
+# ENGINE_WITH_SOURCE_IMPORTERS=OFF), so the lines after it need the target.
+if(ENGINE_BUILD_SAMPLES AND TARGET engine_cooking)
     engine_test(last_rotor_kit_test LIB engine_capi engine_cooking)
     target_include_directories(last_rotor_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
     target_compile_definitions(last_rotor_kit_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")

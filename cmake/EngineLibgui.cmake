@@ -66,6 +66,11 @@ if(MSVC)
 elseif(APPLE)
     set(_lg_lib_name "liblibgui_c.a")
     set(_lg_sys_libs m)
+    # The tree's min OS reaches Rust too (build-pipeline.md §3): rustc's
+    # objects otherwise target its own default macOS.
+    if(CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(_lg_env "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
 else()
     set(_lg_lib_name "liblibgui_c.a")
     set(_lg_sys_libs m pthread dl)

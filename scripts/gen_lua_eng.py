@@ -91,6 +91,7 @@ EXCLUDED = {
 # Written in src/capi/eng_lua.cpp, as ENG_LUA_MANUAL(name), with the Lua shape.
 MANUAL = {
     "engGetEntityName": "eng.getEntityName(e) -> name",
+    "engGetUserDataDir": "eng.getUserDataDir() -> path (saves, settings, logs)",
     "engGetEntityStableId": "eng.getEntityStableId(e) -> id (an integer)",
     "engFindEntityByStableId": "eng.findEntityByStableId(id) -> entity or 0",
     "engRegisterComponent": "eng.registerComponent{name=, fields={{name=, type=, count=}}, flags=} -> component",

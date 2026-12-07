@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime/plugin.h"
+#include "core/content/content_mount.h"
 #include "core/logger.h"
 #include "runtime/provider_registry.h"  // ProviderContext: what this provider is given (WO-087)
 #include "runtime/runtime_context.h"   // only for the SDK's direct form, below
@@ -321,7 +322,14 @@ private:
         if (!validateScriptPath(path, full)) return LUA_NOREF;
         // Text only: Lua does not check bytecode, and a crafted binary chunk
         // crashed the game (BUG-0164). load() is stripped already.
-        if (luaL_loadfilex(m_L, full.string().c_str(), "t") != LUA_OK) {
+        // Through the mount (WO-128): a shipped game's scripts are in its packs.
+        std::vector<uint8_t> source;
+        if (!content::mount().read(full, source)) {
+            LOG_ERROR("Script", "load %s: cannot be read", path.c_str());
+            return LUA_NOREF;
+        }
+        const std::string chunk = "@" + full.string();
+        if (luaL_loadbufferx(m_L, reinterpret_cast<const char*>(source.data()), source.size(), chunk.c_str(), "t") != LUA_OK) {
             LOG_ERROR("Script", "load %s: %s", path.c_str(), lua_tostring(m_L, -1));
             lua_pop(m_L, 1); return LUA_NOREF;
         }
@@ -468,21 +476,18 @@ private:
         // folder with scripts/autorun/ ran that folder's scripts (found
         // running eng_window_manual from the repository root, WO-070).
         if (m_projectRoot.empty()) return;
-        fs::path autoDir = m_assetsRoot / "scripts" / "autorun";
-        if (!fs::exists(autoDir) || !fs::is_directory(autoDir))
-            autoDir = m_projectRoot / "scripts" / "autorun"; // legacy layout
-        if (!fs::exists(autoDir) || !fs::is_directory(autoDir)) return;
+        // Through the mount (WO-128), sorted: packed or loose, the same order.
+        std::vector<fs::path> scripts = content::mount().list(m_assetsRoot / "scripts" / "autorun", ".lua");
+        if (scripts.empty())
+            scripts = content::mount().list(m_projectRoot / "scripts" / "autorun", ".lua");   // legacy layout
 
         std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(autoDir, ec)) {
-            if (!entry.is_regular_file()) continue;
-            if (entry.path().extension() != ".lua") continue;
-
-            std::string relPath = fs::relative(entry.path(), m_projectRoot, ec).string();
+        for (const fs::path& script : scripts) {
+            std::string relPath = fs::relative(script, m_projectRoot, ec).string();
             if (ec) continue;
 
             // Create a headless entity for this autorun script
-            std::string label = "[autorun] " + entry.path().stem().string();
+            std::string label = "[autorun] " + script.stem().string();
             flecs::entity e = gw.entity();
             e.set<Name>({label});
             e.set<Transform>({});      // required by scene queries

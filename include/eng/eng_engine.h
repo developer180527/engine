@@ -98,6 +98,21 @@ ENG_API EngResult engGetWorldEngine(EngWorld* world, EngEngine** out);
 ENG_API EngBool engIsRunning(const EngEngine* engine);
 ENG_API EngResult engRequestQuit(EngEngine* engine);
 
+/* The folder the game writes to: saves, settings, logs, caches. Created when
+ * missing. Never inside the game's package, which may be read-only or sealed
+ * by a signature: a shipped game gets the platform's per-user folder (macOS
+ * ~/Library/Application Support/<appId>, Windows %LOCALAPPDATA%\<company>\
+ * <name>, Linux $XDG_DATA_HOME/<appId>), from project.json "build"; a game in
+ * development gets <project>/.cache/user. UTF-8, '/'-separated on every OS,
+ * with no trailing separator. *out_length is its length in bytes without the
+ * terminator, whatever the capacity: up to capacity - 1 bytes are copied and
+ * terminated. buffer may be NULL (capacity 0) to ask for the length.
+ * ENG_ERROR_NOT_FOUND when the engine has no project; ENG_ERROR_UNSUPPORTED
+ * when the OS gives no per-user folder or it cannot be made (the message says
+ * which). */
+ENG_API EngResult engGetUserDataDir(EngEngine* engine, char* buffer_or_null, uint32_t capacity,
+                                    uint32_t* out_length);
+
 /* OS events: gather them explicitly. Neither call exists on a platform whose
  * OS delivers events itself; there they return ENG_ERROR_UNSUPPORTED.
  * engWaitEvents waits up to timeout_seconds for an event, then gathers: 0 does

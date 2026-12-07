@@ -33,6 +33,7 @@
 #include <string>
 
 #include "core/logger.h"                    // quietForShipping
+#include "core/os/os_system.h"               // executablePath: content beside the game
 #include "project/project_context.h"       // finding the project from the cwd
 #include "render/render_stats_channel.h"   // --gpu-stats (measure on target)
 #include "plugins/stock_plugins.h"          // --list-providers
@@ -149,9 +150,22 @@ static int toolMain(int argc, char** argv) {
         else if (projectArg.empty() && a[0] != '-') projectArg = a;
     }
 
-    // The project: as given, or found from the working directory as before.
+    // The project: as given; else the content a packaged game carries beside
+    // its executable (engine_build's layouts, WO-127: Contents/Resources in a
+    // macOS app, content/ in a folder), so a double-click or a launcher that
+    // starts the game from "/" finds it; else found from the working directory.
     // The engine itself takes an explicit path (eng_engine.h); finding one is
     // this program's job.
+    if (projectArg.empty()) {
+        const fs::path exeDir = engine::os::executablePath().parent_path();
+        for (const fs::path& c : {exeDir / ".." / "Resources", exeDir / "content"}) {
+            std::error_code ec;
+            if (!exeDir.empty() && fs::is_regular_file(c / "project.json", ec)) {
+                projectArg = fs::weakly_canonical(c, ec).string();
+                break;
+            }
+        }
+    }
     if (projectArg.empty()) {
         const ProjectContext found = ProjectContext::autoDetect();
         if (!found.projectRoot.empty()) projectArg = found.projectRoot.string();

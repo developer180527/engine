@@ -982,6 +982,48 @@ def header_users(header: str, owner: str) -> int:
     return n
 
 
+# ── Platform rules ───────────────────────────────────────────────────────────
+# A store or OS rule in a platform profile names its source and the day someone
+# last read that source. Stores change their rules; a rule nobody has re-read
+# in half a year is a guess, so the doctor says so.
+
+PLATFORM_DIR = REPO / "src" / "tools" / "packaging" / "platforms"
+RULE_MAX_AGE = timedelta(days=180)
+AGED_KINDS = ("mandated", "recommended")
+
+
+def check_platform_rules(today: date | None = None) -> list[Finding]:
+    import json
+    today = today or date.today()
+    f: list[Finding] = []
+    for path in sorted(PLATFORM_DIR.glob("*.platform.json")):
+        rel = str(path.relative_to(REPO))
+        try:
+            # The profiles carry `//` line comments, as the C++ loader allows.
+            text = "\n".join("" if l.lstrip().startswith("//") else l
+                             for l in path.read_text(encoding="utf-8").splitlines())
+            rules = json.loads(text).get("rules", [])
+        except (OSError, ValueError) as e:
+            f.append(Finding("error", rel, f"does not parse: {e}"))
+            continue
+        for rule in rules:
+            if rule.get("kind") not in AGED_KINDS:
+                continue
+            rid = rule.get("id", "?")
+            try:
+                checked = date.fromisoformat(rule.get("checked", ""))
+            except ValueError:
+                f.append(Finding("error", rel, f"{rid}: `checked` is not a YYYY-MM-DD date"))
+                continue
+            age = today - checked
+            if age > RULE_MAX_AGE:
+                f.append(Finding("warn", rel,
+                                 f"{rid} was last checked {age.days} days ago "
+                                 f"— re-read {rule.get('source', 'its source')} "
+                                 f"and update `checked`"))
+    return f
+
+
 def check_contracts(contracts: list) -> list:
     f = []
     seen = {}
@@ -1371,7 +1413,8 @@ def main() -> int:
     findings += check_bugs()
     findings += check_size_and_links()
     findings += check_bug_records_are_not_docs(docs)
-    errs = [f for f in findings if f.level == "error"]
+    findings += check_platform_rules()
+    errs =[f for f in findings if f.level == "error"]
     warns = [f for f in findings if f.level == "warn"]
 
     for f in sorted(findings, key=lambda x: (x.level != "error", x.doc)):

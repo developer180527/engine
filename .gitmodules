@@ -52,3 +52,6 @@
 [submodule "third_party/libgui"]
 	path = third_party/libgui
 	url = https://github.com/developer180527/libgui.git
+[submodule "third_party/zstd"]
+	path = third_party/zstd
+	url = https://github.com/facebook/zstd

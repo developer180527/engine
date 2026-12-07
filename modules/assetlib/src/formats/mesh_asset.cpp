@@ -1,4 +1,6 @@
 #include "assetlib/mesh_asset.h"
+#include "assetlib/file_io.h"
+#include "../io/mem_reader.h"
 #include "assetlib/log.h"
 #include <fstream>
 #include <cstring>
@@ -149,21 +151,14 @@ bool saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath) {
 //      path), but never here — and this is the deserializer the runtime
 //      actually streams through.
 bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
-    std::error_code ec;
-    const auto fileSizeRaw = std::filesystem::file_size(inPath, ec);
-    if (ec) {
-        log(LogLevel::Warning, "MeshAsset", "Cannot stat: %s",
-                     inPath.string().c_str());
-        return false;
-    }
-    const size_t fileSize = static_cast<size_t>(fileSizeRaw);
-
-    std::ifstream f(inPath, std::ios::binary);
-    if (!f) {
+    std::vector<uint8_t> bytes;
+    if (!readFile(inPath, bytes)) {
         log(LogLevel::Warning, "MeshAsset", "Cannot open: %s",
                      inPath.string().c_str());
         return false;
     }
+    const size_t fileSize = bytes.size();
+    MemStream f{bytes};
     if (fileSize < sizeof(MeshHeader)) {
         log(LogLevel::Warning, "MeshAsset", "Truncated (no header): %s",
                      inPath.string().c_str());

@@ -1,4 +1,6 @@
 #include "assetlib/material_asset.h"
+#include "assetlib/file_io.h"
+#include "../io/mem_reader.h"
 
 #include <cstdio>
 
@@ -16,14 +18,14 @@ void wrStr(FILE* f, const std::string& s) {
     if (!s.empty()) wr(f, s.data(), s.size());
 }
 
-bool rd(FILE* f, void* p, size_t n) { return std::fread(p, 1, n, f) == n; }
-bool rdU32(FILE* f, uint32_t& v)    { return rd(f, &v, 4); }
-bool rdStr(FILE* f, std::string& s) {
+bool rd(MemReader& f, void* p, size_t n) { return f.read(p, n); }
+bool rdU32(MemReader& f, uint32_t& v)    { return rd(f, &v, 4); }
+bool rdStr(MemReader& f, std::string& s) {
     uint32_t n = 0;
     if (!rdU32(f, n)) return false;
     // Cooked assets travel through a SHARED DDC, so "another machine wrote
     // this" is the threat model — a corrupt length must not allocate a gigabyte.
-    if (n > (1u << 20)) return false;
+    if (n > (1u << 20) || n > f.remaining()) return false;
     s.assign(n, '\0');
     return n == 0 || rd(f, s.data(), n);
 }
@@ -74,9 +76,10 @@ bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) 
 }
 
 bool loadMaterial(MaterialAsset& out, const std::filesystem::path& inPath) {
-    FILE* f = std::fopen(inPath.string().c_str(), "rb");
-    if (!f) return false;
-    auto fail = [&] { std::fclose(f); out = {}; return false; };
+    std::vector<uint8_t> bytes;
+    if (!readFile(inPath, bytes)) return false;
+    MemReader f{bytes};
+    auto fail = [&] { out = {}; return false; };
 
     uint32_t magic = 0, version = 0, flag = 0, n = 0;
     if (!rdU32(f, magic) || magic != kMagic)       return fail();
@@ -110,7 +113,6 @@ bool loadMaterial(MaterialAsset& out, const std::filesystem::path& inPath) {
             return fail();
     }
 
-    std::fclose(f);
     return true;
 }
 

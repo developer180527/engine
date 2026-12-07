@@ -1,0 +1,12 @@
+# pack, generator version 1. Seeds, not blobs: each regenerates a pack and its
+# mutations. No regressions yet — a spread so the gating lane is not one case.
+1
+2
+3
+4
+5
+6
+7
+8
+42
+1337

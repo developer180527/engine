@@ -38,6 +38,8 @@ static int g_failures = 0;
         }                                                                        \
     } while (0)
 
+static void spawned(const fs::path& exe);
+
 // ── The child: what runProcess starts ────────────────────────────────────────
 static int child(int argc, char** argv) {
     const std::string mode = argv[2];
@@ -57,6 +59,23 @@ static int child(int argc, char** argv) {
 #else
         return applied ? 0 : 4;
 #endif
+    }
+    if (mode == "cwd") {
+        std::printf("cwd[%s]\n", fs::current_path().string().c_str());
+        return 0;
+    }
+    if (mode == "tree" && argc >= 4) {
+        // A grandchild in this child's group that, if it outlives a stop, says
+        // so in argv[3]; then wait on it forever.
+        std::printf("tree started\n");
+        std::fflush(stdout);
+        os::runProcess(os::executablePath(), {"--child", "late", argv[3]}, fs::path(argv[3]).concat(".log"));
+        return 0;
+    }
+    if (mode == "late" && argc >= 4) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        std::ofstream(argv[3]) << "survived\n";
+        return 0;
     }
     if (mode == "crash") {
 #if defined(_WIN32)
@@ -208,6 +227,46 @@ static void processes() {
     CHECK(!r.started && !r.error.empty());
     std::error_code ec;
     fs::remove(log, ec);
+    spawned(exe);
+}
+
+// spawnProcess, pollProcess, stopProcessTree (WO-131): a child in another
+// folder, polled without waiting, and a stop that reaches the grandchild.
+static void spawned(const fs::path& exe) {
+    const fs::path tmp = fs::temp_directory_path() / ("os_contract_spawn_" + std::to_string(os::processId()));
+    std::error_code ec;
+    fs::create_directories(tmp, ec);
+    const fs::path log = tmp / "out.log";
+
+    os::Child c;
+    os::SpawnOptions opt;
+    opt.cwd = tmp;
+    opt.outputLog = log;
+    std::string why;
+    CHECK(os::spawnProcess(exe, {"--child", "cwd"}, opt, c, why) && c.running());
+    os::ProcessResult r = os::waitProcess(c);
+    CHECK(!c.running() && r.exited && r.exitCode == 0);
+    CHECK(slurp(log).find("cwd[" + fs::weakly_canonical(tmp).string() + "]") != std::string::npos);
+
+    CHECK(!os::spawnProcess(tmp / "no_such_program", {}, opt, c, why) && !why.empty() && !c.running());
+
+    const fs::path flag = tmp / "grandchild";
+    CHECK(os::spawnProcess(exe, {"--child", "tree", flag.string()}, opt, c, why));
+    bool ended = os::pollProcess(c, r);
+    CHECK(!ended && c.running());               // still running: poll did not wait
+    for (int i = 0; i < 200 && slurp(log).find("tree started") == std::string::npos; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));   // the grandchild starts
+    os::stopProcessTree(c, false);
+    for (int i = 0; i < 500 && !ended; ++i) {
+        ended = os::pollProcess(c, r);
+        if (!ended) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(ended && !c.running());
+    CHECK(!(r.exited && r.exitCode == 0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));  // past the grandchild's 1.5 s
+    CHECK(!fs::exists(flag));                    // the stop reached it
+    fs::remove_all(tmp, ec);
 }
 
 // ── Time ─────────────────────────────────────────────────────────────────────

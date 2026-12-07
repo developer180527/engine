@@ -78,6 +78,7 @@ typedef EngResult (*EngClientFn_engDestroyEngine)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engGetWorldEngine)(EngWorld* world, EngEngine** out);
 typedef EngBool (*EngClientFn_engIsRunning)(const EngEngine* engine);
 typedef EngResult (*EngClientFn_engRequestQuit)(EngEngine* engine);
+typedef EngResult (*EngClientFn_engGetUserDataDir)(EngEngine* engine, char* buffer_or_null, uint32_t capacity, uint32_t* out_length);
 typedef EngResult (*EngClientFn_engPumpEvents)(EngEngine* engine);
 typedef EngResult (*EngClientFn_engWaitEvents)(EngEngine* engine, double timeout_seconds);
 typedef EngResult (*EngClientFn_engSetFrameCap)(EngEngine* engine, double fps, double unfocused_fps);
@@ -219,6 +220,7 @@ static struct {
     EngClientFn_engGetWorldEngine engGetWorldEngine;
     EngClientFn_engIsRunning engIsRunning;
     EngClientFn_engRequestQuit engRequestQuit;
+    EngClientFn_engGetUserDataDir engGetUserDataDir;
     EngClientFn_engPumpEvents engPumpEvents;
     EngClientFn_engWaitEvents engWaitEvents;
     EngClientFn_engSetFrameCap engSetFrameCap;
@@ -418,6 +420,7 @@ ENG_API EngResult engDestroyEngine(EngEngine* engine) { ENG_CLIENT_ABSENT(engDes
 ENG_API EngResult engGetWorldEngine(EngWorld* world, EngEngine** out) { ENG_CLIENT_ABSENT(engGetWorldEngine, absent) return eng_client_procs.engGetWorldEngine(world, out); }
 ENG_API EngBool engIsRunning(const EngEngine* engine) { ENG_CLIENT_ABSENT(engIsRunning, 0) return eng_client_procs.engIsRunning(engine); }
 ENG_API EngResult engRequestQuit(EngEngine* engine) { ENG_CLIENT_ABSENT(engRequestQuit, absent) return eng_client_procs.engRequestQuit(engine); }
+ENG_API EngResult engGetUserDataDir(EngEngine* engine, char* buffer_or_null, uint32_t capacity, uint32_t* out_length) { ENG_CLIENT_ABSENT(engGetUserDataDir, absent) return eng_client_procs.engGetUserDataDir(engine, buffer_or_null, capacity, out_length); }
 ENG_API EngResult engPumpEvents(EngEngine* engine) { ENG_CLIENT_ABSENT(engPumpEvents, absent) return eng_client_procs.engPumpEvents(engine); }
 ENG_API EngResult engWaitEvents(EngEngine* engine, double timeout_seconds) { ENG_CLIENT_ABSENT(engWaitEvents, absent) return eng_client_procs.engWaitEvents(engine, timeout_seconds); }
 ENG_API EngResult engSetFrameCap(EngEngine* engine, double fps, double unfocused_fps) { ENG_CLIENT_ABSENT(engSetFrameCap, absent) return eng_client_procs.engSetFrameCap(engine, fps, unfocused_fps); }
@@ -567,6 +570,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetWorldEngine)
     ENG_CLIENT_LOAD(engIsRunning)
     ENG_CLIENT_LOAD(engRequestQuit)
+    ENG_CLIENT_LOAD(engGetUserDataDir)
     ENG_CLIENT_LOAD(engPumpEvents)
     ENG_CLIENT_LOAD(engWaitEvents)
     ENG_CLIENT_LOAD(engSetFrameCap)

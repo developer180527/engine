@@ -23,6 +23,7 @@ add_library(assetlib STATIC
     src/registry/scanner.cpp        # filesystem walk, move detection
 
     # ── On-disk asset formats ───────────────────────────────────────────────
+    src/io/file_io.cpp
     src/formats/mesh_asset.cpp
     src/formats/texture_asset.cpp
     src/formats/scene_asset.cpp

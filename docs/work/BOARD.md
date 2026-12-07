@@ -73,9 +73,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | L | blocked by WO-122 | kit-abi |
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | L | **ready** | — |
-| [WO-127](WO-127-build-pipeline-stages-and-platform-profiles.md) | The build pipeline's stages, with every platform's rules in data | Portability | L | **ready** | — |
-| [WO-128](WO-128-content-mount-user-folder-and-packs.md) | Content read through one mount, writes only in the user folder, cooked content in packs | Portability | L | **ready** | — |
-| [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | M | blocked by WO-127, WO-128 | — |
+| [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | M | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -88,7 +86,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
-| [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | M | blocked by WO-127, WO-128 | — |
+| [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | M | **ready** | — |
 
 ## Parked — on purpose, with what would unpark it
 
@@ -104,3 +102,11 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 80 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-131](WO-131-editor-build-window.md) | The editor's Build window runs engine_build as a separate tool process | 2026-12-07 | editor_build_window_test, editor_libgui_panels_test (Build Game), os_contract_test |
+| [WO-128](WO-128-content-mount-user-folder-and-packs.md) | Content read through one mount, writes only in the user folder, cooked content in packs | 2026-12-07 | pack_test, content_mount_test, fuzz_pack_test_regress; the Last Rotor runs from its packs |
+| [WO-127](WO-127-build-pipeline-stages-and-platform-profiles.md) | The build pipeline's stages, with every platform's rules in data | 2026-12-07 | platform_profile_test, binary_inspect_test, build_layout_test; shipped_player_check.py passes; Last Rotor and a demo project built to a verified .app + .dmg |

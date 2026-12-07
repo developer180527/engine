@@ -33,6 +33,7 @@
 // streaming path, so a 60 MB music track is never resident at all — the old
 // code streamed it too, but only because miniaudio was reading the file itself.
 #include "runtime/plugin.h"
+#include "core/content/content_mount.h"
 #include "core/logger.h"
 #include "runtime/provider_registry.h"  // ProviderContext (WO-087)
 #include "runtime/runtime_context.h"   // only for the SDK's direct form, below
@@ -191,11 +192,13 @@ private:
         const std::string full = resolve(path);
         if (auto it = m_sounds.find(full); it != m_sounds.end()) return it->second;
 
-        std::error_code ec;
-        const auto size = std::filesystem::file_size(full, ec);
+        // Through the mount (WO-128): a shipped game's sounds are in its packs,
+        // stored raw so a stream reads them in place.
+        content::Located at;
+        const bool found = content::mount().locate(full, at);
         EngineSoundId id = ENGINE_AUDIO_NO_SOUND;
 
-        if (!ec && size >= kStreamThreshold) {
+        if (found && at.size >= kStreamThreshold) {
             id = openStream(full);
         } else {
             std::vector<unsigned char> bytes;
@@ -222,16 +225,19 @@ private:
     // worker. Nothing large is ever resident, and unlike the old path this does
     // not require the provider to know what a filesystem is.
     struct StreamFile {
-        std::FILE* fp = nullptr;
+        std::FILE* fp = nullptr;            // a loose file
+        content::Located packed;            // or a pack entry
         uint64_t   size = 0;
     };
 
     EngineSoundId openStream(const std::string& full) {
         auto sf = std::make_unique<StreamFile>();
-        sf->fp = std::fopen(full.c_str(), "rb");
-        if (!sf->fp) { LOG_ERROR("Audio", "failed to open '%s'", full.c_str()); return ENGINE_AUDIO_NO_SOUND; }
-        std::error_code ec;
-        sf->size = (uint64_t)std::filesystem::file_size(full, ec);
+        if (!content::mount().locate(full, sf->packed)) { LOG_ERROR("Audio", "failed to open '%s'", full.c_str()); return ENGINE_AUDIO_NO_SOUND; }
+        sf->size = sf->packed.size;
+        if (!sf->packed.pack) {
+            sf->fp = std::fopen(full.c_str(), "rb");
+            if (!sf->fp) { LOG_ERROR("Audio", "failed to open '%s'", full.c_str()); return ENGINE_AUDIO_NO_SOUND; }
+        }
 
         EngineAudioStreamSource src{};
         src.structSize = (uint32_t)sizeof(src);
@@ -239,6 +245,7 @@ private:
         src.userData   = sf.get();
         src.read = [](void* ud, uint64_t offset, void* dst, uint64_t count) -> int64_t {
             auto* f = static_cast<StreamFile*>(ud);
+            if (f && f->packed.pack) return content::mount().readRange(f->packed, offset, dst, count);
             if (!f || !f->fp) return -1;
             // Absolute seek every read: the provider may loop or scrub, and the
             // ABI's read is offset-based precisely so it can.
@@ -252,7 +259,7 @@ private:
         if (r != ENGINE_AUDIO_OK) {
             // A provider that cannot pull is conformant; fall back to resident
             // bytes rather than losing the sound.
-            std::fclose(sf->fp);
+            if (sf->fp) std::fclose(sf->fp);
             LOG_WARN("Audio", "provider declined to stream '%s' (%d) — falling back",
                      full.c_str(), r);
             std::vector<unsigned char> bytes;
@@ -274,17 +281,10 @@ private:
     }
 
     static bool readAll(const std::string& path, std::vector<unsigned char>& out) {
-        std::FILE* f = std::fopen(path.c_str(), "rb");
-        if (!f) return false;
-        std::fseek(f, 0, SEEK_END);
-        const long n = std::ftell(f);
-        std::fseek(f, 0, SEEK_SET);
-        if (n <= 0) { std::fclose(f); return false; }
-        out.resize((size_t)n);
-        const size_t got = std::fread(out.data(), 1, (size_t)n, f);
-        std::fclose(f);
-        out.resize(got);
-        return got > 0;
+        std::vector<uint8_t> b;
+        if (!content::mount().read(path, b) || b.empty()) return false;
+        out.assign(b.begin(), b.end());
+        return true;
     }
 
     void stopAll() {

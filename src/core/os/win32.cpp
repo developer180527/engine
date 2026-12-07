@@ -159,52 +159,122 @@ bool backgroundThisProcess() noexcept {
 bool limitThisProcessMemory(uint64_t) noexcept { return false; }
 
 // CreateProcessW with no shell; stdout and stderr both to the log FILE (a pipe
-// would have to be drained while the child runs, or it blocks once full).
-ProcessResult runProcess(const std::filesystem::path& exe,
-                         const std::vector<std::string>& args,
-                         const std::filesystem::path& outputLog) {
-    ProcessResult res;
+// would have to be drained while the child runs, or it blocks once full). With
+// ownGroup the child starts suspended inside a job object that ends it, and
+// everything it starts, when stopped or when the last handle closes.
+bool spawnProcess(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                  const SpawnOptions& opt, Child& out, std::string& why) {
+    out = {};
     std::wstring cmd;
     appendQuoted(cmd, exe.wstring());
     for (const auto& a : args) appendQuoted(cmd, widen(a));
 
-    SECURITY_ATTRIBUTES sa{};
-    sa.nLength        = sizeof(sa);
-    sa.bInheritHandle = TRUE;   // the child must inherit the log
-    HANDLE log = ::CreateFileW(outputLog.wstring().c_str(), GENERIC_WRITE,
-                               FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
-                               CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-    if (log == INVALID_HANDLE_VALUE) {
-        res.error = "cannot open the output log: " + lastErrorText(::GetLastError());
-        return res;
-    }
+    HANDLE log = INVALID_HANDLE_VALUE;
     STARTUPINFOW si{};
-    si.cb         = sizeof(si);
-    si.dwFlags    = STARTF_USESTDHANDLES;
-    si.hStdOutput = log;
-    si.hStdError  = log;
-    si.hStdInput  = ::GetStdHandle(STD_INPUT_HANDLE);
-    PROCESS_INFORMATION pi{};
-    if (!::CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr,
-                          nullptr, &si, &pi)) {
-        res.error = lastErrorText(::GetLastError());
-        ::CloseHandle(log);
-        return res;
+    si.cb = sizeof(si);
+    if (!opt.outputLog.empty()) {
+        SECURITY_ATTRIBUTES sa{};
+        sa.nLength        = sizeof(sa);
+        sa.bInheritHandle = TRUE;   // the child must inherit the log
+        log = ::CreateFileW(opt.outputLog.wstring().c_str(), GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &sa,
+                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (log == INVALID_HANDLE_VALUE) {
+            why = "cannot open the output log: " + lastErrorText(::GetLastError());
+            return false;
+        }
+        si.dwFlags    = STARTF_USESTDHANDLES;
+        si.hStdOutput = log;
+        si.hStdError  = log;
+        si.hStdInput  = ::GetStdHandle(STD_INPUT_HANDLE);
     }
-    res.started = true;
+    HANDLE job = nullptr;
+    if (opt.ownGroup) {
+        job = ::CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+        li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!job || !::SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li)) {
+            why = "cannot make a job object: " + lastErrorText(::GetLastError());
+            if (job) ::CloseHandle(job);
+            if (log != INVALID_HANDLE_VALUE) ::CloseHandle(log);
+            return false;
+        }
+    }
+    const std::wstring cwd = opt.cwd.wstring();
+    PROCESS_INFORMATION pi{};
+    const BOOL made = ::CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, log != INVALID_HANDLE_VALUE,
+                                       job ? CREATE_SUSPENDED : 0, nullptr,
+                                       cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
+    const DWORD err = made ? 0 : ::GetLastError();
+    // The child holds its own copy now; ours is closed so the file is complete
+    // once the child ends.
+    if (log != INVALID_HANDLE_VALUE) ::CloseHandle(log);
+    if (!made) {
+        why = lastErrorText(err);
+        if (job) ::CloseHandle(job);
+        return false;
+    }
+    if (job) {
+        if (!::AssignProcessToJobObject(job, pi.hProcess)) {
+            why = "cannot put the child in its job object: " + lastErrorText(::GetLastError());
+            ::TerminateProcess(pi.hProcess, 1);
+            ::CloseHandle(pi.hThread);
+            ::CloseHandle(pi.hProcess);
+            ::CloseHandle(job);
+            return false;
+        }
+        ::ResumeThread(pi.hThread);
+    }
     ::CloseHandle(pi.hThread);
-    ::WaitForSingleObject(pi.hProcess, INFINITE);
+    out.value = (uintptr_t)pi.hProcess;
+    out.group = (uintptr_t)job;
+    return true;
+}
+
+static void release(Child& c, ProcessResult& out) {
     DWORD code = 1;
-    ::GetExitCodeProcess(pi.hProcess, &code);
-    ::CloseHandle(pi.hProcess);
-    // Closed before the caller reads it: the child's writes are only certain to
-    // be visible once every handle to the file is closed, and ours is the last.
-    ::CloseHandle(log);
+    ::GetExitCodeProcess((HANDLE)c.value, &code);
+    ::CloseHandle((HANDLE)c.value);
+    if (c.group) ::CloseHandle((HANDLE)c.group);
+    c = {};
+    out.started = true;
     // A crash ends a Windows process with its exception code (0xC0000005 and
     // the like) as the exit code; there is no separate "killed" state.
-    res.exited   = code < 0xC0000000u;
-    res.exitCode = (int)code;
+    out.exited   = code < 0xC0000000u;
+    out.exitCode = (int)code;
+}
+
+bool pollProcess(Child& c, ProcessResult& out) {
+    if (!c.running()) return false;
+    if (::WaitForSingleObject((HANDLE)c.value, 0) != WAIT_OBJECT_0) return false;
+    release(c, out);
+    return true;
+}
+
+ProcessResult waitProcess(Child& c) {
+    ProcessResult res;
+    if (!c.running()) return res;
+    ::WaitForSingleObject((HANDLE)c.value, INFINITE);
+    release(c, res);
     return res;
+}
+
+void stopProcessTree(const Child& c, bool) noexcept {
+    if (!c.running()) return;
+    if (c.group) ::TerminateJobObject((HANDLE)c.group, 1);
+    else         ::TerminateProcess((HANDLE)c.value, 1);
+}
+
+ProcessResult runProcess(const std::filesystem::path& exe,
+                         const std::vector<std::string>& args,
+                         const std::filesystem::path& outputLog) {
+    Child c;
+    SpawnOptions opt;
+    opt.outputLog = outputLog;
+    opt.ownGroup = false;
+    ProcessResult res;
+    if (!spawnProcess(exe, args, opt, c, res.error)) return res;
+    return waitProcess(c);
 }
 
 // ── Threads ──────────────────────────────────────────────────────────────────

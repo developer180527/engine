@@ -18,7 +18,9 @@
   "userDir": "{internalFilesDir}",
   "sign": { "step": "gradle", "identity": "secret:android.upload-key" },
   "package": { "steps": ["aab", "universal-apk"], "default": "aab" },
-  "channels": { "play": { "requires": ["target-sdk", "asset-pack-limits"] }, "direct": { "package": "universal-apk" } },
+  "defaultChannel": "local",
+  "channels": {
+    "local": {}, "play": { "requires": ["target-sdk", "asset-pack-limits"] }, "direct": { "package": "universal-apk" } },
   "rules": [
     { "id": "android.target-sdk", "kind": "mandated",
       "text": "New apps and updates on Play must target API 36 (Android 16) or higher, since 2026-08-31. Rises every year.",

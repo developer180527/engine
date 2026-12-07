@@ -15,6 +15,7 @@
 #include "animation/skeleton_registry.h"
 #include "animation/clip_registry.h"
 #include "core/logger.h"
+#include "core/content/content_mount.h"   // every read through the mount (WO-128)
 
 #include <assetlib/mesh_asset.h>
 #include <assetlib/texture_asset.h>
@@ -240,7 +241,7 @@ static TexGPU resolveTextureGPU(const char* texPath,
     {
         std::error_code sec;
         const auto direct = sourceDir / texPath;
-        if (std::filesystem::exists(direct, sec)) {
+        if (content::mount().exists(direct)) {
             assetlib::TextureAsset sibling;
             if (assetlib::loadTexture(sibling, direct))
                 return stageTexGPU(sibling);
@@ -262,7 +263,7 @@ static TexGPU resolveTextureGPU(const char* texPath,
         return {};
 
     auto cookedAbs = cacheRoot / rec->cookedPath;
-    if (!std::filesystem::exists(cookedAbs)) return {};
+    if (!content::mount().exists(cookedAbs)) return {};
 
     assetlib::TextureAsset texAsset;
     if (!assetlib::loadTexture(texAsset, cookedAbs)) return {};
@@ -629,16 +630,11 @@ void AssetService::buildMaterialIndex() {
 
     std::error_code ec;
     const auto dir = m_cacheRoot / "materials";
-    if (!std::filesystem::exists(dir, ec)) return;
+    // Sorted (the mount lists in order), so a duplicated name resolves the
+    // same way on every machine rather than depending on directory order.
+    const std::vector<std::filesystem::path> files = content::mount().list(dir, ".cooked");
+    if (files.empty() && !std::filesystem::exists(dir, ec)) return;
     m_materialIndexBuilt = true;
-
-    // Sorted, so a duplicated name resolves the same way on every machine
-    // rather than depending on directory order.
-    std::vector<std::filesystem::path> files;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec))
-        if (e.is_regular_file(ec) && e.path().extension() == ".cooked")
-            files.push_back(e.path());
-    std::sort(files.begin(), files.end());
     m_materialDirTime = std::filesystem::last_write_time(dir, ec);
     m_materialDirFiles = files.size();
 
@@ -654,7 +650,8 @@ void AssetService::buildMaterialIndex() {
 }
 
 bool AssetService::refreshMaterialIndex() {
-    if (m_cacheRoot.empty()) return false;
+    // A shipped game's packs never change under it.
+    if (m_cacheRoot.empty() || content::mount().packed()) return false;
     std::error_code ec;
     const auto dir = m_cacheRoot / "materials";
     if (!std::filesystem::exists(dir, ec)) return false;
@@ -763,7 +760,7 @@ MaterialHandle AssetService::loadMaterialAsset(const char* name) {
         if (!t.cooked.empty() && !m_cacheRoot.empty()) {
             const auto abs = m_cacheRoot / t.cooked;
             std::error_code ec;
-            if (std::filesystem::exists(abs, ec))
+            if (content::mount().exists(abs))
                 bind.texture = loadTextureFromCooked(abs);
             if (!bind.texture.valid())
                 LOG_WARN("AssetService", "material %s: cooked texture %s is "
@@ -1041,7 +1038,7 @@ TextureHandle AssetService::resolveTexture(
     {
         std::error_code sec;
         const auto direct = sourceDir / texPath;
-        if (std::filesystem::exists(direct, sec)) {
+        if (content::mount().exists(direct)) {
             // Existing is not the same as PARSING. This step used to return
             // whatever the load produced, failure included, and that made every
             // .material texture unresolvable: a material names a SOURCE asset
@@ -1069,7 +1066,7 @@ TextureHandle AssetService::resolveTexture(
             if (rec && rec->state == assetlib::AssetState::Ready
                     && !rec->cookedPath.empty()) {
                 auto cookedAbs = m_cacheRoot / rec->cookedPath;
-                if (std::filesystem::exists(cookedAbs))
+                if (content::mount().exists(cookedAbs))
                     return loadTextureFromCooked(cookedAbs);
             }
         }

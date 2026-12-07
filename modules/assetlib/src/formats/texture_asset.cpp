@@ -1,4 +1,6 @@
 #include "assetlib/texture_asset.h"
+#include "assetlib/file_io.h"
+#include "../io/mem_reader.h"
 #include "assetlib/log.h"
 #include <cstdio>
 #include <cstring>
@@ -18,14 +20,11 @@ bool saveTexture(const TextureAsset& tex, const std::filesystem::path& outPath) 
 }
 
 bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
-    FILE* f = std::fopen(inPath.string().c_str(), "rb");
-    if (!f) return false;
+    std::vector<uint8_t> bytes;
+    if (!readFile(inPath, bytes)) return false;
+    MemReader f{bytes};
     TextureHeader h;
-    if (std::fread(&h, sizeof(TextureHeader), 1, f) != 1 ||
-        h.magic != 0x54455820) {
-        std::fclose(f);
-        return false;
-    }
+    if (!f.pod(h) || h.magic != 0x54455820) return false;
     out.header = h;
     if (out.header.mipCount == 0) out.header.mipCount = 1;   // v1 pad byte
 
@@ -41,7 +40,6 @@ bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
         log(LogLevel::Warning, "TextureAsset", "%s: unknown colour space %u — refusing. "
                     "Cooked by a newer engine?",
                     inPath.string().c_str(), (unsigned)h.colourSpace);
-        std::fclose(f);
         return false;
     }
 
@@ -51,14 +49,13 @@ bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
     if (h.version <= 1 || h.format == kTexRGBA8) {
         payload = (size_t)h.width * h.height * h.channels;
     } else {
-        std::fseek(f, 0, SEEK_END);
-        payload = (size_t)std::ftell(f) - sizeof(TextureHeader);
-        std::fseek(f, (long)sizeof(TextureHeader), SEEK_SET);
+        payload = f.remaining();
     }
+    // An RGBA8 header that claims more pixels than the file holds is a
+    // truncated file, refused before anything is allocated for it.
+    if (payload > f.remaining()) return false;
     out.pixels.resize(payload);
-    const size_t got = std::fread(out.pixels.data(), 1, payload, f);
-    std::fclose(f);
-    return got == payload;
+    return f.read(out.pixels.data(), payload);
 }
 
 } // namespace assetlib

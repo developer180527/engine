@@ -9,8 +9,11 @@ nobody tests. So this, on every CI leg:
   1. scaffolds a project (engine_project create, template basic3d) twice:
        default   the engine's choices: forward-bgfx, jolt, lua, miniaudio
        headless  a game with no renderer and no audio (renderer none, audio none)
-  2. packages each with engine_build into its own dist/, timed;
-  3. checks each dist/providers.lock.json names what was chosen;
+  2. builds each with engine_build into its own dist/, timed, and finds the
+     game's player and content by the result file's PLAYER and CONTENT
+     records (the layout is the platform's: an .app on macOS, a folder
+     elsewhere, WO-127);
+  3. checks each game's providers.lock.json names what was chosen;
   4. reads each packaged player's symbols: every chosen provider is in it, no
      other provider is, and the resolver is not (a shipped player resolves
      nothing);
@@ -162,21 +165,35 @@ def suite_lines(out: str) -> str:
     return "\n".join(keep[-60:])
 
 
+def records(result: Path) -> dict[str, str]:
+    """The first value of each record in an Add-on result file (KEY value)."""
+    out: dict[str, str] = {}
+    if result.exists():
+        for line in result.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition(" ")
+            out.setdefault(key, value)
+    return out
+
+
 def package(build: Path, work: Path, name: str, providers: dict | None,
-            conformance: bool = False) -> tuple[Path, float, list[str]]:
+            conformance: bool = False) -> tuple[dict[str, str], float, list[str]]:
     proj = work / name / "project"
     dist = work / name / "dist"
+    result = work / name / "result.txt"
     shutil.rmtree(work / name, ignore_errors=True)
     r = run([build / f"engine_project{EXE}", "create", proj, "--name", f"shipped_{name}", "--template", "basic3d"])
     if r.returncode != 0:
-        return dist, 0.0, [f"{name}: engine_project create failed:\n{r.stdout}{r.stderr}"]
+        return {}, 0.0, [f"{name}: engine_project create failed:\n{r.stdout}{r.stderr}"]
     if providers is not None:
         pj = json.loads((proj / "project.json").read_text())
         pj["providers"] = providers
         (proj / "project.json").write_text(json.dumps(pj, indent=2))
     t0 = time.monotonic()
-    r = run([build / f"engine_build{EXE}", proj, "--dist", dist, "--strict"]
-            + (["--conformance"] if conformance else []))
+    # A game with a renderer is run by this check itself (below), headless and
+    # refused; engine_build's own verify run would open a window on the runner.
+    r = run([build / f"engine_build{EXE}", proj, "--dist", dist, "--strict", f"--addon-result={result}"]
+            + (["--conformance"] if conformance else [])
+            + (["--no-run"] if (providers or {}).get("renderer", "forward-bgfx") != "none" else []))
     took = time.monotonic() - t0
     if r.returncode != 0:
         out = (r.stdout + r.stderr).splitlines()
@@ -185,8 +202,12 @@ def package(build: Path, work: Path, name: str, providers: dict | None,
         errs = [l for l in out if re.search(r"(error|Error|FAILED:|undefined reference|fatal)", l)][:40]
         tail = "\n".join(out[-25:])
         detail = ("\n".join(errs) + "\n  ...\n" if errs else "") + tail
-        return dist, took, [f"{name}: engine_build failed (exit {r.returncode}):\n{detail}"]
-    return dist, took, []
+        return {}, took, [f"{name}: engine_build failed (exit {r.returncode}):\n{detail}"]
+    rec = records(result)
+    missing = [k for k in ("PLAYER", "CONTENT", "PACKAGE") if not rec.get(k)]
+    if missing:
+        return {}, took, [f"{name}: engine_build's result has no {', '.join(missing)} record"]
+    return rec, took, []
 
 
 def main() -> int:
@@ -218,11 +239,15 @@ def main() -> int:
     summary = ["| selection | engine_build | providers | symbols | run | conformance |", "|---|---|---|---|---|---|"]
     for name, providers in SELECTIONS.items():
         print(f"\n== {name} ==", flush=True)
-        dist, took, errs = package(a.build, a.work, name, providers, name in WITH_CONFORMANCE)
+        rec, took, errs = package(a.build, a.work, name, providers, name in WITH_CONFORMANCE)
         if errs:
             failures += errs
             summary.append(f"| {name} | failed after {took:.0f} s | | | | |")
             continue
+        # The game's content folder is its project: the player is started on it.
+        dist = Path(rec["CONTENT"])
+        if not Path(rec["PACKAGE"]).is_file():
+            failures.append(f"{name}: the package {rec['PACKAGE']} is not there")
         lock = json.loads((dist / "providers.lock.json").read_text())
         names = {p["kind"]: p["name"] for p in lock["providers"]}
         want = {"physics": "jolt", "scripting": "lua", "audio": "miniaudio", "renderer": "forward-bgfx"}
@@ -230,11 +255,13 @@ def main() -> int:
         lock_ok = names == want
         if not lock_ok:
             failures.append(f"{name}: providers.lock.json names {names}, expected {want}")
-        player = dist / f"engine_player{EXE}"
+        player = Path(rec["PLAYER"])
         # MSVC's symbols are in the link map beside the shipping tree's player,
-        # which a game's dist/ never carries. Put it beside the packaged player
-        # for the check only (this package's build is the tree's latest).
-        ship_map = Path(__file__).resolve().parent.parent / "build-ship" / "engine_player.map"
+        # which a game never carries. Put it beside the packaged player for the
+        # check only: the newest shipping tree's (this package's build).
+        maps = sorted((Path(__file__).resolve().parent.parent / "build-ship").glob("*/engine_player.map"),
+                      key=lambda m: m.stat().st_mtime)
+        ship_map = maps[-1] if maps else Path("no-map")
         dist_map = player.with_suffix(".map")
         if os.name == "nt" and ship_map.exists():
             shutil.copyfile(ship_map, dist_map)

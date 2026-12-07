@@ -25,6 +25,7 @@
 // keep (.ozzclip, per TARGET skeleton) made a shipped build play only the clips
 // someone had happened to play in the editor.
 #include "animation/animation_clip.h"
+#include "core/content/content_mount.h"
 #include "animation/clip_registry.h"
 #include "animation/cooked_clip.h"
 #include "animation/ozz_bridge.h"
@@ -125,7 +126,7 @@ private:
     std::filesystem::path cookedPathFor(const std::string& sourcePath) const {
         std::error_code ec;
         if (m_locator)
-            if (auto p = m_locator(sourcePath); !p.empty() && std::filesystem::exists(p, ec)) return p;
+            if (auto p = m_locator(sourcePath); !p.empty() && content::mount().exists(p)) return p;
         if (m_cacheRoot.empty()) return {};
         std::filesystem::path rel(sourcePath);
         if (rel.is_absolute()) {
@@ -135,7 +136,7 @@ private:
             rel = r;
         }
         const auto p = m_cacheRoot / assetlib::packagedClipFileName(rel.generic_string());
-        return std::filesystem::exists(p, ec) ? p : std::filesystem::path{};
+        return content::mount().exists(p) ? p : std::filesystem::path{};
     }
 
     SourceReader          m_reader;      // unset = cooked clips only

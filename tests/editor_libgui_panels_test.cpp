@@ -18,6 +18,8 @@
 //     space below the files each open a menu.
 //   - Links (WO-126): a hierarchy row dropped on a kit component's entity
 //     field points it at that entity, one undo step.
+//   - Build Game (WO-131): the platforms engine_build lists; Build runs a stub
+//     tool as a child, its output shows while frames keep drawing, Stop ends it.
 #include "capi/eng_internal.h"
 #include "editor/core/session.h"
 // s_robotoRegularTtf, the editor's face, comes in with project_hub.h (editor_ui.h)
@@ -28,6 +30,7 @@
 #include "editor/libgui/input.h"
 #include "editor/libgui/tool_window_chrome.h"
 #include "editor/libgui/panels/asset_browser_view.h"
+#include "editor/libgui/panels/build_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/project_hub.h"
@@ -36,12 +39,15 @@
 
 #include <libgui.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string>
+#include <thread>
 
 namespace fs = std::filesystem;
 namespace { int g_failures = 0; }
@@ -524,6 +530,84 @@ int main() {
         }
         CHECK(p.opened == ab::OpenKind::ViewText, "a double-click on a script asks to view it");
         CHECK(!p.ui.poisoned(), "libgui reported no misuse");
+
+        // Build Game (WO-131): the platforms come from the real engine_build
+        // beside this test; Build runs a stub tool that prints and hangs, the
+        // window keeps drawing, and Stop ends it.
+        std::printf("\n-- Build Game --\n");
+        {
+            libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
+            edlg::BuildView bv;
+            edlg::ToolContext tc;
+            tc.runtime = &rt;
+            tc.session = &s;
+            auto frame = [&](int n = 1) {
+                for (int i = 0; i < n; ++i) {
+                    bv.tick();
+                    ui.begin_frame(1000, 700, 1.0f, 1.0f / 60.0f);
+                    {
+                        auto _r = ui.container(libgui::id("root"),
+                                               libgui::Layout::column().width(libgui::grow()).height(libgui::grow()),
+                                               libgui::Frame::none());
+                        bv.draw(ui, tc);
+                    }
+                    ui.end_frame();
+                }
+            };
+            auto clickKey = [&](const char* key) {
+                LibguiRect r{};
+                frame();
+                if (!bv.rect(key, r)) { std::printf("  (no rect for %s)\n", key); return false; }
+                ui.pointer_moved(cx(r), cy(r));
+                frame();
+                ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+                frame();
+                ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+                frame();
+                return true;
+            };
+            frame(2);
+#if defined(__APPLE__)
+            const std::string host = "macos";
+#elif defined(_WIN32)
+            const std::string host = "windows";
+#else
+            const std::string host = "linux";
+#endif
+            CHECK(bv.targets().error.empty() && bv.targets().platforms.size() >= 3,
+                  "engine_build --list-targets fills the platform list (%zu) %s",
+                  bv.targets().platforms.size(), bv.targets().error.c_str());
+            CHECK(bv.platform() == host, "this machine's platform is chosen (%s)", bv.platform().c_str());
+            LibguiRect r{};
+            CHECK(bv.rect("platform:" + host, r) && bv.rect("Build", r), "its radio and Build are drawn");
+#if !defined(_WIN32)
+            const fs::path stub = root.parent_path() / "engine_editor_libgui_build_stub.sh";
+            { std::ofstream f(stub); f << "#!/bin/sh\necho '[engine_build] stub started'\nexec sleep 60\n"; }
+            fs::permissions(stub, fs::perms::owner_all, fs::perm_options::add);
+            bv.setTool(stub);
+            CHECK(clickKey("Build") && bv.running(), "Build starts the tool as a child process");
+            int frames = 0;
+            for (int i = 0; i < 300 && bv.job().lines().empty(); ++i) {
+                frame();
+                ++frames;
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            CHECK(!bv.job().lines().empty() && bv.job().lines()[0].find("stub started") != std::string::npos,
+                  "its output shows while it runs, the window drawing meanwhile (%d frames)", frames);
+            CHECK(bv.running() && bv.rect("Stop", r), "a running build shows Stop");
+            clickKey("Stop");
+            for (int i = 0; i < 600 && bv.running(); ++i) {
+                frame();
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            CHECK(!bv.running() && bv.job().outcome().state == buildwin::State::Stopped,
+                  "Stop ends it (%s)", buildwin::stateName(bv.job().outcome().state));
+            frame(2);
+            CHECK(bv.rect("Build", r), "and Build is back");
+            fs::remove(stub);
+#endif
+            CHECK(!ui.poisoned(), "libgui reported no misuse in Build Game");
+        }
         s.shutdown();
     }
     rt.shutdown();

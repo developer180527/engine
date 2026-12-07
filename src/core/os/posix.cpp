@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -84,10 +85,9 @@ bool limitThisProcessMemory(uint64_t bytes) noexcept {
 // posix_spawn, not a shell: paths with spaces stay one argument. Output goes to
 // a FILE rather than a pipe, which would have to be drained while the child
 // runs or the child blocks once the pipe fills.
-ProcessResult runProcess(const std::filesystem::path& exe,
-                         const std::vector<std::string>& args,
-                         const std::filesystem::path& outputLog) {
-    ProcessResult res;
+bool spawnProcess(const std::filesystem::path& exe, const std::vector<std::string>& args,
+                  const SpawnOptions& opt, Child& out, std::string& why) {
+    out = {};
     std::string exeStr = exe.string();
     std::vector<std::string> owned;
     owned.reserve(args.size() + 1);
@@ -100,33 +100,89 @@ ProcessResult runProcess(const std::filesystem::path& exe,
 
     posix_spawn_file_actions_t fa;
     if (int rc = posix_spawn_file_actions_init(&fa); rc != 0) {
-        res.error = std::strerror(rc);
-        return res;
+        why = std::strerror(rc);
+        return false;
     }
-    posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, outputLog.c_str(),
-                                     O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+    posix_spawnattr_t attr;
+    if (int rc = posix_spawnattr_init(&attr); rc != 0) {
+        posix_spawn_file_actions_destroy(&fa);
+        why = std::strerror(rc);
+        return false;
+    }
+    // Its own process group, led by the child: stopProcessTree signals the
+    // group, so the compilers a build started end with it.
+    if (opt.ownGroup) {
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+        posix_spawnattr_setpgroup(&attr, 0);
+    }
+    if (!opt.cwd.empty()) posix_spawn_file_actions_addchdir_np(&fa, opt.cwd.c_str());
+    if (!opt.outputLog.empty()) {
+        posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, opt.outputLog.c_str(),
+                                         O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        posix_spawn_file_actions_adddup2(&fa, STDOUT_FILENO, STDERR_FILENO);
+    }
     pid_t pid = -1;
-    const int rc = posix_spawn(&pid, exeStr.c_str(), &fa, nullptr, argv.data(), environ);
+    const int rc = posix_spawn(&pid, exeStr.c_str(), &fa, &attr, argv.data(), environ);
     posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&attr);
     if (rc != 0) {
-        res.error = std::strerror(rc);
-        return res;
+        why = std::strerror(rc);
+        return false;
     }
-    res.started = true;
+    out.value = (uintptr_t)pid;
+    return true;
+}
+
+static bool reap(Child& c, ProcessResult& out, bool block) {
+    const pid_t pid = (pid_t)c.value;
     int status = 0;
     for (;;) {
-        const pid_t r = ::waitpid(pid, &status, 0);
+        const pid_t r = ::waitpid(pid, &status, block ? 0 : WNOHANG);
+        if (r == 0) return false;          // still running
         if (r == pid) break;
         // EINTR interrupts the WAIT, not the child: retrying is mandatory, or
         // a benign signal reads as a crash and leaks the process.
         if (r < 0 && errno == EINTR) continue;
-        res.error = std::string("waitpid: ") + std::strerror(errno);
-        return res;
+        out.started = true;
+        out.error = std::string("waitpid: ") + std::strerror(errno);
+        c = {};
+        return true;
     }
-    res.exited = WIFEXITED(status);
-    if (res.exited) res.exitCode = WEXITSTATUS(status);
+    out.started = true;
+    out.exited = WIFEXITED(status);
+    if (out.exited) out.exitCode = WEXITSTATUS(status);
+    c = {};
+    return true;
+}
+
+bool pollProcess(Child& c, ProcessResult& out) {
+    if (!c.running()) return false;
+    return reap(c, out, false);
+}
+
+ProcessResult waitProcess(Child& c) {
+    ProcessResult res;
+    if (c.running()) reap(c, res, true);
     return res;
+}
+
+void stopProcessTree(const Child& c, bool force) noexcept {
+    if (!c.running()) return;
+    // The group when the child leads one, else the child alone.
+    const pid_t pid = (pid_t)c.value;
+    if (::kill(-pid, force ? SIGKILL : SIGTERM) != 0) ::kill(pid, force ? SIGKILL : SIGTERM);
+}
+
+ProcessResult runProcess(const std::filesystem::path& exe,
+                         const std::vector<std::string>& args,
+                         const std::filesystem::path& outputLog) {
+    Child c;
+    SpawnOptions opt;
+    opt.outputLog = outputLog;
+    opt.ownGroup = false;
+    ProcessResult res;
+    if (!spawnProcess(exe, args, opt, c, res.error)) return res;
+    return waitProcess(c);
 }
 
 // ── Threads ──────────────────────────────────────────────────────────────────

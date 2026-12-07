@@ -1,4 +1,6 @@
 #include "assetlib/shader_asset.h"
+#include "assetlib/file_io.h"
+#include "../io/mem_reader.h"
 
 #include <cstdio>
 #include <cstring>
@@ -29,15 +31,15 @@ void wrStr(FILE* f, const std::string& s) {
     if (!s.empty()) wr(f, s.data(), s.size());
 }
 
-bool rd(FILE* f, void* p, size_t n)         { return std::fread(p, 1, n, f) == n; }
-bool rdU32(FILE* f, uint32_t& v)            { return rd(f, &v, 4); }
-bool rdStr(FILE* f, std::string& s) {
+bool rd(MemReader& f, void* p, size_t n) { return f.read(p, n); }
+bool rdU32(MemReader& f, uint32_t& v)    { return rd(f, &v, 4); }
+bool rdStr(MemReader& f, std::string& s) {
     uint32_t n = 0;
     if (!rdU32(f, n)) return false;
     // A corrupt or hostile length must not turn into a gigabyte allocation.
     // Cooked assets are trusted-ish, but they also travel through a SHARED
     // DDC, so "someone else's machine wrote this" is a real threat model.
-    if (n > (1u << 20)) return false;
+    if (n > (1u << 20) || n > f.remaining()) return false;
     s.assign(n, '\0');
     return n == 0 || rd(f, s.data(), n);
 }
@@ -210,9 +212,10 @@ bool saveShader(const ShaderAsset& sh, const std::filesystem::path& outPath) {
 }
 
 bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
-    FILE* f = std::fopen(inPath.string().c_str(), "rb");
-    if (!f) return false;
-    auto fail = [&]{ std::fclose(f); return false; };
+    std::vector<uint8_t> bytes;
+    if (!readFile(inPath, bytes)) return false;
+    MemReader f{bytes};
+    auto fail = [&]{ return false; };
 
     uint32_t magic = 0, version = 0;
     if (!rdU32(f, magic) || magic != kMagic)   return fail();
@@ -250,10 +253,9 @@ bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
     }
 
     uint32_t blobSize = 0;
-    if (!rdU32(f, blobSize)) return fail();
+    if (!rdU32(f, blobSize) || blobSize > f.remaining()) return fail();
     out.blob.resize(blobSize);
     if (blobSize && !rd(f, out.blob.data(), blobSize)) return fail();
-    std::fclose(f);
 
     // Every variant's slices must lie inside the blob. Without this a
     // truncated or tampered .cshader hands bgfx a pointer past the end of the
