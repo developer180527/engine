@@ -184,6 +184,21 @@ struct Kit {
         respawnZombies(g);
         addPlayerSystems(g);
         addZombieSystems(g);
+#if LAST_ROTOR_KIT_UI
+        // In the editor: the HUD, built each frame onto the Game View, which
+        // is the game's screen there (the program's loop calls uiFrame
+        // itself). No title: Play starts the game.
+        g.ui.available = kitUi();
+        g.ui.hosted = true;
+        g.ui.screen = g.ui.shown = Screen::Playing;
+        if (g.ui.available) {
+            eng::SystemOptions o;
+            o.name = "rotor.ui";
+            o.phase = ENG_PHASE_LATE_UPDATE;
+            g.systems.push_back(eng::System::every(g.world, o, [&g](const eng::Step&) { uiFrame(g); }));
+            if (!g.systems.back()) ok(g.systems.back().error().code, "the UI system");
+        }
+#endif
         games().emplace_back(w.get(), &g);
         char line[160];
         std::snprintf(line, sizeof line, "started: %s, %zu zombies%s", authored ? "the scene's area" : "the town square (the scene has no rotor.PlayerSpawn)",

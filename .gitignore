@@ -41,6 +41,8 @@ docs/generated
 .atom/
 .build/
 project.json
+# The Last Rotor's editor project is a sample, kept with the engine.
+!samples/last_rotor/project/project.json
 .history
 .svn/
 .swiftpm/

@@ -23,7 +23,9 @@
 #include <string>
 
 bool Renderer::prepareUi(LibguiUi* ui) {
-    if (m_offscreen) return false;   // no backbuffer to draw over; a panel needs none (prepareUiPanel)
+    // No backbuffer to draw over offscreen, unless the screen is the Game
+    // View (setScreenUiOnGameView); a panel needs none (prepareUiPanel).
+    if (m_offscreen && !m_screenUiOnGameView) return false;
     return prepareUiRenderer(ui);
 }
 
@@ -190,7 +192,20 @@ void Renderer::drawUi() {
     }
     LibguiUi* ui = m_uiFrame;
     m_uiFrame = nullptr;   // drawn once; the next frame submits again
-    if (!ui || !m_ui || !m_initialized || m_offscreen) return;
+    if (!ui || !m_ui || !m_initialized) return;
+    if (m_screenUiOnGameView) {
+        // The editor's Play: the game's screen is the Game View, so its UI
+        // goes over that view's display target, after the output pass wrote
+        // it (kUiView follows kGameOutputView). Without this frame's picture
+        // underneath it clears, as the screen does below.
+        if (!ensureGameFB()) return;
+        bgfx::setViewFrameBuffer(kUiView, gpu::toBgfx(m_gameFB));
+        if (m_drawnThisFrame[(size_t)DisplayView::Game]) bgfx::setViewClear(kUiView, BGFX_CLEAR_NONE);
+        else bgfx::setViewClear(kUiView, BGFX_CLEAR_COLOR, 0x000000ff);
+        m_ui->render(ui, kUiView, (uint16_t)m_gameFbW, (uint16_t)m_gameFbH, LibguiBgfx::Output::Screen);
+        return;
+    }
+    if (m_offscreen) return;
     bgfx::setViewFrameBuffer(kUiView, BGFX_INVALID_HANDLE);
     // Over a world view the UI blends onto it. Alone (a title screen, a game
     // with no camera yet) it clears first, or it would draw over the last

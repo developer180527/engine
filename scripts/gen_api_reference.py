@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SKIP = {"engine.h", "eng_client.h"}   # an include list, and generated forwarding
+SKIP = {"engine.h", "eng_client.h", "eng_libgui_client.h"}   # an include list, and generated forwarding
 
 
 def page(root: Path) -> str:

@@ -391,7 +391,9 @@ void paintDead(LibguiPainter* p, LibguiRect r, const DeadView& v) {
 void gameOver(LibguiUi* ui, Game& g, float w, float h) {
     fullScreen(ui, "dead.back", kBack, w, h, DeadView{g.player.kills}, paintDead);
     static const char* const kItems[] = {"TRY AGAIN", "QUIT TO TITLE"};
-    const int taken = menu(ui, "dead.menu", rect(w * 0.5f - 220, h * 0.3f + 190, 440, 2 * 56), kItems, 2, g.ui.sel, true);
+    const int count = g.ui.hosted ? 1 : 2;   // in the editor there is no title to quit to
+    const int taken = menu(ui, "dead.menu", rect(w * 0.5f - 220, h * 0.3f + 190, 440, count * 56), kItems, count,
+                           g.ui.sel, true);
     if (taken == 0) g.restart = true;
     if (taken == 1) g.ui.screen = Screen::Title;
 }
@@ -562,7 +564,7 @@ void uiFrame(Game& g) {
     u.height = f.height;
     const Screen before = u.screen;
     bool justPaused = false;
-    if (u.screen == Screen::Playing && libgui_key_pressed(f.ui, LIBGUI_KEY_ESCAPE)) {
+    if (!u.hosted && u.screen == Screen::Playing && libgui_key_pressed(f.ui, LIBGUI_KEY_ESCAPE)) {
         u.screen = Screen::Paused;
         justPaused = true;
     }

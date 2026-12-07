@@ -126,10 +126,14 @@ int main(int argc, char** argv) {
     if (!ok(engine, "the engine")) return 1;
     Loop loop;
     if (!headless) {
-        EngWindowDesc wd{};
+        // Fullscreen only, on every platform: the primary monitor at its own
+        // mode, and the OS's fullscreen button and shortcuts do nothing.
+        // The project (samples/last_rotor/project) says the same in its
+        // "window" block, for the editor's Game View.
+        EngWindowDesc wd = ENG_INIT(EngWindowDesc);
         wd.title = "The Last Rotor";
-        wd.width = 1600;
-        wd.height = 900;
+        wd.mode = ENG_WINDOW_MODE_BORDERLESS_FULLSCREEN;
+        wd.flags = ENG_WINDOW_NO_USER_MODE_CHANGE;
         eng::Result<EngWindow> window = engine->openWindow(wd);
         if (!ok(window, "the window")) return 1;
         loop.window = *window;

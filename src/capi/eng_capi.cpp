@@ -11,6 +11,9 @@
 // frame limit (WO-061); no module list; no log callback.
 #include <eng/engine.h>
 #include "capi/eng_internal.h"
+#if ENGINE_WITH_GAME_UI
+#include <libgui.h>   // libgui_procs.inc names its functions
+#endif
 #include "capi/eng_live.h"
 
 #include "core/logger.h"
@@ -110,6 +113,7 @@ struct EngEngine : englive::Quarantined {
     const bool registered;
     std::string appName = "engine";
     std::string projectPath;
+    std::string projectTitle;   // engGetProjectWindowDesc's title, kept while the engine lives
     std::vector<std::pair<std::string, std::string>> providerChoices;   // overrides of project.json
     EngPacing   pacing = ENG_PACING_ENGINE;
 
@@ -427,6 +431,11 @@ EngProc engGetProc(const char* name) {
 #define ENG_PROC(n) { #n, reinterpret_cast<EngProc>(&n) },
     static const Proc procs[] = {
 #include "eng_procs.inc"
+#if ENGINE_WITH_GAME_UI
+        // libgui's, for a kit's UI (eng_libgui_client.h): the engine's own
+        // copy, the one that owns the LibguiUi engUiBeginFrame hands out.
+#include "libgui_procs.inc"
+#endif
     };
 #undef ENG_PROC
     if (!name) return nullptr;
@@ -880,6 +889,40 @@ EngResult engGetPrimaryWindow(EngEngine* e, EngWindow* out) {
         if (!e->windowAlive)
             return fail(ENG_ERROR_NOT_FOUND, e->host ? "the window is the host's (the editor), not the game's" : "there is no window");
         *out = e->windowHandle();
+        return ENG_OK;
+    });
+}
+
+EngResult engGetProjectWindowDesc(EngEngine* e, EngWindowDesc* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkEngine(e); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (badOut(out)) return ENG_ERROR_INVALID_ARGUMENT;
+        // The project the engine runs: the host's (a kit in the editor), the
+        // started runtime's, or the one engCreateEngine named, read now.
+        ProjectContext read;
+        const ProjectContext* p = nullptr;
+        if (e->host && e->host->hasProject()) p = &e->host->project();
+        else if (e->rt && e->rt->hasProject()) p = &e->rt->project();
+        else if (!e->projectPath.empty() && fs::exists(fs::path(e->projectPath) / "project.json")) {
+            read = ProjectContext::load(e->projectPath);
+            p = &read;
+        }
+        EngWindowDesc d{};
+        if (p) {
+            const ProjectContext::Window& w = p->window;
+            using M = ProjectContext::Window::Mode;
+            d.mode = w.mode == M::BorderlessFullscreen ? ENG_WINDOW_MODE_BORDERLESS_FULLSCREEN
+                   : w.mode == M::ExclusiveFullscreen  ? ENG_WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+                                                       : ENG_WINDOW_MODE_WINDOWED;
+            d.width = w.width;
+            d.height = w.height;
+            if (!w.resizable) d.flags |= ENG_WINDOW_FIXED_SIZE;
+            if (!w.userModeChange) d.flags |= ENG_WINDOW_NO_USER_MODE_CHANGE;
+            e->projectTitle = p->name;
+            d.title = e->projectTitle.c_str();
+        }
+        writeOut(out, d);
         return ENG_OK;
     });
 }

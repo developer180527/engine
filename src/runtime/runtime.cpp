@@ -27,6 +27,7 @@
 #include "runtime/input/input_system.h"
 #include "core/memory/mem.h"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 
@@ -109,9 +110,11 @@ EngineRuntime::~EngineRuntime() { shutdown(); }
 GameUi* EngineRuntime::gameUi() {
 #if ENGINE_WITH_GAME_UI
     if (m_gameUi) return m_gameUi;
-    if (!m_initialized || m_headless || !m_platform || m_gameUiFailed) return nullptr;
-    auto* ui = new GameUi(m_renderer.get(), m_platform.get(), engine_game_ui_font,
-                          (size_t)engine_game_ui_font_size);
+    if (!m_initialized || m_headless || !m_platform || m_gameUiFailed || m_gameUiStopping) return nullptr;
+    // With the host's input there is no platform to take events from (nor
+    // to set the cursor of): the host routes them in.
+    auto* ui = new GameUi(m_renderer.get(), m_uiInputFromHost ? nullptr : m_platform.get(),
+                          engine_game_ui_font, (size_t)engine_game_ui_font_size);
     if (!ui->ok()) {
         LOG_ERROR("UI", "no game UI: %s", ui->error().c_str());
         delete ui;
@@ -129,20 +132,64 @@ GameUi* EngineRuntime::gameUi() {
         flecs::world& w = simWorld();
         const flecs::entity e(w, (flecs::entity_t)place.entity);
         if (!e.is_alive() || !e.has<Transform>()) return false;
-        int ww = 0, wh = 0;
-        m_platform->windowSize(ww, wh);
+        float ww = 0, wh = 0, scale = 1;
+        screenMetrics(ww, wh, scale);
         if (ww <= 0 || wh <= 0) return false;
         float view[16], proj[16], clear[4];
-        const float aspect = m_height > 0 ? float(m_width) / float(m_height) : float(ww) / float(wh);
+        const float aspect = m_hasGameScreen || m_height <= 0 ? ww / wh : float(m_width) / float(m_height);
         if (!m_cameraFinder.find(w, view, proj, aspect, clear, false)) return false;
         float panel[16];
         getWorldMatrix(e, panel);
-        return uiPanelHit(view, proj, x / float(ww), y / float(wh), panel, bounded, t, u, v);
+        return uiPanelHit(view, proj, x / ww, y / wh, panel, bounded, t, u, v);
     });
     m_gameUi = ui;
     return m_gameUi;
 #else
     return nullptr;   // built without game UI (ENGINE_WITH_GAME_UI)
+#endif
+}
+
+void EngineRuntime::setGameScreen(const GameScreen& s) {
+    m_gameScreen = s;
+    m_gameScreen.width = std::max(s.width, 1.0f);
+    m_gameScreen.height = std::max(s.height, 1.0f);
+    if (!(m_gameScreen.scale > 0.0f)) m_gameScreen.scale = 1.0f;
+    m_hasGameScreen = true;
+    m_renderer->setScreenUiOnGameView(true);
+}
+
+void EngineRuntime::clearGameScreen() {
+    m_hasGameScreen = false;
+    m_renderer->setScreenUiOnGameView(false);
+}
+
+void EngineRuntime::screenMetrics(float& width, float& height, float& scale) {
+    if (m_hasGameScreen) {
+        width = m_gameScreen.width; height = m_gameScreen.height; scale = m_gameScreen.scale;
+        return;
+    }
+    int ww = 0, wh = 0, fw = 0, fh = 0;
+    m_platform->windowSize(ww, wh);
+    m_platform->framebufferSize(fw, fh);
+    if (ww <= 0 || wh <= 0) { ww = fw; wh = fh; }   // no logical size: one unit per pixel
+    const float sc = ww > 0 ? (float)fw / (float)ww : 1.0f;
+    width = (float)std::max(ww, 1);
+    height = (float)std::max(wh, 1);
+    scale = sc > 0.0f ? sc : 1.0f;
+}
+
+void EngineRuntime::routeGameUiEvents(std::vector<uiin::Event>& events) {
+#if ENGINE_WITH_GAME_UI
+    if (m_gameUi) m_gameUi->routeWindowEvents(events);
+#endif
+    events.clear();
+}
+
+uint64_t EngineRuntime::gameUiFramesShown() const {
+#if ENGINE_WITH_GAME_UI
+    return m_gameUi ? m_gameUi->framesShown() : 0;
+#else
+    return 0;
 #endif
 }
 

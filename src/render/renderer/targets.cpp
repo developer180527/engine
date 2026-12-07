@@ -59,6 +59,7 @@ void Renderer::destroyTargets() {
     gpu::destroy(m_gameFB);
     gpu::destroy(m_gameColorTex);
     gpu::destroy(m_gameDepthTex);
+    m_gameFbW = m_gameFbH = 0;
     gpu::destroy(m_backHdrFB);
     gpu::destroy(m_backHdrTex);
     gpu::destroy(m_backHdrDepthTex);
@@ -103,14 +104,22 @@ void Renderer::createSceneFB(int w, int h) {
                  / (1024.0 * 1024.0));
 }
 
-// Lazily created at the scene FB's size, because the editor only needs it once
-// something asks for a game view. Returns false if it could not be made, and
-// callers must then skip the view for this frame.
+// Lazily created, because the editor only needs it once something asks for a
+// game view, at the game view's size (the scene's unless setGameViewSize gave
+// one), and remade when that changes. Returns false if it could not be made,
+// and callers must then skip the view for this frame.
 bool Renderer::ensureGameFB() {
     if (!m_output) return false;
-    if (m_gameFB.valid() && m_gameHdrFB.valid()) return true;
+    const int w = gameViewW(), h = gameViewH();
+    if (w <= 0 || h <= 0) return false;
+    if (m_gameFB.valid() && m_gameHdrFB.valid() && m_gameFbW == w && m_gameFbH == h) return true;
+    // Destroyed, not forgotten (destroyTargets says why).
+    gpu::destroy(m_gameHdrFB); gpu::destroy(m_gameHdrTex);
+    gpu::destroy(m_gameFB);    gpu::destroy(m_gameColorTex);
+    gpu::destroy(m_gameDepthTex);
+    m_gameFbW = m_gameFbH = 0;
 
-    const uint16_t W = (uint16_t)m_sceneW, H = (uint16_t)m_sceneH;
+    const uint16_t W = (uint16_t)w, H = (uint16_t)h;
     gpu::TextureHandle noDepth;
     const bool ok =
         makeTarget(W, H, m_output->hdrFormat, /*depth*/ true,
@@ -121,8 +130,10 @@ bool Renderer::ensureGameFB() {
         gpu::destroy(m_gameHdrFB); gpu::destroy(m_gameHdrTex);
         gpu::destroy(m_gameFB);    gpu::destroy(m_gameColorTex);
         gpu::destroy(m_gameDepthTex);
+        return false;
     }
-    return ok;
+    m_gameFbW = w; m_gameFbH = h;
+    return true;
 }
 
 bool Renderer::ensureBackHdrFB() {
@@ -168,8 +179,8 @@ void Renderer::renderGameView(const float view[16], const float proj[16],
 
     RenderTarget target;
     target.fb         = m_gameHdrFB;
-    target.w          = (uint16_t)m_sceneW;
-    target.h          = (uint16_t)m_sceneH;
+    target.w          = (uint16_t)m_gameFbW;
+    target.h          = (uint16_t)m_gameFbH;
     target.clearColor = { clearColor[0], clearColor[1], clearColor[2], clearColor[3] };
     target.clearFlags = gpu::kClearColor | gpu::kClearDepth;
 
@@ -231,7 +242,9 @@ EngResult Renderer::readPixels(DisplayView view, void* rgba8, uint64_t* size) {
     if (view != DisplayView::Scene && view != DisplayView::Game) return ENG_ERROR_UNSUPPORTED;
     if (!m_initialized) return ENG_NOT_READY;
     const size_t v = (size_t)view;
-    const uint16_t W = (uint16_t)m_sceneW, H = (uint16_t)m_sceneH;   // both views are scene-sized
+    const bool game = view == DisplayView::Game;
+    const uint16_t W = (uint16_t)(game ? m_gameFbW : m_sceneW), H = (uint16_t)(game ? m_gameFbH : m_sceneH);
+    if (W == 0 || H == 0) return ENG_NOT_READY;   // the game view not drawn yet
     const uint64_t need = (uint64_t)W * H * 4u;
     if (!rgba8 || *size < need) { *size = need; return ENG_ERROR_BUFFER_TOO_SMALL; }
     *size = need;

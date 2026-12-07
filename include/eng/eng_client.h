@@ -125,6 +125,7 @@ typedef EngResult (*EngClientFn_engGetMonitorInfo)(EngEngine* engine, EngMonitor
 typedef EngResult (*EngClientFn_engGetMonitorModes)(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engCreateWindow)(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out);
 typedef EngResult (*EngClientFn_engDestroyWindow)(EngEngine* engine, EngWindow window);
+typedef EngResult (*EngClientFn_engGetProjectWindowDesc)(EngEngine* engine, EngWindowDesc* out);
 typedef EngResult (*EngClientFn_engGetPrimaryWindow)(EngEngine* engine, EngWindow* out);
 typedef EngResult (*EngClientFn_engSetPrimaryWindow)(EngEngine* engine, EngWindow window);
 typedef EngResult (*EngClientFn_engGetWindowInfo)(EngEngine* engine, EngWindow window, EngWindowInfo* out);
@@ -265,6 +266,7 @@ static struct {
     EngClientFn_engGetMonitorModes engGetMonitorModes;
     EngClientFn_engCreateWindow engCreateWindow;
     EngClientFn_engDestroyWindow engDestroyWindow;
+    EngClientFn_engGetProjectWindowDesc engGetProjectWindowDesc;
     EngClientFn_engGetPrimaryWindow engGetPrimaryWindow;
     EngClientFn_engSetPrimaryWindow engSetPrimaryWindow;
     EngClientFn_engGetWindowInfo engGetWindowInfo;
@@ -463,6 +465,7 @@ ENG_API EngResult engGetMonitorInfo(EngEngine* engine, EngMonitor monitor, EngMo
 ENG_API EngResult engGetMonitorModes(EngEngine* engine, EngMonitor monitor, EngDisplayMode* out, uint32_t* count) { ENG_CLIENT_ABSENT(engGetMonitorModes, absent) return eng_client_procs.engGetMonitorModes(engine, monitor, out, count); }
 ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc, EngWindow* out) { ENG_CLIENT_ABSENT(engCreateWindow, absent) return eng_client_procs.engCreateWindow(engine, desc, out); }
 ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engDestroyWindow, absent) return eng_client_procs.engDestroyWindow(engine, window); }
+ENG_API EngResult engGetProjectWindowDesc(EngEngine* engine, EngWindowDesc* out) { ENG_CLIENT_ABSENT(engGetProjectWindowDesc, absent) return eng_client_procs.engGetProjectWindowDesc(engine, out); }
 ENG_API EngResult engGetPrimaryWindow(EngEngine* engine, EngWindow* out) { ENG_CLIENT_ABSENT(engGetPrimaryWindow, absent) return eng_client_procs.engGetPrimaryWindow(engine, out); }
 ENG_API EngResult engSetPrimaryWindow(EngEngine* engine, EngWindow window) { ENG_CLIENT_ABSENT(engSetPrimaryWindow, absent) return eng_client_procs.engSetPrimaryWindow(engine, window); }
 ENG_API EngResult engGetWindowInfo(EngEngine* engine, EngWindow window, EngWindowInfo* out) { ENG_CLIENT_ABSENT(engGetWindowInfo, absent) return eng_client_procs.engGetWindowInfo(engine, window, out); }
@@ -611,6 +614,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetMonitorModes)
     ENG_CLIENT_LOAD(engCreateWindow)
     ENG_CLIENT_LOAD(engDestroyWindow)
+    ENG_CLIENT_LOAD(engGetProjectWindowDesc)
     ENG_CLIENT_LOAD(engGetPrimaryWindow)
     ENG_CLIENT_LOAD(engSetPrimaryWindow)
     ENG_CLIENT_LOAD(engGetWindowInfo)

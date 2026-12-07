@@ -119,6 +119,21 @@ decides; The Last Rotor puts its player there, and a chosen PlayerSpawn's own
 yaw wins. Stop forgets it, and the camera and edited world are as they were
 (`editor_play_from_test`).
 
+### The Game View is the game's screen
+The Game View shows the window project.json's `"window"` describes
+(`core/game_screen.h`, `fitGameScreen`): a fullscreen game's screen is the
+primary monitor, letterboxed into the panel at its shape; a fixed-size
+window shows at its size, never scaled up; a resizable one fills the panel.
+The target is made at the pixels the panel shows (`setGameViewSize`), apart
+from the Scene View's. The game's screen UI (eng_ui.h) is built at the
+screen's logical size and drawn over that picture
+(`EngineRuntime::setGameScreen`), and while playing, the pointer inside the
+picture and the keys the game has go to it, translated into the screen's
+units (`routeGameInput`). The window's events are the editor's: GameUi never
+takes them itself here (`setUiInputFromHost`). Stop ends the game's UI.
+`game_screen_test`, `game_view_ui_test`; a `--frames --play` run prints the
+game screen and the UI frames shown.
+
 ### Measuring it
 Editing, the editor draws only when something changes, so how often it draws
 says nothing about its speed: the Stats panel shows the frame's work (its

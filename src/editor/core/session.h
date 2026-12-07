@@ -365,7 +365,10 @@ public:
     // False: no camera to draw from.
     bool renderGameView() {
         float view[16], proj[16], clear[4];
-        const float aspect = m_rt.sceneW() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 16.0f / 9.0f;
+        // The game's screen's shape (the editor sets the target from it).
+        const IRenderer& r = m_rt.renderer();
+        const float aspect = r.gameViewW() > 0 && r.gameViewH() > 0 ? (float)r.gameViewW() / (float)r.gameViewH()
+                                                                    : 16.0f / 9.0f;
         const bool inSim = m_editor.simState != SimState::Editing && m_rt.simulating();
         flecs::world& camWorld = inSim ? m_rt.simWorld() : m_rt.ctx().ecs;
         const ColourGrading* grading = nullptr;

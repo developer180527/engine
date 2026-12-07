@@ -1,0 +1,7 @@
+{
+  "name": "The Last Rotor",
+  "assetRoot": "assets",
+  "lastScene": "scenes/town_square.scene",
+  "window": {"mode": "borderless_fullscreen", "userModeChange": false},
+  "kits": [{"name": "last_rotor", "module": "../../../build/kits/last_rotor_kit.so"}]
+}

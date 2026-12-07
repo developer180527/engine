@@ -13,7 +13,7 @@ tests:
   - tests/render_golden_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-12-06
+verified: 2026-12-07
 ---
 
 # renderer — what the runtime asks of a renderer
@@ -46,6 +46,11 @@ Not yet written.
   otherwise the renderer keeps a game's floor. `NullRenderer` ignores it.
 - `readPixels()` never blocks: `ENG_NOT_READY` until the view was presented and
   while its copy is on the GPU; ask again after `frame()` (WO-098).
+- `setGameViewSize()` and `setScreenUiOnGameView()` are latched: the game
+  target is remade at the next `renderGameView()` once its size changed (0 x 0
+  follows the scene's), and the screen UI goes over it from the next
+  `frame()`. `readPixels(Game)` is the game target's size, with the UI on it.
+  Both default to nothing on the interface; `NullRenderer` keeps the defaults.
 - The rest is not yet written.
 
 ## Errors

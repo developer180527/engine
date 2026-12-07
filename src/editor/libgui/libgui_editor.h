@@ -24,6 +24,7 @@
 // Game View rendered; then each window's UI built (shortcuts last), its
 // requests to the OS applied, and drawn (ui_draw.h).
 #include "components/demo_grid.h"
+#include "editor/core/game_screen.h"
 #include "editor/core/session.h"
 #include "editor/editor_icons.h"
 #include "editor/libgui/chrome.h"
@@ -75,6 +76,9 @@ public:
     // The session, libgui's renderer, the main window's Ui and the dock.
     // False with the reason logged: the editor cannot draw.
     bool init() {
+        // The window's events are the editor's: the game's UI gets its own
+        // from the Game View (routeGameInput), never straight from the window.
+        m_rt.setUiInputFromHost(true);
         m_s.init();
         m_rt.platform().enableUiInput(true);
         std::string error;
@@ -110,8 +114,14 @@ public:
                 timedFrame(dt);
                 m_rt.frameEnd();
             }
-            std::printf("editor: %ld frames, frame work %.2f ms (averaged)%s\n", frameLimit, m_workMs,
+            std::printf("editor: %ld frames, frame work %.2f ms (averaged)%s", frameLimit, m_workMs,
                         m_s.playing() ? ", playing" : "");
+            // What the game's screen showed: its size, and its UI's frames.
+            if (const EngineRuntime::GameScreen* gs = m_rt.gameScreen())
+                std::printf(", game screen %.0f x %.0f at %.2f into %d x %d px, game UI %llu frames shown", gs->width,
+                            gs->height, gs->scale, m_rt.renderer().gameViewW(), m_rt.renderer().gameViewH(),
+                            (unsigned long long)m_rt.gameUiFramesShown());
+            std::printf("\n");
         }
         m_rt.platform().setLiveResizeHook({});
     }
@@ -667,6 +677,11 @@ private:
             edlg::ctrlClickIsRightClick(w->events, platform.keyboardConvention(), w->ctrlClick);
             readCameraInput(*w);
         }
+        // The Game View is the game's screen: its size and shape, then what
+        // the player does inside it, before the world ticks and the game
+        // builds its UI.
+        fitGameView();
+        routeGameInput();
 
         // The editor camera, then the world, then the Game View.
         {
@@ -756,6 +771,7 @@ private:
         w.keys.clear();
         edlg::feed(u, w.events, &w.keys);
         m_drawing = &w;
+        m_drawScale = (float)fbw / (float)ww;
         u.begin_frame((float)ww, (float)wh, (float)fbw / (float)ww, dt);
         {
             using libgui::grow; using libgui::Frame; using libgui::Layout;
@@ -868,6 +884,77 @@ private:
     // Camera input from this frame's events: the right button over the Scene
     // View starts a look; held keys drive WASD/QE. Also what is held, for the
     // reasons to draw.
+    // The game's screen from the project's window and the panel the Game
+    // View had last frame: the target's size, and the screen the game's UI
+    // is built for (game_screen.h). The monitor a fullscreen game fills is
+    // the primary one, read once a Play and while editing at most once a
+    // second (asking the OS each frame costs).
+    void fitGameView() {
+        const double now = EditorSession::seconds();
+        if (m_monitorW <= 0.0f || (m_s.playing() && !m_wasPlaying) || (!m_s.playing() && now - m_monitorRead > 1.0)) {
+            m_monitorRead = now;
+            for (const MonitorDesc& m : m_rt.platform().monitors())
+                if (m.primary || m_monitorW <= 0.0f) { m_monitorW = (float)m.width; m_monitorH = (float)m.height; }
+        }
+        const GameScreenFit f = fitGameScreen(m_rt.project().window, m_monitorW, m_monitorH,
+                                              m_gameStage.w, m_gameStage.h, m_gameStageScale);
+        if (!f.valid()) return;
+        m_gameFit = f;
+        m_rt.renderer().setGameViewSize(f.targetW, f.targetH);
+        m_rt.setGameScreen({f.screenW, f.screenH, f.uiScale});
+    }
+
+    // While playing, what the player does in the Game View goes to the
+    // game's UI, in its screen's units: the pointer inside the picture (not
+    // while the game has captured it), the keys while the game has them.
+    // Leaving the picture is the pointer leaving the game's window.
+    void routeGameInput() {
+        if (!m_s.playing() || !m_gameHost || !m_gameFit.valid()) { m_gamePointerIn = false; return; }
+        const Win& w = *m_gameHost;
+        const bool keys = m_gameHovered || m_cursorLocked;
+        const float bx = m_gameRect.x, by = m_gameRect.y;
+        m_gameEvents.clear();
+        for (const uiin::Event& e : w.events) {
+            switch (e.kind) {
+            case uiin::EventKind::PointerMoved:
+            case uiin::EventKind::PointerButton: {
+                if (m_cursorLocked) break;
+                float gx = 0, gy = 0;
+                const bool in = toGameScreen(m_gameFit, bx, by, e.x, e.y, gx, gy);
+                // A release outside still reaches it, so a drag begun in the
+                // game does not stay held.
+                if (in || (e.kind == uiin::EventKind::PointerButton && !e.pressed && m_gamePointerIn)) {
+                    uiin::Event g = e;
+                    g.x = gx; g.y = gy;
+                    m_gameEvents.push_back(std::move(g));
+                } else if (m_gamePointerIn && e.kind == uiin::EventKind::PointerMoved) {
+                    uiin::Event g;
+                    g.kind = uiin::EventKind::PointerLeft;
+                    m_gameEvents.push_back(g);
+                }
+                if (e.kind == uiin::EventKind::PointerMoved) m_gamePointerIn = in;
+                break;
+            }
+            case uiin::EventKind::PointerLeft:
+                if (m_gamePointerIn) m_gameEvents.push_back(e);
+                m_gamePointerIn = false;
+                break;
+            case uiin::EventKind::Wheel:
+                if (!m_cursorLocked && m_gamePointerIn) m_gameEvents.push_back(e);
+                break;
+            case uiin::EventKind::Key:
+            case uiin::EventKind::Text:
+            case uiin::EventKind::ImePreedit:
+                if (keys) m_gameEvents.push_back(e);
+                break;
+            case uiin::EventKind::FocusLost:
+                m_gameEvents.push_back(e);
+                break;
+            }
+        }
+        if (!m_gameEvents.empty()) m_rt.routeGameUiEvents(m_gameEvents);
+    }
+
     void readCameraInput(const Win& w) {
         const LibguiRect& r = m_sceneRect;
         const bool host = m_sceneHost == &w;
@@ -1056,8 +1143,26 @@ private:
             m_sceneSeen = true;
         } else if (tab == tabId("game_view")) {
             if (m_gameShown) {
+                // The panel is the desk the game's screen sits on: the
+                // screen centred in it at its own shape, bars around it.
+                using libgui::fixed; using libgui::grow; using libgui::Frame; using libgui::Layout;
+                const uint64_t stage = libgui::id("game_stage");
+                LibguiRect sr{};
+                if (libgui_rect_of(u.raw(), stage, &sr) && sr.w >= 1.0f && sr.h >= 1.0f) {
+                    m_gameStage = sr;
+                    m_gameStageScale = m_drawScale;
+                }
+                auto _s = u.container(stage, Layout::column().width(grow()).height(grow()).align(1, 1),
+                                      Frame::none().fill(LibguiColor{0.0f, 0.0f, 0.0f, 1.0f}));
+                const bool boxed = m_gameFit.valid();
+                auto _b = u.container(libgui::id("game_box"),
+                                      Layout::column()
+                                          .width(boxed ? fixed(m_gameFit.boxW) : grow())
+                                          .height(boxed ? fixed(m_gameFit.boxH) : grow()),
+                                      Frame::none());
                 const LibguiResponse r = u.viewport("game_view", m_draw.gameTexture());
                 m_gameHovered = r.hovered;
+                m_gameRect = r.rect;
                 m_gameSeen = true;
                 m_gameHost = m_drawing;
                 m_gameClicked = m_gameClicked || r.pressed;
@@ -1253,6 +1358,15 @@ private:
     float m_view[16]{}, m_proj[16]{};
     bool m_sceneHovered = false, m_sceneSeen = false;
     bool m_gameShown = false, m_gameHovered = false, m_gameSeen = false;
+    // The game's screen (fitGameView): the panel last frame, the fit, the
+    // primary monitor, the picture's rect, the game's input this frame.
+    LibguiRect m_gameStage{}, m_gameRect{};
+    float m_gameStageScale = 1.0f, m_drawScale = 1.0f;
+    GameScreenFit m_gameFit;
+    float m_monitorW = 0.0f, m_monitorH = 0.0f;
+    double m_monitorRead = 0.0;
+    bool m_gamePointerIn = false;
+    std::vector<uiin::Event> m_gameEvents;
 
     // The fly camera's input, and what is held.
     std::set<Key> m_held;

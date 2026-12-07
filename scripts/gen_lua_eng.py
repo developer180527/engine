@@ -71,6 +71,7 @@ EXCLUDED = {
     "engDestroyWorld": "a program's lifecycle: a script is given its world",
     "engCreateWindow": "a program's lifecycle; from inside a frame it is refused",
     "engDestroyWindow": "a program's lifecycle; from inside a frame it is refused",
+    "engGetProjectWindowDesc": "the desc engCreateWindow takes, which a script never calls",
     "engGetWorldEngine": "a raw pointer; the script's engine is implied in every engine call",
     "engGetProc": "C function pointers, for modules built as shared libraries",
     "engQueryBegin": "raw column pointers; eng.queryEntities iterates for a script",

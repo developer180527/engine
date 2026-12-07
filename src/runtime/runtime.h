@@ -346,6 +346,28 @@ public:
     // with the default font. Null with no window, in a build without game UI,
     // or when libgui refused (logged once). Main thread only.
     GameUi*          gameUi();
+    // The host's input for the game's UI (setUiInputFromHost), in the game
+    // screen's units: routed as the window's own would be. Dropped when no
+    // game has made its UI. Empties `events`.
+    void routeGameUiEvents(std::vector<uiin::Event>& events);
+    // Frames the game's UI has been on screen in; 0 with none made.
+    uint64_t gameUiFramesShown() const;
+    // The game's screen when it is not this runtime's window: the editor's
+    // Game View during Play. width x height in the game's logical units,
+    // scale its pixels per unit. The screen UI is sized from it (eng_ui.h),
+    // its panels are picked through it, and the renderer draws the screen UI
+    // into the Game View. clearGameScreen: the window is the screen again.
+    struct GameScreen { float width = 0.0f, height = 0.0f, scale = 1.0f; };
+    void setGameScreen(const GameScreen& s);
+    void clearGameScreen();
+    const GameScreen* gameScreen() const { return m_hasGameScreen ? &m_gameScreen : nullptr; }
+    // The screen in logical units and pixels per unit: the game screen when
+    // set, else the window's.
+    void screenMetrics(float& width, float& height, float& scale);
+    // The host gives the game UI its input (the editor, which takes the
+    // window's events for itself): set before gameUi() first makes it. Its
+    // events then arrive only through GameUi::routeWindowEvents.
+    void setUiInputFromHost(bool on) { m_uiInputFromHost = on; }
     RuntimeContext&  ctx()          { return *m_ctx; }
     ProjectContext&  project()      { return m_project; }
     static constexpr float kSimDt = 1.0f / 60.0f;   // fixed simulation step
@@ -564,6 +586,10 @@ private:
     // on ENGINE_WITH_GAME_UI (a server's runtime.cpp is built without it).
     GameUi* m_gameUi = nullptr;
     bool    m_gameUiFailed = false;
+    bool    m_uiInputFromHost = false;
+    bool    m_gameUiStopping = false;   // stopSimulation, while the kits stop
+    bool    m_hasGameScreen = false;
+    GameScreen m_gameScreen;
     void    finishUiFrame();   // frameEnd(): before the renderer's frame
     // Lifecycle guards — misuse (tick before init, double attach, ...) is
     // reported loudly instead of corrupting state silently.

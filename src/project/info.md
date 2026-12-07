@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-05
+verified: 2026-12-07
 parses-external-input: true
 covers:
   - src/project/
@@ -35,7 +35,10 @@ itself) keep working — loaders fall back, nothing migrates in place.
   Its `"providers"` block names one provider per kind (`physics`, `scripting`,
   `audio`, `renderer`), as a name or per target (WO-086). It is kept as written
   (`Providers::raw`) and saved back unchanged; the runtime resolves it for the
-  machine it runs on.
+  machine it runs on. Its `"window"` block (`mode`, `width`, `height`,
+  `resizable`, `userModeChange`) is the game's window: what
+  `engGetProjectWindowDesc` hands a game to open, and the screen the editor's
+  Game View shows. Written back only when the project has one.
 - **`provider_resolve.h/.cpp`**: `provsel::resolve`, the one function that
   picks a provider per kind for a target (platform + flavour) or refuses by
   name. `engine_build` runs it from the manifests in the source tree, a

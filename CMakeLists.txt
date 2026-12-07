@@ -731,6 +731,13 @@ install(FILES third_party/miniaudio/miniaudio.h DESTINATION include)
 # they must live in the same directory (mirrors lua/src being on the path).
 install(DIRECTORY third_party/lua/src/ DESTINATION include
         FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+# libgui's headers, with game UI: a kit builds its UI against them and calls
+# the engine's libgui through eng/eng_libgui_client.h.
+if(ENGINE_GAME_UI)
+    install(FILES third_party/libgui/crates/libgui_c/include/libgui.h
+                  third_party/libgui/crates/libgui_c/include/libgui.hpp
+            DESTINATION include)
+endif()
 
 # Capture the bundled libraries' INTERFACE_COMPILE_DEFINITIONS at generate
 # time. ABI-sensitive deps (Jolt especially) require consumers to compile

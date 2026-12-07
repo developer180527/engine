@@ -93,6 +93,16 @@ struct IRenderer {
     // ── Targets ────────────────────────────────────────────────────────────
     virtual void resize(int w, int h) = 0;
     virtual void createSceneFB(int w, int h) = 0;
+    // The Game View's target, in pixels: 0 x 0 (the default) follows the
+    // Scene View's. The editor sets it from the game's screen (a fullscreen
+    // game's monitor, a fixed window's size, letterboxed into the panel).
+    virtual void setGameViewSize(int /*w*/, int /*h*/) {}
+    virtual int  gameViewW() const { return sceneW(); }
+    virtual int  gameViewH() const { return sceneH(); }
+    // The game's screen UI (a submitUi Ui that is not a panel) drawn over the
+    // Game View's target instead of the backbuffer: the editor's Play, where
+    // the game's screen is that view. Off by default.
+    virtual void setScreenUiOnGameView(bool /*on*/) {}
 
     // ── Configuration ──────────────────────────────────────────────────────
     virtual void setShadowResolution(uint32_t px) = 0;

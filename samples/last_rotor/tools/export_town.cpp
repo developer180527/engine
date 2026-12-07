@@ -86,6 +86,10 @@ int exportTo(const fs::path& root) {
         std::ofstream f(root / "project.json");
         f << "{\n  \"name\": \"The Last Rotor\",\n  \"assetRoot\": \"assets\",\n"
           << "  \"lastScene\": \"scenes/town_square.scene\",\n"
+          // The game is fullscreen only (main.cpp's window): the Game View
+          // shows the monitor's screen, and a game made from the project
+          // opens that way (engGetProjectWindowDesc).
+          << "  \"window\": {\"mode\": \"borderless_fullscreen\", \"userModeChange\": false},\n"
           << "  \"kits\": [{\"name\": \"last_rotor\", \"module\": \""
           << fs::relative(kit, here).generic_string() << "\"}]\n}\n";
     }
@@ -179,10 +183,17 @@ int exportTo(const fs::path& root) {
 }
 
 // What has to match between two exports: the scene with its random entity
-// ids taken out, and each material's name and values. Not project.json nor a
-// material's shader path, which are relative to where the project is.
+// ids taken out, each material's name and values, and project.json's window.
+// Not the kit's path nor a material's shader path, which are relative to
+// where the project is.
 nlohmann::json comparable(const fs::path& root, std::string& why) {
     nlohmann::json out;
+    {
+        std::ifstream pf(root / "project.json");
+        const nlohmann::json pj = nlohmann::json::parse(pf, nullptr, false);
+        if (pj.is_discarded()) { why = "project.json does not parse"; return out; }
+        out["window"] = pj.value("window", nlohmann::json());
+    }
     std::ifstream sf(root / "scenes" / "town_square.scene");
     if (!sf) { why = "no scenes/town_square.scene"; return out; }
     nlohmann::json scene = nlohmann::json::parse(sf, nullptr, false);

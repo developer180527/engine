@@ -20,8 +20,11 @@ Everything between the ECS and the GPU: render data extraction, the swappable
 pipeline, pass scheduling, GPU resource registries, and vertex formats.
 Backend is bgfx (Metal on macOS, D3D/Vulkan elsewhere). `ui/` draws libgui
 with bgfx: the editor's (WO-105) and a game's (WO-067, `renderer/ui.cpp`, the
-`kUiView` over everything else, and up to 4 panels into textures on views
-195–198 before it; `docs/contracts/game-ui.md`).
+`kUiView` (193) over everything else, then up to 4 panels into textures on
+views 194–197; `docs/contracts/game-ui.md`). With `setScreenUiOnGameView` (the
+editor's Play) the screen UI goes over the Game View's display target instead
+of the backbuffer, and that target is `setGameViewSize`'s size (the game's
+screen, letterboxed by the editor), no longer the Scene View's.
 
 ## Texture ownership: the cache is the authority
 
@@ -90,7 +93,8 @@ constants are defined from.
 ## Reading pixels back (WO-098)
 `Renderer::readPixels` is the contract's `capture` part on today's renderer: the
 Scene or Game view's display target (RGBA8, sRGB-encoded by the output pass),
-copied on view 193 and read by bgfx a few frames later. It never blocks: the
+copied on view 198, after the UI (the Game View is read with the game's
+screen UI on it, as the editor shows it), and read by bgfx a few frames later. It never blocks: the
 first call asks for a copy (`ENG_NOT_READY`), a later one hands it over. An old
 copy is handed back only while nothing newer was presented. `setOffscreen()`
 makes a device with no window. `render_golden_test` compares three scenes with

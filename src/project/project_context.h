@@ -96,6 +96,31 @@ struct ProjectContext {
         std::vector<std::string> malformed;
     };
 
+    // The game's window ("window" in project.json): how a game made from the
+    // project opens it (engGetProjectWindowDesc, eng_window.h), and what the
+    // editor's Game View shows as the game's screen during Play. All optional:
+    //   "mode": "windowed" (default) | "borderless_fullscreen" | "exclusive_fullscreen"
+    //   "width", "height": the windowed size; 0 or absent, the default
+    //   "resizable": false fixes a windowed size (ENG_WINDOW_FIXED_SIZE)
+    //   "userModeChange": false, the player cannot leave the mode with the
+    //     OS's fullscreen button or shortcuts (ENG_WINDOW_NO_USER_MODE_CHANGE):
+    //     a game that is fullscreen only
+    // A mode it does not know, or a size out of range, is said and ignored.
+    struct Window {
+        enum class Mode { Windowed, BorderlessFullscreen, ExclusiveFullscreen };
+        nlohmann::json raw;                 // as written; null: no block
+        Mode     mode = Mode::Windowed;
+        uint32_t width = 0, height = 0;
+        bool     resizable = true;
+        bool     userModeChange = true;
+        bool fullscreen() const { return mode != Mode::Windowed; }
+        static const char* modeName(Mode m) {
+            return m == Mode::BorderlessFullscreen ? "borderless_fullscreen"
+                 : m == Mode::ExclusiveFullscreen  ? "exclusive_fullscreen"
+                                                   : "windowed";
+        }
+    };
+
     std::filesystem::path projectRoot;   // folder containing project.json
     std::filesystem::path assetsRoot;    // projectRoot/assets by default
     std::string           name          = "Untitled Project";
@@ -111,6 +136,7 @@ struct ProjectContext {
     Scripting             scripting;
     Graphics              graphics;      // quality knobs (see above)
     Extensions            extensions;    // required and used (see above)
+    Window                window;        // the game's window (see above)
 
     bool valid() const {
         return !assetsRoot.empty()
@@ -159,6 +185,18 @@ struct ProjectContext {
                                {"scripting", providers.scripting},
                                {"audio",     providers.audio}};
         if (!rhi.is_null()) j["rhi"] = rhi;
+        // Written as the fields say, but only for a project that has a block
+        // or a window that is not the default, so other files keep theirs.
+        if (!window.raw.is_null() || window.mode != Window::Mode::Windowed || window.width ||
+            window.height || !window.resizable || !window.userModeChange) {
+            nlohmann::json w = window.raw.is_object() ? window.raw : nlohmann::json::object();
+            w["mode"] = Window::modeName(window.mode);
+            if (window.width && window.height) { w["width"] = window.width; w["height"] = window.height; }
+            else { w.erase("width"); w.erase("height"); }
+            w["resizable"] = window.resizable;
+            w["userModeChange"] = window.userModeChange;
+            j["window"] = std::move(w);
+        }
         j["graphics"]  = {{"shadowResolution", graphics.shadowResolution}};
         // Written only when set, so a project without a cap keeps its file.
         if (graphics.maxFps > 0)          j["graphics"]["maxFps"] = graphics.maxFps;
@@ -249,6 +287,25 @@ struct ProjectContext {
                     uint32_t pot = 256;
                     while (pot * 2 <= r) pot *= 2;
                     ctx.graphics.shadowResolution = pot;
+                }
+                if (auto wb = j.find("window"); wb != j.end()) {
+                    ctx.window.raw = *wb;
+                    if (!wb->is_object()) {
+                        std::fprintf(stderr, "[Project] \"window\" is not an object; the default window is used\n");
+                    } else {
+                        const std::string m = wb->value("mode", std::string("windowed"));
+                        if (m == "windowed") ctx.window.mode = Window::Mode::Windowed;
+                        else if (m == "borderless_fullscreen") ctx.window.mode = Window::Mode::BorderlessFullscreen;
+                        else if (m == "exclusive_fullscreen") ctx.window.mode = Window::Mode::ExclusiveFullscreen;
+                        else std::fprintf(stderr, "[Project] window mode \"%s\" is not one it has (windowed, "
+                                                  "borderless_fullscreen, exclusive_fullscreen); windowed is used\n",
+                                          m.c_str());
+                        ctx.window.width  = (uint32_t)bounded(*wb, "width", 0, 0, 16384);
+                        ctx.window.height = (uint32_t)bounded(*wb, "height", 0, 0, 16384);
+                        if (!ctx.window.width || !ctx.window.height) ctx.window.width = ctx.window.height = 0;
+                        ctx.window.resizable = wb->value("resizable", true);
+                        ctx.window.userModeChange = wb->value("userModeChange", true);
+                    }
                 }
                 if (auto s = j.find("scripting"); s != j.end() && s->is_object())
                     ctx.scripting.timeLimitSeconds = bounded(*s, "timeLimitSeconds",

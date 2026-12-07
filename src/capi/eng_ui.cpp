@@ -60,16 +60,10 @@ EngResult uiOf(EngWorld* w, void**) {
 #endif
 
 #if ENGINE_WITH_GAME_UI
-// The window in libgui's logical units, and its pixels per unit.
+// The game's screen in libgui's logical units, and its pixels per unit: the
+// window's, or the editor's Game View during Play (EngineRuntime::setGameScreen).
 void windowMetrics(EngineRuntime* rt, float& w, float& h, float& scale) {
-    int ww = 0, wh = 0, fw = 0, fh = 0;
-    rt->platform().windowSize(ww, wh);
-    rt->platform().framebufferSize(fw, fh);
-    if (ww <= 0 || wh <= 0) { ww = fw; wh = fh; }   // no logical size: one unit per pixel
-    const float sc = ww > 0 ? (float)fw / (float)ww : 1.0f;
-    w = (float)std::max(ww, 1);
-    h = (float)std::max(wh, 1);
-    scale = sc > 0.0f ? sc : 1.0f;
+    rt->screenMetrics(w, h, scale);
 }
 #endif
 

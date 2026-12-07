@@ -173,6 +173,10 @@ public:
     gpu::TextureHandle gameColorTex()      const override { return m_gameColorTex; }
     int sceneW() const override { return m_sceneW; }
     int sceneH() const override { return m_sceneH; }
+    void setGameViewSize(int w, int h) override { m_gameW = std::max(w, 0); m_gameH = std::max(h, 0); }
+    int gameViewW() const override { return m_gameW > 0 && m_gameH > 0 ? m_gameW : m_sceneW; }
+    int gameViewH() const override { return m_gameW > 0 && m_gameH > 0 ? m_gameH : m_sceneH; }
+    void setScreenUiOnGameView(bool on) override { m_screenUiOnGameView = on; }
 
     // The Scene and Game views' display targets, read back (renderer_interface.h).
     // The copy runs on kCaptureView, after the output pass has encoded the view,
@@ -226,7 +230,8 @@ private:
     // that forgets the game FB instead of destroying it leaks one per drag
     // until the backend's texture pool runs out.
     void destroyTargets();
-    bool ensureGameFB();     // lazily create at scene FB size; false = skip view
+    // Lazily (re)created at gameViewW() x gameViewH(); false = skip the view.
+    bool ensureGameFB();
     // The standalone-game path's HDR target, at BACKBUFFER size. Lazily created,
     // dropped on resize(): renderToBackbuffer renders into it and the output
     // pass encodes it onto the backbuffer. False = skip the frame's scene.
@@ -457,6 +462,9 @@ private:
     // Stage B: what each display output applies — indexed by DisplayView.
     std::array<DisplayTransform, (size_t)DisplayView::Count> m_display;
     int m_sceneW = 1280, m_sceneH = 720;
+    int m_gameW = 0, m_gameH = 0;           // setGameViewSize; 0 follows the scene
+    int m_gameFbW = 0, m_gameFbH = 0;       // what the game targets were made at
+    bool m_screenUiOnGameView = false;
     int m_backW  = 1280, m_backH  = 720; // backbuffer (window) size
 
     static constexpr gpu::ViewId kShadowView  = 0; // depth-from-light (renders first)
@@ -470,15 +478,16 @@ private:
     static constexpr gpu::ViewId kSceneOutputView = RenderContext::kFirstOutputView;
     static constexpr gpu::ViewId kGameOutputView  = kSceneOutputView + 1;
     static constexpr gpu::ViewId kBackOutputView  = kSceneOutputView + 2;
-    // readPixels' copies: after the encodes, before ImGui's first view (200).
-    static constexpr gpu::ViewId kCaptureView     = kSceneOutputView + 3;
-    static_assert(kCaptureView < 200, "the capture copy must run before the editor's ImGui views");
     // A game's UI: over everything the frame drew, before the editor's ImGui.
-    static constexpr gpu::ViewId kUiView          = kCaptureView + 1;
-    static_assert(kUiView < 200, "the game UI must draw before the editor's ImGui views");
+    // Its panels follow it, one view each (kUiView + 1 + slot).
+    static constexpr gpu::ViewId kUiView          = kSceneOutputView + 3;
+    static constexpr uint32_t kMaxUiPanels = 4;
+    // readPixels' copies: after the encodes and the UI (the Game View's
+    // picture is read with the game's screen UI on it, as the editor shows
+    // it), before ImGui's first view (200).
+    static constexpr gpu::ViewId kCaptureView     = (gpu::ViewId)(kUiView + 1 + kMaxUiPanels);
+    static_assert(kCaptureView < 200, "the capture copy must run before the editor's ImGui views");
     // UI panels, each on its own view after the screen's UI.
-    static constexpr uint32_t kMaxUiPanels = 4;   // the views free between kUiView and 200
-    static_assert(kUiView + kMaxUiPanels < 200, "UI panels must draw before the editor's ImGui views");
 
     // The UI part (render/renderer/ui.cpp). libgui's renderer is made on the
     // first prepareUi, so a game with no UI never compiles its program or

@@ -13,10 +13,11 @@ tests:
   - tests/eng_ui_test.c
   - tests/game_ui_test.cpp
   - tests/ui_panel_render_test.cpp
+  - tests/game_view_ui_test.cpp
 covers:
   - include/eng/eng_ui.h
   - src/runtime/ui/game_ui.h
-verified: 2026-12-06
+verified: 2026-12-07
 ---
 
 # game-ui — a game's HUD and menus, on libgui (WO-067)
@@ -41,6 +42,19 @@ An image is a picture the UI draws (a title's backdrop, an icon):
 `engUiCreateImage` takes RGBA8 pixels the game decoded (the engine reads only
 cooked files) and returns libgui's texture index for `libgui_painter_image*`
 and `libgui_viewport`. `sample_last_rotor`'s title is one.
+
+In the editor's Play the game's screen is the Game View, which shows the
+window the project describes (project.json's `"window"`: a fullscreen game's
+monitor, letterboxed into the panel; a fixed window at its size; a resizable
+one as the panel). The frame's `width` and `height` are that screen's, its
+`scale` the pixels the panel shows a unit at, and the UI is drawn over the
+Game View's picture. The editor routes what the player does inside the picture
+to it, in the screen's units: the pointer (not while the game has captured
+it), and the keys while the game has them. It ends with Play. A kit builds its
+UI through `eng/eng_libgui_client.h`: every `libgui_*` call is its own stub,
+filled from the engine's libgui by `engLibguiClientLoad` (a copy of libgui
+linked into the kit would not own the engine's `LibguiUi`).
+`samples/last_rotor`'s kit shows its HUD this way.
 
 The plan named a service, `engFindService("engine.ui.v1")`. The C API has no
 service lookup, so the contract is eleven functions in the `eng` set instead;
@@ -76,7 +90,7 @@ thread-safe and is never touched by the engine from another thread.
 ## Timing
 Synchronous, and built only when needed. Begin, build, end, then the engine
 frame (`engStep` / `engRun`) draws it in the renderer's UI view, after the
-scene and capture views. A frame left open is ended at the engine frame's end,
+scene's views and before the capture copy. A frame left open is ended at the engine frame's end,
 with one warning. An engine frame with none built draws the last one again
 from libgui's kept mesh (nothing is rebuilt; the draw itself remains, since the
 scene under it is redrawn). `engUiNeedsFrame` is true until a first frame, and

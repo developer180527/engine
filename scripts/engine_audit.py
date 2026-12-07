@@ -219,7 +219,9 @@ def rule_editor_isolation() -> Rule:
 # headers, the modules and the samples. libgui itself is one library, docking
 # included; what a game's code may CALL of it is the rule.
 GAME_ROOTS = ("src/", "include/", "modules/", "samples/")
-GAME_EXCLUDED = ("src/editor/", "src/tools/")
+# Tools, not games: the engine's, and a sample's own (The Last Rotor's town
+# export saves its level through the editor's scene code, and ships nowhere).
+GAME_EXCLUDED = ("src/editor/", "src/tools/", "samples/last_rotor/tools/")
 _LIBGUI_DOCK = re.compile(r'\b(libgui_dock_\w+|LibguiDock\w*)\b')
 
 

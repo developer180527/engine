@@ -14,7 +14,8 @@ target_link_libraries(sample_last_rotor PRIVATE engine_capi)
 
 # The kit: only include/eng/ on its path, ENG_CLIENT (every eng* call through
 # the table the engine hands it), nothing of the engine's linked, and only
-# engModuleEntry exported. No UI: the editor's Play shows the game's view.
+# engModuleEntry exported. With game UI it shows the HUD at the editor's Play,
+# its libgui calls forwarded to the engine's (eng_libgui_client.h).
 add_library(last_rotor_kit MODULE ${LAST_ROTOR_GAME} src/module_entry.cpp)
 target_include_directories(last_rotor_kit PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_compile_definitions(last_rotor_kit PRIVATE ENG_CLIENT)
@@ -31,6 +32,14 @@ if(ENGINE_GAME_UI)
     # The title's picture is the game's to decode: the engine reads only cooked
     # files. stb_image, header-only, compiled into ui.cpp.
     target_include_directories(sample_last_rotor PRIVATE ${CMAKE_SOURCE_DIR}/third_party/stb)
+    # The kit: the same screens (no title), libgui's header only, nothing
+    # linked: every libgui_* call is a stub filled from the engine.
+    target_sources(last_rotor_kit PRIVATE src/ui.cpp)
+    target_compile_definitions(last_rotor_kit PRIVATE LAST_ROTOR_UI=1 LAST_ROTOR_KIT_UI=1
+        LAST_ROTOR_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    target_include_directories(last_rotor_kit PRIVATE
+        $<TARGET_PROPERTY:engine::libgui,INTERFACE_INCLUDE_DIRECTORIES>
+        ${CMAKE_SOURCE_DIR}/third_party/stb)
 else()
     target_compile_definitions(sample_last_rotor PRIVATE LAST_ROTOR_UI=0)
 endif()

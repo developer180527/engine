@@ -767,6 +767,12 @@ if(ENGINE_GAME_UI)
     target_link_libraries(ui_panel_render_test PRIVATE engine::libgui)
     target_compile_definitions(ui_panel_render_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
     set_tests_properties(ui_panel_render_test PROPERTIES SKIP_RETURN_CODE 77)
+    # The game's screen UI on the editor's Game View, read back (no GPU: 77).
+    engine_test(game_view_ui_test TIMEOUT 120)
+    target_include_directories(game_view_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(game_view_ui_test PRIVATE engine::libgui)
+    target_compile_definitions(game_view_ui_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    set_tests_properties(game_view_ui_test PROPERTIES SKIP_RETURN_CODE 77)
     engine_test(game_ui_test)
     target_sources(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/samples/hud_game/hud.c)
     target_include_directories(game_ui_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -1419,6 +1425,11 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME eng_client_current
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_eng_client.py --check)
     set_tests_properties(eng_client_current PROPERTIES LABELS unit TIMEOUT 60)
+    # eng_libgui_client.h and the engine's libgui_* table follow libgui.h: a
+    # function libgui gained or changed and not regenerated fails here.
+    add_test(NAME libgui_client_current
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_libgui_client.py --check)
+    set_tests_properties(libgui_client_current PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 # And `eng`, the C API in scripts: every eng* function is bound (generated or
 # ENG_LUA_MANUAL in src/capi/eng_lua.cpp) or excluded by name with the reason.
@@ -2054,6 +2065,9 @@ set_tests_properties(eng_two_worlds_test PROPERTIES LABELS unit TIMEOUT 120)
 # step 1): the game's module built as a shared library from the sample's own
 # sources (samples/last_rotor, configured after this file: the generator
 # expression and the dependency resolve once both exist).
+# The game's window as project data, and the Game View's fit (game_screen.h).
+engine_test(game_screen_test LIB engine_capi)
+target_include_directories(game_screen_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 if(ENGINE_BUILD_SAMPLES)
     engine_test(last_rotor_kit_test LIB engine_capi engine_cooking)
     target_include_directories(last_rotor_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)

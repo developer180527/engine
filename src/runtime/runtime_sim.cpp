@@ -13,6 +13,9 @@
 #include "runtime/scripting/script_host.h"
 #include "runtime/scripting/script_services.h"
 #include "core/jobs/jobs.h"
+#if ENGINE_WITH_GAME_UI
+#include "runtime/ui/game_ui.h"
+#endif
 #include "runtime/input/input_system.h"
 #include "runtime/services/asset_service.h"
 #include "runtime/services/scene_service.h"
@@ -205,9 +208,21 @@ void EngineRuntime::stopSimulation() {
     // jumped into unmapped memory. Draining here runs it while the kit is still
     // loaded, which is both safe and what the caller asked for.
     jobs::drainMain();
+    // A host's game UI (the editor's Play) ends with the session: what it
+    // showed must not stay over the Game View once Play stops, and its last
+    // frame may hold paint callbacks in a kit about to be unloaded. While
+    // the kits stop, none is made again (gameUi() says null).
+    if (m_uiInputFromHost) {
+        m_gameUiStopping = true;
+#if ENGINE_WITH_GAME_UI
+        delete m_gameUi;
+#endif
+        m_gameUi = nullptr;
+    }
     // Kits detach + dlclose AFTER the stop broadcast (so onSimulationStop has
     // fired on them) and before the sim world is torn down below.
     m_kits.stop(m_plugins);
+    m_gameUiStopping = false;
     m_scriptHost->setWorld(nullptr);            // C API + Lua go dormant
     // The snapshot world dies below — drop every cached query against it
     // (a future world could reuse the same address and false-match).

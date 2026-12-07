@@ -114,6 +114,16 @@ ENG_API EngResult engCreateWindow(EngEngine* engine, const EngWindowDesc* desc,
                                   EngWindow* out);
 ENG_API EngResult engDestroyWindow(EngEngine* engine, EngWindow window);
 
+/* The window the project asks for (project.json's "window" block: mode,
+ * width, height, resizable, userModeChange), as a desc for engCreateWindow:
+ * its mode and size, FIXED_SIZE when it is not resizable, and
+ * NO_USER_MODE_CHANGE when the player may not leave its mode (a game that is
+ * fullscreen only). The title is the project's name, valid while the engine
+ * lives. No project, or no block: the defaults (windowed, the default size,
+ * no flags, no title). In the editor it is the edited project's, which its
+ * Game View shows as the game's screen. Set out->struct_size first. */
+ENG_API EngResult engGetProjectWindowDesc(EngEngine* engine, EngWindowDesc* out);
+
 /* The window whose display sets the frame rhythm. The others present without
  * blocking, each up to its own limit. Default: the first window created.
  * This version has one window, which is always the primary one. */
