@@ -89,3 +89,6 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-104 | libgui in the engine build — pinned, built by cargo through CMake, on every CI leg | 2026-12-05 |
 | WO-098 | Golden images of the bgfx renderer, read back through the contract's capture shape, before it moves | 2026-12-05 |
 | WO-067 | Game UI (HUD, menus, cockpit panels) on libgui, never on editor code | 2026-12-06 |
+| WO-127 | The build pipeline's stages, with every platform's rules in data | 2026-12-07 |
+| WO-128 | Content read through one mount, writes only in the user folder, cooked content in packs | 2026-12-07 |
+| WO-131 | The editor's Build window runs engine_build as a separate tool process | 2026-12-07 |

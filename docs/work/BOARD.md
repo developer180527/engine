@@ -101,12 +101,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-80 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-131](WO-131-editor-build-window.md) | The editor's Build window runs engine_build as a separate tool process | 2026-12-07 | editor_build_window_test, editor_libgui_panels_test (Build Game), os_contract_test |
-| [WO-128](WO-128-content-mount-user-folder-and-packs.md) | Content read through one mount, writes only in the user folder, cooked content in packs | 2026-12-07 | pack_test, content_mount_test, fuzz_pack_test_regress; the Last Rotor runs from its packs |
-| [WO-127](WO-127-build-pipeline-stages-and-platform-profiles.md) | The build pipeline's stages, with every platform's rules in data | 2026-12-07 | platform_profile_test, binary_inspect_test, build_layout_test; shipped_player_check.py passes; Last Rotor and a demo project built to a verified .app + .dmg |
+83 older finished orders are listed in [DONE.md](DONE.md).
