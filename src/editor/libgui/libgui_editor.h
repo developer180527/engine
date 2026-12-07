@@ -35,6 +35,7 @@
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/panels/plugin_view.h"
+#include "editor/libgui/panels/scene_files_view.h"
 #include "editor/libgui/panels/tool_views.h"
 #include "editor/libgui/panels/build_view.h"
 #include "editor/core/editor_menus.h"
@@ -145,6 +146,9 @@ public:
     // --smoke on libgui: the shell opens with the project, both views draw,
     // Play / Pause / Stop work, and an idle editor stops drawing. Each check
     // printed; the return value counts the failures.
+    // File > Close Project ended the run: main.cpp opens the hub.
+    bool closeProjectAsked() const { return m_closeProject; }
+
     int runSmoke() {
         int failures = 0;
         auto check = [&](bool ok, const char* what) {
@@ -208,6 +212,43 @@ public:
                 runMenuCommand(cmd::Undo);
                 frames(2);
             }
+        }
+        {   // File > New Scene, Open Scene and Open Recent
+            using M = edlg::SceneFilesView::Mode;
+            namespace fs = std::filesystem;
+            const fs::path root = m_rt.project().projectRoot;
+            const std::string first = m_s.sceneRel();
+            const std::string made = "assets/scenes/smoke_scene.scene";
+            auto forget = [&] {   // the smoke's scene, and its cooked copy, are not the project's
+                std::error_code ec;
+                fs::remove(root / made, ec);
+                fs::remove(root / ".cache" / "scenes" / "smoke_scene.cooked", ec);
+            };
+            forget();
+            auto named = [&] { int n = 0; m_rt.ctx().ecs.each([&](flecs::entity, const Name&) { ++n; }); return n; };
+            const int firstCount = named();
+            runMenuCommand(cmd::NewScene);
+            frames(2);
+            const bool asked = m_sceneFiles.open() && m_sceneFiles.mode() == M::New;
+            const bool ok = m_sceneFiles.submit(m_s, "smoke_scene");
+            frames(2);
+            check(asked && ok && !m_sceneFiles.open() && m_s.sceneRel() == made && named() == 0,
+                  "File > New Scene asks for a name and opens the empty scene");
+            runMenuCommand(cmd::OpenScene);
+            frames(2);
+            const std::vector<std::string> all = m_sceneFiles.list();
+            const bool listed = m_sceneFiles.mode() == M::Open && std::find(all.begin(), all.end(), first) != all.end()
+                             && std::find(all.begin(), all.end(), made) != all.end();
+            check(listed && m_sceneFiles.choose(m_s, first) && m_s.sceneRel() == first && named() == firstCount,
+                  "Open Scene lists the project's scenes and opens one as it was");
+            runMenuCommand(cmd::OpenRecent);
+            frames(2);
+            const std::vector<std::string>& recent = m_sceneFiles.list();
+            check(m_sceneFiles.mode() == M::Recent && recent.size() >= 2 && recent[0] == first && recent[1] == made,
+                  "Open Recent lists them, newest first");
+            m_sceneFiles.close();
+            forget();
+            frames(2);
         }
         frames(10);   // the scene target follows the view once its size has held
         const float viewAspect = m_sceneRect.h > 0 ? m_sceneRect.w / m_sceneRect.h : 0.0f;
@@ -502,6 +543,9 @@ public:
         check(m_docked.count(tabId("shortcuts")) && m_docked.count(tabId("profiler")),
               "Keyboard Shortcuts and the Profiler open as tabs");
         check(alive && !m_poisoned, "the editor keeps running");
+        // Very last: it ends the run (main.cpp opens the hub, outside a smoke).
+        runMenuCommand(cmd::CloseProject);
+        check(closeProjectAsked() && m_rt.platform().shouldClose(), "File > Close Project ends the editor's run, for the hub");
         return failures;
     }
 
@@ -992,6 +1036,7 @@ private:
                                       Frame::none());
                 libgui_dock_show(m_dock, u.raw(), w.surface, &m_viewer);
             }
+            if (!w.os) m_sceneFiles.draw(u, m_s, (float)ww, (float)wh);
             // Where the OS's close went with its title bar (Windows), this one
             // sends the window's tabs back to the main window, as it did.
             if (w.os && w.chrome.closeButton(u)) w.closeAsked = true;   // closed in syncWindows
@@ -1312,6 +1357,14 @@ private:
             return;
         }
         if (id == cmd::Deselect) { m_s.editor().selected = flecs::entity{}; return; }
+        if (id == cmd::NewScene || id == cmd::OpenScene || id == cmd::OpenRecent || id == cmd::SaveAs) {
+            using M = edlg::SceneFilesView::Mode;
+            if (id != cmd::SaveAs && m_s.editor().simState != SimState::Editing) return;
+            m_sceneFiles.show(id == cmd::NewScene ? M::New : id == cmd::OpenScene ? M::Open
+                              : id == cmd::OpenRecent ? M::Recent : M::SaveAs, m_s);
+            return;
+        }
+        if (id == cmd::CloseProject) { m_closeProject = true; m_rt.platform().requestClose(); return; }
         if (id == cmd::GizmoSnap) { m_s.gizmo().snap = !m_s.gizmo().snap; return; }
         if (!edmenu::builtCommand(id)) {
             std::string label(id);
@@ -1614,6 +1667,8 @@ private:
     edlg::ProfilerView m_profiler;
     edlg::PluginsView m_plugins;
     edlg::ShortcutsView m_shortcutsView;
+    edlg::SceneFilesView m_sceneFiles;   // File's scene items
+    bool m_closeProject = false;         // File > Close Project: the hub next (main.cpp)
     edlg::InputBindingsView m_bindings;
     edlg::BuildView m_build;   // File > Build Game… (WO-131)
     edlg::ProjectSettingsView m_settings;

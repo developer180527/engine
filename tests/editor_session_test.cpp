@@ -149,6 +149,57 @@ int main() {
             CHECK(!s.frameSelected(), "with nothing selected it does nothing");
         }
 
+        std::printf("\n-- the scene files --\n");
+        {
+            flecs::world& w = rt.ctx().ecs;
+            auto named = [&] { int n = 0; w.each([&](flecs::entity, const Name&) { ++n; }); return n; };
+            auto lastScene = [&] {
+                nlohmann::json j;
+                std::ifstream(root / "project.json") >> j;
+                return j.value("lastScene", std::string());
+            };
+            const std::string mainRel = s.sceneRel();
+            int onDisk = 0;
+            {
+                nlohmann::json j;
+                std::ifstream(root / mainRel) >> j;
+                onDisk = (int)j["entities"].size();
+            }
+            s.reloadScene();
+            s.reloadScene();
+            const int mainCount = named();
+            CHECK(mainCount == onDisk, "Reload Scene, twice, is the scene as on disk, not added to it: %d named of %d (BUG-0274)",
+                  mainCount, onDisk);
+            const std::vector<std::string> files = s.sceneFiles();
+            CHECK(files.size() == 1 && files[0] == mainRel && mainRel == rt.project().lastScene,
+                  "the project's scenes are listed, relative to it (%s)", mainRel.c_str());
+
+            std::string why;
+            CHECK(!s.newScene("../out", why) && !s.newScene("", why), "a scene's name is a plain file name: %s", why.c_str());
+            CHECK(s.newScene("Second", why) && named() == 0 && !s.editor().undoStack.canUndo(),
+                  "New Scene opens an empty one, with nothing to undo");
+            CHECK(s.sceneRel() == "assets/scenes/Second.scene" && lastScene() == s.sceneRel()
+                      && fs::exists(root / s.sceneRel()),
+                  "made beside the others, and the project's scene now");
+            CHECK(!s.newScene("Second", why), "not over one that exists: %s", why.c_str());
+            w.entity().set<Name>({"Thing"}).set<Transform>({});
+            CHECK(s.saveSceneAs("Third", why) && s.sceneRel() == "assets/scenes/Third.scene"
+                      && fs::exists(root / s.sceneRel()) && named() == 1,
+                  "Save As writes it to a new file, which is the open one");
+            const std::vector<std::string> recent = s.recentScenes();
+            CHECK(recent.size() == 3 && recent[0] == "assets/scenes/Third.scene" && recent[2] == mainRel,
+                  "the recent scenes, newest first (%zu)", recent.size());
+            s.play();
+            CHECK(!s.openScene(mainRel, why) && s.sceneRel() == "assets/scenes/Third.scene",
+                  "not while playing: %s", why.c_str());
+            s.stop();
+            CHECK(s.openScene(mainRel, why) && named() == mainCount && s.sceneRel() == mainRel && lastScene() == mainRel,
+                  "Open Scene puts the first one back as it was: %d named", named());
+            CHECK(s.openScene("assets/scenes/Third.scene", why) && named() == 1, "and the one saved as, with its entity");
+            CHECK(s.openScene(mainRel, why), "back to the first");
+            CHECK(!s.openScene("assets/scenes/none.scene", why), "a scene that is not there: %s", why.c_str());
+        }
+
         std::printf("\n-- reasons to draw --\n");
         const double now = EditorSession::seconds();
         s.redraw().drawn(now);

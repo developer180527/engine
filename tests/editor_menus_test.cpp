@@ -122,8 +122,9 @@ int main() {
             }
     CHECK(unnamed == 0, "each of %d items names a defined command or a panel", items);
     CHECK(wrongWip == 0 && wip > 0, "WIP is exactly the unbuilt commands (%d WIP)", wip);
-    CHECK(!itemFor(p, cmd::NewScene)->working && itemFor(p, cmd::Save)->working &&
-          itemFor(p, cmd::CreateCube)->working, "New Scene is WIP; Save and Cube are built");
+    CHECK(!itemFor(p, cmd::SelectAll)->working && itemFor(p, cmd::Save)->working &&
+          itemFor(p, cmd::NewScene)->working && itemFor(p, cmd::CreateCube)->working,
+          "Select All is WIP; Save, New Scene and Cube are built");
 
     std::printf("\n-- State --\n");
     edmenu::MenuState a = s, b = s;

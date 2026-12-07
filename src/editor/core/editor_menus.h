@@ -66,6 +66,7 @@ inline bool builtCommand(std::string_view id) {
         cmd::CreateDirLight, cmd::CreatePointLight, cmd::AddRigidBody, cmd::Unparent,
         cmd::ResetLayout, cmd::Cut, cmd::Copy, cmd::Paste, cmd::Rename, cmd::StepFrame,
         cmd::FrameSelected, cmd::Profiler, cmd::HelpShortcuts,
+        cmd::NewScene, cmd::OpenScene, cmd::OpenRecent, cmd::SaveAs, cmd::CloseProject,
     };
     if (id.substr(0, cmd::WindowTabPrefix.size()) == cmd::WindowTabPrefix) return true;
     for (std::string_view b : kBuilt)

@@ -74,10 +74,10 @@ int main() {
         CHECK(hide && [hide.keyEquivalent isEqualToString:@"h"] && hide.action == @selector(hide:) &&
               ![app isKindOfClass:NSClassFromString(@"EngKeylessMenu")], "Hide ⌘H is the OS's, and keeps its key");
 
-        NSMenuItem* newScene = findItem(file, @"New Scene");
+        NSMenuItem* selectAll = findItem(edit, @"Select All");
         bool badged = true;
-        if (@available(macOS 14.0, *)) badged = newScene.badge != nil;
-        CHECK(newScene && !newScene.enabled && badged, "New Scene (WIP) is disabled and badged");
+        if (@available(macOS 14.0, *)) badged = selectAll.badge != nil;
+        CHECK(selectAll && !selectAll.enabled && badged, "Select All (WIP) is disabled and badged");
 
         CHECK(save.enabled && save.target && save.action, "Save is a working item");
         [NSApp sendAction:save.action to:save.target from:save];

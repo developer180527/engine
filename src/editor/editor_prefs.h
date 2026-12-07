@@ -1,18 +1,25 @@
 #pragma once
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
 #include "editor/fly_camera.h"   // EditorCamera, GUI-free
 #include "core/logger.h"
 #include "core/json_read.h"
 
 // Lightweight editor state persistence.
-// Saves/loads camera position and last selected entity name.
+// Saves/loads camera position, last selected entity name and the scenes
+// opened most recently. A save rewrites only its own keys, so each part
+// keeps the others'.
 struct EditorPrefs {
+    static constexpr size_t kRecentScenes = 8;
+
     static void save(const std::filesystem::path& projectRoot,
                      const EditorCamera& cam,
                      const std::string&  selectedName) {
-        nlohmann::json j;
+        nlohmann::json j = read(projectRoot);
         j["camera"]["position"] = {cam.position.x, cam.position.y, cam.position.z};
         j["camera"]["yaw"]      = cam.yaw;
         j["camera"]["pitch"]    = cam.pitch;
@@ -45,5 +52,37 @@ struct EditorPrefs {
                 && j["selectedEntity"].is_string())
                 outSelectedName = j["selectedEntity"].get<std::string>();
         } catch (...) {}
+    }
+
+    // The scenes opened most recently, newest first, relative to the project.
+    static std::vector<std::string> recentScenes(const std::filesystem::path& projectRoot) {
+        std::vector<std::string> out;
+        const nlohmann::json j = read(projectRoot);
+        if (const auto it = j.find("recentScenes"); it != j.end() && it->is_array())
+            for (const auto& e : *it)
+                if (e.is_string() && out.size() < kRecentScenes) out.push_back(e.get<std::string>());
+        return out;
+    }
+    // `rel` opened: first in the list, once.
+    static void touchScene(const std::filesystem::path& projectRoot, const std::string& rel) {
+        std::vector<std::string> list = recentScenes(projectRoot);
+        list.erase(std::remove(list.begin(), list.end(), rel), list.end());
+        list.insert(list.begin(), rel);
+        if (list.size() > kRecentScenes) list.resize(kRecentScenes);
+        nlohmann::json j = read(projectRoot);
+        j["recentScenes"] = list;
+        std::ofstream(projectRoot / "editor.json") << j.dump(2);
+    }
+
+private:
+    // The file as an object; anything else (missing, damaged) is an empty one.
+    static nlohmann::json read(const std::filesystem::path& projectRoot) {
+        std::ifstream in(projectRoot / "editor.json");
+        if (!in) return nlohmann::json::object();
+        try {
+            nlohmann::json j = jsonread::parseBounded(in);
+            if (j.is_object()) return j;
+        } catch (...) {}
+        return nlohmann::json::object();
     }
 };

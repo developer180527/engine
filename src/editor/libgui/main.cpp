@@ -5,6 +5,7 @@
 //   editor                                        the project hub first
 #include "assets/cookers/cook_service.h"
 #include "core/logger.h"
+#include "core/os/os_system.h"
 #include "editor/libgui/libgui_editor.h"
 #include "editor/libgui/project_hub.h"
 #include "project/known_projects.h"
@@ -18,6 +19,21 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+// File > Close Project: the editor again, with no project, so the hub. A new
+// process rather than a second project in this one: the providers, kits and
+// cook service are made once per project, and nothing of the first should
+// outlive it. Not in this process's group (or job, on Windows), so it
+// outlives this one.
+static bool relaunchToHub() {
+    namespace os = engine::os;
+    os::SpawnOptions opt;
+    opt.ownGroup = false;
+    os::Child child;
+    std::string why;
+    if (os::spawnProcess(os::executablePath(), {}, opt, child, why)) return true;
+    std::fprintf(stderr, "editor: could not start again for the hub: %s\n", why.c_str());
+    return false;
+}
 
 int main(int argc, char** argv) {
     EngineConfig cfg;
@@ -78,6 +94,7 @@ int main(int argc, char** argv) {
     cookService.setScenePacker(EntitySerde::scenePacker());   // WO-092
 
     int failures = 0;
+    bool toHub = false;
     {
         LibguiEditor editor(runtime, plat->backendWindowHandle());
         if (!editor.init()) {
@@ -96,9 +113,11 @@ int main(int argc, char** argv) {
 
         editor.saveScene();
         project.saveAsLastProject();
+        toHub = editor.closeProjectAsked() && !smoke;
         editor.shutdown();
     }
     runtime.shutdown();
+    if (toHub && !relaunchToHub()) return 1;
     if (smoke)
         std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "PASSED", failures, failures == 1 ? "" : "s");
     return failures ? 1 : 0;

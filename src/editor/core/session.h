@@ -14,6 +14,7 @@
 #include "assets/cookers/cook_service.h"
 #include "capi/eng_internal.h"   // engInternalHostCModules: C kits at Play
 #include "components/animator.h"
+#include "components/demo_grid.h"
 #include "components/name.h"
 #include "components/spinner.h"
 #include "components/transform_hierarchy.h"   // getWorldMatrix: Play from Selection
@@ -109,24 +110,71 @@ public:
     // Opens the project's scene: the JSON at once, its assets streaming in.
     void setProject(const ProjectContext& ctx) {
         m_projectRoot = ctx.projectRoot;
-        m_scenePath = ctx.projectRoot / ctx.lastScene;
         std::string selName;
         EditorPrefs::load(m_projectRoot, m_cam, selName);   // the camera first: independent of the scene
-        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials, m_rt.ctx().skeletons,
-                             m_rt.ctx().clips};
-        SceneSerializer::loadAsync(m_scenePath, m_rt.ctx().ecs, storage,
-                                   sceneAssetsFor(m_rt.ctx().assetService, &m_loader), m_rt.ctx().primitives,
-                                   ctx.projectRoot, m_rt.ctx().assetLib, &m_rt.clipLibrary());
-        // Entities with a Name exist as soon as loadAsync returns. The
-        // selection is saved by its Name component, so it is found by that:
-        // a scene's entities have no flecs names (BUG-0258).
-        if (!selName.empty())
-            m_rt.ctx().ecs.each([&](flecs::entity e, const Name& n) {
-                if (!m_editor.selected && n.value == selName) m_editor.selected = e;
-            });
+        loadScene(ctx.lastScene, selName);
     }
     // The open scene again, as it is on disk.
     void reloadScene() { setProject(m_rt.ctx().project); }
+
+    // ── The scene files ─────────────────────────────────────────────────────
+    // Paths are relative to the project, as project.json's lastScene.
+    std::string sceneRel() const { return relative(m_scenePath); }
+    // Every scene in the project's assets, sorted.
+    std::vector<std::string> sceneFiles() const {
+        namespace fs = std::filesystem;
+        std::vector<std::string> out;
+        std::error_code ec;
+        const fs::path root = m_rt.ctx().project.assetsRoot;
+        for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec) && it->path().extension() == ".scene") out.push_back(relative(it->path()));
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+    // The scenes opened most recently that are still there, newest first.
+    std::vector<std::string> recentScenes() const {
+        std::vector<std::string> out;
+        for (std::string& r : EditorPrefs::recentScenes(m_projectRoot))
+            if (std::error_code ec; std::filesystem::is_regular_file(m_projectRoot / r, ec)) out.push_back(std::move(r));
+        return out;
+    }
+    // Another scene in the editor. The open one is saved first, as quitting
+    // saves it; Reload Scene is the way to drop its changes.
+    bool openScene(const std::string& rel, std::string& error) {
+        if (m_editor.simState != SimState::Editing) { error = "stop Play first"; return false; }
+        if (std::error_code ec; !std::filesystem::is_regular_file(m_projectRoot / rel, ec)) {
+            error = "no scene at " + rel;
+            return false;
+        }
+        saveScene();
+        loadScene(rel, {});
+        return true;
+    }
+    // A new, empty scene beside the others (assets/scenes/<name>.scene), opened.
+    bool newScene(const std::string& name, std::string& error) {
+        std::string rel;
+        if (!sceneFor(name, rel, error)) return false;
+        if (m_editor.simState != SimState::Editing) { error = "stop Play first"; return false; }
+        std::filesystem::create_directories((m_projectRoot / rel).parent_path());
+        if (!(std::ofstream(m_projectRoot / rel) << "{\n  \"entities\": []\n}\n")) {
+            error = "could not write " + rel;
+            return false;
+        }
+        saveScene();
+        loadScene(rel, {});
+        LOG_SUCCESS("Project", "New scene %s", rel.c_str());
+        return true;
+    }
+    // The open scene written to a new file, which becomes the open one.
+    bool saveSceneAs(const std::string& name, std::string& error) {
+        std::string rel;
+        if (!sceneFor(name, rel, error)) return false;
+        m_scenePath = m_projectRoot / rel;
+        rememberScene(rel);
+        saveScene();
+        return true;
+    }
 
     void saveScene() {
         if (m_scenePath.empty()) return;
@@ -564,6 +612,77 @@ private:
 
     EngineRuntime& m_rt;
     wsi::WindowHandle m_window = nullptr;   // owned by the runtime's platform
+    // The scene's entities out of the world, then `rel` loaded in their place.
+    // What leaves is what a save writes (a Name and a Transform), so a load
+    // starts from nothing: it added to the world, and Reload Scene doubled the
+    // scene (BUG-0274). The undo history and the selection were about the
+    // entities that left, so they go too.
+    void loadScene(const std::string& rel, const std::string& selName) {
+        flecs::world& w = m_rt.ctx().ecs;
+        std::vector<flecs::entity> leaving;
+        w.query_builder<const Name, const Transform>().build()
+            .each([&](flecs::entity e, const Name&, const Transform&) {
+                if (!e.has<DemoGrid>()) leaving.push_back(e);
+            });
+        for (flecs::entity e : leaving)
+            if (e.is_alive()) e.destruct();   // a parent takes its children with it
+        m_editor.selected = flecs::entity{};
+        m_editor.undoStack.clear();
+        m_editor.sceneDirty = false;
+
+        m_scenePath = m_projectRoot / rel;
+        rememberScene(rel);
+        AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials, m_rt.ctx().skeletons,
+                             m_rt.ctx().clips};
+        SceneSerializer::loadAsync(m_scenePath, w, storage,
+                                   sceneAssetsFor(m_rt.ctx().assetService, &m_loader), m_rt.ctx().primitives,
+                                   m_projectRoot, m_rt.ctx().assetLib, &m_rt.clipLibrary());
+        // Entities with a Name exist as soon as loadAsync returns. The
+        // selection is saved by its Name component, so it is found by that:
+        // a scene's entities have no flecs names (BUG-0258).
+        if (!selName.empty())
+            w.each([&](flecs::entity e, const Name& n) {
+                if (!m_editor.selected && n.value == selName) m_editor.selected = e;
+            });
+    }
+    // The open scene is the project's: project.json's lastScene (that key
+    // only: ProjectContext::save would write every default into the file),
+    // and first among the recent ones.
+    void rememberScene(const std::string& rel) {
+        ProjectContext& p = m_rt.project();
+        if (p.lastScene != rel && !m_projectRoot.empty()) {
+            p.lastScene = rel;
+            const std::filesystem::path file = m_projectRoot / "project.json";
+            nlohmann::json j;
+            if (std::ifstream in(file); in) {
+                try { j = jsonread::parseBounded(in); } catch (...) { j = nullptr; }
+            }
+            if (j.is_object()) {
+                j["lastScene"] = rel;
+                std::ofstream(file) << j.dump(2);
+            }
+        }
+        if (!m_projectRoot.empty()) EditorPrefs::touchScene(m_projectRoot, rel);
+    }
+    // A scene's name to its path, or why not: a plain file name, new.
+    bool sceneFor(const std::string& name, std::string& rel, std::string& error) const {
+        if (name.empty() || name.front() == '.' || name.find_first_of("/\\:") != std::string::npos) {
+            error = "a scene's name is a plain file name";
+            return false;
+        }
+        rel = relative(m_rt.ctx().project.assetsRoot / "scenes" / (name + ".scene"));
+        if (std::error_code ec; std::filesystem::exists(m_projectRoot / rel, ec)) {
+            error = rel + " already exists";
+            return false;
+        }
+        return true;
+    }
+    std::string relative(const std::filesystem::path& p) const {
+        std::error_code ec;
+        const std::filesystem::path r = std::filesystem::relative(p, m_projectRoot, ec);
+        return (ec || r.empty() ? p : r).generic_string();
+    }
+
     std::filesystem::path m_projectRoot, m_scenePath;
     AsyncLoader m_loader;
     assetlib::AssetRegistry* m_assetLib = nullptr;
