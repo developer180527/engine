@@ -275,6 +275,21 @@ ENG_API EngResult engSetSimulationPaused(EngWorld* world, EngBool paused);
 /* ENG_FALSE with no simulation running, or a world that is not valid. */
 ENG_API EngBool engIsSimulationPaused(EngWorld* world);
 
+/* Where the player starts, when the host chose (the editor's Play from Here
+ * and Play from Selection): the editor camera's eye, or a chosen entity's
+ * place, facing yaw_degrees about +Y (0 looks down -Z, 90 down -X). The game
+ * decides what that means: put its player there, or not. ENG_ERROR_NOT_FOUND
+ * when the session starts as its scene says (always, in a shipped game).
+ * Asked while the simulation runs, its modules' start included. */
+typedef struct EngPlayStart {
+    uint32_t struct_size;
+    EngBool from_camera;   /* ENG_TRUE: position is the camera's eye; the game puts its own eye there */
+    EngVec3 position;      /* world space */
+    float yaw_degrees;
+    EngEntity entity;      /* the chosen entity, in this world; 0 from the camera (or one gone) */
+} EngPlayStart;
+ENG_API EngResult engGetPlayStart(EngWorld* world, EngPlayStart* out);
+
 enum {
     ENG_PHASE_FIXED_UPDATE = 0,
     ENG_PHASE_UPDATE = 1,

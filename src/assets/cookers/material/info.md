@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-04
+verified: 2026-12-07
 covers:
   - src/assets/cookers/material/
   - modules/assetlib/src/formats/material_asset.cpp
@@ -21,6 +21,11 @@ finding R3 in `docs/plans/renderer-audit-and-plan.md`.
 things a material can express is compiled into the engine. A `.material` names
 a `.shader` and supplies values for the parameters **that shader declared** — so
 a project defines its own look without touching engine source.
+
+The `shader` path is looked for beside the material, at the project root, under
+`assets/`, and last among the engine's own shaders (CookService's engine assets
+root), so `"shader": "standard.shader"` works with no copy in the project and a
+project's copy wins. A failed lookup lists every place tried.
 
 ## Names are resolved at COOK time
 The cooker reads the shader's declared interface, checks every parameter and

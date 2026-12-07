@@ -271,6 +271,21 @@ public:
     // No-op unless simulating — the host decides pause by not calling it.
     void tickSimulation(float dt);
 
+    // Where the player starts (WO-126, the editor's Play from Here): the
+    // editor camera's eye, or a chosen entity's place, facing yaw (degrees
+    // about +Y; 0 looks down -Z, 90 down -X). Set before startSimulation,
+    // which takes it for that session (a chosen entity becomes its copy in a
+    // snapshot); the game reads it (engGetPlayStart) and decides. Without
+    // one, a session starts as its scene says. Stop forgets it.
+    struct PlayStart {
+        float position[3] = {0, 0, 0};
+        float yawDegrees = 0;
+        bool fromCamera = true;       // the camera's eye, not an entity's place
+        flecs::entity_t entity = 0;   // the chosen entity; 0 for the camera, or one not found
+    };
+    void setPlayStart(const PlayStart* start) { m_nextPlayStart = start ? *start : PlayStart{}; m_hasNextPlayStart = start != nullptr; }
+    const PlayStart* playStart() const { return m_simulating && m_hasPlayStart ? &m_playStart : nullptr; }
+
     bool          simulating() const { return m_simulating; }
     // Paused, the simulation takes no step: the fixed-step systems, physics,
     // animation and the simulation clock stand still, while frames, rendering,
@@ -666,6 +681,8 @@ private:
     // Simulation state — game world only exists in Snapshot mode.
     bool                          m_simulating = false;
     bool                          m_simPaused = false;   // see setSimulationPaused
+    PlayStart m_nextPlayStart, m_playStart;   // see setPlayStart
+    bool m_hasNextPlayStart = false, m_hasPlayStart = false;
     StillFrame                    m_still;               // see setDrawOnlyOnChange
     bool                          m_drawOnChange = false;
     bool                          m_frameStill = false;

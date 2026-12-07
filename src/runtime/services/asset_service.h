@@ -111,6 +111,11 @@ public:
     // nothing on disk.
     std::string materialNameOf(MaterialHandle h) const;
 
+    // Scan the cooked materials again if their folder changed since the last
+    // scan: a material cooked after the index was built (a project's first
+    // open, an edit) is found by name from then on. Whether it changed.
+    bool refreshMaterialIndex();
+
     // Every cooked material name available, sorted. For the editor's material
     // picker, and for telling an author what they could have typed.
     std::vector<std::string> materialNames();
@@ -376,6 +381,8 @@ private:
     // build, and the lookup that produces it runs every call by design.
     std::unordered_set<std::string>                       m_materialMissWarned;
     bool m_materialIndexBuilt = false;
+    std::filesystem::file_time_type m_materialDirTime{};   // the folder, when last scanned
+    size_t m_materialDirFiles = 0;
 
     // Async internals (pimpl — keeps threading headers out of this header)
     struct AsyncState;

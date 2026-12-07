@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-06
+verified: 2026-12-07
 covers:
   - src/render/
 tests:
@@ -147,6 +147,9 @@ runtime; the custom RHI is what replaces them.
 - Scene renders into an offscreen FB at ≥ window resolution (panel downscale
   = free SSAA); recreate only on >8px delta (resize-thrash hysteresis).
 - All GPU resource creation/destruction on the main thread.
+- `AssetRegistry::getMesh` is for drawing: a mesh without GPU buffers is
+  missing to it. What reads a mesh's data (a save) uses `meshRecord`, which a
+  headless host's primitives answer too (BUG-0266).
 
 ## A texture payload must match its header (BUG-0118)
 `gpu::textureSizeMatches` compares a cooked texture's bytes with the size bgfx

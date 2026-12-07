@@ -317,6 +317,9 @@ private:
                     mr.materialOverride = {};
                     changes::markChanged<MeshRenderer>(e);
                     ctx.editor.sceneDirty = true;
+                    // A kept name would come back on save (unresolved_mesh.h).
+                    // Last: removing it moves the entity, and mr with it.
+                    if (e.has<UnresolvedMaterial>()) e.remove<UnresolvedMaterial>();
                     return;
                 }
             }

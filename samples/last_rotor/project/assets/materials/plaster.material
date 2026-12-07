@@ -1,0 +1,9 @@
+{
+  "name": "plaster",
+  "shader": "standard.shader",
+  "parameters": {
+    "baseColorFactor": [0.3, 0.28, 0.25, 1],
+    "roughness": 0.85,
+    "metallic": 0
+  }
+}

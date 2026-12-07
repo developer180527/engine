@@ -49,3 +49,26 @@ if(BUILD_TESTING)
              WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
     set_tests_properties(last_rotor_autoplay PROPERTIES LABELS unit TIMEOUT 120)
 endif()
+
+# The town square as an editor project (tools/export_town.cpp): the level the
+# game builds in code, saved as a scene with its looks as materials. A tool,
+# not the game: it links the engine and the editor's session for the scene
+# saver. samples/last_rotor/project is its output; last_rotor_town_export
+# writes it afresh and fails if the committed copy differs (level.cpp changed:
+# run the tool on samples/last_rotor/project and commit what it wrote).
+if(TARGET editor_core AND TARGET engine_cooking)
+    add_executable(last_rotor_export_town tools/export_town.cpp)
+    target_link_libraries(last_rotor_export_town PRIVATE engine_capi engine_cooking editor_core)
+    target_include_directories(last_rotor_export_town PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(last_rotor_export_town PRIVATE
+        LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
+    target_compile_features(last_rotor_export_town PRIVATE cxx_std_17)
+    set_target_properties(last_rotor_export_town PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    add_dependencies(last_rotor_export_town last_rotor_kit)
+endif()
+if(TARGET last_rotor_export_town AND BUILD_TESTING)
+    add_test(NAME last_rotor_town_export
+             COMMAND last_rotor_export_town --check ${CMAKE_CURRENT_SOURCE_DIR}/project
+             WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+    set_tests_properties(last_rotor_town_export PROPERTIES LABELS unit TIMEOUT 120)
+endif()

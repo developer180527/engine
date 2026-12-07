@@ -350,9 +350,9 @@ A `path` that resolves to a real mesh wins over a `sourceType` of `"primitive"`.
 
 **Materials are referenced by name**, which means they cannot be resolved by path
 the way meshes are. A scene-scoped cook uses the name to pull the right `.cmat`
-into the closure; get the name wrong and the material silently does not exist at
-runtime, and you see the mesh's baked material with no indication anything is
-missing.
+into the closure; a name with no cooked material shows the mesh's own material
+(warned once), and is kept and saved back, so a save never drops it; the editor
+binds it when the cook lands (BUG-0267).
 
 ### `camera`
 

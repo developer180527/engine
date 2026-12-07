@@ -1,0 +1,9 @@
+{
+  "name": "asphalt",
+  "shader": "standard.shader",
+  "parameters": {
+    "baseColorFactor": [0.09, 0.09, 0.1, 1],
+    "roughness": 0.95,
+    "metallic": 0
+  }
+}

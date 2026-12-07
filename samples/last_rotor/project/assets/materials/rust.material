@@ -1,0 +1,9 @@
+{
+  "name": "rust",
+  "shader": "standard.shader",
+  "parameters": {
+    "baseColorFactor": [0.35, 0.17, 0.08, 1],
+    "roughness": 0.6,
+    "metallic": 0.7
+  }
+}

@@ -22,7 +22,7 @@ In this order; each needs the ones before it.
 - [x] **Triggers and links:** a sensor volume that reports enter and leave through the C API; a component field naming another entity (this key opens that door), picked in the inspector and kept through save, load, duplicate and prefabs
 - [x] **Navigation:** WO-125's editor box (bake, draw, stale mark)
 - [x] **The next area:** an exit names the next scene; reaching it loads that scene, and health, ammunition and kills carry across
-- [ ] **Play from here:** start at the editor camera or a chosen spawn; Stop returns to the edit as it was
+- [x] **Play from here:** start at the editor camera or a chosen spawn; Stop returns to the edit as it was
 - [ ] **Proven:** one area (a locked door, its key, a ladder, three spawns, an exit) built in the editor with no new game code; the autoplay test kills, takes the key, opens the door and loads the next area
 
 ## Contract
@@ -60,3 +60,14 @@ Terrain, foliage, visual scripting, cutscenes, streaming worlds. Puzzle logic st
   - Found: a scene loaded during the editor's Play went into the edited world and stayed after Stop (BUG-0265). The scene service now follows the simulation's world.
   - The game: `rotor.Exit` (designer-addable; `scene` names it, `street` for `assets/scenes/street.scene`) on a sensor. The player walking into it changes the area: he is put on its PlayerSpawn, its zombies rise, and its mesh is used, or one is baked. Health, ammunition and kills carry because the player is the game's, not the scene's. They are on his body as `rotor.Survivor` between steps, so a test or a save reads and writes them. `last_rotor_kit_test` gives him 42 health, 5 / 7 rounds and 3 kills, and an exit on his spawn: he stands in the street with all of it.
   - Not done: a fade or loading screen (the change is in one step; a large scene stalls it, and `engPreloadScene` first is the way round it); the town square (code-built, not a scene) cannot be left by an exit.
+- 2026-12-07 play from here.
+  - Engine: `EngineRuntime::setPlayStart` before a session; `engGetPlayStart` (`eng_world.h`, Lua `eng.getPlayStart`) gives the game the camera's eye or the chosen entity's place, a yaw, and the entity's copy in the snapshot. NOT_FOUND without one, as in a shipped game. Stop forgets it.
+  - Editor: a Play menu (Play, Play from Here, Play from Selection, Stop) in the libgui editor. Stop already returned the edit as it was, since Play runs in a snapshot; the test checks the saved scene and the camera are unchanged.
+  - The game: the player starts at the play start (his eye at the camera's), and Try again brings him back there; a chosen PlayerSpawn's own yaw wins. An exit's next area starts at its own spawn.
+  - Tests: `editor_play_from_test` (the session with the game's kit: plain Play, from Here, from a plain entity, from a PlayerSpawn, nothing selected, Stop), and the libgui smoke runs Play from Here.
+  - Not done: no default keys for either (bind them in the shortcut map); the ImGui editor has neither.
+- 2026-12-07 the editor's right-click menus, and the town square as a scene.
+  - libgui editor: right-click below the hierarchy rows gives the "+ Add" items, and below the files New Folder, New Lua / Python / C++ Script, Reveal, Refresh (the rows had theirs). On a Mac, Ctrl+click is the right click, for the menus and the camera's look. `editor_libgui_panels_test` right-clicks each.
+  - `samples/last_rotor/project`: an editor project, the town square as `scenes/town_square.scene` with its six looks as `.material` files on the engine's standard shader. Written by `last_rotor_export_town` (`samples/last_rotor/tools`), which runs level.cpp at Play and saves what it built. `last_rotor_town_export` writes it afresh, fails if the committed copy differs (re-run the tool after a change to level.cpp), and opens it as the editor does on a first open. A material may name `standard.shader` with no copy in the project: the material cooker looks among the engine's shaders last.
+  - Found: a headless save dropped every built-in mesh (BUG-0266); a material named by a scene before it was cooked was dropped by the next save, the editor's own on quit included, which is every material on a project's first open (BUG-0267).
+  - The kit's path in project.json is relative to the `build` tree.

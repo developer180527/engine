@@ -639,6 +639,8 @@ void AssetService::buildMaterialIndex() {
         if (e.is_regular_file(ec) && e.path().extension() == ".cooked")
             files.push_back(e.path());
     std::sort(files.begin(), files.end());
+    m_materialDirTime = std::filesystem::last_write_time(dir, ec);
+    m_materialDirFiles = files.size();
 
     for (const auto& f : files) {
         assetlib::MaterialAsset ma;
@@ -649,6 +651,25 @@ void AssetService::buildMaterialIndex() {
     }
     LOG_INFO("AssetService", "indexed %zu cooked material(s)",
              m_materialByName.size());
+}
+
+bool AssetService::refreshMaterialIndex() {
+    if (m_cacheRoot.empty()) return false;
+    std::error_code ec;
+    const auto dir = m_cacheRoot / "materials";
+    if (!std::filesystem::exists(dir, ec)) return false;
+    if (m_materialIndexBuilt) {
+        // A cook writes a new file (a new name) or replaces one (the same
+        // name, new bytes): either moves the folder's time or its count.
+        size_t n = 0;
+        for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+            n += e.path().extension() == ".cooked";
+        if (std::filesystem::last_write_time(dir, ec) == m_materialDirTime && n == m_materialDirFiles) return false;
+    }
+    m_materialIndexBuilt = false;
+    m_materialByName.clear();
+    buildMaterialIndex();
+    return true;
 }
 
 std::string AssetService::materialNameOf(MaterialHandle h) const {

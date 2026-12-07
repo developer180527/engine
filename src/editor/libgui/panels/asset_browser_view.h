@@ -66,6 +66,7 @@ public:
                                        Layout::column().width(grow()).height(grow()).padding(6.0f).gap(2.0f), pane());
                 auto _s = ui.scroll_area("ab_list_scroll");
                 files(ui, env, out);
+                background(ui, env);
             }
             {
                 auto _d = ui.container(libgui::id("ab_detail"),
@@ -87,6 +88,8 @@ public:
     // Where each file's row was drawn last frame, by file name (the panel
     // test clicks and drags by these).
     const std::map<std::string, LibguiRect>& rowRects() const { return m_rows; }
+    // The space below the files (its right-click menu makes files).
+    LibguiRect backgroundRect() const { return m_bgRect; }
 
 private:
     enum class Modal { None, Create, Rename, Delete };
@@ -186,6 +189,28 @@ private:
         }
     }
 
+    // The space below the files: right-click for the folder's own menu, the
+    // same model calls as panel.h's empty-area menu.
+    void background(libgui::Ui& ui, const Env& env) {
+        const uint64_t bg = libgui::id("ab_list_bg");
+        ui.add_leaf(bg, libgui::Layout::column().width(libgui::grow()).height(libgui::grow()), true,
+                    [](LibguiPainter*, LibguiRect) {});
+        m_bgRect = ui.interact(bg).rect;
+        auto [open, _m] = ui.context_menu(bg);
+        if (!open) return;
+        auto create = [&](ab::NewKind k, const char* name) { m_newKind = k; m_name = name; m_modal = Modal::Create; };
+        if (ui.menu_item("New Folder").clicked) create(ab::NewKind::Folder, "New Folder");
+        if (ui.menu_item("New Lua Script").clicked) create(ab::NewKind::ScriptLua, "NewScript");
+        if (ui.menu_item("New Python Script").clicked) create(ab::NewKind::ScriptPython, "NewScript");
+        if (ui.menu_item("New C++ Script").clicked) create(ab::NewKind::ScriptCpp, "NewScript");
+        ui.menu_separator();
+        if (ab::canReveal() && ui.menu_item(ab::revealLabel()).clicked) ab::revealInFileManager(m_model.currentDir());
+        if (ui.menu_item("Refresh").clicked) {
+            m_model.clearSelection();
+            m_model.requestRefresh(env.cook);
+        }
+    }
+
     void detail(libgui::Ui& ui, ab::OpenRequest& out) {
         const ab::FileEntry* sel = m_model.selected();
         if (!sel) { ui.label_muted("Select a file to see details"); return; }
@@ -279,6 +304,7 @@ private:
     ab::AssetBrowserModel m_model;
     AssetPaths m_paths;
     std::map<std::string, LibguiRect> m_rows;
+    LibguiRect m_bgRect{};
     std::set<std::string> m_expanded;   // folder paths open in the tree
     Modal m_modal = Modal::None;
     ab::NewKind m_newKind = ab::NewKind::Folder;

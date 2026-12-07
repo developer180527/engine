@@ -193,7 +193,7 @@ void CookService::runOneCookPass() {
     pipeline.registerCooker(std::make_unique<MeshCooker>());
     pipeline.registerCooker(std::make_unique<TextureCooker>());
     pipeline.registerCooker(std::make_unique<ShaderCooker>());
-    pipeline.registerCooker(std::make_unique<MaterialCooker>());
+    pipeline.registerCooker(std::make_unique<MaterialCooker>(m_engineAssetsRoot));
 
     // Out-of-process cooking: run each cook in an engine_cook_worker child
     // (crash isolation + hard per-task memory caps). The worker ships next

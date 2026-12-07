@@ -16,6 +16,7 @@
 #include "components/animator.h"
 #include "components/name.h"
 #include "components/spinner.h"
+#include "components/transform_hierarchy.h"   // getWorldMatrix: Play from Selection
 #include "core/jobs/jobs.h"
 #include "core/logger.h"
 #include "editor/core/editor_commands.h"
@@ -42,6 +43,7 @@
 #include <assetlib/asset_registry.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -143,6 +145,15 @@ public:
     }
 
     // ── Play ────────────────────────────────────────────────────────────────
+    // The yaw, in degrees, that faces along (x, z) on the ground: 0 down -Z,
+    // 90 down -X, as engGetPlayStart gives it.
+    static float yawOf(float x, float z) { return std::atan2(-x, -z) * 57.2957795f; }
+    void playWith(const EngineRuntime::PlayStart& start) {
+        if (m_editor.simState != SimState::Editing) return;
+        m_rt.setPlayStart(&start);
+        play();
+        m_rt.setPlayStart(nullptr);   // taken by that session, or by none
+    }
     void play() {
         if (m_editor.simState == SimState::Paused) { m_editor.simState = SimState::Playing; return; }
         if (m_editor.simState != SimState::Editing) return;
@@ -169,6 +180,31 @@ public:
         m_editor.simState = SimState::Editing;
     }
     void togglePlay() { m_editor.simState == SimState::Editing ? play() : pause(); }
+    // Play with the player starting at the editor camera's eye, facing where
+    // it looks (WO-126). The game decides what to do with it (engGetPlayStart).
+    void playFromHere() {
+        EngineRuntime::PlayStart s;
+        s.fromCamera = true;
+        const bx::Vec3 f = m_cam.forward();
+        s.position[0] = m_cam.position.x; s.position[1] = m_cam.position.y; s.position[2] = m_cam.position.z;
+        s.yawDegrees = yawOf(f.x, f.z);
+        playWith(s);
+    }
+    // ...or at the selected entity's place, facing its -Z: a spawn marker, say.
+    // False with nothing selected.
+    bool playFromSelection() {
+        const flecs::entity e = m_editor.selected;
+        if (!e || !e.is_alive() || !e.has<Transform>()) return false;
+        float m[16];
+        getWorldMatrix(e, m);
+        EngineRuntime::PlayStart s;
+        s.fromCamera = false;
+        s.entity = e.id();
+        s.position[0] = m[12]; s.position[1] = m[13]; s.position[2] = m[14];
+        s.yawDegrees = yawOf(-m[8], -m[10]);   // its -Z, in the world
+        playWith(s);
+        return true;
+    }
     bool playing() const { return m_editor.simState == SimState::Playing; }
     // Set when Play found a kit that would not load; the UI shows it once.
     bool takeKitLoadFailed() { return std::exchange(m_kitLoadFailed, false); }
@@ -180,6 +216,8 @@ public:
         else if (id == cmd::Undo) m_editor.undoStack.undo(m_rt.ctx().ecs);
         else if (id == cmd::Redo) m_editor.undoStack.redo(m_rt.ctx().ecs);
         else if (id == cmd::PlayPause) togglePlay();
+        else if (id == cmd::PlayFromHere) playFromHere();
+        else if (id == cmd::PlayFromSelection) playFromSelection();
         // The selection and everything under it, beside itself; again after
         // moving the copy, the same step on (WO-126).
         else if (id == cmd::Duplicate) lay::duplicateSelected(m_rt.ctx().ecs, m_editor, m_duplicateRow);
@@ -394,6 +432,32 @@ private:
         AssetStorage storage{m_rt.ctx().assets, m_rt.ctx().textures, m_rt.ctx().materials, m_rt.ctx().skeletons,
                              m_rt.ctx().clips};
         m_loader.drainOne(storage);   // the legacy loader: one a frame
+        retryMaterials();
+    }
+
+    // Material names the scene kept unresolved (UnresolvedMaterial, BUG-0267),
+    // tried again once their cooks land: on a project's first open the scene
+    // loads before its materials are cooked. Only while one is waiting, at
+    // most twice a second, and the index is rescanned only if the cooked
+    // materials changed: nothing at all for a scene whose names resolved.
+    void retryMaterials() {
+        flecs::world& w = m_rt.ctx().ecs;
+        if (++m_materialRetryTick < 30) return;
+        m_materialRetryTick = 0;
+        AssetService* as = m_rt.ctx().assetService;
+        if (!as || w.count<UnresolvedMaterial>() == 0 || !as->refreshMaterialIndex()) return;
+        std::vector<std::pair<flecs::entity, MaterialHandle>> found;
+        w.each([&](flecs::entity e, const UnresolvedMaterial& u, const MeshRenderer& mr) {
+            if (mr.materialOverride.valid()) return;
+            if (const MaterialHandle h = as->loadMaterialAsset(u.name.c_str()); h.valid()) found.emplace_back(e, h);
+        });
+        for (auto& [e, h] : found) {
+            MeshRenderer mr = e.get<MeshRenderer>();
+            mr.materialOverride = h;
+            e.set<MeshRenderer>(mr);
+            e.remove<UnresolvedMaterial>();
+        }
+        if (!found.empty()) LOG_INFO("Scene", "%zu material reference(s) resolved now that they are cooked", found.size());
     }
 
     // Editing in no focused window: ten frames a second (DR-0040). A detached
@@ -440,6 +504,7 @@ private:
     AsyncLoader m_loader;
     assetlib::AssetRegistry* m_assetLib = nullptr;
     CookService* m_cookService = nullptr;
+    int m_materialRetryTick = 0;
     EditorCamera m_cam;
     PrimaryCameraFinder m_cameraFinder;   // the game view's camera (a cached query)
     EditorState m_editor;

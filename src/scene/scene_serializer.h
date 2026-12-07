@@ -98,7 +98,9 @@ inline SerdeContext diskSaveContext(AssetRegistry& assets, assetlib::AssetRegist
                                     const SceneAssets* sceneAssets) {
     SerdeContext ctx;
     ctx.mode        = SerdeMode::Disk;
-    ctx.meshLookup  = [&assets](MeshHandle h) -> const Mesh* { return assets.getMesh(h); };
+    // The record, not getMesh: a headless host's meshes have no GPU buffers,
+    // and their paths are saved all the same (BUG-0266).
+    ctx.meshLookup  = [&assets](MeshHandle h) -> const Mesh* { return assets.meshRecord(h); };
     ctx.projectRoot = projectRoot;
     ctx.assetLib    = assetLib;
 

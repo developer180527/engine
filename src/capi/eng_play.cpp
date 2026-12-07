@@ -420,6 +420,22 @@ EngBool engIsSimulationPaused(EngWorld* w) {
     });
 }
 
+EngResult engGetPlayStart(EngWorld* w, EngPlayStart* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        EngineRuntime* rt = engInternalWorldRuntime(w);
+        const EngineRuntime::PlayStart* s = rt ? rt->playStart() : nullptr;
+        if (!s) return fail(ENG_ERROR_NOT_FOUND, "the session starts as its scene says");
+        EngPlayStart full{};
+        full.from_camera = s->fromCamera ? ENG_TRUE : ENG_FALSE;
+        full.position = {s->position[0], s->position[1], s->position[2]};
+        full.yaw_degrees = s->yawDegrees;
+        full.entity = s->entity;
+        return writeOut(out, full);
+    });
+}
+
 EngResult engNavBuild(EngWorld* w, const EngNavBuildDesc* desc) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;

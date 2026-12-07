@@ -20,6 +20,10 @@ inline constexpr const char* Delete      = "edit.delete";
 inline constexpr const char* SelectAll   = "edit.select_all";
 inline constexpr const char* Settings    = "app.project_settings";
 inline constexpr const char* PlayPause   = "play.toggle";
+// Play with the player starting at the editor camera's eye, or at the
+// selected entity (WO-126): the game reads where (engGetPlayStart).
+inline constexpr const char* PlayFromHere      = "play.from_here";
+inline constexpr const char* PlayFromSelection = "play.from_selection";
 // Prefabs (WO-126): the selection's tree written as a prefab file and made an
 // instance of it; the selected instance's edits written to its prefab, which
 // every instance then has; the selected instance back to its prefab, keeping
@@ -66,6 +70,8 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::SelectAll, "Select All",        {on(OnAll, Key::A, ModPrimary)}});
     m.define({cmd::Settings,  "Project Settings…", {on(OnAll, Key::Comma, ModPrimary)}});
     m.define({cmd::PlayPause, "Play / Pause",      {on(OnAll, Key::P, ModPrimary)}});
+    m.define({cmd::PlayFromHere,      "Play from Here",      {}});
+    m.define({cmd::PlayFromSelection, "Play from Selection", {}});
     m.define({cmd::CreatePrefab, "Create Prefab",     {}});
     m.define({cmd::ApplyPrefab,  "Apply to Prefab",   {}});
     m.define({cmd::RevertPrefab, "Revert to Prefab",  {}});

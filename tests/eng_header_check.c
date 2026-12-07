@@ -63,6 +63,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngRayHit)
         + sizeof(EngMaterialDesc)
         + sizeof(EngNavBuildDesc)
+        + sizeof(EngPlayStart)
         + sizeof(EngAssetCounts)
         + sizeof(EngModuleDesc)
         + sizeof(EngSurfaceDesc)

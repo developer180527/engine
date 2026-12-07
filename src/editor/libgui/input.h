@@ -66,6 +66,23 @@ inline int32_t libguiKeymapFor(uiin::KeyboardConvention c) {
 #endif
 }
 
+// On a Mac, Ctrl+click is the right click: a primary press with Ctrl held
+// becomes a secondary press, and its release a secondary release. `held`
+// remembers, across frames, that the press was turned. Elsewhere Ctrl+click
+// stays a Ctrl+click (multi-select, as the platform has it).
+inline void ctrlClickIsRightClick(std::vector<uiin::Event>& events, uiin::KeyboardConvention c, bool& held) {
+    if (c != uiin::KeyboardConvention::Apple) return;
+    for (auto& e : events) {
+        if (e.kind != uiin::EventKind::PointerButton || e.button != uiin::PointerButton::Primary) continue;
+        if (e.pressed && e.mods.ctrl) held = true;
+        else if (!e.pressed && !held) continue;
+        else if (!e.pressed) held = false;
+        else continue;
+        e.button = uiin::PointerButton::Secondary;
+        e.mods.ctrl = false;
+    }
+}
+
 // Feed one frame's UI events to libgui. Key events are also returned to the
 // caller (in `keys`) so it can offer them to its shortcut map.
 inline void feed(libgui::Ui& ui, std::vector<uiin::Event>& events,

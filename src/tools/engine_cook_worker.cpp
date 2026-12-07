@@ -53,6 +53,7 @@
 #include "assets/cookers/texture/texture_cooker.h"
 #include "assets/cookers/shader/shader_cooker.h"
 #include "assets/cookers/material/material_cooker.h"
+#include "assets/cookers/cook_service.h"   // defaultEngineAssetsRoot: the shaders a material may name
 #include "core/assetlib_log.h"
 
 #include <assetlib/cook_result_file.h>   // the framing, shared with the parent
@@ -169,7 +170,7 @@ int main(int argc, char** argv) {
     // known to abort under sanitizers — exactly the kind of blast radius this
     // child process exists to contain.
     cookers.push_back(std::make_unique<ShaderCooker>());
-    cookers.push_back(std::make_unique<MaterialCooker>());
+    cookers.push_back(std::make_unique<MaterialCooker>(CookService::defaultEngineAssetsRoot()));
 
     std::string ext = sourcePath.extension().string();
     for (auto& c : ext) c = (char)std::tolower((unsigned char)c);

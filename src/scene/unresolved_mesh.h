@@ -38,6 +38,22 @@ struct UnresolvedMesh {
     bool        pending = false;   // an async import is still in flight
 };
 
+// ── UnresolvedMaterial — an authored material name that did not resolve ─────
+// The same contract for a meshRenderer's "material": a scene names its
+// material, and a name with no cooked material behind it (not cooked yet, as
+// on a project's first open, or misspelled) gave no handle, so the next save
+// wrote the entity with no material and the name was gone (BUG-0267). The
+// loader keeps the name here; save writes it while the MeshRenderer has no
+// override of its own; the editor retries it when cooks land.
+//  * A valid MeshRenderer.materialOverride WINS. Whatever clears an override
+//    on purpose (the Inspector's Revert) removes this too, or the name would
+//    come back on the next save.
+//  * Memory snapshots carry it ("unresolvedMaterial"), so undo and the end of
+//    Play keep it. Load-time bookkeeping, never simulated.
+struct UnresolvedMaterial {
+    std::string name;   // as authored
+};
+
 namespace unresolved_mesh {
 // The authored path, for display: "path" if the reference has one, else the
 // cooked path, else the asset uuid, else "(no path)". Best effort — the JSON is the

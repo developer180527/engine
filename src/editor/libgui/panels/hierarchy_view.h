@@ -11,6 +11,7 @@
 //   drag onto a row   make it the row's child (the model refuses a cycle)
 //   drag below rows   back to the root
 //   right-click row   Select, Unparent, Delete
+//   right-click below the rows   the "+ Add" items
 //   "+ Add"           the model's add items, as the ImGui menu
 #include "editor/panels/hierarchy/model.h"
 
@@ -54,6 +55,10 @@ public:
             libgui_drop_zone(ui.raw(), kinds, 1, &z);
             if (z.dropped) m_model.requestReparent(ctx.ecs.entity(z.value), flecs::entity{});
             m_belowRect = z.rect;
+            // The empty space's own menu: the "+ Add" items, as ImGui's.
+            const uint64_t bg = libgui::id("hier_bg");
+            ui.add_leaf(bg, Layout::column().width(grow()).height(grow()), true, [](LibguiPainter*, LibguiRect) {});
+            if (auto [open, _m] = ui.context_menu(bg); open) addItems(ui, ctx);
         }
         // After every query has finished: structural changes are safe now.
         m_model.apply(ctx);

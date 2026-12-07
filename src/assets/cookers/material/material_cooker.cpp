@@ -43,8 +43,11 @@ fs::path findProjectRoot(const fs::path& from) {
 // Candidate locations for a shader reference, most specific first. Returned
 // rather than resolved so the error message can list what was tried — "shader
 // not found" without the search path is a miserable thing to debug.
+// Last, the engine's own shaders: a material on "standard.shader" needs no
+// copy in the project, and a copy there wins.
 std::vector<fs::path> shaderCandidates(const std::string& ref,
-                                       const fs::path& materialPath) {
+                                       const fs::path& materialPath,
+                                       const fs::path& engineShaders) {
     std::vector<fs::path> out;
     out.push_back(materialPath.parent_path() / ref);
     const fs::path root = findProjectRoot(materialPath);
@@ -52,12 +55,13 @@ std::vector<fs::path> shaderCandidates(const std::string& ref,
         out.push_back(root / ref);
         out.push_back(root / "assets" / ref);
     }
+    if (!engineShaders.empty()) out.push_back(engineShaders / ref);
     return out;
 }
 
-fs::path resolveShader(const std::string& ref, const fs::path& materialPath) {
+fs::path resolveShader(const std::string& ref, const fs::path& materialPath, const fs::path& engineShaders) {
     std::error_code ec;
-    for (const auto& c : shaderCandidates(ref, materialPath))
+    for (const auto& c : shaderCandidates(ref, materialPath, engineShaders))
         if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) return c;
     return {};
 }
@@ -93,7 +97,7 @@ std::vector<fs::path>
 MaterialCooker::declaredInputs(const assetlib::CookContext& ctx) const {
     MaterialManifest man;
     if (!parseMaterialManifest(slurp(ctx.sourcePath), man).ok) return {};
-    const fs::path shader = resolveShader(man.shaderRef, ctx.sourcePath);
+    const fs::path shader = resolveShader(man.shaderRef, ctx.sourcePath, m_engineShaders);
     if (shader.empty()) return {};      // reported by the cook, not by keying
     return { shader };
 }
@@ -114,10 +118,10 @@ assetlib::CookResult MaterialCooker::cook(const assetlib::CookContext& ctx) {
         return res;
     }
 
-    const fs::path shaderPath = resolveShader(man.shaderRef, ctx.sourcePath);
+    const fs::path shaderPath = resolveShader(man.shaderRef, ctx.sourcePath, m_engineShaders);
     if (shaderPath.empty()) {
         std::string tried;
-        for (const auto& c : shaderCandidates(man.shaderRef, ctx.sourcePath)) {
+        for (const auto& c : shaderCandidates(man.shaderRef, ctx.sourcePath, m_engineShaders)) {
             if (!tried.empty()) tried += ", ";
             tried += c.string();
         }

@@ -107,6 +107,24 @@ bool readSpawns(Game& g) {
     return found;
 }
 
+// The editor's Play from Here or from Selection (engGetPlayStart): the
+// player starts there instead, and Try again brings him back there. A chosen
+// PlayerSpawn is itself, its yaw included; the camera's eye puts his eye
+// there. False when the session starts as the scene says.
+bool playStart(Game& g) {
+    EngPlayStart s = ENG_INIT(EngPlayStart);
+    if (engGetPlayStart(g.world.get(), &s) != ENG_OK) return false;
+    g.player.spawn = v3(s.position);
+    g.player.spawnYaw = s.yaw_degrees * 3.14159265f / 180.0f;
+    if (s.from_camera) g.player.spawn.y -= tune::kEyeHeight;
+    else if (s.entity) {
+        eng::Entity chosen = g.world.entity(s.entity);
+        if (eng::Result<PlayerSpawn> ps = chosen.get(g.playerSpawn); ps)
+            g.player.spawnYaw = ps->yaw_degrees * 3.14159265f / 180.0f;
+    }
+    return true;
+}
+
 // The zombies' paths: a mesh baked from the world's static bodies, for a
 // capsule the size of theirs (core.CharacterController's defaults).
 bool bakeNav(Game& g) {
@@ -159,6 +177,7 @@ struct Kit {
         const bool authored = readSpawns(g);
         if (!authored && !(buildLevel(g) && readSpawns(g)))
             return eng::Error{ENG_ERROR_INTERNAL, "no PlayerSpawn, and the town square could not be built"};
+        const bool fromHere = playStart(g);
         g.player.yaw = g.player.spawnYaw;
         if (!bakeNav(g) || !spawnPlayer(g))
             return eng::Error{ENG_ERROR_INTERNAL, "the game could not start (see the log)"};
@@ -167,8 +186,8 @@ struct Kit {
         addZombieSystems(g);
         games().emplace_back(w.get(), &g);
         char line[160];
-        std::snprintf(line, sizeof line, "started: %s, %zu zombies", authored ? "the scene's area" : "the town square (the scene has no rotor.PlayerSpawn)",
-                      g.zombies.size());
+        std::snprintf(line, sizeof line, "started: %s, %zu zombies%s", authored ? "the scene's area" : "the town square (the scene has no rotor.PlayerSpawn)",
+                      g.zombies.size(), fromHere ? ", the player where the editor said" : "");
         engLog(ENG_LOG_INFO, "last_rotor", line);
         return {};
     }

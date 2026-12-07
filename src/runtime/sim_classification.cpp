@@ -207,6 +207,9 @@ void registerClassification(flecs::world& w) {
     exempt<UnresolvedMesh>(w,
         "load-time bookkeeping — an authored mesh reference the loader could not "
         "resolve, kept so a save writes it back (WO-029); never simulated");
+    exempt<UnresolvedMaterial>(w,
+        "load-time bookkeeping — an authored material name that did not resolve, "
+        "kept so a save writes it back (BUG-0267); never simulated");
     exempt<MeshPlaceholder>(w,
         "load-time bookkeeping — which MeshRenderer handle is the stand-in shown "
         "while the real mesh cooks or failed to (WO-018); never simulated");

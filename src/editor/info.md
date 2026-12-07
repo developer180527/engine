@@ -14,6 +14,7 @@ tests:
   - tests/editor_layout_test.cpp  # laying out: pick, rest on a surface, grid snap, Duplicate in place and in a row
   - tests/editor_prefab_test.cpp  # prefabs: create, place, apply, revert, a duplicated instance, save and reopen
   - tests/editor_nav_test.cpp     # Bake Navigation: one undo step, stale, saved, loaded by Play
+  - tests/editor_play_from_test.cpp # Play from Here and from Selection, with the game's kit; Stop as it was
 ---
 # Editor
 
@@ -109,6 +110,14 @@ while Playing (not Paused) the editor calls `m_rt.tickSimulation(dt)`, which
 runs the plugin phases in order (script intent lands in the same physics
 step — no input-latency frame). Stop calls `m_rt.stopSimulation()`; the
 editor world is untouched. Pause is purely "don't call tickSimulation".
+
+Play from Here and Play from Selection (the Play menu, WO-126) set a play
+start before Play (`EngineRuntime::setPlayStart`): the camera's eye and the
+way it looks, or the selected entity's place facing its -Z, with that
+entity's copy in the snapshot. The game reads it (`engGetPlayStart`) and
+decides; The Last Rotor puts its player there, and a chosen PlayerSpawn's own
+yaw wins. Stop forgets it, and the camera and edited world are as they were
+(`editor_play_from_test`).
 
 ### The Play boundary (keep editor stuff out of play)
 Two kinds of isolation, by construction:

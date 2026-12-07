@@ -264,6 +264,7 @@ inline void saveMesh(flecs::entity e, nlohmann::json& j, const SerdeContext& ctx
     if (ctx.mode == SerdeMode::Memory) {
         j["handleId"] = mr->mesh.id;
         if (mr->materialOverride.valid()) j["matOverrideId"] = mr->materialOverride.id;
+        else if (const UnresolvedMaterial* um = e.try_get<UnresolvedMaterial>()) j["unresolvedMaterial"] = um->name;
         if (mesh && !mesh->sourcePath.empty()) j["sourcePath"] = mesh->sourcePath;
     } else { // Disk: UUID + project-relative path (AssetRef) — never absolute
         if (mesh && !mesh->sourcePath.empty()) {
@@ -286,6 +287,8 @@ inline void saveMesh(flecs::entity e, nlohmann::json& j, const SerdeContext& ctx
         if (mr->materialOverride.valid() && ctx.materialNameLookup) {
             const std::string name = ctx.materialNameLookup(mr->materialOverride);
             if (!name.empty()) j["material"] = name;
+        } else if (const UnresolvedMaterial* um = e.try_get<UnresolvedMaterial>(); um && !mr->materialOverride.valid()) {
+            j["material"] = um->name;   // authored, not resolved yet: written back (BUG-0267)
         }
     }
 }
@@ -305,6 +308,9 @@ inline void loadMeshMemory(flecs::entity e, const nlohmann::json& j) {
             MeshHandle mh; mh.id = hid; MeshRenderer mr{mh};
             if (j.contains("matOverrideId")) mr.materialOverride.id = j["matOverrideId"].get<uint32_t>();
             e.set<MeshRenderer>(mr);
+            const std::string um = jsonread::readString(j, "unresolvedMaterial", std::string{});
+            if (!um.empty()) e.set<UnresolvedMaterial>({um});
+            else if (e.has<UnresolvedMaterial>()) e.remove<UnresolvedMaterial>();
         }
         return;
     }
@@ -369,9 +375,11 @@ inline void loadMeshDisk(flecs::entity e, const V& j, const Dump& authored, Serd
         const std::string matName = stringField(j, "material");
         if (!matName.empty()) {
             matOverride = sa->loadMaterial(matName.c_str());
-            if (!matOverride.valid())
+            if (!matOverride.valid()) {
                 LOG_WARN("Scene", "material \"%s\" not found — the mesh's own "
-                         "material is used instead", matName.c_str());
+                         "material is used meanwhile, and the name is kept", matName.c_str());
+                e.set<UnresolvedMaterial>({matName});   // BUG-0267
+            }
         }
     }
 

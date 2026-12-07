@@ -77,6 +77,17 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         m_sceneService->enterWorld(*m_gameWorld);
         m_sceneService->adopt("the scene Play started with", std::move(started));
     }
+    // Where the player starts, if the host said: a chosen entity is the
+    // snapshot's copy of it, found by its stable id.
+    m_hasPlayStart = std::exchange(m_hasNextPlayStart, false);
+    m_playStart = m_nextPlayStart;
+    if (m_hasPlayStart && m_playStart.entity && m_gameWorld) {
+        const flecs::entity chosen(m_ecs, m_playStart.entity);
+        const EntityId* id = chosen.is_alive() ? chosen.try_get<EntityId>() : nullptr;
+        flecs::entity copy;
+        if (id) m_gameWorld->each([&](flecs::entity e, const EntityId& c) { if (!copy && c.value == id->value) copy = e; });
+        m_playStart.entity = copy ? copy.id() : 0;
+    }
 
     m_simulating = true;
     m_simElapsed = 0.0;
@@ -219,6 +230,7 @@ void EngineRuntime::stopSimulation() {
     m_simSnapshot.clear();
     m_simulating = false;
     m_simPaused = false;
+    m_hasPlayStart = false;
     syncTickLook();
     // A take outlives its session (stopTakeRecording returns it after this);
     // recording and replay do not.

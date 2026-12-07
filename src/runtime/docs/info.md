@@ -230,6 +230,11 @@ then every other is unloaded, the starting one included, and the next one's
 navigation mesh loaded, or none. What the game made itself stays: its player,
 and what he carries (`scene_change_test`; the game: `last_rotor_kit_test`).
 
+A host may say where the player starts (`setPlayStart`, the editor's Play
+from Here): the next `startSimulation` takes it for its session, a chosen
+entity mapped to its snapshot copy by stable id, and `stopSimulation` forgets
+it. The game asks with `engGetPlayStart`; without one, NOT_FOUND.
+
 A simulation starts with the scene's navigation mesh (`loadNavMesh`, before
 the kits start): the first `core.NavMesh` with a mesh is decoded and checked
 (`NavService::valid`: every count, size and index Detour follows, since the

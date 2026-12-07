@@ -1,0 +1,9 @@
+{
+  "name": "bulb",
+  "shader": "standard.shader",
+  "parameters": {
+    "baseColorFactor": [4, 3, 1.6, 1],
+    "roughness": 0.3,
+    "metallic": 0
+  }
+}

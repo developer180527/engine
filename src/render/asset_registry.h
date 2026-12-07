@@ -77,6 +77,17 @@ public:
         return nullptr;  // TODO: return placeholder mesh once we build one
     }
 
+    // A live mesh's record, GPU buffers or not: what a scene saves of it (its
+    // source path) is there on a headless host too, whose primitives have no
+    // buffers (WO-124). getMesh is for drawing; a save that used it wrote a
+    // headless world's primitives with no mesh at all (BUG-0266). A removed
+    // slot is reset: no buffers, no bounds, so null.
+    const Mesh* meshRecord(MeshHandle h) const {
+        if (!h.valid() || h.id >= m_meshes.size()) return nullptr;
+        const Mesh& m = m_meshes[h.id];
+        return m.valid() || m.hasBounds() ? &m : nullptr;
+    }
+
     // A mesh's local bounds, GPU buffers or not: a headless host's primitives
     // have none (WO-124). A removed slot is reset, and has no bounds.
     bool meshBounds(MeshHandle h, bx::Vec3& lo, bx::Vec3& hi) const {

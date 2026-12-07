@@ -1,0 +1,1459 @@
+{
+  "entities": [
+    {
+      "id": 8127305950011673438,
+      "meshRenderer": {
+        "material": "bulb",
+        "path": "engine://primitive/sphere",
+        "sourceType": "primitive"
+      },
+      "name": "Bulb",
+      "transform": {
+        "position": [
+          -18.0,
+          3.5,
+          -4.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.11999999731779099,
+          0.11999999731779099,
+          0.11999999731779099
+        ]
+      }
+    },
+    {
+      "id": 10218909915633629812,
+      "meshRenderer": {
+        "material": "bulb",
+        "path": "engine://primitive/sphere",
+        "sourceType": "primitive"
+      },
+      "name": "Bulb",
+      "transform": {
+        "position": [
+          0.0,
+          3.5,
+          -6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.11999999731779099,
+          0.11999999731779099,
+          0.11999999731779099
+        ]
+      }
+    },
+    {
+      "id": 4999530960474385822,
+      "meshRenderer": {
+        "material": "bulb",
+        "path": "engine://primitive/sphere",
+        "sourceType": "primitive"
+      },
+      "name": "Bulb",
+      "transform": {
+        "position": [
+          14.0,
+          3.5,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.11999999731779099,
+          0.11999999731779099,
+          0.11999999731779099
+        ]
+      }
+    },
+    {
+      "id": 14694888934259776781,
+      "meshRenderer": {
+        "material": "asphalt",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Ground",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          0.0,
+          -0.5,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          30.0,
+          0.5,
+          20.0
+        ]
+      }
+    },
+    {
+      "id": 14963207973748969966,
+      "meshRenderer": {
+        "material": "brick",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Wall North",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          0.0,
+          2.0,
+          -20.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          30.5,
+          2.0,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 9706503940411909228,
+      "meshRenderer": {
+        "material": "brick",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Wall South",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          0.0,
+          2.0,
+          20.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          30.5,
+          2.0,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 9751450353656216244,
+      "meshRenderer": {
+        "material": "brick",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Wall West",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -30.5,
+          2.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          2.0,
+          20.0
+        ]
+      }
+    },
+    {
+      "id": 18281048487953823958,
+      "meshRenderer": {
+        "material": "brick",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Wall East",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          30.5,
+          2.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          2.0,
+          20.0
+        ]
+      }
+    },
+    {
+      "id": 9710078285500599866,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -22.0,
+          3.0,
+          -14.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          5.0,
+          3.0,
+          4.0
+        ]
+      }
+    },
+    {
+      "id": 16224299264281665428,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -9.0,
+          3.0,
+          -15.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          5.0,
+          3.0,
+          3.5
+        ]
+      }
+    },
+    {
+      "id": 5064012474685639174,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          5.0,
+          3.0,
+          -14.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          6.0,
+          3.0,
+          4.0
+        ]
+      }
+    },
+    {
+      "id": 6028462611541598761,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          20.0,
+          3.0,
+          -15.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          5.0,
+          3.0,
+          3.5
+        ]
+      }
+    },
+    {
+      "id": 8367393036530227197,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -21.0,
+          3.0,
+          14.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          6.0,
+          3.0,
+          4.0
+        ]
+      }
+    },
+    {
+      "id": 7220328639350805661,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -6.0,
+          3.0,
+          15.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          4.0,
+          3.0,
+          3.5
+        ]
+      }
+    },
+    {
+      "id": 334435617218999711,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          9.0,
+          3.0,
+          14.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          6.0,
+          3.0,
+          4.0
+        ]
+      }
+    },
+    {
+      "id": 9067312557126149106,
+      "meshRenderer": {
+        "material": "plaster",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "House",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          23.0,
+          3.0,
+          15.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          4.0,
+          3.0,
+          3.5
+        ]
+      }
+    },
+    {
+      "id": 16610193436451468800,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Car",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -12.0,
+          0.699999988079071,
+          -2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          2.200000047683716,
+          0.699999988079071,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 11157862452260782221,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Car",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          6.0,
+          0.699999988079071,
+          3.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          0.699999988079071,
+          2.200000047683716
+        ]
+      }
+    },
+    {
+      "id": 986350993065752039,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Bus",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          16.0,
+          1.399999976158142,
+          -1.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          6.0,
+          1.399999976158142,
+          1.2999999523162842
+        ]
+      }
+    },
+    {
+      "id": 4937238867909004694,
+      "meshRenderer": {
+        "material": "wood",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Crate",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -3.0,
+          0.5,
+          6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 16719099614025324656,
+      "meshRenderer": {
+        "material": "wood",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Crate",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -2.0,
+          0.5,
+          6.199999809265137
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 9398901110057080140,
+      "meshRenderer": {
+        "material": "wood",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Crate",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -2.5,
+          1.5,
+          6.099999904632568
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 15854261074079708616,
+      "meshRenderer": {
+        "material": "wood",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Crate",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          24.0,
+          0.6000000238418579,
+          6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.6000000238418579,
+          0.6000000238418579,
+          0.6000000238418579
+        ]
+      }
+    },
+    {
+      "id": 15450082005313114806,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Lamp Post",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          -18.0,
+          1.75,
+          -4.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.07000000029802322,
+          1.6699999570846558,
+          0.07000000029802322
+        ]
+      }
+    },
+    {
+      "id": 13520580619609018012,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Lamp Post",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          0.0,
+          1.75,
+          -6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.07000000029802322,
+          1.6699999570846558,
+          0.07000000029802322
+        ]
+      }
+    },
+    {
+      "id": 2647829221410531032,
+      "meshRenderer": {
+        "material": "rust",
+        "path": "engine://primitive/cube",
+        "sourceType": "primitive"
+      },
+      "name": "Lamp Post",
+      "rigidBody": {
+        "bodyType": 0,
+        "fitToMesh": true,
+        "friction": 0.6000000238418579,
+        "halfExtent": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "halfHeight": 0.5,
+        "mass": 1.0,
+        "radius": 0.5,
+        "restitution": 0.30000001192092896,
+        "shape": 0,
+        "useGravity": true
+      },
+      "transform": {
+        "position": [
+          14.0,
+          1.75,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.07000000029802322,
+          1.6699999570846558,
+          0.07000000029802322
+        ]
+      }
+    },
+    {
+      "id": 4451457681797248011,
+      "light": {
+        "castShadows": true,
+        "color": [
+          0.550000011920929,
+          0.6200000047683716,
+          0.8500000238418579
+        ],
+        "intensity": 1.100000023841858,
+        "range": 15.0,
+        "spotInner": 25.0,
+        "spotOuter": 35.0,
+        "temperatureK": 6500.0,
+        "type": 0,
+        "useTemperature": false
+      },
+      "name": "Moon",
+      "transform": {
+        "position": [
+          0.0,
+          20.0,
+          0.0
+        ],
+        "rotation": [
+          -0.2877572178840637,
+          -0.5108636021614075,
+          -0.18647976219654083,
+          0.7883144021034241
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 1473753757094318624,
+      "light": {
+        "castShadows": false,
+        "color": [
+          1.0,
+          0.7200000286102295,
+          0.4000000059604645
+        ],
+        "intensity": 12.0,
+        "range": 16.0,
+        "spotInner": 25.0,
+        "spotOuter": 35.0,
+        "temperatureK": 6500.0,
+        "type": 1,
+        "useTemperature": false
+      },
+      "name": "Lamp",
+      "transform": {
+        "position": [
+          -18.0,
+          3.5,
+          -4.5
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 10164964004763254464,
+      "light": {
+        "castShadows": false,
+        "color": [
+          1.0,
+          0.7200000286102295,
+          0.4000000059604645
+        ],
+        "intensity": 12.0,
+        "range": 16.0,
+        "spotInner": 25.0,
+        "spotOuter": 35.0,
+        "temperatureK": 6500.0,
+        "type": 1,
+        "useTemperature": false
+      },
+      "name": "Lamp",
+      "transform": {
+        "position": [
+          0.0,
+          3.5,
+          -6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 2603043023014867437,
+      "light": {
+        "castShadows": false,
+        "color": [
+          1.0,
+          0.550000011920929,
+          0.30000001192092896
+        ],
+        "intensity": 7.0,
+        "range": 12.0,
+        "spotInner": 25.0,
+        "spotOuter": 35.0,
+        "temperatureK": 6500.0,
+        "type": 1,
+        "useTemperature": false
+      },
+      "name": "Lamp",
+      "transform": {
+        "position": [
+          14.0,
+          3.5,
+          7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "camera": {
+        "clearColor": [
+          0.07000000029802322,
+          0.08500000089406967,
+          0.12999999523162842,
+          1.0
+        ],
+        "farPlane": 200.0,
+        "fov": 55.0,
+        "isPrimary": false,
+        "nearPlane": 0.10000000149011612,
+        "orthoSize": 10.0,
+        "projection": 0
+      },
+      "id": 5108919300613272007,
+      "name": "Title Camera",
+      "transform": {
+        "position": [
+          -28.5,
+          2.4000000953674316,
+          5.5
+        ],
+        "rotation": [
+          -0.018833694979548454,
+          -0.6109620928764343,
+          -0.014541439712047577,
+          0.7913022041320801
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 10658499766761820293,
+      "name": "Player Spawn",
+      "rotor.PlayerSpawn": {
+        "yaw_degrees": -90.0
+      },
+      "transform": {
+        "position": [
+          -26.0,
+          0.10000000149011612,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 13944130470641042337,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          -8.0,
+          0.0,
+          2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 12358680967735891479,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          2.0,
+          0.0,
+          -4.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 9811993435786190727,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          10.0,
+          0.0,
+          6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 17019587345323246913,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          18.0,
+          0.0,
+          4.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 14255435669326470303,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          22.0,
+          0.0,
+          -6.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 6049598934394639503,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          26.0,
+          0.0,
+          2.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": 13887446436650735011,
+      "name": "Zombie Spawn",
+      "rotor.ZombieSpawn": {
+        "count": 1
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          9.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 1
+}

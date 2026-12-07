@@ -278,6 +278,12 @@ public:
         frames(10);
         check(m_s.editor().simState == SimState::Editing && !m_rt.simulating() &&
                   wsi::cursorMode(m_window) == CursorMode::Normal, "Stop returns to editing, the cursor free");
+        runMenuCommand(cmd::PlayFromHere);
+        frames(10);
+        check(m_s.playing() && m_rt.playStart() && m_rt.playStart()->fromCamera, "Play from Here plays, from the camera");
+        m_s.stop();
+        frames(5);
+        check(!m_rt.simulating() && !m_rt.playStart(), "and Stops");
 
         // A tab dragged onto the desktop becomes a tool window, and its
         // window's close sends it back. The pointer is the smoke's own: the
@@ -385,6 +391,7 @@ private:
         LibguiUi* raw = nullptr;
         uint32_t slot = 0;                 // its GPU target (ui_draw.h)
         bool visible = true, textInput = false;
+        bool ctrlClick = false;            // a Ctrl+click press turned into a right press (input.h)
         std::vector<uiin::Event> events, keys;
         libgui::Ui& ui() { return *reinterpret_cast<libgui::Ui*>(&raw); }
     };
@@ -636,6 +643,7 @@ private:
                                                    }),
                                     w->events.end());
             }
+            edlg::ctrlClickIsRightClick(w->events, platform.keyboardConvention(), w->ctrlClick);
             readCameraInput(*w);
         }
 
@@ -918,6 +926,18 @@ private:
             // The scene's navigation mesh from its static bodies (WO-125).
             item("Bake Navigation", cmd::BakeNavigation, !ed.playing());
         }
+        if (auto [open, _m] = u.menu("Play"); open) {
+            item(ed.simState == SimState::Editing ? "Play" : ed.simState == SimState::Paused ? "Resume" : "Pause",
+                 cmd::PlayPause);
+            // The player at the camera, or at the selection (WO-126).
+            item("Play from Here", cmd::PlayFromHere, ed.simState == SimState::Editing);
+            item("Play from Selection", cmd::PlayFromSelection,
+                 ed.simState == SimState::Editing && ed.selected.is_alive());
+            {
+                auto _e = u.enabled(ed.simState != SimState::Editing);
+                if (u.menu_item("Stop").clicked) m_s.stop();
+            }
+        }
         if (auto [open, _m] = u.menu("Window"); open) {
             for (const Tab& t : tabs()) {
                 // The dock has no close button yet, so a tab once added stays
@@ -969,7 +989,11 @@ private:
             return;
         }
         if (id == cmd::Settings) { addTab(tabId("project_settings")); return; }
-        if (m_s.runCommand(id)) return;
+        if (m_s.runCommand(id)) {
+            if ((id == cmd::PlayFromHere || id == cmd::PlayFromSelection) && m_s.takeKitLoadFailed())
+                LOG_ERROR("Editor", "a kit did not load: Play runs without it (see the log above)");
+            return;
+        }
         LOG_INFO("Editor", "%.*s is not on the libgui editor yet (WO-105)", (int)id.size(), id.data());
     }
     void play() {

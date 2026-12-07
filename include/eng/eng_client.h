@@ -171,6 +171,7 @@ typedef EngResult (*EngClientFn_engGetBlob)(EngWorld* world, EngBlob blob, const
 typedef EngResult (*EngClientFn_engSetBlob)(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size);
 typedef EngResult (*EngClientFn_engSetSimulationPaused)(EngWorld* world, EngBool paused);
 typedef EngBool (*EngClientFn_engIsSimulationPaused)(EngWorld* world);
+typedef EngResult (*EngClientFn_engGetPlayStart)(EngWorld* world, EngPlayStart* out);
 typedef EngResult (*EngClientFn_engCreateSystem)(EngWorld* world, const EngSystemDesc* desc, EngSystem* out);
 typedef EngResult (*EngClientFn_engDestroySystem)(EngWorld* world, EngSystem system);
 typedef EngResult (*EngClientFn_engSubscribeChanges)(EngWorld* world, EngComponent component, EngChangeStream* out);
@@ -310,6 +311,7 @@ static struct {
     EngClientFn_engSetBlob engSetBlob;
     EngClientFn_engSetSimulationPaused engSetSimulationPaused;
     EngClientFn_engIsSimulationPaused engIsSimulationPaused;
+    EngClientFn_engGetPlayStart engGetPlayStart;
     EngClientFn_engCreateSystem engCreateSystem;
     EngClientFn_engDestroySystem engDestroySystem;
     EngClientFn_engSubscribeChanges engSubscribeChanges;
@@ -507,6 +509,7 @@ ENG_API EngResult engGetBlob(EngWorld* world, EngBlob blob, const void** out_byt
 ENG_API EngResult engSetBlob(EngWorld* world, EngBlob blob, const void* bytes_or_null, uint32_t size) { ENG_CLIENT_ABSENT(engSetBlob, absent) return eng_client_procs.engSetBlob(world, blob, bytes_or_null, size); }
 ENG_API EngResult engSetSimulationPaused(EngWorld* world, EngBool paused) { ENG_CLIENT_ABSENT(engSetSimulationPaused, absent) return eng_client_procs.engSetSimulationPaused(world, paused); }
 ENG_API EngBool engIsSimulationPaused(EngWorld* world) { ENG_CLIENT_ABSENT(engIsSimulationPaused, 0) return eng_client_procs.engIsSimulationPaused(world); }
+ENG_API EngResult engGetPlayStart(EngWorld* world, EngPlayStart* out) { ENG_CLIENT_ABSENT(engGetPlayStart, absent) return eng_client_procs.engGetPlayStart(world, out); }
 ENG_API EngResult engCreateSystem(EngWorld* world, const EngSystemDesc* desc, EngSystem* out) { ENG_CLIENT_ABSENT(engCreateSystem, absent) return eng_client_procs.engCreateSystem(world, desc, out); }
 ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system) { ENG_CLIENT_ABSENT(engDestroySystem, absent) return eng_client_procs.engDestroySystem(world, system); }
 ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, EngChangeStream* out) { ENG_CLIENT_ABSENT(engSubscribeChanges, absent) return eng_client_procs.engSubscribeChanges(world, component, out); }
@@ -654,6 +657,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSetBlob)
     ENG_CLIENT_LOAD(engSetSimulationPaused)
     ENG_CLIENT_LOAD(engIsSimulationPaused)
+    ENG_CLIENT_LOAD(engGetPlayStart)
     ENG_CLIENT_LOAD(engCreateSystem)
     ENG_CLIENT_LOAD(engDestroySystem)
     ENG_CLIENT_LOAD(engSubscribeChanges)

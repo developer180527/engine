@@ -14,6 +14,8 @@
 //     Inspector's Script slot becomes the script (relative to the project),
 //     and a file onto the Animation slot its clip asset, each one undo step;
 //     a double-click on a script asks to view it.
+//   - Right-click: a hierarchy row, the space below the rows, a file and the
+//     space below the files each open a menu.
 //   - Links (WO-126): a hierarchy row dropped on a kit component's entity
 //     field points it at that entity, one undo step.
 #include "capi/eng_internal.h"
@@ -23,6 +25,7 @@
 #include "components/nav_mesh.h"
 #include "components/rigid_body.h"
 #include "components/script_component.h"
+#include "editor/libgui/input.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
@@ -95,6 +98,15 @@ struct Panels {
         ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
         frame();
         ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+        frame(2);
+    }
+    // A right press and release at (x, y).
+    void rightClick(float x, float y) {
+        ui.pointer_moved(x, y);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_SECONDARY, true);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_SECONDARY, false);
         frame(2);
     }
     // Press at a, move to b in steps, release.
@@ -225,6 +237,27 @@ int main() {
         p.row(a, ra);
         p.click(cx(ra), cy(ra));
         CHECK(ed.selected == a, "a click selects the row (%s)", hier::label(a).c_str());
+        p.row(b, rb);
+        p.rightClick(cx(rb), cy(rb));
+        CHECK(libgui_any_popup_open(p.ui.raw()), "a right-click on a row opens its menu");
+        libgui_close_popups(p.ui.raw());
+        p.frame(2);
+        // A quick click: press and release reach libgui in the same frame.
+        p.ui.pointer_moved(cx(rb), cy(rb));
+        p.frame();
+        p.ui.pointer_button(LIBGUI_BUTTON_SECONDARY, true);
+        p.ui.pointer_button(LIBGUI_BUTTON_SECONDARY, false);
+        p.frame(2);
+        CHECK(libgui_any_popup_open(p.ui.raw()), "a quick right-click on a row opens its menu");
+        libgui_close_popups(p.ui.raw());
+        p.frame(2);
+        {
+            const LibguiRect bl = p.hierarchy.belowRect();
+            p.rightClick(cx(bl), bl.y + std::min(30.0f, bl.h * 0.5f));
+            CHECK(libgui_any_popup_open(p.ui.raw()), "a right-click below the rows opens the add menu");
+            libgui_close_popups(p.ui.raw());
+            p.frame(2);
+        }
 
         p.row(a, ra);
         p.row(b, rb);
@@ -248,6 +281,25 @@ int main() {
         flecs::entity back;
         ecs.each([&](flecs::entity e, const Name& n) { if (n.value == name) back = e; });
         CHECK(back && back.is_alive(), "and Undo brings it back (%s)", name.c_str());
+
+        {
+            // On a Mac, Ctrl+click is the right click; elsewhere it stays itself.
+            auto ev = [](bool down, bool ctrl) {
+                uiin::Event e; e.kind = uiin::EventKind::PointerButton; e.button = uiin::PointerButton::Primary;
+                e.pressed = down; e.mods.ctrl = ctrl; return e;
+            };
+            bool held = false;
+            std::vector<uiin::Event> press{ev(true, true)}, release{ev(false, false)}, plain{ev(true, false)};
+            edlg::ctrlClickIsRightClick(press, uiin::KeyboardConvention::Apple, held);
+            edlg::ctrlClickIsRightClick(release, uiin::KeyboardConvention::Apple, held);
+            edlg::ctrlClickIsRightClick(plain, uiin::KeyboardConvention::Apple, held);
+            CHECK(press[0].button == uiin::PointerButton::Secondary && release[0].button == uiin::PointerButton::Secondary &&
+                      plain[0].button == uiin::PointerButton::Primary && !held,
+                  "on a Mac, Ctrl+click is a right click, press and release (a plain click is not)");
+            std::vector<uiin::Event> pc{ev(true, true)};
+            edlg::ctrlClickIsRightClick(pc, uiin::KeyboardConvention::Pc, held);
+            CHECK(pc[0].button == uiin::PointerButton::Primary, "and elsewhere Ctrl+click stays a click");
+        }
 
         std::printf("\n-- Inspector --\n");
         flecs::entity t;
@@ -327,6 +379,18 @@ int main() {
         p.frame(3);
         LibguiRect rf{};
         CHECK(p.file("spin.lua", rf) && rf.w > 0, "the project's files are listed (spin.lua)");
+        p.rightClick(cx(rf), cy(rf));
+        CHECK(libgui_any_popup_open(p.ui.raw()), "a right-click on a file opens its menu");
+        libgui_close_popups(p.ui.raw());
+        p.frame(2);
+        {
+            const LibguiRect bg = p.assets.backgroundRect();
+            CHECK(bg.w > 0 && bg.h > 0, "the space below the files is there to right-click");
+            p.rightClick(cx(bg), bg.y + std::min(20.0f, bg.h * 0.5f));
+            CHECK(libgui_any_popup_open(p.ui.raw()), "a right-click below the files opens the folder's menu");
+            libgui_close_popups(p.ui.raw());
+            p.frame(2);
+        }
 
         // A .lua onto the Script slot.
         t.set<ScriptComponent>({});

@@ -18,6 +18,10 @@
 
 class MaterialCooker : public assetlib::ICooker {
 public:
+    // engineShaders: the engine's own shader folder, searched after the
+    // project's (CookService's engine assets root; empty in a shipped dist).
+    explicit MaterialCooker(std::filesystem::path engineShaders = {}) : m_engineShaders(std::move(engineShaders)) {}
+
     // v2: the .cmat format gained MaterialTexture::cooked (material_asset.h
     // kVersion 3). The FORMAT version alone is not enough — loadMaterial
     // rejects a version it does not know, so every previously cooked .cmat
@@ -47,4 +51,7 @@ public:
     size_t estimatePeakBytes(const assetlib::CookContext&) const override {
         return (size_t)8 << 20;
     }
+
+private:
+    std::filesystem::path m_engineShaders;
 };

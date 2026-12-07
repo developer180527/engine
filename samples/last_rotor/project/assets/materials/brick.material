@@ -1,0 +1,9 @@
+{
+  "name": "brick",
+  "shader": "standard.shader",
+  "parameters": {
+    "baseColorFactor": [0.32, 0.13, 0.09, 1],
+    "roughness": 0.9,
+    "metallic": 0
+  }
+}
