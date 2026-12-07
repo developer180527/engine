@@ -479,12 +479,20 @@ public:
     // ── Cursor (mouse-look capture) — routed to the platform ───────────────
     void setPlatform(IPlatform* p) { m_platform = p; }
     void setCursorCaptured(bool captured) {
-        if (m_platform)
+        // With a host owning the cursor (the editor) the game's call is a
+        // wish the host applies where it can (the Game View in its window).
+        if (m_platform && !m_cursorFromHost)
             m_platform->setCursorMode(captured ? CursorMode::Captured
                                                : CursorMode::Normal);
         m_cursorCaptured = captured;
+        m_cursorAsked = true;
     }
     bool cursorCaptured() const { return m_cursorCaptured; }
+    // The game has said what it wants of the cursor, this session.
+    bool cursorAsked() const { return m_cursorAsked; }
+    void setCursorFromHost(bool on) { m_cursorFromHost = on; }
+    // A session's end: the next one has asked nothing yet.
+    void forgetCursorWish() { m_cursorCaptured = false; m_cursorAsked = false; }
 
     // ── Debug draw (engineDraw* -> per-frame line collector) ───────────────
     void setDebugDraw(dbg::DebugDraw* d) { m_debugDraw = d; }
@@ -611,6 +619,8 @@ private:
     flecs::world*    m_world        = nullptr;
     IPlatform*       m_platform     = nullptr; // for cursor capture
     bool             m_cursorCaptured = false;
+    bool             m_cursorAsked = false;
+    bool             m_cursorFromHost = false;
     dbg::DebugDraw*  m_debugDraw    = nullptr; // per-frame line collector (engineDraw*)
     double m_timeLimit = 2.0;
     IAnimService*         m_anim       = nullptr; // runtime-owned AnimService

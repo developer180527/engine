@@ -6,7 +6,8 @@ so it cannot link libgui either: a second copy would not be the copy that owns
 the LibguiUi the engine hands it (eng_ui.h). Writes two files from every
 function libgui.h declares:
 
-  include/eng/eng_libgui_client.h   what a kit compiles against: libgui.h's
+  include/eng_libgui/eng_libgui_client.h
+                                    what a kit compiles against: libgui.h's
                                     types, and one forwarding stub per
                                     function, filled from the get_proc the
                                     engine hands the kit, so every libgui_*
@@ -14,6 +15,13 @@ function libgui.h declares:
   src/capi/libgui_procs.inc         the engine's side: ENG_PROC(name) for each,
                                     which engGetProc answers when the engine
                                     has game UI.
+
+Every function but the docking (libgui_dock_*): a dock is the editor's
+layout, and a game docks nothing (UI-01, docs/contracts/game-ui.md).
+
+The header is not in include/eng/, which includes nothing beyond itself and
+the standard library (HDR-02): it needs libgui.h, so it sits beside it, in
+the directory a kit adds with libgui's.
 
 Generated so a function libgui adds cannot be missing from either. `--check`
 fails, naming the file, when either is not what libgui.h gives (ctest:
@@ -31,8 +39,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 LIBGUI_H = REPO / "third_party" / "libgui" / "crates" / "libgui_c" / "include" / "libgui.h"
-CLIENT = REPO / "include" / "eng" / "eng_libgui_client.h"
+CLIENT = REPO / "include" / "eng_libgui" / "eng_libgui_client.h"
 PROCS = REPO / "src" / "capi" / "libgui_procs.inc"
+
+# The editor's, not a game's: neither the kit's stubs nor engGetProc have it.
+EDITOR_ONLY = ("libgui_dock_",)
 
 _COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 _START = re.compile(r"(?m)^([A-Za-z_][\w \t\*]*?)\b(libgui_\w+)\s*\(")
@@ -82,8 +93,10 @@ def declarations() -> list[tuple[str, str, list[str]]]:
             continue                                # a definition or a macro, not a declaration
         params = text[m.end():i - 1].strip()
         plist = [] if params in ("", "void") else _split_top(params)
-        out.append((ret, name, plist))
         seen.add(name)
+        if name.startswith(EDITOR_ONLY):
+            continue
+        out.append((ret, name, plist))
     if not out:
         raise SystemExit("gen_libgui_client: no functions found in libgui.h")
     return out
@@ -100,12 +113,13 @@ def client(decls) -> str:
         " * eng_libgui_client.h: libgui's C API for a kit (eng_module.h), so the kit",
         " * can build its UI on the LibguiUi the engine hands it (eng_ui.h). A kit",
         " * links no libgui: a copy of its own would not own that Ui. Every libgui_*",
-        " * function is instead the kit's own stub, forwarding to the engine's libgui.",
+        " * function is instead the kit's own stub, forwarding to the engine's libgui;",
+        " * all but the docking (libgui_dock_*), which is the editor's.",
         " * Build the kit with ENG_CLIENT, put libgui's include directory on its path",
         " * (libgui.h's types; libgui.hpp works over it too), and in one source file:",
         " *",
         " *   #define ENG_LIBGUI_CLIENT_IMPLEMENTATION",
-        " *   #include <eng/eng_libgui_client.h>",
+        " *   #include <eng_libgui/eng_libgui_client.h>",
         " *",
         " * and at the module's entry, after engClientLoad:",
         " *",
@@ -121,7 +135,7 @@ def client(decls) -> str:
         "#ifndef ENG_CLIENT",
         '#  error "define ENG_CLIENT for the whole module (eng_client.h)"',
         "#endif",
-        '#include "eng_module.h"   /* EngGetProcFn */',
+        '#include <eng/eng_module.h>   /* EngGetProcFn */',
         "#include <libgui.h>",
         "",
         "ENG_EXTERN_C_BEGIN",

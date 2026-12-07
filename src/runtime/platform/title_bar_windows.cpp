@@ -49,11 +49,18 @@
 namespace platwin {
 namespace {
 
-// The original window procedure, so the subclass can chain rather than
-// replace. GLFW and SDL both do real work in theirs — input, focus, DPI — and
-// swallowing any of it is how a "cosmetic" change breaks the keyboard.
-WNDPROC g_originalProc = nullptr;
-HWND    g_hooked       = nullptr;
+// The original window procedure of each window hooked, so the subclass can
+// chain rather than replace. GLFW and SDL both do real work in theirs — input,
+// focus, DPI — and swallowing any of it is how a "cosmetic" change breaks the
+// keyboard. Several: the editor's window and each torn-off panel's.
+struct Hooked { HWND hwnd; WNDPROC original; };
+constexpr int kMaxHooked = 32;
+Hooked g_hooked[kMaxHooked] = {};
+
+WNDPROC originalOf(HWND hwnd) {
+    for (const Hooked& h : g_hooked) if (h.hwnd == hwnd) return h.original;
+    return nullptr;
+}
 
 int resizeBorderThickness(HWND hwnd) {
     // Per-monitor DPI aware: SM_CXFRAME is scaled for the window's monitor, so
@@ -65,6 +72,8 @@ int resizeBorderThickness(HWND hwnd) {
 }
 
 LRESULT CALLBACK hookedProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    const WNDPROC original = originalOf(hwnd);
+    if (!original) return DefWindowProc(hwnd, msg, wp, lp);
     switch (msg) {
     case WM_NCCALCSIZE: {
         if (!wp) break;                       // wparam FALSE: nothing to adjust
@@ -103,7 +112,7 @@ LRESULT CALLBACK hookedProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // so the top resize edge has to be reconstructed. Everything else is
         // still handled by the default proc, which knows about the other
         // borders and the corners.
-        const LRESULT def = CallWindowProc(g_originalProc, hwnd, msg, wp, lp);
+        const LRESULT def = CallWindowProc(original, hwnd, msg, wp, lp);
         if (def != HTCLIENT) return def;      // a real border or corner
 
         POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
@@ -118,12 +127,13 @@ LRESULT CALLBACK hookedProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_DESTROY:
-        if (hwnd == g_hooked) { g_hooked = nullptr; g_originalProc = nullptr; }
+        for (Hooked& h : g_hooked)
+            if (h.hwnd == hwnd) h = Hooked{};
         break;
 
     default: break;
     }
-    return CallWindowProc(g_originalProc, hwnd, msg, wp, lp);
+    return CallWindowProc(original, hwnd, msg, wp, lp);
 }
 
 } // namespace
@@ -131,14 +141,20 @@ LRESULT CALLBACK hookedProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 bool hideTitleBar(void* nativeWindow) {
     HWND hwnd = static_cast<HWND>(nativeWindow);
     if (!hwnd || !IsWindow(hwnd)) return false;
-    if (g_hooked == hwnd) return true;                  // already applied
-    if (g_hooked) return false;                         // one window only
+    if (originalOf(hwnd)) return true;                  // already applied
+    Hooked* slot = nullptr;
+    for (Hooked& h : g_hooked) if (!h.hwnd) { slot = &h; break; }
+    if (!slot) return false;                            // that many windows: a real title bar
 
-    g_originalProc = reinterpret_cast<WNDPROC>(
-        SetWindowLongPtr(hwnd, GWLP_WNDPROC,
-                         reinterpret_cast<LONG_PTR>(hookedProc)));
-    if (!g_originalProc) return false;
-    g_hooked = hwnd;
+    // The slot first: the proc is live the moment it is set, and its first
+    // message must find its original.
+    slot->hwnd = hwnd;
+    slot->original = reinterpret_cast<WNDPROC>(GetWindowLongPtr(hwnd, GWLP_WNDPROC));
+    if (!slot->original ||
+        !SetWindowLongPtr(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(hookedProc))) {
+        *slot = Hooked{};
+        return false;
+    }
 
     // Keep the drop shadow and the snap/aero behaviours that come with a real
     // frame. Without this the window looks flat and detached from the desktop.
@@ -188,6 +204,12 @@ bool toggleWindowZoom(void* nativeWindow) {
 }
 
 bool titleBarNeedsCustomButtons() { return true; }
+
+// hideTitleBar took the caption buttons with the caption.
+bool hideWindowButtons(void* nativeWindow) {
+    HWND hwnd = static_cast<HWND>(nativeWindow);
+    return hwnd && originalOf(hwnd) != nullptr;
+}
 
 bool minimizeWindow(void* nativeWindow) {
     HWND hwnd = static_cast<HWND>(nativeWindow);

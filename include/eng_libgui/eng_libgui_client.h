@@ -3,12 +3,13 @@
  * eng_libgui_client.h: libgui's C API for a kit (eng_module.h), so the kit
  * can build its UI on the LibguiUi the engine hands it (eng_ui.h). A kit
  * links no libgui: a copy of its own would not own that Ui. Every libgui_*
- * function is instead the kit's own stub, forwarding to the engine's libgui.
+ * function is instead the kit's own stub, forwarding to the engine's libgui;
+ * all but the docking (libgui_dock_*), which is the editor's.
  * Build the kit with ENG_CLIENT, put libgui's include directory on its path
  * (libgui.h's types; libgui.hpp works over it too), and in one source file:
  *
  *   #define ENG_LIBGUI_CLIENT_IMPLEMENTATION
- *   #include <eng/eng_libgui_client.h>
+ *   #include <eng_libgui/eng_libgui_client.h>
  *
  * and at the module's entry, after engClientLoad:
  *
@@ -24,7 +25,7 @@
 #ifndef ENG_CLIENT
 #  error "define ENG_CLIENT for the whole module (eng_client.h)"
 #endif
-#include "eng_module.h"   /* EngGetProcFn */
+#include <eng/eng_module.h>   /* EngGetProcFn */
 #include <libgui.h>
 
 ENG_EXTERN_C_BEGIN
@@ -150,25 +151,6 @@ typedef uint8_t (*EngLibguiFn_libgui_nav_expand)(void);
 typedef uint8_t (*EngLibguiFn_libgui_nav_collapse)(void);
 typedef uint8_t (*EngLibguiFn_libgui_nav_extend)(void);
 typedef void (*EngLibguiFn_libgui_type_ahead)(LibguiUi* ui, uint64_t len, LibguiLabelFn label, void* user);
-typedef LibguiDock* (*EngLibguiFn_libgui_dock_new)(void);
-typedef void (*EngLibguiFn_libgui_dock_free)(LibguiDock* dock);
-typedef void (*EngLibguiFn_libgui_dock_set_in_app_floating)(LibguiDock* dock, uint8_t in_app);
-typedef uint64_t (*EngLibguiFn_libgui_dock_leaf)(LibguiDock* dock, uint64_t tab);
-typedef uint64_t (*EngLibguiFn_libgui_dock_split)(LibguiDock* dock, uint32_t axis, float fraction, uint64_t first, uint64_t second);
-typedef int32_t (*EngLibguiFn_libgui_dock_set_root)(LibguiDock* dock, uint64_t surface, uint64_t node);
-typedef void (*EngLibguiFn_libgui_dock_add_tab)(LibguiDock* dock, uint64_t surface, uint64_t tab);
-typedef void (*EngLibguiFn_libgui_dock_set_pointer)(LibguiDock* dock, float x, float y, uint8_t down);
-typedef void (*EngLibguiFn_libgui_dock_set_surface_frame)(LibguiDock* dock, uint64_t surface, float origin_x, float origin_y, float scale);
-typedef void (*EngLibguiFn_libgui_dock_update)(LibguiDock* dock);
-typedef uint8_t (*EngLibguiFn_libgui_dock_needs_frame)(LibguiDock* dock, uint64_t surface);
-typedef uint64_t (*EngLibguiFn_libgui_dock_surface_count)(LibguiDock* dock);
-typedef int32_t (*EngLibguiFn_libgui_dock_surface_at)(LibguiDock* dock, uint64_t i, LibguiSurface* out);
-typedef void (*EngLibguiFn_libgui_dock_show)(LibguiDock* dock, LibguiUi* ui, uint64_t surface, const LibguiTabViewer* viewer);
-typedef void (*EngLibguiFn_libgui_dock_close_surface)(LibguiDock* dock, uint64_t surface);
-typedef uint8_t (*EngLibguiFn_libgui_dock_is_dragging)(LibguiDock* dock);
-typedef void (*EngLibguiFn_libgui_dock_cancel_drag)(LibguiDock* dock);
-typedef int64_t (*EngLibguiFn_libgui_dock_layout_to_toml)(LibguiDock* dock, char* buf, uint64_t cap);
-typedef int32_t (*EngLibguiFn_libgui_dock_restore_from_toml)(LibguiDock* dock, const char* toml);
 typedef LibguiTable* (*EngLibguiFn_libgui_table_new)(void);
 typedef void (*EngLibguiFn_libgui_table_free)(LibguiTable* table);
 typedef void (*EngLibguiFn_libgui_table_add_column)(LibguiTable* table, const char* title, float width, float grow, uint8_t resizable, uint8_t sortable, uint32_t align);
@@ -466,25 +448,6 @@ static struct {
     EngLibguiFn_libgui_nav_collapse libgui_nav_collapse;
     EngLibguiFn_libgui_nav_extend libgui_nav_extend;
     EngLibguiFn_libgui_type_ahead libgui_type_ahead;
-    EngLibguiFn_libgui_dock_new libgui_dock_new;
-    EngLibguiFn_libgui_dock_free libgui_dock_free;
-    EngLibguiFn_libgui_dock_set_in_app_floating libgui_dock_set_in_app_floating;
-    EngLibguiFn_libgui_dock_leaf libgui_dock_leaf;
-    EngLibguiFn_libgui_dock_split libgui_dock_split;
-    EngLibguiFn_libgui_dock_set_root libgui_dock_set_root;
-    EngLibguiFn_libgui_dock_add_tab libgui_dock_add_tab;
-    EngLibguiFn_libgui_dock_set_pointer libgui_dock_set_pointer;
-    EngLibguiFn_libgui_dock_set_surface_frame libgui_dock_set_surface_frame;
-    EngLibguiFn_libgui_dock_update libgui_dock_update;
-    EngLibguiFn_libgui_dock_needs_frame libgui_dock_needs_frame;
-    EngLibguiFn_libgui_dock_surface_count libgui_dock_surface_count;
-    EngLibguiFn_libgui_dock_surface_at libgui_dock_surface_at;
-    EngLibguiFn_libgui_dock_show libgui_dock_show;
-    EngLibguiFn_libgui_dock_close_surface libgui_dock_close_surface;
-    EngLibguiFn_libgui_dock_is_dragging libgui_dock_is_dragging;
-    EngLibguiFn_libgui_dock_cancel_drag libgui_dock_cancel_drag;
-    EngLibguiFn_libgui_dock_layout_to_toml libgui_dock_layout_to_toml;
-    EngLibguiFn_libgui_dock_restore_from_toml libgui_dock_restore_from_toml;
     EngLibguiFn_libgui_table_new libgui_table_new;
     EngLibguiFn_libgui_table_free libgui_table_free;
     EngLibguiFn_libgui_table_add_column libgui_table_add_column;
@@ -783,25 +746,6 @@ uint8_t libgui_nav_expand(void) { if (eng_libgui_procs.libgui_nav_expand) return
 uint8_t libgui_nav_collapse(void) { if (eng_libgui_procs.libgui_nav_collapse) return eng_libgui_procs.libgui_nav_collapse(); { uint8_t zero; memset(&zero, 0, sizeof zero); return zero; } }
 uint8_t libgui_nav_extend(void) { if (eng_libgui_procs.libgui_nav_extend) return eng_libgui_procs.libgui_nav_extend(); { uint8_t zero; memset(&zero, 0, sizeof zero); return zero; } }
 void libgui_type_ahead(LibguiUi* ui, uint64_t len, LibguiLabelFn label, void* user) { if (eng_libgui_procs.libgui_type_ahead) eng_libgui_procs.libgui_type_ahead(ui, len, label, user); }
-LibguiDock* libgui_dock_new(void) { if (eng_libgui_procs.libgui_dock_new) return eng_libgui_procs.libgui_dock_new(); { LibguiDock* zero; memset(&zero, 0, sizeof zero); return zero; } }
-void libgui_dock_free(LibguiDock* dock) { if (eng_libgui_procs.libgui_dock_free) eng_libgui_procs.libgui_dock_free(dock); }
-void libgui_dock_set_in_app_floating(LibguiDock* dock, uint8_t in_app) { if (eng_libgui_procs.libgui_dock_set_in_app_floating) eng_libgui_procs.libgui_dock_set_in_app_floating(dock, in_app); }
-uint64_t libgui_dock_leaf(LibguiDock* dock, uint64_t tab) { if (eng_libgui_procs.libgui_dock_leaf) return eng_libgui_procs.libgui_dock_leaf(dock, tab); { uint64_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-uint64_t libgui_dock_split(LibguiDock* dock, uint32_t axis, float fraction, uint64_t first, uint64_t second) { if (eng_libgui_procs.libgui_dock_split) return eng_libgui_procs.libgui_dock_split(dock, axis, fraction, first, second); { uint64_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-int32_t libgui_dock_set_root(LibguiDock* dock, uint64_t surface, uint64_t node) { if (eng_libgui_procs.libgui_dock_set_root) return eng_libgui_procs.libgui_dock_set_root(dock, surface, node); { int32_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-void libgui_dock_add_tab(LibguiDock* dock, uint64_t surface, uint64_t tab) { if (eng_libgui_procs.libgui_dock_add_tab) eng_libgui_procs.libgui_dock_add_tab(dock, surface, tab); }
-void libgui_dock_set_pointer(LibguiDock* dock, float x, float y, uint8_t down) { if (eng_libgui_procs.libgui_dock_set_pointer) eng_libgui_procs.libgui_dock_set_pointer(dock, x, y, down); }
-void libgui_dock_set_surface_frame(LibguiDock* dock, uint64_t surface, float origin_x, float origin_y, float scale) { if (eng_libgui_procs.libgui_dock_set_surface_frame) eng_libgui_procs.libgui_dock_set_surface_frame(dock, surface, origin_x, origin_y, scale); }
-void libgui_dock_update(LibguiDock* dock) { if (eng_libgui_procs.libgui_dock_update) eng_libgui_procs.libgui_dock_update(dock); }
-uint8_t libgui_dock_needs_frame(LibguiDock* dock, uint64_t surface) { if (eng_libgui_procs.libgui_dock_needs_frame) return eng_libgui_procs.libgui_dock_needs_frame(dock, surface); { uint8_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-uint64_t libgui_dock_surface_count(LibguiDock* dock) { if (eng_libgui_procs.libgui_dock_surface_count) return eng_libgui_procs.libgui_dock_surface_count(dock); { uint64_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-int32_t libgui_dock_surface_at(LibguiDock* dock, uint64_t i, LibguiSurface* out) { if (eng_libgui_procs.libgui_dock_surface_at) return eng_libgui_procs.libgui_dock_surface_at(dock, i, out); { int32_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-void libgui_dock_show(LibguiDock* dock, LibguiUi* ui, uint64_t surface, const LibguiTabViewer* viewer) { if (eng_libgui_procs.libgui_dock_show) eng_libgui_procs.libgui_dock_show(dock, ui, surface, viewer); }
-void libgui_dock_close_surface(LibguiDock* dock, uint64_t surface) { if (eng_libgui_procs.libgui_dock_close_surface) eng_libgui_procs.libgui_dock_close_surface(dock, surface); }
-uint8_t libgui_dock_is_dragging(LibguiDock* dock) { if (eng_libgui_procs.libgui_dock_is_dragging) return eng_libgui_procs.libgui_dock_is_dragging(dock); { uint8_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-void libgui_dock_cancel_drag(LibguiDock* dock) { if (eng_libgui_procs.libgui_dock_cancel_drag) eng_libgui_procs.libgui_dock_cancel_drag(dock); }
-int64_t libgui_dock_layout_to_toml(LibguiDock* dock, char* buf, uint64_t cap) { if (eng_libgui_procs.libgui_dock_layout_to_toml) return eng_libgui_procs.libgui_dock_layout_to_toml(dock, buf, cap); { int64_t zero; memset(&zero, 0, sizeof zero); return zero; } }
-int32_t libgui_dock_restore_from_toml(LibguiDock* dock, const char* toml) { if (eng_libgui_procs.libgui_dock_restore_from_toml) return eng_libgui_procs.libgui_dock_restore_from_toml(dock, toml); { int32_t zero; memset(&zero, 0, sizeof zero); return zero; } }
 LibguiTable* libgui_table_new(void) { if (eng_libgui_procs.libgui_table_new) return eng_libgui_procs.libgui_table_new(); { LibguiTable* zero; memset(&zero, 0, sizeof zero); return zero; } }
 void libgui_table_free(LibguiTable* table) { if (eng_libgui_procs.libgui_table_free) eng_libgui_procs.libgui_table_free(table); }
 void libgui_table_add_column(LibguiTable* table, const char* title, float width, float grow, uint8_t resizable, uint8_t sortable, uint32_t align) { if (eng_libgui_procs.libgui_table_add_column) eng_libgui_procs.libgui_table_add_column(table, title, width, grow, resizable, sortable, align); }
@@ -1105,25 +1049,6 @@ EngResult engLibguiClientLoad(EngGetProcFn get_proc) {
     eng_libgui_procs.libgui_nav_collapse = (EngLibguiFn_libgui_nav_collapse)get_proc("libgui_nav_collapse");
     eng_libgui_procs.libgui_nav_extend = (EngLibguiFn_libgui_nav_extend)get_proc("libgui_nav_extend");
     eng_libgui_procs.libgui_type_ahead = (EngLibguiFn_libgui_type_ahead)get_proc("libgui_type_ahead");
-    eng_libgui_procs.libgui_dock_new = (EngLibguiFn_libgui_dock_new)get_proc("libgui_dock_new");
-    eng_libgui_procs.libgui_dock_free = (EngLibguiFn_libgui_dock_free)get_proc("libgui_dock_free");
-    eng_libgui_procs.libgui_dock_set_in_app_floating = (EngLibguiFn_libgui_dock_set_in_app_floating)get_proc("libgui_dock_set_in_app_floating");
-    eng_libgui_procs.libgui_dock_leaf = (EngLibguiFn_libgui_dock_leaf)get_proc("libgui_dock_leaf");
-    eng_libgui_procs.libgui_dock_split = (EngLibguiFn_libgui_dock_split)get_proc("libgui_dock_split");
-    eng_libgui_procs.libgui_dock_set_root = (EngLibguiFn_libgui_dock_set_root)get_proc("libgui_dock_set_root");
-    eng_libgui_procs.libgui_dock_add_tab = (EngLibguiFn_libgui_dock_add_tab)get_proc("libgui_dock_add_tab");
-    eng_libgui_procs.libgui_dock_set_pointer = (EngLibguiFn_libgui_dock_set_pointer)get_proc("libgui_dock_set_pointer");
-    eng_libgui_procs.libgui_dock_set_surface_frame = (EngLibguiFn_libgui_dock_set_surface_frame)get_proc("libgui_dock_set_surface_frame");
-    eng_libgui_procs.libgui_dock_update = (EngLibguiFn_libgui_dock_update)get_proc("libgui_dock_update");
-    eng_libgui_procs.libgui_dock_needs_frame = (EngLibguiFn_libgui_dock_needs_frame)get_proc("libgui_dock_needs_frame");
-    eng_libgui_procs.libgui_dock_surface_count = (EngLibguiFn_libgui_dock_surface_count)get_proc("libgui_dock_surface_count");
-    eng_libgui_procs.libgui_dock_surface_at = (EngLibguiFn_libgui_dock_surface_at)get_proc("libgui_dock_surface_at");
-    eng_libgui_procs.libgui_dock_show = (EngLibguiFn_libgui_dock_show)get_proc("libgui_dock_show");
-    eng_libgui_procs.libgui_dock_close_surface = (EngLibguiFn_libgui_dock_close_surface)get_proc("libgui_dock_close_surface");
-    eng_libgui_procs.libgui_dock_is_dragging = (EngLibguiFn_libgui_dock_is_dragging)get_proc("libgui_dock_is_dragging");
-    eng_libgui_procs.libgui_dock_cancel_drag = (EngLibguiFn_libgui_dock_cancel_drag)get_proc("libgui_dock_cancel_drag");
-    eng_libgui_procs.libgui_dock_layout_to_toml = (EngLibguiFn_libgui_dock_layout_to_toml)get_proc("libgui_dock_layout_to_toml");
-    eng_libgui_procs.libgui_dock_restore_from_toml = (EngLibguiFn_libgui_dock_restore_from_toml)get_proc("libgui_dock_restore_from_toml");
     eng_libgui_procs.libgui_table_new = (EngLibguiFn_libgui_table_new)get_proc("libgui_table_new");
     eng_libgui_procs.libgui_table_free = (EngLibguiFn_libgui_table_free)get_proc("libgui_table_free");
     eng_libgui_procs.libgui_table_add_column = (EngLibguiFn_libgui_table_add_column)get_proc("libgui_table_add_column");

@@ -121,10 +121,6 @@ struct Looks { uint32_t asphalt = 0, brick = 0, plaster = 0, rust = 0, wood = 0,
 enum class Screen { Title, Playing, Paused, Dead };
 struct UiState {
     bool available = false;   // a window and game UI in this build; false headless
-    // The editor runs the game (the kit at Play): the HUD and the game over
-    // only. Play, Stop and Escape are the editor's, so there is no title and
-    // no pause menu, and the game over offers only Try again.
-    bool hosted = false;
     Screen screen = Screen::Playing;
     Screen shown = Screen::Playing;   // the screen the last frame built
     int sel = 0;              // the menu item selected
@@ -199,6 +195,8 @@ void writeSurvivor(Game& g);
 
 // ui.cpp: the screen that is up, built when it changed. A no-op without game UI.
 void uiFrame(Game& g);
+// After it: the pause, the mouse and the camera the screen asks for (ui.cpp).
+void applyScreen(Game& g);
 // The kit's libgui calls reach the engine's (module_entry.cpp): without them
 // it builds no UI at all, so an engine that cannot show one never makes one.
 inline bool& kitUi() { static bool on = false; return on; }

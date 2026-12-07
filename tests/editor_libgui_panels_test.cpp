@@ -26,6 +26,7 @@
 #include "components/rigid_body.h"
 #include "components/script_component.h"
 #include "editor/libgui/input.h"
+#include "editor/libgui/tool_window_chrome.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
@@ -299,6 +300,39 @@ int main() {
             std::vector<uiin::Event> pc{ev(true, true)};
             edlg::ctrlClickIsRightClick(pc, uiin::KeyboardConvention::Pc, held);
             CHECK(pc[0].button == uiin::PointerButton::Primary, "and elsewhere Ctrl+click stays a click");
+        }
+
+        {
+            // A torn-off panel's tab bar is its title bar (tool_window_chrome.h):
+            // its empty part dragged moves the window, double-clicked zooms it;
+            // a tab dragged is the dock's; the close button's end is not bar.
+            using Act = edlg::BarGesture::Act;
+            auto btn = [](float x, float y, bool down) {
+                uiin::Event e; e.kind = uiin::EventKind::PointerButton; e.button = uiin::PointerButton::Primary;
+                e.pressed = down; e.x = x; e.y = y; return e;
+            };
+            auto move = [](float x, float y) { uiin::Event e; e.kind = uiin::EventKind::PointerMoved; e.x = x; e.y = y; return e; };
+            const float bar = 28, end = 372;
+            edlg::BarGesture g;
+            CHECK(g.take({btn(200, 10, true)}, bar, end, false, 1.0) == Act::None, "a press on the bar is not yet a move");
+            CHECK(g.take({move(204, 12)}, bar, end, false, 1.05) == Act::None, "nor a few points of it");
+            CHECK(g.take({move(215, 14)}, bar, end, false, 1.1) == Act::MoveWindow, "dragged on, it moves the window");
+            CHECK(g.take({move(240, 14), btn(240, 14, false)}, bar, end, false, 1.2) == Act::None, "once per press");
+            edlg::BarGesture t;
+            t.take({btn(40, 10, true)}, bar, end, false, 2.0);
+            CHECK(t.take({move(60, 12)}, bar, end, true, 2.1) == Act::None,
+                  "a tab dragged is the dock's (it moves and docks the window itself)");
+            edlg::BarGesture z;
+            z.take({btn(200, 10, true), btn(200, 10, false)}, bar, end, false, 3.0);
+            CHECK(z.take({btn(201, 11, true)}, bar, end, false, 3.2) == Act::Zoom, "a double-click zooms");
+            edlg::BarGesture slow;
+            slow.take({btn(200, 10, true), btn(200, 10, false)}, bar, end, false, 4.0);
+            CHECK(slow.take({btn(200, 10, true)}, bar, end, false, 4.6) == Act::None, "two slow clicks do not");
+            edlg::BarGesture off;
+            off.take({btn(380, 10, true)}, bar, end, false, 5.0);
+            CHECK(off.take({move(400, 30)}, bar, end, false, 5.1) == Act::None, "the close button's end is not bar");
+            off.take({btn(380, 10, false), btn(200, 60, true)}, bar, end, false, 5.2);
+            CHECK(off.take({move(230, 80)}, bar, end, false, 5.3) == Act::None, "nor is the panel below the bar");
         }
 
         std::printf("\n-- Inspector --\n");

@@ -346,7 +346,7 @@ public:
     // with the default font. Null with no window, in a build without game UI,
     // or when libgui refused (logged once). Main thread only.
     GameUi*          gameUi();
-    // The host's input for the game's UI (setUiInputFromHost), in the game
+    // The host's input for the game's UI (setInputFromHost), in the game
     // screen's units: routed as the window's own would be. Dropped when no
     // game has made its UI. Empties `events`.
     void routeGameUiEvents(std::vector<uiin::Event>& events);
@@ -364,10 +364,15 @@ public:
     // The screen in logical units and pixels per unit: the game screen when
     // set, else the window's.
     void screenMetrics(float& width, float& height, float& scale);
-    // The host gives the game UI its input (the editor, which takes the
-    // window's events for itself): set before gameUi() first makes it. Its
-    // events then arrive only through GameUi::routeWindowEvents.
-    void setUiInputFromHost(bool on) { m_uiInputFromHost = on; }
+    // The host owns the window's input (the editor, which takes the
+    // window's events and sets the cursor itself): set before gameUi() first
+    // makes the game's UI. Its events then arrive only through
+    // routeGameUiEvents, and the game's engSetCursorCaptured is a wish the
+    // host reads (gameCursorWish) instead of a change to the cursor.
+    void setInputFromHost(bool on);
+    // What the game asked of the cursor this session: false in `asked` when
+    // it never said (the host then decides alone).
+    bool gameCursorWish(bool& asked) const;
     RuntimeContext&  ctx()          { return *m_ctx; }
     ProjectContext&  project()      { return m_project; }
     static constexpr float kSimDt = 1.0f / 60.0f;   // fixed simulation step

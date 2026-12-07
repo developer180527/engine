@@ -51,9 +51,11 @@ one as the panel). The frame's `width` and `height` are that screen's, its
 Game View's picture. The editor routes what the player does inside the picture
 to it, in the screen's units: the pointer (not while the game has captured
 it), and the keys while the game has them. It ends with Play. A kit builds its
-UI through `eng/eng_libgui_client.h`: every `libgui_*` call is its own stub,
+UI through `eng_libgui/eng_libgui_client.h`: every `libgui_*` call is its own stub,
 filled from the engine's libgui by `engLibguiClientLoad` (a copy of libgui
-linked into the kit would not own the engine's `LibguiUi`).
+linked into the kit would not own the engine's `LibguiUi`). It is all of libgui
+but the docking (`libgui_dock_*`, the editor's), and it sits outside
+`include/eng/` because it includes `libgui.h`.
 `samples/last_rotor`'s kit shows its HUD this way.
 
 The plan named a service, `engFindService("engine.ui.v1")`. The C API has no

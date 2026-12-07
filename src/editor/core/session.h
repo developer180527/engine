@@ -216,6 +216,7 @@ public:
         else if (id == cmd::Undo) m_editor.undoStack.undo(m_rt.ctx().ecs);
         else if (id == cmd::Redo) m_editor.undoStack.redo(m_rt.ctx().ecs);
         else if (id == cmd::PlayPause) togglePlay();
+        else if (id == cmd::Stop) stop();
         else if (id == cmd::PlayFromHere) playFromHere();
         else if (id == cmd::PlayFromSelection) playFromSelection();
         // The selection and everything under it, beside itself; again after

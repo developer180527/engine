@@ -178,6 +178,16 @@ void EngineRuntime::screenMetrics(float& width, float& height, float& scale) {
     scale = sc > 0.0f ? sc : 1.0f;
 }
 
+void EngineRuntime::setInputFromHost(bool on) {
+    m_uiInputFromHost = on;
+    m_scriptHost->setCursorFromHost(on);
+}
+
+bool EngineRuntime::gameCursorWish(bool& asked) const {
+    asked = m_scriptHost->cursorAsked();
+    return m_scriptHost->cursorCaptured();
+}
+
 void EngineRuntime::routeGameUiEvents(std::vector<uiin::Event>& events) {
 #if ENGINE_WITH_GAME_UI
     if (m_gameUi) m_gameUi->routeWindowEvents(events);

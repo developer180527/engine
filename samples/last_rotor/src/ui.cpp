@@ -391,9 +391,7 @@ void paintDead(LibguiPainter* p, LibguiRect r, const DeadView& v) {
 void gameOver(LibguiUi* ui, Game& g, float w, float h) {
     fullScreen(ui, "dead.back", kBack, w, h, DeadView{g.player.kills}, paintDead);
     static const char* const kItems[] = {"TRY AGAIN", "QUIT TO TITLE"};
-    const int count = g.ui.hosted ? 1 : 2;   // in the editor there is no title to quit to
-    const int taken = menu(ui, "dead.menu", rect(w * 0.5f - 220, h * 0.3f + 190, 440, count * 56), kItems, count,
-                           g.ui.sel, true);
+    const int taken = menu(ui, "dead.menu", rect(w * 0.5f - 220, h * 0.3f + 190, 440, 2 * 56), kItems, 2, g.ui.sel, true);
     if (taken == 0) g.restart = true;
     if (taken == 1) g.ui.screen = Screen::Title;
 }
@@ -564,7 +562,7 @@ void uiFrame(Game& g) {
     u.height = f.height;
     const Screen before = u.screen;
     bool justPaused = false;
-    if (!u.hosted && u.screen == Screen::Playing && libgui_key_pressed(f.ui, LIBGUI_KEY_ESCAPE)) {
+    if (u.screen == Screen::Playing && libgui_key_pressed(f.ui, LIBGUI_KEY_ESCAPE)) {
         u.screen = Screen::Paused;
         justPaused = true;
     }
@@ -581,12 +579,47 @@ void uiFrame(Game& g) {
     u.lastKey = u.screen == before ? frameKey(g, f.width, f.height) : 0;
 }
 
+// What the screen asks of the engine: paused or not, the mouse captured or
+// not, which camera looks. The program's loop and the kit's UI system (the
+// editor's Play) both call it after uiFrame.
+void applyScreen(Game& g) {
+    EngWorld* w = g.world.get();
+    const Screen s = g.ui.screen;
+    // The game over pauses too: the zombies stop when the player dies, so a
+    // running simulation only redrew one picture (5 % of a core). Try again
+    // resumes it, since the respawn happens in a step.
+    const bool paused = s == Screen::Title || s == Screen::Paused || (s == Screen::Dead && !g.restart);
+    if ((engIsSimulationPaused(w) == ENG_TRUE) != paused) {
+        // Before the first step there is no simulation to pause: the first
+        // frame's step runs, and the next frame pauses it.
+        const EngResult r = engSetSimulationPaused(w, paused ? ENG_TRUE : ENG_FALSE);
+        if (r != ENG_ERROR_UNSUPPORTED) ok(r, "pause or resume");
+    }
+    // The title looks over the square from its own camera; play, through the eyes.
+    const bool fromTitle = s == Screen::Title;
+    auto primary = [&](EngEntity e, bool on) {
+        eng::Entity en = g.world.entity(e);
+        eng::Result<EngCamera> c = en.get(g.camera);
+        if (c && (c->is_primary != 0) != on) {
+            c->is_primary = on ? 1 : 0;
+            en.set(g.camera, *c);
+        }
+    };
+    if (g.titleCamera) {
+        primary(g.titleCamera, fromTitle);
+        primary(g.player.camera, !fromTitle);
+    }
+    const bool capture = s == Screen::Playing;
+    if ((engIsCursorCaptured(w) == ENG_TRUE) != capture) engSetCursorCaptured(w, capture ? ENG_TRUE : ENG_FALSE);
+}
+
 }  // namespace rotor
 
 #else   // a build without game UI: no screens, and the window's title is the HUD (main.cpp)
 
 namespace rotor {
 void uiFrame(Game&) {}
+void applyScreen(Game&) {}
 }  // namespace rotor
 
 #endif

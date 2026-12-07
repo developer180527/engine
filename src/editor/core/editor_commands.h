@@ -20,6 +20,9 @@ inline constexpr const char* Delete      = "edit.delete";
 inline constexpr const char* SelectAll   = "edit.select_all";
 inline constexpr const char* Settings    = "app.project_settings";
 inline constexpr const char* PlayPause   = "play.toggle";
+// Back to editing. Escape stops Play too, unless the game takes Escape for
+// itself (a game that manages its own cursor: its pause menu).
+inline constexpr const char* Stop        = "play.stop";
 // Play with the player starting at the editor camera's eye, or at the
 // selected entity (WO-126): the game reads where (engGetPlayStart).
 inline constexpr const char* PlayFromHere      = "play.from_here";
@@ -70,6 +73,7 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::SelectAll, "Select All",        {on(OnAll, Key::A, ModPrimary)}});
     m.define({cmd::Settings,  "Project Settings…", {on(OnAll, Key::Comma, ModPrimary)}});
     m.define({cmd::PlayPause, "Play / Pause",      {on(OnAll, Key::P, ModPrimary)}});
+    m.define({cmd::Stop,      "Stop",              {on(OnAll, Key::P, ModPrimary | ModShift)}});
     m.define({cmd::PlayFromHere,      "Play from Here",      {}});
     m.define({cmd::PlayFromSelection, "Play from Selection", {}});
     m.define({cmd::CreatePrefab, "Create Prefab",     {}});

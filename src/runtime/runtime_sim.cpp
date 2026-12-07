@@ -223,6 +223,7 @@ void EngineRuntime::stopSimulation() {
     // fired on them) and before the sim world is torn down below.
     m_kits.stop(m_plugins);
     m_gameUiStopping = false;
+    m_scriptHost->forgetCursorWish();   // the next session asks afresh
     m_scriptHost->setWorld(nullptr);            // C API + Lua go dormant
     // The snapshot world dies below — drop every cached query against it
     // (a future world could reuse the same address and false-match).

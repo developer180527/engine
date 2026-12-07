@@ -130,7 +130,18 @@ screen's logical size and drawn over that picture
 (`EngineRuntime::setGameScreen`), and while playing, the pointer inside the
 picture and the keys the game has go to it, translated into the screen's
 units (`routeGameInput`). The window's events are the editor's: GameUi never
-takes them itself here (`setUiInputFromHost`). Stop ends the game's UI.
+takes them itself here (`setInputFromHost`), and a game's `engSetCursorCaptured`
+is a wish the editor applies (captured in play, free over its menus); such a
+game takes Esc for itself, and Stop is the Play menu's (Shift+Cmd/Ctrl+P).
+Play brings the Game View to the front, Stop the Scene View (`showGameOnPlay`).
+
+### Torn-off panels
+A panel dragged out is an OS tool window whose tab bar is its title
+(`libgui/tool_window_chrome.h`; `platwin::hideTitleBar`, `hideWindowButtons`):
+the bar's empty part dragged moves the window, double-clicked zooms it; a tab
+dragged docks it where dropped, the editor's window included; an × closes it.
+Linux has no seam yet and keeps the OS title bar.
+Stop ends the game's UI.
 `game_screen_test`, `game_view_ui_test`; a `--frames --play` run prints the
 game screen and the UI frames shown.
 

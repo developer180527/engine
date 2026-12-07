@@ -45,38 +45,6 @@ void showStatus(Loop& l, EngEngine* engine) {
     engSetWindowTitle(engine, l.window, title);
 }
 
-// What the screen asks of the engine: paused or not, the mouse captured or not.
-void applyScreen(Game& g) {
-    EngWorld* w = g.world.get();
-    const Screen s = g.ui.screen;
-    // The game over pauses too: the zombies stop when the player dies, so a
-    // running simulation only redrew one picture (5 % of a core). Try again
-    // resumes it, since the respawn happens in a step.
-    const bool paused = s == Screen::Title || s == Screen::Paused || (s == Screen::Dead && !g.restart);
-    if ((engIsSimulationPaused(w) == ENG_TRUE) != paused) {
-        // Before the first step there is no simulation to pause: the first
-        // frame's step runs, and the next frame pauses it.
-        const EngResult r = engSetSimulationPaused(w, paused ? ENG_TRUE : ENG_FALSE);
-        if (r != ENG_ERROR_UNSUPPORTED) ok(r, "pause or resume");
-    }
-    // The title looks over the square from its own camera; play, through the eyes.
-    const bool fromTitle = s == Screen::Title;
-    auto primary = [&](EngEntity e, bool on) {
-        eng::Entity en = g.world.entity(e);
-        eng::Result<EngCamera> c = en.get(g.camera);
-        if (c && (c->is_primary != 0) != on) {
-            c->is_primary = on ? 1 : 0;
-            en.set(g.camera, *c);
-        }
-    };
-    if (g.titleCamera) {
-        primary(g.titleCamera, fromTitle);
-        primary(g.player.camera, !fromTitle);
-    }
-    const bool capture = s == Screen::Playing;
-    if ((engIsCursorCaptured(w) == ENG_TRUE) != capture) engSetCursorCaptured(w, capture ? ENG_TRUE : ENG_FALSE);
-}
-
 void frame(void* user, EngEngine* engine) {
     Loop& l = *static_cast<Loop*>(user);
     Game& g = *l.game;

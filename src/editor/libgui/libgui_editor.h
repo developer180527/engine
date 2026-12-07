@@ -38,6 +38,7 @@
 #include "editor/panels/asset_browser/spawn.h"
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "editor/libgui/theme.h"
+#include "editor/libgui/tool_window_chrome.h"
 #include "editor/libgui/ui_draw.h"
 
 #include <libgui.hpp>
@@ -53,6 +54,7 @@
 #include <set>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 class LibguiEditor {
@@ -78,7 +80,7 @@ public:
     bool init() {
         // The window's events are the editor's: the game's UI gets its own
         // from the Game View (routeGameInput), never straight from the window.
-        m_rt.setUiInputFromHost(true);
+        m_rt.setInputFromHost(true);
         m_s.init();
         m_rt.platform().enableUiInput(true);
         std::string error;
@@ -413,6 +415,8 @@ private:
         uint32_t slot = 0;                 // its GPU target (ui_draw.h)
         bool visible = true, textInput = false;
         bool ctrlClick = false;            // a Ctrl+click press turned into a right press (input.h)
+        edlg::ToolWindowChrome chrome;     // a tool window's: its tab bar is its title bar
+        bool closeAsked = false;           // its close button, this frame
         std::vector<uiin::Event> events, keys;
         libgui::Ui& ui() { return *reinterpret_cast<libgui::Ui*>(&raw); }
     };
@@ -677,6 +681,7 @@ private:
             edlg::ctrlClickIsRightClick(w->events, platform.keyboardConvention(), w->ctrlClick);
             readCameraInput(*w);
         }
+        showGameOnPlay();
         // The Game View is the game's screen: its size and shape, then what
         // the player does inside it, before the world ticks and the game
         // builds its UI.
@@ -747,11 +752,26 @@ private:
     // it and the next stops Play; losing focus frees it, so a hidden cursor
     // never strands the editor. Here a click on the Game View captures it
     // again, which the ImGui editor does not do.
+    // A game that says what it wants of the cursor (engSetCursorCaptured,
+    // a wish here: the editor owns the cursor) gets it while the Game View is
+    // in the main window: captured in play, free over its menus. Esc is then
+    // the game's (its pause menu), and Stop is the Play menu's or its key.
     void captureCursor() {
         const bool playing = m_s.playing();
         const bool inMain = m_gameHost && m_gameHost == m_wins.front().get();
+        bool asked = false;
+        const bool wish = m_rt.gameCursorWish(asked);
+        m_gameOwnsCursor = playing && asked;
         if (playing && !m_wasPlaying) m_cursorLocked = inMain;
-        if (playing && m_gameClicked && inMain) m_cursorLocked = true;
+        if (m_gameOwnsCursor) {
+            if (wish != m_gameWish || !m_gameWishSeen) m_cursorLocked = wish && inMain;
+            if (m_gameClicked && inMain && wish) m_cursorLocked = true;
+            m_gameWish = wish;
+            m_gameWishSeen = true;
+        } else {
+            m_gameWishSeen = false;
+            if (playing && m_gameClicked && inMain) m_cursorLocked = true;
+        }
         m_gameClicked = false;
         if (m_cursorLocked && (!playing || !inMain || !wsi::isFocused(m_window))) m_cursorLocked = false;
         const CursorMode want = m_cursorLocked ? CursorMode::Captured : CursorMode::Normal;
@@ -769,6 +789,7 @@ private:
 
         libgui::Ui& u = w.ui();
         w.keys.clear();
+        if (w.os) w.chrome.takeEvents(w.events, (float)ww, libgui_dock_is_dragging(m_dock) != 0, EditorSession::seconds());
         edlg::feed(u, w.events, &w.keys);
         m_drawing = &w;
         m_drawScale = (float)fbw / (float)ww;
@@ -782,6 +803,9 @@ private:
                                       Frame::none());
                 libgui_dock_show(m_dock, u.raw(), w.surface, &m_viewer);
             }
+            // The OS's close is gone with its title bar: this one sends the
+            // window's tabs back to the main window, as it did.
+            if (w.os && w.chrome.closeButton(u)) w.closeAsked = true;   // closed in syncWindows
             shortcuts(u, w.keys);   // last: libgui_consume_shortcut asks the widgets first
         }
         u.end_frame();
@@ -843,6 +867,7 @@ private:
             }
             auto w = std::make_unique<Win>();
             w->surface = s.id;
+            w->chrome.adopt(os->nativeWindowHandle());
             w->os = std::move(os);
             w->raw = u;
             w->slot = slot;
@@ -859,7 +884,8 @@ private:
                 w->os->setVisible(w->visible);
             }
             // The OS close button: the window's tabs go back to the main window.
-            if (w->os->closeRequested()) libgui_dock_close_surface(m_dock, w->surface);
+            if (w->os->closeRequested() || std::exchange(w->closeAsked, false))
+                libgui_dock_close_surface(m_dock, w->surface);
         }
     }
     // The Ui and the GPU target now; the OS window a few frames later.
@@ -1043,7 +1069,7 @@ private:
                  ed.simState == SimState::Editing && ed.selected.is_alive());
             {
                 auto _e = u.enabled(ed.simState != SimState::Editing);
-                if (u.menu_item("Stop").clicked) m_s.stop();
+                item("Stop", cmd::Stop, m_s.editor().simState != SimState::Editing);
             }
         }
         if (auto [open, _m] = u.menu("Window"); open) {
@@ -1104,6 +1130,21 @@ private:
         }
         LOG_INFO("Editor", "%.*s is not on the libgui editor yet (WO-105)", (int)id.size(), id.data());
     }
+    // Play shows the Game View: a game drawn on a tab behind another is a
+    // game whose title screen and menus nobody sees. Stop gives the Scene View
+    // back. Watched here rather than in play() so every way in (the button,
+    // the keys, Play from Here, --play) and out (Stop, the game quitting) is.
+    void showGameOnPlay() {
+        const bool playing = m_s.editor().simState != SimState::Editing;
+        if (playing == m_playShown) return;
+        m_playShown = playing;
+        if (playing) {
+            addTab(tabId("game_view"));
+            libgui_dock_focus_tab(m_dock, tabId("game_view"));
+        } else if (m_docked.count(tabId("scene_view"))) {
+            libgui_dock_focus_tab(m_dock, tabId("scene_view"));
+        }
+    }
     void play() {
         m_s.play();
         if (m_s.takeKitLoadFailed())
@@ -1115,7 +1156,10 @@ private:
         for (const uiin::Event& k : keys) {
             if (!k.pressed) continue;
             if (k.key == Key::Escape && m_s.editor().simState != SimState::Editing) {
-                // The first Esc frees a captured cursor; the next stops Play.
+                // A game managing its cursor takes Esc itself (it went to it
+                // with the Game View's keys). Otherwise the first Esc frees a
+                // captured cursor and the next stops Play.
+                if (m_gameOwnsCursor) continue;
                 if (m_cursorLocked) m_cursorLocked = false; else m_s.stop();
                 continue;
             }
@@ -1345,6 +1389,7 @@ private:
     edlg::TitleBar m_bar;          // the main window's band where the title bar was
     Win* m_gameHost = nullptr;     // the window showing the Game View
     bool m_cursorLocked = false, m_wasPlaying = false, m_gameClicked = false;
+    bool m_gameOwnsCursor = false, m_gameWish = false, m_gameWishSeen = false;   // captureCursor
 
     // The smoke's own pointer: events into the main window, and where the
     // dock thinks the pointer is (it tears a tab off by the desktop position).
@@ -1358,6 +1403,7 @@ private:
     float m_view[16]{}, m_proj[16]{};
     bool m_sceneHovered = false, m_sceneSeen = false;
     bool m_gameShown = false, m_gameHovered = false, m_gameSeen = false;
+    bool m_playShown = false;   // showGameOnPlay: the Game View brought forward for this Play
     // The game's screen (fitGameView): the panel last frame, the fit, the
     // primary monitor, the picture's rect, the game's input this frame.
     LibguiRect m_gameStage{}, m_gameRect{};

@@ -95,6 +95,16 @@ bool readSpawns(Game& g) {
         g.player.spawnYaw = b.template column<1>()[0].yaw_degrees * 3.14159265f / 180.0f;
         found = true;
     });
+    // The title's view: a camera the area places (the town square's "Title
+    // Camera"), read before the player's own exists. None: the title shows
+    // whatever camera is primary.
+    if (!g.titleCamera) {
+        eng::Query<eng::Read<EngCamera>> cameras(g.world, g.camera);
+        cameras.each([&](auto& b) {
+            for (EngEntity e : b.entities())
+                if (!g.titleCamera && e != g.player.camera) g.titleCamera = e;
+        });
+    }
     g.zombieSpawns.clear();
     eng::Query<eng::Read<EngTransform>, eng::Read<ZombieSpawn>> zombies(g.world, g.transform, g.zombieSpawn);
     zombies.each([&](auto& b) {
@@ -185,17 +195,26 @@ struct Kit {
         addPlayerSystems(g);
         addZombieSystems(g);
 #if LAST_ROTOR_KIT_UI
-        // In the editor: the HUD, built each frame onto the Game View, which
-        // is the game's screen there (the program's loop calls uiFrame
-        // itself). No title: Play starts the game.
+        // In the editor: the screens, built each frame onto the Game View,
+        // which is the game's screen there (the program's loop calls uiFrame
+        // itself). Play starts on the title, as the game does; Play from Here
+        // starts playing where the editor said. Quit stops Play.
         g.ui.available = kitUi();
-        g.ui.hosted = true;
-        g.ui.screen = g.ui.shown = Screen::Playing;
+        g.ui.screen = g.ui.shown = fromHere ? Screen::Playing : Screen::Title;
         if (g.ui.available) {
             eng::SystemOptions o;
             o.name = "rotor.ui";
             o.phase = ENG_PHASE_LATE_UPDATE;
-            g.systems.push_back(eng::System::every(g.world, o, [&g](const eng::Step&) { uiFrame(g); }));
+            g.systems.push_back(eng::System::every(g.world, o, [&g](const eng::Step&) {
+                uiFrame(g);
+                if (!g.ui.available) return;
+                applyScreen(g);
+                if (g.ui.quit) {
+                    g.ui.quit = false;
+                    EngEngine* engine = nullptr;
+                    if (engGetWorldEngine(g.world.get(), &engine) == ENG_OK) engRequestQuit(engine);
+                }
+            }));
             if (!g.systems.back()) ok(g.systems.back().error().code, "the UI system");
         }
 #endif

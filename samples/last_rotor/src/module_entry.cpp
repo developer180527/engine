@@ -9,7 +9,7 @@
 // libgui's C API through the engine's (eng_libgui_client.h): the HUD is built
 // on the Ui the engine hands the game, which only the engine's libgui owns.
 #define ENG_LIBGUI_CLIENT_IMPLEMENTATION
-#include <eng/eng_libgui_client.h>
+#include <eng_libgui/eng_libgui_client.h>
 #endif
 
 #include "game.h"
