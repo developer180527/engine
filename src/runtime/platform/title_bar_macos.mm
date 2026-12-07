@@ -116,17 +116,6 @@ bool toggleWindowZoom(void* nativeWindow) {
 // only has to leave room for them. See titleBarInset().
 bool titleBarNeedsCustomButtons() { return false; }
 
-bool hideWindowButtons(void* nativeWindow) {
-    if (!nativeWindow || ![NSThread isMainThread]) return false;
-    NSWindow* w = (__bridge NSWindow*)nativeWindow;
-    // Hidden, not removed from the style mask: the window stays closable,
-    // miniaturizable and resizable to the WM (Mission Control, Cmd-W, the
-    // top edge), only the buttons are not drawn over the app's own bar.
-    for (NSWindowButton b : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton})
-        [[w standardWindowButton:b] setHidden:YES];
-    return true;
-}
-
 bool minimizeWindow(void* nativeWindow) {
     if (!nativeWindow) return false;
     NSWindow* w = (__bridge NSWindow*)nativeWindow;

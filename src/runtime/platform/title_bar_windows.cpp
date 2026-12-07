@@ -205,12 +205,6 @@ bool toggleWindowZoom(void* nativeWindow) {
 
 bool titleBarNeedsCustomButtons() { return true; }
 
-// hideTitleBar took the caption buttons with the caption.
-bool hideWindowButtons(void* nativeWindow) {
-    HWND hwnd = static_cast<HWND>(nativeWindow);
-    return hwnd && originalOf(hwnd) != nullptr;
-}
-
 bool minimizeWindow(void* nativeWindow) {
     HWND hwnd = static_cast<HWND>(nativeWindow);
     if (!hwnd || !IsWindow(hwnd)) return false;

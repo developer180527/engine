@@ -79,13 +79,6 @@ bool toggleWindowZoom(void* nativeWindow);
 // it. False where the OS still provides them.
 bool titleBarNeedsCustomButtons();
 
-// For a window whose whole top edge is the app's own (the editor's torn-off
-// panels, whose tab bar is their title): no OS window buttons at all, the app
-// draws a close of its own. On macOS the traffic lights are hidden (call after
-// hideTitleBar); on Windows hideTitleBar already removed them; elsewhere the
-// real title bar is still there, so false. True when the window has none.
-bool hideWindowButtons(void* nativeWindow);
-
 // Minimise. Only needed where the app draws its own buttons — the OS-provided
 // ones already do this — but implemented everywhere it is cheap, so the editor
 // does not have to branch on platform to wire a menu item to it.

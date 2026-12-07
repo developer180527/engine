@@ -9,8 +9,10 @@
 //     docks it where it is dropped, one of several tears off
 //   - the bar's empty part dragged moves the window (the OS runs the move),
 //     and double-clicked zooms it, as a title bar does
-//   - the close at the bar's right end sends the window's tabs back to the
-//     main window, as the OS close did
+//   - the window's buttons stay the OS's where it keeps them (macOS's traffic
+//     lights, over the bar's left end, which the tabs leave clear: libgui's
+//     bar insets); where hiding the title bar removed them (Windows), a close
+//     at the bar's right end sends the window's tabs back to the main window
 // Where the platform keeps its title bar (Linux, for now) none of this is
 // drawn, and the tab still docks back when dragged.
 #include "runtime/platform/title_bar.h"
@@ -80,20 +82,25 @@ public:
     // The tab bar's height: the editor theme's tab_height (theme.h).
     static constexpr float kBar = 28.0f;
 
-    // After creating the window: hide its title bar and buttons. False where
-    // the platform keeps them (then nothing else here is done).
+    // After creating the window: hide its title bar. False where the platform
+    // keeps it (then nothing else here is done).
     bool adopt(void* nativeWindow) {
         m_window = nativeWindow;
-        m_on = platwin::hideTitleBar(nativeWindow) && platwin::hideWindowButtons(nativeWindow);
+        m_on = platwin::hideTitleBar(nativeWindow);
+        m_close = m_on && platwin::titleBarNeedsCustomButtons();
         return m_on;
     }
     bool on() const { return m_on; }
+    // The room the tab bar leaves at its ends: the OS's buttons at the left
+    // (measured: they move with the system's settings), the close at the right.
+    float leading() const { return m_on ? platwin::titleBarInset(m_window) : 0.0f; }
+    float trailing() const { return m_close ? kBar : 0.0f; }
 
     // Each frame, after the dock is drawn into the window's frame (`width`
     // points wide): the close button over the bar's right end. True when it
     // was clicked.
     bool closeButton(libgui::Ui& ui) {
-        if (!m_on) return false;
+        if (!m_close) return false;
         const uint64_t id = libgui::id("tool_close");
         const LibguiRect at{m_width - kBar, 0.0f, kBar, kBar};
         libgui_open_layer(ui.raw(), libgui::id("tool_close_layer"), 1, at, libgui::Frame::none());
@@ -118,7 +125,7 @@ public:
     void takeEvents(const std::vector<uiin::Event>& events, float width, bool dockDragging, double now) {
         m_width = width;
         if (!m_on) return;
-        switch (m_bar.take(events, kBar, width - kBar, dockDragging, now)) {
+        switch (m_bar.take(events, kBar, width - trailing(), dockDragging, now)) {
         case BarGesture::Act::MoveWindow: platwin::beginWindowDrag(m_window); break;
         case BarGesture::Act::Zoom: platwin::toggleWindowZoom(m_window); break;
         case BarGesture::Act::None: break;
@@ -127,7 +134,7 @@ public:
 
 private:
     void* m_window = nullptr;
-    bool m_on = false;
+    bool m_on = false, m_close = false;
     float m_width = 0.0f;
     bool m_hot = false, m_held = false;
     BarGesture m_bar;

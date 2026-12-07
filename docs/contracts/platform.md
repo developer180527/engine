@@ -12,7 +12,7 @@ implementations:
 covers:
   - src/runtime/platform/platform.h
   - src/runtime/platform/ui_input.h
-verified: 2026-12-03
+verified: 2026-12-07
 ---
 
 # platform — the OS window, events, and everything a GUI needs from them
@@ -65,7 +65,7 @@ asked for is reported after the next pump, with what the OS actually did. With
 `shouldClose()` stays false until the program calls `requestClose()`. On SDL3 the
 application-wide quit (Cmd+Q, the Dock, a logout) is the same close request. Size
 limits bind sizes set by code as well as the user's resizing. Positions for tool windows, `contentOrigin` and
-`globalPointer` are desktop points.
+`globalPointer` are desktop points; its button is down while any of the program's windows has it down. `IToolWindow::focused` is the window's keyboard focus.
 `waitEvents(t)` blocks up to `t` seconds and then pumps: 0 does not wait,
 negative or infinite waits until an event, NaN does not wait. Both real
 platforms follow it (BUG-0114; `eng_wait_events_window_test`, label gui).

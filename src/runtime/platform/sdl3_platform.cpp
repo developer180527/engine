@@ -315,6 +315,7 @@ public:
     }
     void setVisible(bool v) override { if (v) SDL_ShowWindow(m_window); else SDL_HideWindow(m_window); }
     bool closeRequested() const override { return m_close; }
+    bool focused() const override { return (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
     void takeUiEvents(std::vector<uiin::Event>& out) override {
         for (auto& e : m_events) out.push_back(std::move(e));
         m_events.clear();

@@ -120,6 +120,8 @@ public:
     virtual void  setContentOrigin(float x, float y) = 0;
     virtual void  setVisible(bool visible) = 0;
     virtual bool  closeRequested() const = 0;
+    // Has the keyboard focus: the editor is in use while any of its windows is.
+    virtual bool  focused() const = 0;
     virtual void  takeUiEvents(std::vector<uiin::Event>& out) = 0;
     virtual void  setUiCursor(uiin::Cursor /*cursor*/) {}
     virtual void  setTextInput(bool /*active*/, float, float, float, float) {}

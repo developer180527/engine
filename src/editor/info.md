@@ -137,10 +137,10 @@ Play brings the Game View to the front, Stop the Scene View (`showGameOnPlay`).
 
 ### Torn-off panels
 A panel dragged out is an OS tool window whose tab bar is its title
-(`libgui/tool_window_chrome.h`; `platwin::hideTitleBar`, `hideWindowButtons`):
-the bar's empty part dragged moves the window, double-clicked zooms it; a tab
-dragged docks it where dropped, the editor's window included; an × closes it.
-Linux has no seam yet and keeps the OS title bar.
+(`libgui/tool_window_chrome.h`, `platwin::hideTitleBar`): the OS's buttons stay,
+the tabs clear them (`libgui_dock_set_bar_insets`; on Windows, which loses them,
+an × at the right); the bar's empty part dragged moves the window, double-clicked
+zooms it; a tab dragged docks it where dropped. Linux keeps the OS title bar.
 Stop ends the game's UI.
 `game_screen_test`, `game_view_ui_test`; a `--frames --play` run prints the
 game screen and the UI frames shown.

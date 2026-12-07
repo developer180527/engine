@@ -338,6 +338,7 @@ public:
     }
     void setVisible(bool v) override { if (v) glfwShowWindow(m_window); else glfwHideWindow(m_window); }
     bool closeRequested() const override { return m_sink.close; }
+    bool focused() const override { return glfwGetWindowAttrib(m_window, GLFW_FOCUSED) != 0; }
     void takeUiEvents(std::vector<uiin::Event>& out) override {
         for (auto& e : m_sink.events) out.push_back(std::move(e));
         m_sink.events.clear();
@@ -411,7 +412,14 @@ bool GlfwPlatform::globalPointer(float& x, float& y, bool& primaryDown) const {
     double cx = 0, cy = 0; glfwGetCursorPos(m_window, &cx, &cy);
     int wx = 0, wy = 0;    glfwGetWindowPos(m_window, &wx, &wy);
     x = (float)(wx + cx); y = (float)(wy + cy);
+    // Nor a desktop button query: each window knows only the presses it got.
+    // A press in a tool window (a torn-off panel's tab, dragged back to dock)
+    // is that window's, and the OS sends its release there too, wherever the
+    // pointer is by then. Asking the main window alone said "up" for the
+    // whole drag, and the dock dropped it the moment it began.
     primaryDown = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    for (const auto& [w, _] : g_ui)
+        primaryDown = primaryDown || glfwGetMouseButton(w, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     return true;
 }
 

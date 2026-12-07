@@ -340,6 +340,57 @@ public:
             const bool torn = m_wins.size() == 2 && m_wins[1]->visible;
             check(torn, "a tab dragged onto the desktop becomes a tool window");
             check(torn && m_hierarchyHost == m_wins[1].get(), "and the Hierarchy draws in it");
+            // Its tab dragged back over the main window's panes docks it there:
+            // the window follows the pointer, and the drop closes it.
+            if (torn) {
+                float tox = 0, toy = 0;
+                m_wins[1]->os->contentOrigin(tox, toy);
+                m_injectSurface = m_wins[1]->surface;
+                auto toolPointer = [&](float gx, float gy, bool down, bool click) {
+                    float wx = 0, wy = 0;
+                    if (m_wins.size() == 2) m_wins[1]->os->contentOrigin(wx, wy);
+                    uiin::Event e;
+                    e.kind = uiin::EventKind::PointerMoved;
+                    e.x = gx - wx; e.y = gy - wy;
+                    m_inject.push_back(e);
+                    if (click) {
+                        e.kind = uiin::EventKind::PointerButton;
+                        e.button = uiin::PointerButton::Primary;
+                        e.pressed = down;
+                        m_inject.push_back(e);
+                    }
+                    m_fakePointer = true;
+                    m_fakeX = gx; m_fakeY = gy; m_fakeDown = down;
+                    frames(1);
+                };
+                const float sx = tox + 40.0f + m_wins[1]->chrome.leading(), sy = toy + 12.0f;
+                const float dx = ox + ww * 0.5f, dy = oy + wh * 0.5f;   // the middle of the main window's panes
+                toolPointer(sx, sy, false, false);
+                toolPointer(sx, sy, true, true);
+                bool inUse = true;
+                for (int i = 1; i <= 12; ++i) {
+                    toolPointer(sx + (dx - sx) * i / 12.0f, sy + (dy - sy) * i / 12.0f, true, false);
+                    if (i == 6) {   // held still: frames with no events, the drag still on
+                        frames(3);
+                        inUse = inUse && focused() && libgui_dock_is_dragging(m_dock);
+                    }
+                }
+                check(inUse, "a drag held still is the editor in use, not its unfocused ten frames a second");
+                toolPointer(dx, dy, false, true);
+                m_fakePointer = false;
+                m_injectSurface = 0;
+                frames(6);
+                check(m_wins.size() == 1 && m_hierarchyHost == m_wins[0].get(),
+                      "a torn-off panel's tab dragged back onto the main window docks it there");
+                if (m_wins.size() == 1) {   // tear it off again for the close below
+                    pointer(tx, ty, false, false);
+                    pointer(tx, ty, true, true);
+                    for (int i = 1; i <= 12; ++i) pointer(tx + (ww + 160.0f - tx) * i / 12.0f, ty + 120.0f * i / 12.0f, true, false);
+                    pointer(ww + 160.0f, ty + 120.0f, false, true);
+                    m_fakePointer = false;
+                    frames(6);
+                }
+            }
             if (m_wins.size() == 2) libgui_dock_close_surface(m_dock, m_wins[1]->surface);
             frames(6);
             // It comes back as a tab in the main window's first pane.
@@ -620,8 +671,17 @@ private:
             alive = step();
         return (int)(m_s.redraw().frames() - before);
     }
-    // A tool window with input counts as the editor having focus.
-    bool focused() const { return wsi::isFocused(m_window) || m_toolInput; }
+    // The editor is in use while any of its windows has focus: a torn-off
+    // panel's included, and through a dock drag, whichever window the pointer
+    // is over. Counting only the main window (and a tool window only on a
+    // frame its events arrived) dropped a drag from a torn-off panel to the
+    // unfocused editor's ten frames a second on every quiet frame.
+    bool focused() const {
+        if (wsi::isFocused(m_window) || m_toolInput || (m_dock && libgui_dock_is_dragging(m_dock))) return true;
+        for (const auto& w : m_wins)
+            if (w->os && w->os->focused()) return true;
+        return false;
+    }
 
     // What the UI is doing, for the session's reasons to draw. Held keys and
     // buttons send no events, so they count; so does libgui's own animation
@@ -663,11 +723,17 @@ private:
         for (const auto& w : m_wins) {
             if (w->os) {
                 w->os->takeUiEvents(w->events);
+                if (w->surface == m_injectSurface) {
+                    w->events.insert(w->events.end(), m_inject.begin(), m_inject.end());
+                    m_inject.clear();
+                }
                 m_toolInput = m_toolInput || !w->events.empty();
             } else {
                 platform.takeUiEvents(w->events);
-                w->events.insert(w->events.end(), m_inject.begin(), m_inject.end());
-                m_inject.clear();
+                if (m_injectSurface == 0) {
+                    w->events.insert(w->events.end(), m_inject.begin(), m_inject.end());
+                    m_inject.clear();
+                }
                 // A captured cursor is the game's: the panels do not see it.
                 if (m_cursorLocked)
                     w->events.erase(std::remove_if(w->events.begin(), w->events.end(),
@@ -803,8 +869,8 @@ private:
                                       Frame::none());
                 libgui_dock_show(m_dock, u.raw(), w.surface, &m_viewer);
             }
-            // The OS's close is gone with its title bar: this one sends the
-            // window's tabs back to the main window, as it did.
+            // Where the OS's close went with its title bar (Windows), this one
+            // sends the window's tabs back to the main window, as it did.
             if (w.os && w.chrome.closeButton(u)) w.closeAsked = true;   // closed in syncWindows
             shortcuts(u, w.keys);   // last: libgui_consume_shortcut asks the widgets first
         }
@@ -879,6 +945,8 @@ private:
             const LibguiSurface* s = surfaceOf(w->surface);
             if (!s) continue;
             if (s->has_window_pos) w->os->setContentOrigin(s->window_pos.x, s->window_pos.y);
+            // The tab bar is the title: its tabs clear the window's buttons.
+            libgui_dock_set_bar_insets(m_dock, w->surface, w->chrome.leading(), w->chrome.trailing());
             if ((s->visible != 0) != w->visible) {
                 w->visible = s->visible != 0;
                 w->os->setVisible(w->visible);
@@ -1394,6 +1462,7 @@ private:
     // The smoke's own pointer: events into the main window, and where the
     // dock thinks the pointer is (it tears a tab off by the desktop position).
     std::vector<uiin::Event> m_inject;
+    uint64_t m_injectSurface = 0;   // the smoke's events go to this surface's window (0: the main one)
     bool m_fakePointer = false, m_fakeDown = false;
     float m_fakeX = 0, m_fakeY = 0;
 
