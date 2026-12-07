@@ -1,0 +1,34 @@
+// iOS — what the platform requires of a shipped game (docs/architecture/build-pipeline.md).
+// Not built: the engine does not run on iOS yet. The final assembly is
+// Apple's own toolchain (a generated Xcode project, xcodebuild archive and
+// -exportArchive), so Apple's yearly changes land in Xcode, not here.
+{
+  "schema": 1,
+  "id": "ios",
+  "status": "not-built",
+  "family": "apple",
+  "archs": { "supported": ["arm64"], "default": ["arm64"] },
+  "minOs": {
+    "default": "16.0", "floor": "15.0",
+    "kind": "chosen",
+    "why": "Xcode 26 deploys back to iOS 15 (secondary sources; confirm in Xcode's release notes when the port starts)",
+    "appliesTo": ["compile:CMAKE_OSX_DEPLOYMENT_TARGET", "metadata:Info.plist:MinimumOSVersion", "verify:LC_BUILD_VERSION.minos"]
+  },
+  "layout": { "step": "xcode-project", "content": "{app}.app/Resources" },
+  "userDir": "{container}/Library/Application Support",
+  "sign": { "step": "xcodebuild", "identity": "secret:ios.team", "profile": "secret:ios.provisioning" },
+  "package": { "steps": ["ipa"], "default": "ipa" },
+  "channels": { "app-store": { "requires": ["privacy-manifest", "sdk-floor"] }, "testflight": { "requires": ["privacy-manifest", "sdk-floor"] } },
+  "rules": [
+    { "id": "ios.sdk-floor", "kind": "mandated",
+      "text": "Uploads must be built with Xcode 26 and the iOS 26 SDK (since 2026-04-28). The next floor is expected to be the iOS 27 SDK from April 2027 (unconfirmed).",
+      "value": { "xcode": "26", "sdk": "26.0" },
+      "source": "https://developer.apple.com/news/upcoming-requirements/", "checked": "2026-12-07" },
+    { "id": "ios.no-loose-code", "kind": "mandated",
+      "text": "No naked dylibs and no downloaded code: game code is linked statically (WO-025) or embedded as a signed .framework. Kits as loose .dylib files are refused.",
+      "source": "https://developer.apple.com/forums/thread/750785", "checked": "2026-12-07" },
+    { "id": "ios.privacy-manifest", "kind": "mandated",
+      "text": "PrivacyInfo.xcprivacy in the app: the data it collects and an approved reason for each required-reason API it calls (file timestamps, system boot time, disk space, user defaults).",
+      "source": "https://developer.apple.com/documentation/bundleresources/privacy-manifest-files", "checked": "2026-12-07" }
+  ]
+}

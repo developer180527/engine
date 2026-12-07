@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-11-27
+verified: 2026-12-07
 covers:
   - src/tools/packaging/
 tests:
@@ -31,6 +31,9 @@ material in a shipped game bound its white fallback). `packagedClips` names each
 cooked clip `.cache/anim/<assetlib::packagedClipFileName(source path)>`, the
 name `ClipLibrary` looks up from the path a scene stores (WO-016: before it, a
 dist carried only the clips someone had played in the editor).
+
+`platforms/<id>.platform.json`: what each platform requires of a package (layout, min OS,
+signing, rules with sources). Read by nothing yet; `docs/architecture/build-pipeline.md` (WO-127).
 
 ## The rule
 > **Ship what the cooked asset REFERENCES, never what its filename suggests.**

@@ -73,6 +73,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | L | blocked by WO-122 | kit-abi |
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | L | **ready** | — |
+| [WO-127](WO-127-build-pipeline-stages-and-platform-profiles.md) | The build pipeline's stages, with every platform's rules in data | Portability | L | **ready** | — |
+| [WO-128](WO-128-content-mount-user-folder-and-packs.md) | Content read through one mount, writes only in the user folder, cooked content in packs | Portability | L | **ready** | — |
+| [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | M | blocked by WO-127, WO-128 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -85,6 +88,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
+| [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | M | blocked by WO-127, WO-128 | — |
 
 ## Parked — on purpose, with what would unpark it
 

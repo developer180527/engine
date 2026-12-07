@@ -1,0 +1,42 @@
+// Linux — what the platform requires of a shipped game (docs/architecture/build-pipeline.md).
+// Linux has no single minimum OS: the floor is the oldest glibc the binary
+// may need, set by the system it is built on. So the game is built inside a
+// pinned container, and verify reads the highest GLIBC_ symbol version.
+{
+  "schema": 1,
+  "id": "linux",
+  "status": "target",
+  "family": "linux",
+  "archs": { "supported": ["x86_64", "arm64"], "default": ["x86_64"] },
+  "minOs": {
+    "default": "glibc-2.31", "floor": "glibc-2.31",
+    "kind": "chosen",
+    "why": "Steam Linux Runtime 3.0 (sniper) is Debian 11 based (glibc 2.31); one baseline for Steam and for everyone else. Confirm in the sniper SDK README when the target is built",
+    "appliesTo": ["compile:build-container", "verify:max-GLIBC-symbol"]
+  },
+  "layout": {
+    "step": "flat-folder",
+    "executable": "{executable}",
+    "libraries": "lib",
+    "content": "content",
+    "rpath": "$ORIGIN/lib"
+  },
+  "userDir": "${XDG_DATA_HOME:-~/.local/share}/{appId}",
+  "sign": { "step": "none" },
+  "package": { "steps": ["tar.gz"], "default": "tar.gz" },
+  "verify": ["max-glibc", "rpath-origin", "runs-from-other-cwd", "reproducible-packs"],
+  "channels": {
+    "direct": {},
+    "steam":  { "requires": ["built-in-sniper-sdk"] },
+    "appimage": { "status": "not-built" },
+    "flathub":  { "status": "not-built", "requires": ["desktop-entry", "icon", "appstream-metadata"] }
+  },
+  "rules": [
+    { "id": "linux.steam-sniper", "kind": "recommended",
+      "text": "New native Linux games on Steam build in the sniper SDK and pick the sniper runtime in Steamworks (Installation > Linux Runtime).",
+      "source": "https://gitlab.steamos.cloud/steamrt/steam-runtime-tools/-/blob/cd00db77560112238b683e532bfd589ce30bc79f/docs/slr-for-game-developers.md", "checked": "2026-12-07" },
+    { "id": "linux.xdg-dirs", "kind": "recommended",
+      "text": "Saves and settings under XDG_DATA_HOME / XDG_CONFIG_HOME, caches under XDG_CACHE_HOME; a .desktop entry and an icon for the formats that install into menus.",
+      "source": "https://specifications.freedesktop.org/basedir-spec/latest/", "checked": "2026-12-07" }
+  ]
+}

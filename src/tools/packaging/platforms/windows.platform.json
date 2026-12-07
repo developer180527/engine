@@ -1,0 +1,43 @@
+// Windows — what the platform requires of a shipped game (docs/architecture/build-pipeline.md).
+// Not built: the Windows port has open blockers. Desktop formats are stable,
+// so this target assembles its folder itself; the Store (MSIX / MSIXVC) is a
+// channel for later.
+{
+  "schema": 1,
+  "id": "windows",
+  "status": "not-built",
+  "family": "windows",
+  "archs": { "supported": ["x86_64", "arm64"], "default": ["x86_64"] },
+  "minOs": {
+    "default": "10.0.19045", "floor": "10.0.19045",
+    "kind": "chosen",
+    "why": "Windows 10 22H2, the last Windows 10; its support ended 2025-10-14, so it is the floor, not a target to grow below",
+    "appliesTo": ["compile:_WIN32_WINNT", "metadata:manifest:supportedOS", "verify:PE.MajorSubsystemVersion"]
+  },
+  "layout": {
+    "step": "flat-folder",
+    "executable": "{executable}.exe",
+    "libraries": ".",
+    "content": "content"
+  },
+  "userDir": "%LOCALAPPDATA%\\{company}\\{product}",
+  "sign": { "step": "signtool", "identity": "secret:windows.signing", "fallback": "unsigned-warning" },
+  "package": { "steps": ["zip"], "default": "zip" },
+  "verify": ["authenticode", "manifest-embedded", "runs-from-other-cwd", "reproducible-packs"],
+  "channels": {
+    "direct": { "requires": ["signed"] },
+    "steam":  {},
+    "microsoft-store": { "status": "not-built", "requires": ["msix-or-msixvc"] }
+  },
+  "rules": [
+    { "id": "windows.manifest", "kind": "recommended",
+      "text": "Embedded manifest: supportedOS for Windows 10/11, dpiAwareness PerMonitorV2, longPathAware, activeCodePage UTF-8. An embedded manifest wins over a loose one.",
+      "source": "https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests", "checked": "2026-12-07" },
+    { "id": "windows.smart-app-control", "kind": "mandated",
+      "text": "Smart App Control blocks unsigned or invalidly signed code it does not know, and the user cannot allow one app. Ship signed (Authenticode, with a timestamp).",
+      "source": "https://github.com/MicrosoftDocs/windows-dev-docs/blob/docs/hub/apps/package-and-deploy/code-signing-options.md", "checked": "2026-12-07" },
+    { "id": "windows.smartscreen-reputation", "kind": "recommended",
+      "text": "EV certificates no longer skip SmartScreen; reputation builds with downloads for OV, EV and Azure Artifact Signing alike. Artifact Signing is Microsoft's preferred route. Certificates issued since 2026-03-01 last at most 460 days.",
+      "source": "https://v2.tauri.app/distribute/sign/windows/", "checked": "2026-12-07" }
+  ]
+}

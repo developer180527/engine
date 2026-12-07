@@ -1,0 +1,38 @@
+// Android — what the platform requires of a shipped game (docs/architecture/build-pipeline.md).
+// Not built: the engine does not run on Android yet. The final assembly is
+// Google's own toolchain (a generated Gradle project, the Android Gradle
+// Plugin, bundletool), so Play's yearly changes land in AGP, not here.
+{
+  "schema": 1,
+  "id": "android",
+  "status": "not-built",
+  "family": "android",
+  "archs": { "supported": ["arm64-v8a", "x86_64"], "default": ["arm64-v8a"] },
+  "minOs": {
+    "default": "26", "floor": "24",
+    "kind": "chosen",
+    "why": "API levels. minSdk is ours; targetSdk is Play's (android.target-sdk)",
+    "appliesTo": ["compile:ANDROID_PLATFORM", "metadata:gradle:minSdk", "verify:aab-manifest"]
+  },
+  "layout": { "step": "gradle-project", "libraries": "lib/{abi}", "content": "asset-packs" },
+  "userDir": "{internalFilesDir}",
+  "sign": { "step": "gradle", "identity": "secret:android.upload-key" },
+  "package": { "steps": ["aab", "universal-apk"], "default": "aab" },
+  "channels": { "play": { "requires": ["target-sdk", "asset-pack-limits"] }, "direct": { "package": "universal-apk" } },
+  "rules": [
+    { "id": "android.target-sdk", "kind": "mandated",
+      "text": "New apps and updates on Play must target API 36 (Android 16) or higher, since 2026-08-31. Rises every year.",
+      "value": { "targetSdk": 36 },
+      "source": "https://support.google.com/googleplay/android-developer/answer/11926878", "checked": "2026-12-07" },
+    { "id": "android.16k-pages", "kind": "mandated",
+      "text": "Native libraries 16 KB page aligned and stored uncompressed; prebuilt .so files rebuilt for it. zipalign before signing, never after.",
+      "source": "https://developer.android.com/guide/practices/page-sizes", "checked": "2026-12-07" },
+    { "id": "android.asset-pack-limits", "kind": "mandated",
+      "text": "Play Asset Delivery: install-time packs up to 1 GB (counted in the store size); fast-follow and on-demand up to 4 GB in total per device. Maps onto the shared pack and per-level packs.",
+      "value": { "installTimeBytes": 1073741824, "deferredTotalBytes": 4294967296 },
+      "source": "https://developer.android.com/guide/playcore/asset-delivery", "checked": "2026-12-07" },
+    { "id": "android.packs-uncompressed", "kind": "mandated",
+      "text": "AAsset_openFileDescriptor fails on compressed entries, so pack files are stored with noCompress and compress each entry themselves.",
+      "source": "https://developer.android.com/ndk/reference/group/asset", "checked": "2026-12-07" }
+  ]
+}

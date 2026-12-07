@@ -1,0 +1,53 @@
+// macOS — what the platform requires of a shipped game (docs/architecture/build-pipeline.md).
+// Policy only: how each step is done is code (src/tools/packaging/). A rule a
+// platform imposes is "mandated" and names its source and the day it was
+// checked; engine_doctor warns when a mandated rule is older than 180 days.
+{
+  "schema": 1,
+  "id": "macos",
+  "status": "target",
+  "family": "apple",
+  "archs": { "supported": ["arm64", "x86_64"], "default": ["arm64"] },
+  "minOs": {
+    "default": "13.0", "floor": "11.0",
+    "kind": "chosen",
+    "why": "11.0 is the first macOS on Apple silicon; 13.0 is the default so Metal 3 is everywhere",
+    "appliesTo": ["compile:CMAKE_OSX_DEPLOYMENT_TARGET", "metadata:Info.plist:LSMinimumSystemVersion", "verify:LC_BUILD_VERSION.minos"]
+  },
+  "layout": {
+    "step": "apple-bundle",
+    "executable": "Contents/MacOS/{executable}",
+    "libraries": "Contents/Frameworks",
+    "content": "Contents/Resources",
+    "metadata": "Contents/Info.plist"
+  },
+  "userDir": "~/Library/Application Support/{appId}",
+  "sign": { "step": "codesign", "identity": "secret:macos.identity", "fallback": "ad-hoc" },
+  "package": { "steps": ["zip", "dmg"], "default": "dmg" },
+  "verify": ["codesign-strict", "minos-matches", "runs-from-root-cwd", "bundle-unchanged-after-run", "reproducible-packs"],
+  "channels": {
+    "direct": { "requires": ["notarize"] },
+    "steam":  { "requires": ["notarize"] },
+    "mac-app-store": { "status": "not-built", "requires": ["app-sandbox", "mas-certificate", "productbuild-pkg"] }
+  },
+  "rules": [
+    { "id": "macos.data-in-resources", "kind": "mandated",
+      "text": "Only code in Contents/MacOS and Contents/Frameworks; every other file in Contents/Resources. Unsigned data in a code folder fails signature checks.",
+      "source": "https://developer.apple.com/forums/thread/749471", "checked": "2026-12-07" },
+    { "id": "macos.bundle-read-only", "kind": "mandated",
+      "text": "Every resource is sealed by the signature; the game must never write inside its bundle. Saves, settings, logs and caches go to userDir.",
+      "source": "https://developer.apple.com/library/archive/technotes/tn2206/_index.html", "checked": "2026-12-07" },
+    { "id": "macos.sign-inside-out", "kind": "mandated",
+      "text": "Nested code (Frameworks/*.dylib) is signed before the bundle.",
+      "source": "https://developer.apple.com/library/archive/technotes/tn2206/_index.html", "checked": "2026-12-07" },
+    { "id": "macos.hardened-runtime", "kind": "mandated",
+      "text": "Notarization needs the Hardened Runtime on every executable and a secure timestamp on the signature.",
+      "source": "https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution", "checked": "2026-12-07" },
+    { "id": "macos.notarize", "kind": "mandated",
+      "text": "Submit the zip or dmg with notarytool, then staple the ticket; without it Gatekeeper blocks the game on other Macs. altool is no longer accepted.",
+      "source": "https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution", "checked": "2026-12-07" },
+    { "id": "macos.library-validation", "kind": "recommended",
+      "text": "Keep library validation on: kits load because they are signed with the same Team ID. Unsigned code never loads, so ad-hoc builds sign the kits ad-hoc too. Do not add disable-library-validation.",
+      "source": "https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation", "checked": "2026-12-07" }
+  ]
+}
