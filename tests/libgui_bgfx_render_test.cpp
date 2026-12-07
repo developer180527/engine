@@ -8,7 +8,7 @@
 //   - a different contract version is refused, by name;
 //   - every compiled libgui shader blob loads in this bgfx;
 //   - a frame of the mesh form fits the chunk limits the renderer sets.
-//   - an atlas page goes up as the band of rows that changed, no more.
+//   - an atlas page that changes is made again with its pixels, not updated.
 #include "render/ui/libgui_shader_blobs.h"   // first: it configures embedded_shader.h
 #include "render/ui/libgui_bgfx.h"
 #include <bgfx/bgfx.h>
@@ -82,23 +82,33 @@ int main() {
         libgui_ui_free(ui);
     }
 
-    {   // An atlas page goes up as the band of rows that changed.
-        const uint32_t n = 64;
-        std::vector<uint8_t> page(n * n, 0);
-        std::vector<uint64_t> hashes;
-        uint32_t first = 99, last = 99;
-        CHECK(LibguiBgfx::changedRows(page.data(), n, hashes, first, last) && hashes.size() == n,
-              "a page seen for the first time: rows to upload, and a hash per row");
-        CHECK(!LibguiBgfx::changedRows(page.data(), n, hashes, first, last), "unchanged: nothing to upload");
-        page[17 * n + 3] = 200;   // a glyph across rows 17 to 40
-        page[40 * n + n - 1] = 90;
-        CHECK(LibguiBgfx::changedRows(page.data(), n, hashes, first, last) && first == 17 && last == 40,
-              "a glyph added: the rows it touches and no others (%u to %u)", first, last);
-        CHECK(!LibguiBgfx::changedRows(page.data(), n, hashes, first, last), "and once uploaded, nothing again");
-        page[0] = 1;
-        page[(n - 1) * n] = 1;
-        CHECK(LibguiBgfx::changedRows(page.data(), n, hashes, first, last) && first == 0 && last == n - 1,
-              "the first and the last row are found (%u to %u)", first, last);
+    // An atlas page that changes is made again with its pixels, never updated
+    // in place: bgfx's update path costs about 68 MB of driver memory on Metal
+    // (BUG-0275). A new handle each time the page moves; the same one while
+    // it does not.
+    if (font.empty() || !initTestDevice()) {
+        CHECK(false, "a device and a Ui for the atlas checks");
+    } else {
+        LibguiUi* au = libgui_ui_new(font.data(), font.size());
+        LibguiBgfx renderer;
+        renderer.prepareUi(au);
+        auto frameWith = [&](const char* text) {
+            libgui_begin_frame(au, 320.0f, 200.0f, 1.0f, 1.0f / 60.0f);
+            libgui_label(au, text);
+            libgui_end_frame(au);
+            renderer.render(au, 0, 320, 200, LibguiBgfx::Output::Screen);
+            bgfx::frame();
+            return renderer.atlasPage(au, 0);
+        };
+        const bgfx::TextureHandle first = frameWith("abc");
+        const bgfx::TextureHandle same = frameWith("abc");
+        const bgfx::TextureHandle grown = frameWith("xyz 123");
+        CHECK(bgfx::isValid(first) && same.idx == first.idx, "the page's texture is kept while the page holds");
+        CHECK(bgfx::isValid(grown) && grown.idx != first.idx, "new glyphs: the page is a new texture, made with them");
+        renderer.releaseUi(au);
+        libgui_ui_free(au);
+        bgfx::frame();
+        shutdownTestDevice();
     }
 
     if (g_failures) {
