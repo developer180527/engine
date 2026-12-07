@@ -119,6 +119,14 @@ decides; The Last Rotor puts its player there, and a chosen PlayerSpawn's own
 yaw wins. Stop forgets it, and the camera and edited world are as they were
 (`editor_play_from_test`).
 
+### Measuring it
+Editing, the editor draws only when something changes, so how often it draws
+says nothing about its speed: the Stats panel shows the frame's work (its
+cost, without waiting for the display) apart from the redraw rate. To time
+the game in the editor: `editor_libgui <project> --frames 600 --play
+[--window 1512x945]` starts Play after 30 frames and prints the average frame
+work at the end. Profile in build-inst (Release, -g).
+
 ### The Play boundary (keep editor stuff out of play)
 Two kinds of isolation, by construction:
 - **World** — play runs on a *snapshot copy* (`simWorld()`), edited entirely

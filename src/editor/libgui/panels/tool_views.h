@@ -36,7 +36,8 @@ struct ToolContext {
     EditorSession* session = nullptr;
     CookService* cook = nullptr;
     const std::vector<uiin::Event>* keys = nullptr;   // this window's key events, after the widgets
-    float frameMs = 0.0f;                             // the editor's own frame time
+    float frameMs = 0.0f;                             // time since the last drawn frame
+    float workMs = 0.0f;                              // what drawing a frame costs (averaged)
 };
 
 namespace tv {
@@ -237,9 +238,16 @@ public:
     void draw(libgui::Ui& ui, const ToolContext& tc) {
         auto _c = ui.container(libgui::id("stats"), tv::col(), libgui::Frame::none().clip());
         char buf[128];
-        std::snprintf(buf, sizeof buf, "FPS: %.1f", tc.frameMs > 0 ? 1000.0f / tc.frameMs : 0.0f);
+        // What a frame costs, and how often one is drawn: not the same thing.
+        // Editing, the editor draws only when something changes, so the
+        // redraw rate is low on purpose while nothing moves; it was shown as
+        // "FPS" and read as the editor being slow. In Play it draws every
+        // frame, and the rate is the game's.
+        std::snprintf(buf, sizeof buf, "Frame work: %.2f ms (%.0f fps possible)", tc.workMs,
+                      tc.workMs > 0 ? 1000.0f / tc.workMs : 0.0f);
         ui.label(buf);
-        std::snprintf(buf, sizeof buf, "Frame: %.2f ms", tc.frameMs);
+        std::snprintf(buf, sizeof buf, "Redraws: %.0f / s%s", tc.frameMs > 0 ? 1000.0f / tc.frameMs : 0.0f,
+                      tc.session && !tc.session->playing() ? "  (only on change while editing)" : "");
         ui.label(buf);
         if (tc.session) {
 #if !defined(NDEBUG)

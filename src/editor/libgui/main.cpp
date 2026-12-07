@@ -31,10 +31,14 @@ int main(int argc, char** argv) {
     cfg.transientIbReserve = 256u << 10;
     long frameLimit = 0;
     bool smoke = false;
+    bool playOnStart = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--frames" && i + 1 < argc) frameLimit = std::strtol(argv[++i], nullptr, 10);
         else if (a == "--smoke") smoke = true;
+        else if (a == "--play") playOnStart = true;   // with --frames: a timed run of Play
+        else if (a == "--window" && i + 1 < argc)      // WxH in points: profile at a given size
+            std::sscanf(argv[++i], "%dx%d", &cfg.width, &cfg.height);
         else if (std::filesystem::is_directory(a)) cfg.projectRoot = a;
     }
     const bool named = !cfg.projectRoot.empty();
@@ -86,6 +90,7 @@ int main(int argc, char** argv) {
         editor.setProject(project);
         cookService.start();
 
+        editor.setPlayOnStart(playOnStart);
         if (smoke) failures = editor.runSmoke();
         else editor.run(frameLimit);
 

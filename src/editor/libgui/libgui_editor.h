@@ -89,6 +89,12 @@ public:
     }
 
     // frameLimit > 0 exits after that many frames, as the ImGui editor does.
+    // --play: Play starts once the editor is up (after kPlayOnStartFrame
+    // frames), so `--frames N --play` is a timed run of the game in the
+    // editor, to profile it as it is played.
+    void setPlayOnStart(bool on) { m_playOnStart = on; }
+    static constexpr long kPlayOnStartFrame = 30;
+
     void run(long frameLimit = 0) {
         float dt = 0.0f;
         m_rt.platform().setLiveResizeHook([&] {
@@ -100,9 +106,12 @@ public:
             while (step()) {}
         } else {
             for (long n = 0; n < frameLimit && m_rt.frameBegin(dt); ++n) {
-                frame(dt);
+                if (n == kPlayOnStartFrame && m_playOnStart) runMenuCommand(cmd::PlayPause);
+                timedFrame(dt);
                 m_rt.frameEnd();
             }
+            std::printf("editor: %ld frames, frame work %.2f ms (averaged)%s\n", frameLimit, m_workMs,
+                        m_s.playing() ? ", playing" : "");
         }
         m_rt.platform().setLiveResizeHook({});
     }
@@ -385,6 +394,8 @@ private:
                   "libgui::Ui is no longer a bare handle: the view below is invalid");
 
     // The windows: the main one first (surface 0), then the tool windows.
+    bool m_playOnStart = false;
+
     struct Win {
         uint64_t surface = 0;
         std::unique_ptr<IToolWindow> os;   // null for the main window
@@ -565,6 +576,16 @@ private:
     }
 
     // ── The loop ─────────────────────────────────────────────────────────────
+    // frame(), timed: its work, without the wait for the next frame or for
+    // the display (frameBegin's pacing, frameEnd's drawable). Averaged so the
+    // Stats line holds still.
+    void timedFrame(float dt) {
+        const double t0 = EditorSession::seconds();
+        frame(dt);
+        const float ms = float((EditorSession::seconds() - t0) * 1000.0);
+        m_workMs = m_workMs > 0 ? m_workMs + (ms - m_workMs) * 0.1f : ms;
+    }
+
     bool step() {
         float dt = 0.0f;
         if (!m_s.waitForReason([this] { return uiActivity(); })) return true;
@@ -572,7 +593,7 @@ private:
         if (m_rt.canPresent()) {
             m_s.findReasons(uiActivity());   // what frameBegin's events brought
             m_s.redraw().drawn(EditorSession::seconds());
-            frame(dt);
+            timedFrame(dt);
             m_rt.frameEnd();
         } else {
             m_s.tickHidden(dt, focused());
@@ -1085,6 +1106,7 @@ private:
         tc.cook = m_s.cookService();
         tc.keys = m_drawing ? &m_drawing->keys : nullptr;
         tc.frameMs = m_frameMs;
+        tc.workMs = m_workMs;
         return tc;
     }
 
@@ -1197,6 +1219,7 @@ private:
     std::set<uint64_t> m_docked;                // every tab in the dock
     ab::OpenRequest m_open;                     // what Assets resolved this frame
     float m_frameMs = 0;
+    float m_workMs = 0;   // frame()'s cost, averaged (timedFrame)
     bool m_internalSeen = false, m_profilerSeen = false, m_profilerShown = false;
     LibguiUi* m_ui = nullptr;      // the main window's; each Win has its own
     LibguiDock* m_dock = nullptr;
