@@ -12,12 +12,11 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — 16/21 done. Still open:
+- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — 17/21 done. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
   - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP: checked off when those are built
   - window chrome: the hidden title bar on macOS, and the drawn buttons on Windows. macOS done (slice 5); the Windows buttons are drawn but unchecked on Windows
   - plugins, including kits' `onEditorUI`: the `engineUi*` facade gets a libgui backend, so a kit's panel draws unchanged. The Plug-ins panel and its kits are in (slice 3); the per-plugin windows are not
-  - libgui becomes the editor's default; the ImGui path stays selectable until WO-106
 - [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — 1/7 done. Still open:
   - **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
   - **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
@@ -38,7 +37,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 |---|---|---|---|---|---|
 | [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | **ready** | renderer-provider, renderer |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | **active** 16/21 | — |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | **active** 17/21 | — |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |

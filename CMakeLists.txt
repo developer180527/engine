@@ -127,10 +127,10 @@ option(ENGINE_WITH_SOURCE_IMPORTERS
 option(ENGINE_BUILD_EDITOR  "Build the editor application"          ON)
 # Which UI the editor binary (build/editor) has (WO-105, DR-0045). The other
 # front end is built too, as editor_imgui or editor_libgui, so neither rots
-# while both exist. libgui becomes the default when WO-105 is done; WO-106
-# removes ImGui.
-set(ENGINE_EDITOR_UI "imgui" CACHE STRING "The editor's UI: imgui or libgui")
-set_property(CACHE ENGINE_EDITOR_UI PROPERTY STRINGS imgui libgui)
+# while both exist. Empty, the default: libgui wherever this build can link it
+# (game UI on), else ImGui. WO-106 removes ImGui.
+set(ENGINE_EDITOR_UI "" CACHE STRING "The editor's UI: libgui or imgui; empty: libgui where it builds")
+set_property(CACHE ENGINE_EDITOR_UI PROPERTY STRINGS "" libgui imgui)
 option(ENGINE_BUILD_TOOLS   "Build the CLI tools (cook/build/host/…)" ON)
 option(ENGINE_BUILD_SAMPLES "Build the sample games and kits"      ON)
 

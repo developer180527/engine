@@ -60,8 +60,8 @@ add_custom_target(editor_imgui_shaders
             ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
             ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
 
-if(NOT ENGINE_EDITOR_UI MATCHES "^(imgui|libgui)$")
-    message(FATAL_ERROR "ENGINE_EDITOR_UI is '${ENGINE_EDITOR_UI}': imgui or libgui")
+if(NOT ENGINE_EDITOR_UI MATCHES "^(imgui|libgui)?$")
+    message(FATAL_ERROR "ENGINE_EDITOR_UI is '${ENGINE_EDITOR_UI}': libgui, imgui, or empty")
 endif()
 # The libgui editor needs what game UI needs (root CMakeLists.txt: Rust, and
 # not a TSan build on Apple, which cannot link libgui beside Objective-C).
@@ -72,7 +72,18 @@ elseif(ENGINE_EDITOR_UI STREQUAL "libgui")
 else()
     set(_editor_libgui OFF)
 endif()
-if(ENGINE_EDITOR_UI STREQUAL "imgui")
+# Empty: libgui is the editor (WO-105), where it builds.
+set(_editor_ui "${ENGINE_EDITOR_UI}")
+if(_editor_ui STREQUAL "")
+    if(_editor_libgui)
+        set(_editor_ui libgui)
+    else()
+        set(_editor_ui imgui)
+        message(STATUS "editor: ImGui, as libgui cannot link in this build (game UI is OFF)")
+    endif()
+endif()
+message(STATUS "editor: build/editor is the ${_editor_ui} front end")
+if(_editor_ui STREQUAL "imgui")
     set(EDITOR_IMGUI_TARGET editor)
     set(EDITOR_LIBGUI_TARGET editor_libgui)
 else()
