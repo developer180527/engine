@@ -244,6 +244,7 @@ uint32_t SceneService::loadScene(const char* cookedPath) {
     m_scenes[handle] = std::move(loaded);
     LOG_SUCCESS("SceneService", "Loaded scene: %s (%zu entities, handle=%u)",
                 cookedPath, count, handle);
+    EntitySerde::reportKept(*m_world, cookedPath);
     return handle;
 }
 

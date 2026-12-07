@@ -202,6 +202,7 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
     const std::vector<flecs::entity> made =
         loadEntities(scene, ecs, storage, sceneAssets, primitives, projectRoot, assetLib, clipLib);
     LOG_INFO("Scene", "Loaded scene → %s (%zu entities)", scenePath.filename().string().c_str(), made.size());
+    EntitySerde::reportKept(ecs, scenePath.filename().string().c_str());
     return true;
 }
 

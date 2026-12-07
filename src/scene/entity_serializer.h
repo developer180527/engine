@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <cstdint>
 #include <vector>
+#include <map>
 #include <string>
 #include <functional>
 #include <filesystem>
@@ -959,10 +960,29 @@ inline void loadComponentJson(flecs::entity e, const ComponentSchema& s,
     tolerantLoad(s.key.c_str(), [&] { s.load(e, data, ctx); });
 }
 
+// Kept without a word: the loader that made the entities says it once, for
+// all of them (reportKept). One warning per entity said the same thing nine
+// times for one scene, and at every Play said it of components the kits were
+// about to register and take back (adoptKept).
 inline void loadUnknownJson(flecs::entity e, const std::string& key, const nlohmann::json& value) {
-    LOG_WARN("Scene", "component \"%s\" is not registered here — kept, and saved back "
-             "unchanged", key.c_str());
     keepUnknown(e, key, value);
+}
+
+// What `w` keeps unread, in one line: each component's key and on how many
+// entities. Nothing when it keeps nothing. `where` says whose world it is.
+inline void reportKept(flecs::world& w, const char* where) {
+    std::map<std::string, int> keys;
+    w.query_builder<const UnknownComponents>().build().each([&](const UnknownComponents& u) {
+        for (const auto& [key, _] : u.blobs) ++keys[key];
+    });
+    if (keys.empty()) return;
+    std::string list;
+    for (const auto& [key, n] : keys) {
+        if (!list.empty()) list += ", ";
+        list += "\"" + key + "\" (" + std::to_string(n) + (n == 1 ? " entity)" : " entities)");
+    }
+    LOG_WARN("Scene", "%s: %zu component(s) not registered here, kept and saved back unchanged: %s",
+             where, keys.size(), list.c_str());
 }
 
 // Generic path: apply reflected components that resolve now; stash the rest in

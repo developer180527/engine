@@ -11,6 +11,7 @@
 //     hot reload.
 #include "capi/eng_internal.h"
 #include "components/name.h"
+#include "core/logger.h"
 #include "core/transform.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
@@ -24,6 +25,7 @@
 #include "combat.h"
 
 #include <chrono>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -31,6 +33,15 @@
 
 namespace fs = std::filesystem;
 namespace { int g_failures = 0; }
+// How many log lines since `at` hold `needle`.
+static int loggedSince(uint64_t at, const char* needle) {
+    int n = 0;
+    elog::Entry e{};
+    for (uint64_t q = at; q < elog::written(); ++q)
+        if (elog::read(q, e) && std::strstr(e.msg, needle)) ++n;
+    return n;
+}
+
 #define CHECK(cond, ...) do {                                       \
     if (!(cond)) { std::printf("  FAIL  " __VA_ARGS__);            \
                    std::printf("  (%s:%d: %s)\n", __FILE__, __LINE__, engGetLastErrorMessage()); \
@@ -252,6 +263,23 @@ int main() {
             EntitySerde::SerdeContext lc;
             lc.mode = EntitySerde::SerdeMode::Memory;
             EntitySerde::createEntity(edit, je, lc, EntitySerde::IdPolicy::Preserve);
+            // A component nothing in this process ever registers, on two
+            // entities: each load keeps it quietly, and the loader says it
+            // once, for the whole world (a scene's load does).
+            nlohmann::json odd = je;
+            odd.erase("combat.Health");
+            odd["mystery.Thing"] = {{"a", 1}};
+            const uint64_t at = elog::written();
+            flecs::entity m[2];
+            for (int i = 0; i < 2; ++i) {
+                odd["id"] = 7002 + i;
+                m[i] = EntitySerde::createEntity(edit, odd, lc, EntitySerde::IdPolicy::Preserve);
+            }
+            CHECK(loggedSince(at, "not registered here") == 0, "an entity's load keeps an unknown component quietly");
+            EntitySerde::reportKept(edit, "test.scene");
+            CHECK(loggedSince(at, "not registered here") == 1 && loggedSince(at, "\"mystery.Thing\" (2 entities)") == 1,
+                  "one warning for the world: the key and on how many entities");
+            for (flecs::entity e : m) if (e) e.destruct();
         }
         flecs::entity crate;
         edit.each([&](flecs::entity e, const Name& n) { if (n.value == "crate") crate = e; });
@@ -271,7 +299,10 @@ int main() {
             return found;
         };
 
+        const uint64_t beforePlay = elog::written();
         CHECK(ed.startSimulation(EngineRuntime::SimMode::Snapshot), "Play 1");
+        CHECK(loggedSince(beforePlay, "not registered here") == 0,
+              "Play 1 warns of nothing kept: the kit took back what the snapshot kept for it");
         CombatHealth hp{};
         flecs::world& game1 = ed.simWorld();
         CHECK(healthIn(game1, findNamed(game1, "crate"), hp) && hp.current == 40.0f,

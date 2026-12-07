@@ -148,6 +148,10 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     // the editor can author/inspect kit components directly.
     reflected::applyPending(simWorld());
     if (m_gameWorld) reflected::applyPending(m_ecs);
+    // The snapshot was loaded before the kits started, so its kit components
+    // were kept until they registered (adoptKept): what is kept now, no kit
+    // of this run claims.
+    EntitySerde::reportKept(simWorld(), "Play, with the project's kits started");
     // The project's extensions, now that its kits have registered their
     // components (scene/extensions.h). A required one missing refuses the run by
     // name; the scene's data for it is kept either way.

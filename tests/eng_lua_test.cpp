@@ -143,8 +143,11 @@ int main() {
         "  local lt = eng.createEntity('Lamp')\n"
         "  ok('a value a core field cannot hold raises', not pcall(eng.addComponent, lt, 'core.Light', {cast_shadows = 256})\n"
         "     and not eng.hasComponent(lt, eng.findComponent('core.Light')))\n"
+        // tp was made during the simulation, so it has a stable id and its
+        // teleports are commands, applied at the step: the one to 7 has not
+        // happened yet. The refused one must never happen.
         "  ok('a position beyond 1e9 is refused, not done in silence', r1 == nil\n"
-        "     and eng.getComponent(tp, 'core.Transform').position.x == 7)\n"
+        "     and eng.getComponent(tp, 'core.Transform').position.x < 1e9)\n"
         "  ok('a velocity beyond 1e9 is refused', eng.setVelocity(tp, {x = 0, y = 3e38, z = 0}) == nil)\n"
         "  ok('an impulse beyond 1e9 is refused', eng.applyImpulse(tp, {x = -5e9, y = 0, z = 0}) == nil)\n"
         "end\n"

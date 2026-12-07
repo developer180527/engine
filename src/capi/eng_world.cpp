@@ -1319,6 +1319,13 @@ EngResult engCreateEntity(EngWorld* w, const char* name, EngEntity* out) {
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         flecs::entity e = w->w->entity();
         if (name) e.set<Name>({name});
+        // Made while the world simulates: its stable id now, from the
+        // simulation's sequence (the same on every replay). A command names
+        // its target by that id, so a character a game spawns (its player, an
+        // enemy) is steered through the command stream and composes; with
+        // none, engCharMove moved it directly. Outside a simulation an entity
+        // gets its id when something asks (engGetEntityStableId, a save).
+        if (w->w->has<StableIdSequence>()) e.set<EntityId>({mintEntityId(*w->w)});
         *out = e.id();
         return ENG_OK;
     });

@@ -25,6 +25,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
@@ -44,14 +45,16 @@ bool loggedSince(uint64_t at, const char* needle) {
 
 // One run: a program engine whose fixed-step system clones a template three
 // times, a step apart. Returns the world's hash, and the clones' stable ids.
-struct Run { uint64_t hash = 0; std::vector<uint64_t> ids; };
-struct Spawner { EngEntity tmpl = 0; int left = 3; std::vector<EngEntity> made; };
+struct Run { uint64_t hash = 0; std::vector<uint64_t> ids; std::vector<uint64_t> created; };
+struct Spawner { EngEntity tmpl = 0; int left = 3; std::vector<EngEntity> made, created; };
 
 void spawn(const EngSystemContext* c, const EngQueryBatch*) {
     Spawner* s = static_cast<Spawner*>(c->user);
     if (s->left-- <= 0) return;
     EngEntity e = 0;
     if (engCloneEntity(c->world, s->tmpl, "copy", &e) == ENG_OK) s->made.push_back(e);
+    // And one made from nothing, as a game spawns its player and its enemies.
+    if (engCreateEntity(c->world, "spawned", &e) == ENG_OK) s->created.push_back(e);
 }
 
 Run oneRun() {
@@ -86,7 +89,13 @@ Run oneRun() {
         engGetEntityStableId(w, e, id);
         out.ids.push_back(id[0]);
     }
-    out.hash = simhash::hashWorld(engInternalRuntime(engine)->simWorld());
+    // Read, not asked for: engGetEntityStableId would mint one itself.
+    flecs::world& sim = engInternalRuntime(engine)->simWorld();
+    for (EngEntity e : s.created) {
+        const EntityId* id = flecs::entity(sim, e).try_get<EntityId>();
+        out.created.push_back(id ? id->value : 0);
+    }
+    out.hash = simhash::hashWorld(sim);
     engDestroySystem(w, sys);
     engDestroyWorld(w);
     engDestroyEngine(engine);
@@ -150,6 +159,10 @@ int main() {
               r1.ids.size());
         std::set<uint64_t> distinct(r1.ids.begin(), r1.ids.end());
         CHECK(distinct.size() == r1.ids.size() && !distinct.count(0), "each its own");
+        CHECK(r1.created.size() == 3 && r1.created == r2.created &&
+                  std::find(r1.created.begin(), r1.created.end(), 0ull) == r1.created.end(),
+              "an entity created during the simulation has its stable id from birth, the same each run: a command "
+              "(a character's move) can name it");
         CHECK(r1.hash && r1.hash == r2.hash, "and the same world hash (%llx, %llx)", (unsigned long long)r1.hash,
               (unsigned long long)r2.hash);
     }

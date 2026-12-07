@@ -36,7 +36,9 @@ ENG_API EngResult engDestroyWorld(EngWorld* world);
  * world: one from another world is not detected, so keep each world's
  * entities with that world. The
  * engine keeps components, systems and the like as entities too: changing or
- * destroying one of those is ENG_ERROR_REFUSED. */
+ * destroying one of those is ENG_ERROR_REFUSED. An entity created while the
+ * world simulates has its stable id (engGetEntityStableId) from birth, the
+ * same on every replay, so commands (engCharMove's) can name it. */
 ENG_API EngResult engCreateEntity(EngWorld* world, const char* name_or_null, EngEntity* out);
 ENG_API EngResult engDestroyEntity(EngWorld* world, EngEntity entity);
 ENG_API EngBool engIsEntityAlive(EngWorld* world, EngEntity entity);
