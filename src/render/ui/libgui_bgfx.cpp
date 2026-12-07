@@ -139,8 +139,49 @@ void LibguiBgfx::destroyAtlas(Atlas& atlas) {
     atlas.clear();
 }
 
-// One R8 texture per atlas page, re-uploaded when the page's version moves. A
+namespace {
+// A row of a page, hashed eight bytes at a time. Only compared with the same
+// row's hash before, so it needs to change when the row does, not to be a
+// good hash across rows.
+uint64_t hashRow(const uint8_t* row, uint32_t bytes) {
+    uint64_t h = 0x9e3779b97f4a7c15ull ^ bytes;
+    uint32_t i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+        uint64_t w;
+        std::memcpy(&w, row + i, 8);
+        h = (h ^ w) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    for (; i < bytes; ++i) h = (h ^ row[i]) * 0x100000001b3ull;
+    return h;
+}
+}  // namespace
+
+bool LibguiBgfx::changedRows(const uint8_t* page, uint32_t n, std::vector<uint64_t>& rowHash, uint32_t& first,
+                             uint32_t& last) {
+    if (rowHash.size() != n) rowHash.assign(n, 0);
+    bool any = false;
+    for (uint32_t y = 0; y < n; ++y) {
+        const uint64_t h = hashRow(page + (size_t)y * n, n);
+        if (h == rowHash[y]) continue;
+        rowHash[y] = h;
+        if (!any) first = y;
+        last = y;
+        any = true;
+    }
+    return any;
+}
+
+// One R8 texture per atlas page, updated when the page's version moves. A
 // page of size 0 is a released slot: nothing draws from it.
+//
+// Only the rows that changed go up. libgui says THAT a page changed, not
+// where, and a new glyph touches a few rows of 2048; sending the whole page
+// cost a 4 MB copy, and on Metal bgfx blits an update through a temporary
+// texture of the update's size, so each new glyph also made and freed a 4 MB
+// GPU texture. The driver keeps freed memory as purgeable, and a game's
+// first seconds of text added up to 68-140 MB of its footprint (measured
+// 2026-12-08 on The Last Rotor). A new page goes up whole, once.
 void LibguiBgfx::uploadAtlas(LibguiUi* ui, Atlas& atlas) {
     uint64_t count = 0;
     const LibguiAtlasPage* pages = libgui_frame_atlas_pages(ui, &count);
@@ -150,14 +191,25 @@ void LibguiBgfx::uploadAtlas(LibguiUi* ui, Atlas& atlas) {
         const LibguiAtlasPage& src = pages[i];
         AtlasPage& dst = atlas[i];
         if (!src.data || src.size == 0 || src.version == dst.version) continue;
-        if (src.size != dst.size || !bgfx::isValid(dst.tex)) {
+        const uint32_t n = src.size;
+        if (n != dst.size || !bgfx::isValid(dst.tex)) {
             if (bgfx::isValid(dst.tex)) bgfx::destroy(dst.tex);
-            dst.tex = bgfx::createTexture2D((uint16_t)src.size, (uint16_t)src.size, false, 1,
-                                            bgfx::TextureFormat::R8, kSampler);
-            dst.size = src.size;
+            // Without data: bgfx makes a texture created with data immutable.
+            dst.tex = bgfx::createTexture2D((uint16_t)n, (uint16_t)n, false, 1, bgfx::TextureFormat::R8, kSampler);
+            bgfx::updateTexture2D(dst.tex, 0, 0, 0, 0, (uint16_t)n, (uint16_t)n, bgfx::copy(src.data, n * n));
+            dst.size = n;
+            uint32_t first = 0, last = 0;
+            dst.rowHash.clear();
+            changedRows(src.data, n, dst.rowHash, first, last);   // the hashes of what went up
+            dst.version = src.version;
+            continue;
         }
-        bgfx::updateTexture2D(dst.tex, 0, 0, 0, 0, (uint16_t)src.size, (uint16_t)src.size,
-                              bgfx::copy(src.data, src.size * src.size));
+        uint32_t first = 0, last = 0;
+        if (changedRows(src.data, n, dst.rowHash, first, last)) {
+            const uint32_t rows = last - first + 1;
+            bgfx::updateTexture2D(dst.tex, 0, 0, 0, (uint16_t)first, (uint16_t)n, (uint16_t)rows,
+                                  bgfx::copy(src.data + (size_t)first * n, rows * n), (uint16_t)n);
+        }
         dst.version = src.version;
     }
 }

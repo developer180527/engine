@@ -59,16 +59,25 @@ public:
     // nothing, for a Ui prepareUi has not seen.
     bool render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output);
 
+    // The band of an n x n R8 page whose rows changed since `rowHash` was
+    // taken, [first, last]; false when none did. `rowHash` (n entries) is
+    // brought up to date. An atlas page goes up as this band only.
+    static bool changedRows(const uint8_t* page, uint32_t n, std::vector<uint64_t>& rowHash, uint32_t& first,
+                            uint32_t& last);
+
 private:
     // Atlas textures are per Ui. A page's version counts the glyphs added to
     // that atlas, so two Uis with their own fonts reach the same version with
     // different pixels ("Scene" and "Asset" are both version 5); a cache
     // shared by version would draw one window's text with the other's glyphs.
     // Uis made with libgui_ui_new_sharing_fonts upload the same page each.
+    // A page is uploaded as the band of rows that changed, found by a hash
+    // per row (16 KB a page, where a copy of the pixels would be 4 MB).
     struct AtlasPage {
         bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;
         uint32_t size = 0;
         uint64_t version = UINT64_MAX;
+        std::vector<uint64_t> rowHash;   // of what the texture holds
     };
     using Atlas = std::vector<AtlasPage>;
     static void destroyAtlas(Atlas& atlas);

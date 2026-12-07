@@ -19,6 +19,17 @@
 
 #include <cstring>
 
+// The views' depth: 32-bit float, no stencil. Nothing in the renderer uses
+// stencil, and D24S8 has no Apple GPU format, so Metal made it
+// Depth32Float_Stencil8: 5 bytes a pixel for the 4 used. D24S8 only where a
+// backend cannot render to D32F.
+// Asked each time (a target is made rarely): the backend can change across a
+// shutdown and init.
+static bgfx::TextureFormat::Enum viewDepthFormat() {
+    return bgfx::isTextureValid(0, false, 1, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT)
+        ? bgfx::TextureFormat::D32F : bgfx::TextureFormat::D24S8;
+}
+
 // A colour attachment plus an optional depth attachment, as one framebuffer.
 // Returns false — having destroyed whatever it made — if any piece failed, so a
 // caller can skip a view for a frame instead of asserting in createFrameBuffer.
@@ -29,7 +40,7 @@ static bool makeTarget(uint16_t w, uint16_t h, bgfx::TextureFormat::Enum colourF
                                                  BGFX_TEXTURE_RT));
     if (withDepth)
         depth = gpu::fromBgfx(bgfx::createTexture2D(w, h, false, 1,
-            bgfx::TextureFormat::D24S8, BGFX_TEXTURE_RT));
+            viewDepthFormat(), BGFX_TEXTURE_RT));
     if (!colour.valid() || (withDepth && !depth.valid())) {
         gpu::destroy(colour);
         gpu::destroy(depth);
@@ -94,7 +105,7 @@ void Renderer::createSceneFB(int w, int h) {
 
     bgfx::setViewFrameBuffer(kSceneView, gpu::toBgfx(m_sceneHdrFB));
     bgfx::setViewRect(kSceneView, 0, 0, W, H);
-    // Target size: HDR colour (RGBA16F = 8 B/px) + depth (D24S8, 4) + display
+    // Target size: HDR colour (RGBA16F = 8 B/px) + depth (D32F, 4) + display
     // (RGBA8, 4). Colour stage A added the display half and doubled the colour
     // half, so this is +8 B/px per view over the old single RGBA8 target —
     // worth knowing on the Intel UHD 630's 128 MB budget.

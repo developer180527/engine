@@ -179,6 +179,13 @@ bool Renderer::init(void* nwh, int width, int height,
         init.swapChain.width   = m_offscreen ? 0u : (uint32_t)width;
         init.swapChain.height  = m_offscreen ? 0u : (uint32_t)height;
         init.reset             = resetFlags();
+        // No depth on the swap chain: nothing drawn into the back buffer tests
+        // depth (the output pass, game UI and editor UI write colour only; 3D
+        // draws into the views' own targets). bgfx's default, D24S8, is a
+        // full-window surface that was never read: 11.5 MB at 1920x1200 on
+        // Metal, where it is Depth32Float_Stencil8. A reset or a tool window's
+        // swap chain leaves the format at Count, which takes this one.
+        init.swapChain.formatDepthStencil = bgfx::TextureFormat::Count;
         // ── Sized for what this host draws (WO-062) ─────────────────────────
         // ONE encoder: the engine submits from the main thread only (DR-0008,
         // single-threaded bgfx), and the editor's ImGui pass begins its encoder
