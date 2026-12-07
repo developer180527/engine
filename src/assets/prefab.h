@@ -100,14 +100,18 @@ inline const nlohmann::json* entitiesOf(const nlohmann::json& file, std::string*
     if (!file.is_object() || !file.contains(kFile)) return fail("not a prefab file (no \"prefab\" key)");
     const auto it = file.find("entities");
     if (it == file.end() || !it->is_array() || it->empty()) return fail("no entities");
-    std::set<uint64_t> ids;
-    for (const nlohmann::json& pe : *it) {
-        const uint64_t id = idOf(pe, "id");
-        if (!pe.is_object() || !id || !ids.insert(id).second) return fail("an entity with no id, or a repeated one");
+    // Each entity's parent listed before it: one rule that also refuses an
+    // entity under itself, a cycle, and one the root does not reach, and that
+    // lets expandOne take a deleted entity's children in one pass (BUG-0271).
+    std::set<uint64_t> before;
+    for (size_t i = 0; i < it->size(); ++i) {
+        const nlohmann::json& pe = (*it)[i];
+        const uint64_t id = idOf(pe, "id"), parent = idOf(pe, "parentId");
+        if (!pe.is_object() || !id || before.count(id)) return fail("an entity with no id, or a repeated one");
+        if (i == 0 && parent) return fail("the first entity (the root) has a parent");
+        if (i > 0 && !before.count(parent)) return fail("an entity not under one listed before it");
+        before.insert(id);
     }
-    if (idOf((*it)[0], "parentId")) return fail("the first entity (the root) has a parent");
-    for (size_t i = 1; i < it->size(); ++i)
-        if (!ids.count(idOf((*it)[i], "parentId"))) return fail("an entity under no entity of the prefab");
     return &*it;
 }
 

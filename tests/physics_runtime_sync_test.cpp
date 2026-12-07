@@ -12,11 +12,15 @@
 //   4. a body inside a hierarchy is refused, and spawned once unparented
 //   5. a RigidBody before its Transform: spawned when the Transform comes
 //   6. a kinematic body follows its Transform when it is set
+//   7. an existing body's RigidBody changed (sensor, size, type): the body is
+//      made again from it, moving on as it was (BUG-0270)
+//   8. an existing character's CharacterController changed: the same
 #include <cstdio>
 #include <memory>
 
 #include <flecs.h>
 
+#include "components/character_controller.h"
 #include "components/rigid_body.h"
 #include "core/transform.h"
 #include "plugins/jolt_plugin.h"
@@ -111,6 +115,64 @@ int main() {
     k.set<Transform>(at(24));
     tick(3);
     CHECK(below(24) == k.id() && below(20) == floor.id(), "its Transform set to x 24: the body went there");
+
+    std::printf("7. an existing body's RigidBody changed\n");
+    const flecs::entity m = w.entity().set<Transform>(at(30)).set<RigidBody>(staticBox());
+    tick();
+    CHECK(below(30) == m.id() && below(31.5f) == floor.id(), "a box at x 30, half a metre wide each way");
+    RigidBody wide = m.get<RigidBody>();
+    wide.halfExtent = {2, 0.5f, 2};
+    m.set<RigidBody>(wide);
+    tick();
+    CHECK(below(31.5f) == m.id(), "made two metres wide each way: the body is too");
+    RigidBody sensor = m.get<RigidBody>();
+    sensor.sensor = true;
+    m.set<RigidBody>(sensor);
+    tick();
+    CHECK(below(30) == floor.id(), "made a sensor: rays pass it");
+    // A dynamic box falling from 40 m: half a second in, at ~4.9 m/s, its
+    // RigidBody's restitution changes. Made again, it keeps falling at that
+    // speed (0.4 m in the next 5 steps), not from rest (0.03 m).
+    RigidBody fallRb = staticBox(PhysicsBodyType::Dynamic);
+    fallRb.useGravity = true;
+    const flecs::entity fall = w.entity().set<Transform>(at(36, 40)).set<RigidBody>(fallRb);
+    tick(30);
+    const int bodies = jolt->bodyCount();
+    RigidBody bouncy = fall.get<RigidBody>();
+    bouncy.restitution = 0.9f;
+    fall.set<RigidBody>(bouncy);
+    const float y0 = fall.get<Transform>().position.y;
+    tick(5);
+    const float dropped = y0 - fall.get<Transform>().position.y;
+    CHECK(dropped > 0.3f && jolt->bodyCount() == bodies,
+          "a falling box whose RigidBody changed keeps its speed (%.3f m in 5 steps), one body still (%d)", dropped,
+          jolt->bodyCount());
+    RigidBody kin = fall.get<RigidBody>();
+    kin.bodyType = PhysicsBodyType::Kinematic;
+    fall.set<RigidBody>(kin);
+    tick();
+    const float yk = fall.get<Transform>().position.y;
+    tick(10);
+    CHECK(fall.get<Transform>().position.y == yk, "made kinematic: it stops where it is (%.3f, %.3f)", yk,
+          fall.get<Transform>().position.y);
+    const flecs::entity same = w.entity().set<Transform>(at(38)).set<RigidBody>(staticBox());
+    tick();
+    const int before = jolt->bodyCount();
+    same.set<RigidBody>(same.get<RigidBody>());   // written, not changed
+    tick();
+    CHECK(below(38) == same.id() && jolt->bodyCount() == before, "written with the same values: left as it was");
+
+    std::printf("8. an existing character's CharacterController changed\n");
+    CharacterController cc{};
+    cc.radius = 0.3f;
+    cc.gravityScale = 0.0f;
+    const flecs::entity ch = w.entity().set<Transform>(at(42, 1.0f)).set<CharacterController>(cc);
+    tick();
+    CHECK(below(42) == ch.id() && below(42.6f) == floor.id(), "a character at x 42, 0.3 m round");
+    cc.radius = 0.9f;
+    ch.set<CharacterController>(cc);
+    tick();
+    CHECK(below(42.6f) == ch.id(), "made 0.9 m round: the character is too");
 
     engine.stopSimulation();
     if (g_failures) {

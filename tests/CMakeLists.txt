@@ -669,7 +669,9 @@ foreach(_mode shutdown_in_job shutdown_in_io shutdown_off_main onmain_foreign_st
               pump_foreign_stopped onmain_after_shutdown clear_deadlock scratch_inline
               arena_warn_race pump_reentrant pump_throw init_fail stats_reset
               foreign_steal_shutdown foreign_pfor_shutdown foreign_inline_shutdown io_race_shutdown reposter_rounds
-              alloc_fail pfor_chunk_overflow foreign_chain_shutdown io_chain_shutdown pump_inside_job)
+              alloc_fail pfor_chunk_overflow foreign_chain_shutdown io_chain_shutdown pump_inside_job
+              foreign_small_pfor_shutdown foreign_full_pfor_shutdown foreign_oom_run_shutdown
+              io_inline_shutdown)
     add_test(NAME jobs_lifecycle_${_mode} COMMAND jobs_lifecycle_test ${_mode})
     set_tests_properties(jobs_lifecycle_${_mode} PROPERTIES LABELS unit TIMEOUT 120)
 endforeach()

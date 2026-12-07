@@ -880,6 +880,10 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
     if (!job) {
         if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
         else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
+        // Admitted, so pool work like a queued job: shutdown() waits for it
+        // (BUG-0268). Counted before the admission ends, or shutdown() could
+        // look between the two and see neither.
+        ForeignJob running(adm.counted);
         adm.leave();
         runCallableInline(callable, ops);
         return {};
@@ -896,7 +900,7 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
         // a producer that outruns the pool is slowed down, which is the point.
         if (slot >= 0) g_slots[slot].inlineRuns.fetch_add(1, std::memory_order_relaxed);
         else           g_foreignInline.fetch_add(1, std::memory_order_relaxed);
-        ForeignJob running(slot < 0);
+        ForeignJob running(adm.counted);
         adm.leave();
         InJob in;
         RunJob::execute(job);
@@ -913,6 +917,10 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     const int slot = mySlot();
     Admission adm(slot);
     if (!adm.ok || count <= g) {
+        // Admitted, the ranges are pool work even run here: shutdown() waits
+        // for them (BUG-0268). Not admitted (no pool, or one stopping), they
+        // are the caller's own call, as with no job system at all.
+        ForeignJob running(adm.counted);
         adm.leave();
         InJob in;
         ScratchScope scratch;
@@ -957,8 +965,9 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
     if (pushed > 0) wake(pushed);
     // A thread with no slot is done with the queues: its tickets are in them,
     // and shutdown() runs everything queued before it frees anything. Its own
-    // ranges are pool work too, so shutdown() waits for them (BUG-0218).
-    ForeignJob running(slot < 0 && pushed > 0);
+    // ranges are pool work too, so shutdown() waits for them (BUG-0218), all
+    // of them when no ticket could be queued (BUG-0268).
+    ForeignJob running(adm.counted);
     adm.leave();
 
     { InJob in; job.claim(); }

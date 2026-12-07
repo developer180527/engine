@@ -9,6 +9,9 @@
 //   7. SceneSerializer::save / loadAsync: two instances in a world, one edited
 //   8. the cook: the game loads the instances expanded, and a newer prefab
 //      makes the cooked scene stale
+//   9. a file that is not a tree with its parents first (self-parented, a
+//      cycle, a child before its parent) is refused, so the instance is kept
+//      as saved and a deletion cannot leave an entity behind (BUG-0271)
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -307,6 +310,36 @@ int main() {
         fs::last_write_time(root / "assets" / "prefabs" / "Door.prefab", cookedAt + std::chrono::seconds(5));
         CHECK(sceneDependsOnNewerAssets(scenePath, cookedAt, nullptr, root, root / ".cache"),
               "the prefab edited since: stale, so it cooks again");
+    }
+
+    std::printf("9. a file that is not a tree, parents first\n");
+    {
+        auto bad = [](std::vector<std::pair<uint64_t, uint64_t>> idParent) {
+            json list = json::array();
+            for (auto [id, parent] : idParent) {
+                json e = {{"id", id}, {"name", "E"}};
+                if (parent) e["parentId"] = parent;
+                list.push_back(e);
+            }
+            return json{{"prefab", 1}, {"entities", list}};
+        };
+        const struct { const char* what; json file; } cases[] = {
+            {"an entity under itself", bad({{1, 0}, {2, 1}, {3, 3}})},
+            {"two entities under each other", bad({{1, 0}, {2, 3}, {3, 2}})},
+            {"a child before its parent", bad({{1, 0}, {3, 2}, {2, 1}})},
+        };
+        for (const auto& c : cases) {
+            std::string why;
+            CHECK(!prefab::entitiesOf(c.file, &why), "%s: refused", c.what);
+            json f = c.file;
+            prefab::Loader one = [&](const std::string&) -> const json* { return &f; };
+            // The deleted parent is listed after its child: read in one pass,
+            // the child would stay with no parent in the instance.
+            json e = entry(inst, {{"removed", json::array({2})}});
+            json s = {{"entities", json::array({e})}};
+            prefab::expand(s, one);
+            CHECK(s["entities"].size() == 1 && s["entities"][0] == e, "%s: the instance kept as saved", c.what);
+        }
     }
 
     fs::remove_all(root);

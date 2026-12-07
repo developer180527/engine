@@ -196,6 +196,14 @@ struct IoLane {
     std::vector<engine::threads::Thread> threads;
     bool                                stop = false;
     bool                                closed = true;   // no pool: runIo runs inline
+    // Jobs run on their caller while the lane was open (no lane thread, no
+    // memory to queue): pool work, so shutdownShared() waits for them as it
+    // joins the lane's threads (BUG-0269). Counted under `mu`, so a call either
+    // sees the lane closed or is counted before it closes. A call that finds
+    // it closed runs on its caller as the caller's own work, as with no pool
+    // (the pool's rule for a call it does not admit).
+    int                                 inlineRunning = 0;
+    std::condition_variable             inlineDone;
 };
 detail::Immortal<IoLane> g_ioStore;
 IoLane&               g_io = g_ioStore.v;
@@ -264,6 +272,7 @@ JobHandle runIo(const char* /*name*/, std::function<void()> fn) {
     // (from outside the lane: shutdown() joins a lane that has finished
     // everything it took), no lane thread, or no memory to queue.
     IoJob* job = nullptr;
+    bool counted = false;
     if (initialized()) {
         std::unique_lock<std::mutex> lk(g_io.mu);
         if (!g_io.closed && g_io.threads.empty()) startIoThreads();   // on first use: no files, no lane
@@ -285,8 +294,16 @@ JobHandle runIo(const char* /*name*/, std::function<void()> fn) {
                 job = nullptr;
             }
         }
+        if (!job && !g_io.closed) { ++g_io.inlineRunning; counted = true; }
     }
     if (!job) {
+        if (!counted) { runIoJob(fn); return {}; }
+        struct Done {   // and when runIoJob ends the process: nobody is left to wait
+            ~Done() {
+                std::lock_guard<std::mutex> lk(g_io.mu);
+                if (--g_io.inlineRunning == 0) g_io.inlineDone.notify_all();
+            }
+        } done;
         runIoJob(fn);
         return {};
     }
@@ -355,6 +372,9 @@ void detail::shutdownShared() {
     }
     g_io.cv.notify_all();
     for (engine::threads::Thread& t : threads) t.join();   // each drains the queue before it leaves
+    // And what ran on a caller while the lane was open (BUG-0269).
+    std::unique_lock<std::mutex> lk(g_io.mu);
+    g_io.inlineDone.wait(lk, [] { return g_io.inlineRunning == 0; });
 }
 
 void detail::dropMainQueue() {

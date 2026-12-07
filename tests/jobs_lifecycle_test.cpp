@@ -33,6 +33,13 @@
 //   foreign_inline_shutdown the same for a job a foreign thread runs itself
 //                        because its queue was full
 //   io_race_shutdown     no I/O-lane job runs after shutdown() returns
+// Review of 2026-12-07 (BUG-0268): an admitted foreign call that runs its
+// work itself, with nothing queued, is waited for too:
+//   foreign_small_pfor_shutdown  a parallelFor no bigger than its grain
+//   foreign_full_pfor_shutdown   a parallelFor whose tickets found the queue full
+//   foreign_oom_run_shutdown     a run() with no memory for its job block
+//   io_inline_shutdown           a runIo() that could not queue (BUG-0269), and
+//                                one with no lane thread to run it
 // Torture of 2026-12-05 (BUG-0225..):
 //   foreign_chain_shutdown  a pool job on a foreign thread that resubmits itself
 //                        200000 times through shutdown: queued, not recursed
@@ -452,6 +459,74 @@ void foreignInlineShutdown() {
     foreign.join();
 }
 
+// A foreign thread runs `work` (which sets `started`, then takes ~300 ms and
+// sets `finished`) while the main thread shuts the pool down: shutdown() must
+// not return before it has finished. `prepare` runs on the foreign thread first.
+template <class Prepare, class Work>
+void foreignShutdownRace(const char* what, Prepare prepare, Work work) {
+    std::atomic<bool> started{false}, finished{false};
+    std::thread foreign([&] { prepare(); work(started, finished); });
+    while (!started) std::this_thread::yield();
+    jobs::shutdown();
+    const bool doneAtReturn = finished.load();
+    CHECK(doneAtReturn, "%s had finished when shutdown() returned", what);
+    foreign.join();
+}
+
+void foreignSmallPforShutdown() {
+    jobs::init(1);
+    foreignShutdownRace("a foreign parallelFor no bigger than its grain, run inline,", [] {},
+        [](std::atomic<bool>& started, std::atomic<bool>& finished) {
+            jobs::parallelFor("small", 1, 8, [&](uint32_t, uint32_t) { started = true; sleepMs(300); finished = true; });
+        });
+}
+
+void foreignFullPforShutdown() {
+    jobs::init(1);
+    std::atomic<bool> hold{true}, held{false};
+    jobs::run("occupy", [&] { held = true; while (hold) std::this_thread::yield(); });
+    while (!held) std::this_thread::yield();
+    foreignShutdownRace("a foreign parallelFor that could queue no ticket, its ranges all its own,",
+        [] { for (int i = 0; i < 1024; ++i) jobs::run("filler", [] {}); },   // its injection queue, full
+        [&](std::atomic<bool>& started, std::atomic<bool>& finished) {
+            std::atomic<int> ranges{0};
+            jobs::parallelFor("full", 8, 1, [&](uint32_t b, uint32_t e) {
+                started = true;
+                hold = false;
+                for (uint32_t i = b; i < e; ++i) { sleepMs(40); ++ranges; }
+            });
+            finished = ranges == 8;
+        });
+}
+
+void foreignOomRunShutdown() {
+    using jobs::detail::AllocSite;
+    jobs::init(1);
+    foreignShutdownRace("a foreign run() with no memory for its job block, run inline,",
+        [] { jobs::detail::failNextAllocsForTest(AllocSite::Block, 1); },
+        [](std::atomic<bool>& started, std::atomic<bool>& finished) {
+            jobs::run("no block", [&] { started = true; sleepMs(300); finished = true; });
+        });
+}
+
+void ioInlineShutdown() {
+    using jobs::detail::AllocSite;
+    jobs::init(1);
+    jobs::wait(jobs::runIo("start the lane", [] {}));
+    foreignShutdownRace("a runIo() that could not queue, run on its caller,",
+        [] { jobs::detail::failNextAllocsForTest(AllocSite::IoQueue, 1); },
+        [](std::atomic<bool>& started, std::atomic<bool>& finished) {
+            jobs::runIo("no queue", [&] { started = true; sleepMs(300); finished = true; });
+        });
+    jobs::init(1);   // a new pool, whose lane has no threads yet: none can be had
+    foreignShutdownRace("a runIo() with no lane thread, run on its caller,",
+        [] { jobs::detail::failNextAllocsForTest(AllocSite::IoThread, 100); },
+        [](std::atomic<bool>& started, std::atomic<bool>& finished) {
+            jobs::runIo("no thread", [&] { started = true; sleepMs(300); finished = true; });
+        });
+    jobs::detail::failNextAllocsForTest(AllocSite::IoThread, 0);
+}
+
 std::atomic<int> g_chain{0};
 void foreignChainShutdown() {
     jobs::init(1);
@@ -661,6 +736,8 @@ const Mode kModes[] = {
     {"foreign_steal_shutdown", foreignStealShutdown}, {"foreign_pfor_shutdown", foreignPforShutdown},
     {"io_race_shutdown", ioRaceShutdown},     {"reposter_rounds", reposterRounds},
     {"foreign_inline_shutdown", foreignInlineShutdown},
+    {"foreign_small_pfor_shutdown", foreignSmallPforShutdown}, {"foreign_full_pfor_shutdown", foreignFullPforShutdown},
+    {"foreign_oom_run_shutdown", foreignOomRunShutdown}, {"io_inline_shutdown", ioInlineShutdown},
     {"alloc_fail", allocFail},
     {"foreign_chain_shutdown", foreignChainShutdown}, {"io_chain_shutdown", ioChainShutdown},
     {"pump_inside_job", pumpInsideJob},       {"io_throw_inline", ioThrowInline},                {"pfor_chunk_overflow", pforChunkOverflow},

@@ -27,8 +27,9 @@ A **prefab file** (`.prefab`, project-relative, e.g. `assets/prefabs/Door.prefab
 
 Each entity is written as a scene writes it (`EntitySerde::saveEntity`, disk
 mode). Ids are the prefab's own. The first entity is the root and has no
-parent, and every other entity's parent is one of them. `prefab::entitiesOf`
-refuses anything else.
+parent, and every other entity's parent is listed before it (so no entity is
+under itself, there are no cycles, and the root reaches every entity).
+`prefab::entitiesOf` refuses anything else (BUG-0271).
 
 A **saved instance** is one entry in a scene's `entities`:
 

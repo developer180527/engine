@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-05
+verified: 2026-12-07
 covers:
   - src/core/jobs/
 tests:
@@ -41,8 +41,10 @@ and a throw ends the process with or without a pool. A caller that must not re-e
 `init()` is all or nothing. `shutdown()` runs only on the `init()` thread outside
 a job. A thread with no slot registers (`Admission`) before it touches the
 queues, so shutdown never frees what it is using, and pool work it takes (a
-stolen job, a full-queue run, its parallelFor's ranges) is counted while it is
-admitted (`ForeignJob`): shutdown returns only when that is done, and what
+stolen job, its parallelFor's ranges, and any admitted call it runs itself: a
+full queue, no memory, a parallelFor too small to split) is counted while it is
+admitted (`ForeignJob`, BUG-0268), and so is inline I/O begun before the I/O
+lane closes (BUG-0269): shutdown returns only when that is done, and what
 such a job (or an I/O-lane job) queues meanwhile is queued and drained, not run
 inline, so a self-chaining job cannot recurse its stack away. Unpumped
 main-thread callbacks are dropped last, in bounded rounds (a self-requeuer is set

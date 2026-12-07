@@ -354,6 +354,12 @@ private:
     std::map<flecs::entity_t, EnginePhysicsCharacterId> m_chars;
     // Lookup only, never iterated: hashed.
     std::unordered_map<flecs::entity_t, EnginePhysicsCharacterState> m_charState;   // as of the last step
+    // What each body and character was made from. A change to the component
+    // that leaves it equal to this (the plugin's own fit to the mesh, a set to
+    // the same values) is not a change to the body (BUG-0270).
+    std::unordered_map<flecs::entity_t, RigidBody> m_bodyFrom;
+    std::unordered_map<flecs::entity_t, CharacterController> m_charFrom;
+    std::set<flecs::entity_t> m_remake, m_remakeChars;   // scratch: in id order, for a deterministic provider
     // Warn-once per entity for a refused spawn: syncRuntimeBodies retries every
     // step while the entity exists.
     std::unordered_set<flecs::entity_t> m_warnedSpawn;
@@ -374,6 +380,8 @@ private:
         ++m_bodySetVersion;
         m_chars.clear();
         m_charState.clear();
+        m_bodyFrom.clear();
+        m_charFrom.clear();
         m_warnedSpawn.clear();
         m_hasContent = false;
         m_accumulator = 0.0f;
@@ -496,6 +504,7 @@ private:
         EnginePhysicsBodyId id = 0;
         if (m_t->createBody(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
             m_bodies[e.id()] = id;
+            m_bodyFrom[e.id()] = rb;
             ++m_bodySetVersion;
             m_hasContent = true;
         } else {
@@ -528,6 +537,7 @@ private:
         EnginePhysicsCharacterId id = 0;
         if (m_t->createCharacter(m_w, &d, &id) == ENGINE_PHYSICS_OK && id) {
             m_chars[e.id()] = id;
+            m_charFrom[e.id()] = cc;
             m_hasContent = true;
         }
     }
@@ -571,15 +581,23 @@ private:
         };
         drain(m_rbStream);
         m_gone.clear();
+        m_remake.clear();
+        m_remakeChars.clear();
+        // A change to one that has a body: made again from it, if it differs
+        // from what the body was made from. The body kept the descriptor it
+        // was created with, and a sensor, a size or Dynamic to Kinematic set
+        // during Play reached the ECS alone (BUG-0270).
         for (const changes::Change& c : m_changes) {
             if (c.kind == changes::Kind::Removed) m_gone.push_back(c.entity);
             else if (!m_bodies.count(c.entity)) m_retry.insert(c.entity);
+            else m_remake.insert(c.entity);
         }
         drain(m_ccStream);
         std::vector<flecs::entity_t> goneChars;
         for (const changes::Change& c : m_changes) {
             if (c.kind == changes::Kind::Removed) goneChars.push_back(c.entity);
             else if (!m_chars.count(c.entity)) m_retry.insert(c.entity);
+            else m_remakeChars.insert(c.entity);
         }
         for (auto it = m_retry.begin(); it != m_retry.end();) {
             const flecs::entity e = ecs.entity(*it);
@@ -607,6 +625,7 @@ private:
             if (it == m_bodies.end()) continue;
             m_t->destroyBody(m_w, it->second);
             m_bodies.erase(it);
+            m_bodyFrom.erase(id);
             ++m_bodySetVersion;
         }
         std::sort(goneChars.begin(), goneChars.end());
@@ -615,10 +634,68 @@ private:
             if (it == m_chars.end()) continue;
             m_t->destroyCharacter(m_w, it->second);
             m_charState.erase(id);
+            m_charFrom.erase(id);
             const flecs::entity e = ecs.entity(id);
             if (e.is_alive()) e.remove<CharacterState>();
             m_chars.erase(it);
         }
+        for (flecs::entity_t id : m_remake) remakeBody(ecs.entity(id));
+        for (flecs::entity_t id : m_remakeChars) remakeCharacter(ecs.entity(id));
+    }
+
+    static bool sameBody(const RigidBody& a, const RigidBody& b) {
+        return a.bodyType == b.bodyType && a.shape == b.shape && a.mass == b.mass && a.restitution == b.restitution &&
+               a.friction == b.friction && a.useGravity == b.useGravity && a.fitToMesh == b.fitToMesh &&
+               a.sensor == b.sensor && a.halfExtent.x == b.halfExtent.x && a.halfExtent.y == b.halfExtent.y &&
+               a.halfExtent.z == b.halfExtent.z && a.radius == b.radius && a.halfHeight == b.halfHeight &&
+               a.center.x == b.center.x && a.center.y == b.center.y && a.center.z == b.center.z;
+    }
+    static bool sameCharacter(const CharacterController& a, const CharacterController& b) {
+        return a.radius == b.radius && a.height == b.height && a.maxSlopeDeg == b.maxSlopeDeg &&
+               a.stepHeight == b.stepHeight && a.mass == b.mass && a.gravityScale == b.gravityScale &&
+               a.footOffset == b.footOffset;
+    }
+
+    // A body made again from its changed RigidBody, where its Transform is
+    // now, moving on at the speed it had (its spin is not kept). The provider
+    // has no call to change a body's shape, type or flags in place.
+    void remakeBody(flecs::entity e) {
+        auto it = m_bodies.find(e.id());
+        const RigidBody* rb = e.is_alive() ? e.try_get<RigidBody>() : nullptr;
+        if (it == m_bodies.end() || !rb || !e.has<Transform>()) return;
+        if (auto from = m_bodyFrom.find(e.id()); from != m_bodyFrom.end() && sameBody(from->second, *rb)) return;
+        EnginePhysicsBodyState was{};
+        const bool known = m_t->getBodyState(m_w, &it->second, 1, &was, sizeof was) == ENGINE_PHYSICS_OK && was.body;
+        m_t->destroyBody(m_w, it->second);
+        m_bodies.erase(it);
+        m_bodyFrom.erase(e.id());
+        ++m_bodySetVersion;
+        const RigidBody now = *rb;   // spawnBody's fit may write the component
+        spawnBody(e, e.get<Transform>(), now);
+        auto made = m_bodies.find(e.id());
+        if (made == m_bodies.end()) { m_retry.insert(e.id()); return; }
+        const RigidBody& built = m_bodyFrom[e.id()];
+        if (known && built.bodyType == PhysicsBodyType::Dynamic) {
+            EnginePhysicsBodyWrite w{};
+            w.body = made->second;
+            w.op = ENGINE_PHYSICS_WRITE_SET_VELOCITY;
+            for (int i = 0; i < 3; ++i) w.vector[i] = was.linearVelocity[i];
+            m_t->writeBodies(m_w, &w, 1, sizeof w);
+        }
+    }
+
+    // The same for a character: made again where its Transform is.
+    void remakeCharacter(flecs::entity e) {
+        auto it = m_chars.find(e.id());
+        const CharacterController* cc = e.is_alive() ? e.try_get<CharacterController>() : nullptr;
+        if (it == m_chars.end() || !cc || !e.has<Transform>()) return;
+        if (auto from = m_charFrom.find(e.id()); from != m_charFrom.end() && sameCharacter(from->second, *cc)) return;
+        m_t->destroyCharacter(m_w, it->second);
+        m_chars.erase(it);
+        m_charState.erase(e.id());
+        m_charFrom.erase(e.id());
+        spawnCharacter(e, e.get<Transform>(), *cc);
+        if (!m_chars.count(e.id())) m_retry.insert(e.id());
     }
 
     // ── ECS -> physics, for the two things physics does NOT own ─────────────

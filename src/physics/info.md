@@ -32,7 +32,10 @@ once, for every provider:
   not a scan: the `RigidBody`, `CharacterController` and `Transform` change
   streams, subscribed once the world has physics content (an empty game makes
   none). A spawn that cannot happen yet (no Transform, parented, a failed
-  create) is retried each step until it can;
+  create) is retried each step until it can. A descriptor changed on an
+  entity that has a body (shape, size, sensor, material, motion type, a
+  character's radius) remakes the body, keeping its linear velocity but not
+  its spin (BUG-0270);
 - marked writes of awake bodies' poses;
 - the contact stream (`components/contact_stream.h`): every contact that began or
   ended, from both sides, sorted by entity, and each body's
