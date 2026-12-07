@@ -34,6 +34,7 @@
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
+#include "editor/libgui/panels/plugin_view.h"
 #include "editor/libgui/panels/tool_views.h"
 #include "editor/libgui/panels/build_view.h"
 #include "editor/core/editor_menus.h"
@@ -67,6 +68,7 @@ public:
         : m_rt(rt), m_s(rt, window), m_window(window), m_bar(rt.platform().nativeWindowHandle()) {}
     ~LibguiEditor() {
         if (m_nativeMenus) platwin::removeNativeMenuBar();
+        engineUiSetBackend(nullptr);   // its widgets draw into this editor's Uis
         freeUi();
     }
     LibguiEditor(const LibguiEditor&) = delete;
@@ -98,6 +100,7 @@ public:
         if (!makeUi()) return false;
         makeDock();
         m_inspector.setAssetPaths(&m_assets.paths());
+        edlg::pluginui::installBackend();   // kits' and plugins' onEditorUI, on libgui
         // On the Mac the menus go in the menu bar; a chosen item is queued
         // (it arrives inside the event pump) and run at the next frame.
         m_nativeMenus = platwin::installNativeMenuBar([this] { return menus(); },
@@ -167,6 +170,16 @@ public:
             check(libgui_dock_restore_from_toml(d, defaultLayoutToml().c_str()) == 0,
                   "libgui takes the default layout, panes of several tabs as the ImGui editor's");
             libgui_dock_free(d);
+        }
+        if (!m_rt.plugins().all().empty()) {   // a plugin's own window (the Plug-in Manager's Open)
+            const std::string name = m_rt.plugins().all().front()->name();
+            openPluginWindow(name);
+            frames(3);
+            const uint64_t tab = libgui_id_from_name(("plugin:" + name).c_str());
+            check(m_docked.count(tab) && tabTitle(tab).find(name) != std::string::npos,
+                  "a plugin's window opens as a tab of its own, named for it");
+            check(layoutToml().find("# plugin ") != std::string::npos && applyLayout(layoutToml()) && m_pluginTabs.count(tab),
+                  "and the saved layout keeps it");
         }
         frames(10);   // the scene target follows the view once its size has held
         const float viewAspect = m_sceneRect.h > 0 ? m_sceneRect.w / m_sceneRect.h : 0.0f;
@@ -617,6 +630,8 @@ private:
             if (x.id == tab) return x.title;
         if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end())
             return std::string(ICON_FA_CODE "  ") + std::filesystem::path(it->second).filename().string();
+        if (const auto it = m_pluginTabs.find(tab); it != m_pluginTabs.end())
+            return std::string(ICON_FA_SCREWDRIVER_WRENCH "  ") + it->second;
         return "?";
     }
 
@@ -624,7 +639,8 @@ private:
     // libgui's TOML (the split tree, which tabs are where, the torn-off
     // windows' sizes and places), per user as the ImGui editor's layout is.
     // A script's tab is an id libgui cannot name, so each is written above
-    // the layout as a comment, "# code <id> <path>", and reopened from it.
+    // the layout as a comment, "# code <id> <path>", and reopened from it; a
+    // plugin's window likewise, "# plugin <id> <name>".
     static std::filesystem::path layoutPath() {
         return ProjectContext::homeDir() / ".engine" / "editor_layout_libgui.toml";
     }
@@ -639,6 +655,11 @@ private:
             char hex[24];
             std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)id);
             if (m_docked.count(id)) head += std::string("# code ") + hex + " " + path + "\n";
+        }
+        for (const auto& [id, name] : m_pluginTabs) {
+            char hex[24];
+            std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)id);
+            if (m_docked.count(id)) head += std::string("# plugin ") + hex + " " + name + "\n";
         }
         return head + text;
     }
@@ -680,6 +701,13 @@ private:
             if (has(t.id)) m_docked.insert(t.id);
         std::istringstream lines(text);
         for (std::string line; std::getline(lines, line);) {
+            if (line.rfind("# plugin 0x", 0) == 0 && line.size() >= 29) {
+                const uint64_t id = std::strtoull(line.c_str() + 9, nullptr, 16);
+                if (!has(id)) continue;
+                m_pluginTabs[id] = line.substr(28);   // drawn as not attached until it is
+                m_docked.insert(id);
+                continue;
+            }
             if (line.rfind("# code 0x", 0) != 0 || line.size() < 27) continue;
             const uint64_t id = std::strtoull(line.c_str() + 7, nullptr, 16);
             const std::string path = line.substr(26);
@@ -1391,6 +1419,8 @@ private:
         } else if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end()) {
             for (const code::Doc& d : m_codeDocs.docs())
                 if (d.path == it->second) edlg::drawCodeDoc(u, d);
+        } else if (const auto pt = m_pluginTabs.find(tab); pt != m_pluginTabs.end()) {
+            edlg::drawPluginWindow(u, pt->second, findPlugin(pt->second), m_rt.simulating());
         }
     }
 
@@ -1474,7 +1504,22 @@ private:
         return ec || rel.empty() ? path : rel.generic_string();
     }
 
+    // A plugin's own window: a tab, brought forward (the Plug-in Manager's
+    // Open). One per plugin, by name, so a kit reloaded finds its window.
+    void openPluginWindow(const std::string& name) {
+        const uint64_t tab = libgui_id_from_name(("plugin:" + name).c_str());
+        m_pluginTabs[tab] = name;
+        addTab(tab);
+        libgui_dock_focus_tab(m_dock, tab);
+    }
+    IEnginePlugin* findPlugin(const std::string& name) {
+        for (auto& p : m_rt.plugins().all())
+            if (name == p->name()) return p.get();
+        return nullptr;
+    }
+
     void openRequested() {
+        if (const std::string plugin = m_plugins.takeOpen(); !plugin.empty()) openPluginWindow(plugin);
         const ab::OpenRequest req = m_open;
         m_open = {};
         if (req.kind == ab::OpenKind::ViewText) {
@@ -1516,6 +1561,7 @@ private:
     edlg::ProjectSettingsView m_settings;
     code::DocSet m_codeDocs;                    // scripts opened from Assets
     std::map<uint64_t, std::string> m_codeTabs;   // their tabs, to their paths
+    std::map<uint64_t, std::string> m_pluginTabs; // plugins' own windows, to the plugins' names
     std::set<uint64_t> m_docked;                // every tab in the dock
     ab::OpenRequest m_open;                     // what Assets resolved this frame
     float m_frameMs = 0;

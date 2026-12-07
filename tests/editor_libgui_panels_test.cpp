@@ -20,6 +20,9 @@
 //     field points it at that entity, one undo step.
 //   - Build Game (WO-131): the platforms engine_build lists; Build runs a stub
 //     tool as a child, its output shows while frames keep drawing, Stop ends it.
+//   - A plugin's own window: a kit's onEditorUI, through the engineUi* facade,
+//     draws on libgui; its button, slider and checkbox answer clicks; outside
+//     the window the facade draws nothing.
 #include "capi/eng_internal.h"
 #include "editor/core/session.h"
 // s_robotoRegularTtf, the editor's face, comes in with project_hub.h (editor_ui.h)
@@ -35,6 +38,7 @@
 #include "editor/libgui/menu_bar_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
+#include "editor/libgui/panels/plugin_view.h"
 #include "editor/libgui/project_hub.h"
 #include "project/project_scaffold.h"
 #include "runtime/platform/headless_platform.h"
@@ -195,6 +199,55 @@ struct Hub {
 
 float cx(const LibguiRect& r) { return r.x + r.w * 0.5f; }
 float cy(const LibguiRect& r) { return r.y + r.h * 0.5f; }
+
+// A kit's tuning panel, as a kit writes it: the engineUi* facade only.
+struct TunerPlugin : IEnginePlugin {
+    float speed = 2.0f;
+    bool enabled = false;
+    int resets = 0;
+    const char* name() const override { return "Tuner"; }
+    const char* version() const override { return "1.0"; }
+    void onAttach(RuntimeContext&) override {}
+    void onDetach() override {}
+    void onSimulationStart(flecs::world&) override {}
+    void onSimulationStop() override {}
+    void onEditorUI() override {
+        engineUiText("speed %.2f", speed);
+        if (engineUiButton("Reset")) { ++resets; speed = 2.0f; }
+        engineUiSliderFloat("Speed", &speed, 0.0f, 10.0f);
+        engineUiCheckbox("Enabled", &enabled);
+        engineUiSeparator();
+    }
+};
+
+// One plugin's window alone in an 800 x 600 window.
+struct PluginWin {
+    libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
+    IEnginePlugin* plugin = nullptr;
+    void frame(int n = 1) {
+        using libgui::grow; using libgui::Frame; using libgui::Layout;
+        for (int i = 0; i < n; ++i) {
+            ui.begin_frame(800, 600, 1.0f, 1.0f / 60.0f);
+            {
+                auto _r = ui.container(libgui::id("root"), Layout::column().width(grow()).height(grow()), Frame::none());
+                edlg::drawPluginWindow(ui, "Tuner", plugin, false);
+            }
+            ui.end_frame();
+        }
+    }
+    bool rect(const char* label, LibguiRect& r) {
+        const auto it = edlg::pluginui::ids().find(label);
+        return it != edlg::pluginui::ids().end() && libgui_rect_of(ui.raw(), it->second, &r) && r.w > 0;
+    }
+    void clickAt(float x, float y) {
+        ui.pointer_moved(x, y);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+        frame();
+        ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+        frame(2);
+    }
+};
 
 }  // namespace
 
@@ -696,6 +749,32 @@ int main() {
         }
         setHome(kHomeVar, savedHome);
         fs::remove_all(home);
+    }
+
+    std::printf("-- a plugin's own window: its onEditorUI on libgui --\n");
+    {
+        edlg::pluginui::installBackend();
+        TunerPlugin tuner;
+        PluginWin w;
+        w.plugin = &tuner;
+        w.frame(2);
+        LibguiRect r{};
+        CHECK(w.rect("Reset", r), "the kit's button is drawn");
+        w.clickAt(cx(r), cy(r));
+        CHECK(tuner.resets == 1, "and a click on it is the kit's (%d)", tuner.resets);
+        CHECK(w.rect("Enabled", r), "its checkbox is drawn");
+        w.clickAt(cx(r), cy(r));
+        CHECK(tuner.enabled, "and a click ticks the kit's bool");
+        CHECK(w.rect("Speed", r), "its slider is drawn");
+        w.clickAt(r.x + r.w * 0.9f, cy(r));
+        CHECK(tuner.speed > 2.5f, "and a click near its end moves the kit's float (%.2f)", tuner.speed);
+        edlg::pluginui::ids().clear();
+        CHECK(!engineUiButton("Outside") && edlg::pluginui::ids().empty(),
+              "outside a plugin's window the facade draws nothing and answers false");
+        w.plugin = nullptr;
+        w.frame(2);
+        CHECK(!w.rect("Reset", r), "a plugin no longer attached: its window says so, and draws none of its UI");
+        engineUiSetBackend(nullptr);
     }
 
     if (g_failures) {

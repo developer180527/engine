@@ -7,8 +7,8 @@
 // (src/editor/panels/*/model.h), shared with the ImGui editor. First written
 // for the owner's sandbox (experiments/libgui_sandbox/tool_views.cpp).
 //
-// Not here yet: the Plug-ins panel's per-plugin windows (drawPluginWindows in
-// the ImGui editor), which come with OS tool windows.
+// The Plug-ins panel's per-plugin windows are plugin_view.h: Open on a row
+// asks for one (takeOpen), and the editor makes it a tab.
 #include "assets/cookers/cook_service.h"
 #include "editor/core/session.h"
 #include "editor/panels/console/model.h"
@@ -382,8 +382,12 @@ public:
         ui.label_muted(buf);
         if (plugins.empty()) ui.label_muted("No plugins registered");
         for (const auto& p : plugins) {
-            tv::spanRow(ui, libgui::id(("plug" + p.name).c_str()),
-                        {{p.name, tv::kText}, {std::string("  ·  ") + (p.builtin ? "Built-in" : "Kit"), tv::kMuted}});
+            {
+                auto _r = ui.container(libgui::id(("plugr" + p.name).c_str()), tv::row(), libgui::Frame::none());
+                if (ui.button("Open").clicked) m_open = p.name;
+                tv::spanRow(ui, libgui::id(("plug" + p.name).c_str()),
+                            {{p.name, tv::kText}, {std::string("  ·  ") + (p.builtin ? "Built-in" : "Kit"), tv::kMuted}});
+            }
             const auto details = pluginsview::pluginDetails(p.plugin, simulating);
             for (size_t i = 1; i < details.size(); ++i)   // [0] repeats the row above
                 tv::spanRow(ui, libgui::id(("plugd" + p.name + std::to_string(i)).c_str()),
@@ -414,6 +418,11 @@ public:
         }
         if (simulating) ui.label_muted("Enable/disable applies on the next Play.");
     }
+    // The plugin whose Open was pressed, once; empty when none.
+    std::string takeOpen() { std::string n; n.swap(m_open); return n; }
+
+private:
+    std::string m_open;
 };
 
 // ── Input Bindings: the project's input.json ────────────────────────────────

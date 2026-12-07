@@ -56,7 +56,7 @@ So this order moves the sandbox into the editor and finishes it. It does not sta
   - [x] asset browser. Not yet: the grid view's thumbnails
   - [x] console, internal console and terminal
   - [x] profiler
-  - [ ] plugins, including kits' `onEditorUI`: the `engineUi*` facade gets a libgui backend, so a kit's panel draws unchanged. The Plug-ins panel and its kits are in (slice 3); the per-plugin windows are not
+  - [x] plugins, including kits' `onEditorUI`: the `engineUi*` facade gets a libgui backend, so a kit's panel draws unchanged. The Plug-ins panel and its kits are in (slice 3); the per-plugin windows since 2026-12-08 (`libgui/panels/plugin_view.h`): Open on a row makes the plugin's own tab (torn off like any other, kept in the saved layout as `# plugin <id> <name>`), its status lines and then its `onEditorUI` through the facade's libgui backend; the API table's `ui` group reaches the same backend
   - [x] input bindings and project settings
   - [x] script viewer
   - [x] scene view with editor-camera navigation gated on hover, and game view
