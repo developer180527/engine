@@ -31,6 +31,8 @@
 #include "editor/libgui/tool_window_chrome.h"
 #include "editor/libgui/panels/asset_browser_view.h"
 #include "editor/libgui/panels/build_view.h"
+#include "editor/core/editor_menus.h"
+#include "editor/libgui/menu_bar_view.h"
 #include "editor/libgui/panels/hierarchy_view.h"
 #include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/project_hub.h"
@@ -534,6 +536,47 @@ int main() {
         // Build Game (WO-131): the platforms come from the real engine_build
         // beside this test; Build runs a stub tool that prints and hangs, the
         // window keeps drawing, and Stop ends it.
+        // The menus as Windows and Linux draw them (editor/libgui/menu_bar_view.h):
+        // File opened by a click on its title, its WIP rows (New Scene, Open
+        // Scene...) drawn as pills beside working rows, and Edit's too.
+        std::printf("\n-- Menus --\n");
+        {
+            libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};
+            shortcuts::ShortcutMap keys(uiin::KeyboardConvention::Pc);
+            shortcuts::defineEditorCommands(keys);
+            edmenu::MenuState st;
+            st.hasSelection = true;
+            const std::vector<platwin::Menu> menus = edmenu::editorMenus(st, keys);
+            std::string chosen;
+            auto frame = [&](int n = 1) {
+                for (int i = 0; i < n; ++i) {
+                    ui.begin_frame(1000, 700, 1.0f, 1.0f / 60.0f);
+                    {
+                        auto _r = ui.container(libgui::id("root"),
+                                               libgui::Layout::column().width(libgui::grow()).height(libgui::grow()),
+                                               libgui::Frame::none());
+                        auto _b = ui.container(libgui::id("bar"), libgui::Layout::row().width(libgui::grow()),
+                                               libgui::Frame::none());
+                        if (const std::string c = edlg::drawMenus(ui, menus); !c.empty()) chosen = c;
+                    }
+                    ui.end_frame();
+                }
+            };
+            frame(2);
+            // "File" is the bar's first title, at its leading edge.
+            ui.pointer_moved(12.0f, 10.0f);
+            frame();
+            ui.pointer_button(LIBGUI_BUTTON_PRIMARY, true);
+            frame();
+            ui.pointer_button(LIBGUI_BUTTON_PRIMARY, false);
+            frame(3);
+            CHECK(libgui_any_popup_open(ui.raw()), "a click on File opens it");
+            // Down the open menu: over its rows, WIP ones first (New Scene is the top row).
+            for (float y = 30.0f; y < 300.0f; y += 12.0f) { ui.pointer_moved(60.0f, y); frame(); }
+            CHECK(chosen.empty(), "hovering the open menu chooses nothing");
+            CHECK(!ui.poisoned(), "File, with its WIP rows, drawn open: libgui reported no misuse");
+        }
+
         std::printf("\n-- Build Game --\n");
         {
             libgui::Ui ui{s_robotoRegularTtf, sizeof(s_robotoRegularTtf)};

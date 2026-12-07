@@ -36,6 +36,9 @@
 #include "editor/libgui/panels/inspector_view.h"
 #include "editor/libgui/panels/tool_views.h"
 #include "editor/libgui/panels/build_view.h"
+#include "editor/core/editor_menus.h"
+#include "editor/libgui/menu_bar_view.h"
+#include "runtime/platform/native_menu.h"
 #include "editor/panels/asset_browser/spawn.h"
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "editor/libgui/theme.h"
@@ -62,7 +65,10 @@ class LibguiEditor {
 public:
     LibguiEditor(EngineRuntime& rt, wsi::WindowHandle window)
         : m_rt(rt), m_s(rt, window), m_window(window), m_bar(rt.platform().nativeWindowHandle()) {}
-    ~LibguiEditor() { freeUi(); }
+    ~LibguiEditor() {
+        if (m_nativeMenus) platwin::removeNativeMenuBar();
+        freeUi();
+    }
     LibguiEditor(const LibguiEditor&) = delete;
     LibguiEditor& operator=(const LibguiEditor&) = delete;
 
@@ -92,6 +98,10 @@ public:
         if (!makeUi()) return false;
         makeDock();
         m_inspector.setAssetPaths(&m_assets.paths());
+        // On the Mac the menus go in the menu bar; a chosen item is queued
+        // (it arrives inside the event pump) and run at the next frame.
+        m_nativeMenus = platwin::installNativeMenuBar([this] { return menus(); },
+                                                      [this](const std::string& c) { m_menuQueue.push_back(c); });
         return true;
     }
 
@@ -700,6 +710,7 @@ private:
             a.textInput = a.textInput || w->textInput;
         }
         a.profilerOpen = m_profilerShown;   // it plots every frame while shown
+        a.input = a.input || !m_menuQueue.empty();   // an item chosen in the Mac's menu bar
         // A build running beside the editor: a frame when it printed or ended.
         a.input = m_build.tick() || a.input;
         return a;
@@ -707,6 +718,7 @@ private:
 
     void frame(float dt) {
         m_s.beginFrame(focused());
+        for (const std::string& c : std::exchange(m_menuQueue, {})) runMenuCommand(c);
         IPlatform& platform = m_rt.platform();
 
         // The dock: where the pointer and each window are, in desktop points.
@@ -1096,73 +1108,14 @@ private:
                        .padding(8.0f + m_bar.inset(), 0.0f, band > 0 ? 0.0f : 4.0f, band > 0 ? 0.0f : 4.0f)
                        .gap(4.0f).align(0, 1);
         auto _b = u.container(libgui::id("menu_bar"), bar, Frame::none());
-        auto item = [&](const char* label, std::string_view command, bool enabled = true) {
-            const std::string text = std::string(label) + "    " + m_s.shortcuts().spell(command);
-            auto _e = u.enabled(enabled);
-            if (u.menu_item(text.c_str()).clicked) runMenuCommand(command);
-        };
         EditorState& ed = m_s.editor();
-        // The ImGui editor's working items; its TODO stubs are not copied.
-        if (auto [open, _m] = u.menu("File"); open) {
-            item("Save Scene", cmd::Save);
-            {
-                auto _e = u.enabled(!ed.playing());
-                if (u.menu_item("Reload Scene").clicked) m_s.reloadScene();
-            }
-            u.menu_separator();
-            // engine_build as a separate process, in its own tab (WO-131).
-            if (u.menu_item(m_build.running() ? "Build Game…  (building)" : "Build Game…").clicked)
-                addTab(tabId("build_game"));
-            u.menu_separator();
-            item("Quit", cmd::Quit);
-        }
-        if (auto [open, _m] = u.menu("Edit"); open) {
-            const std::string undo = "Undo " + ed.undoStack.undoDescription();
-            const std::string redo = "Redo " + ed.undoStack.redoDescription();
-            item(undo.c_str(), cmd::Undo, ed.undoStack.canUndo());
-            item(redo.c_str(), cmd::Redo, ed.undoStack.canRedo());
-            u.menu_separator();
-            const bool editable = ed.selected.is_alive() && !ed.playing();
-            item("Duplicate", cmd::Duplicate, editable);
-            item("Delete", cmd::Delete, editable);
-            u.menu_separator();
-            // Prefabs (WO-126): the selection's tree as a file; an instance's
-            // edits to its file, which every instance then has; or back to it.
-            const bool instance = editable && pfe::instanceRoot(m_rt.ctx().ecs, ed.selected);
-            item("Create Prefab", cmd::CreatePrefab, editable && !ed.selected.has<PrefabPart>());
-            item("Apply to Prefab", cmd::ApplyPrefab, instance);
-            item("Revert to Prefab", cmd::RevertPrefab, instance);
-            u.menu_separator();
-            // The scene's navigation mesh from its static bodies (WO-125).
-            item("Bake Navigation", cmd::BakeNavigation, !ed.playing());
-        }
-        if (auto [open, _m] = u.menu("Play"); open) {
-            item(ed.simState == SimState::Editing ? "Play" : ed.simState == SimState::Paused ? "Resume" : "Pause",
-                 cmd::PlayPause);
-            // The player at the camera, or at the selection (WO-126).
-            item("Play from Here", cmd::PlayFromHere, ed.simState == SimState::Editing);
-            item("Play from Selection", cmd::PlayFromSelection,
-                 ed.simState == SimState::Editing && ed.selected.is_alive());
-            {
-                auto _e = u.enabled(ed.simState != SimState::Editing);
-                item("Stop", cmd::Stop, m_s.editor().simState != SimState::Editing);
-            }
-        }
-        if (auto [open, _m] = u.menu("Window"); open) {
-            for (const Tab& t : tabs()) {
-                // The dock has no close button yet, so a tab once added stays
-                // (a closed tool window's tabs come back to the main window);
-                // adding it again would show it twice.
-                auto _e = u.enabled(!m_docked.count(t.id));
-                if (u.menu_item(t.title).clicked) addTab(t.id);
-            }
-            u.menu_separator();
-            if (u.menu_item("Reset Layout").clicked) m_resetLayout = true;
-        }
+        // The menus, where the Mac's menu bar does not hold them.
+        if (!m_nativeMenus)
+            if (const std::string c = edlg::drawMenus(u, menus()); !c.empty()) runMenuCommand(c);
 
         // Play / Pause / Stop, and what the world is doing.
         {
-            const std::string name = "  |  " + m_rt.project().name;
+            const std::string name = (m_nativeMenus ? "" : "  |  ") + m_rt.project().name;
             u.label_muted(name.c_str());
         }
         m_bar.dragStrip(u, "menu_drag");
@@ -1188,9 +1141,84 @@ private:
         m_bar.windowButtons(u, [this] { m_rt.platform().requestClose(); });
     }
 
+    // The menus' state, read as a menu opens (editor/core/editor_menus.h).
+    edmenu::MenuState menuState() {
+        edmenu::MenuState st;
+#if defined(__APPLE__)
+        st.apple = true;
+#endif
+        EditorState& ed = m_s.editor();
+        st.canUndo = ed.undoStack.canUndo();
+        st.canRedo = ed.undoStack.canRedo();
+        st.undoWhat = ed.undoStack.undoDescription();
+        st.redoWhat = ed.undoStack.redoDescription();
+        st.editing = ed.simState == SimState::Editing;
+        st.paused = ed.simState == SimState::Paused;
+        st.hasSelection = ed.selected.is_alive();
+        if (st.hasSelection) {
+            st.selectionIsRoot = hier::isRoot(ed.selected);
+            st.selectionInPrefab = ed.selected.has<PrefabPart>();
+            st.prefabInstance = (bool)pfe::instanceRoot(m_rt.ctx().ecs, ed.selected);
+        }
+        {
+            EngineContext ctx = m_s.buildCtx();
+            st.primitivesReady = m_hierarchy.canAdd(ctx, hier::AddKind::Cube);
+        }
+        st.building = m_build.running();
+        st.tool = m_s.gizmo().operation == GizmoOp::Rotate ? edmenu::MenuState::Tool::Rotate
+                : m_s.gizmo().operation == GizmoOp::Scale  ? edmenu::MenuState::Tool::Scale
+                                                           : edmenu::MenuState::Tool::Move;
+        st.localSpace = m_s.gizmo().mode == GizmoSpace::Local;
+        st.snap = m_s.gizmo().snap;
+        for (const Tab& t : tabs()) {
+            // The title without its icon: the Mac's menu font has no icon glyphs.
+            std::string title = t.title;
+            if (const size_t at = title.find("  "); at != std::string::npos) title = title.substr(at + 2);
+            st.panels.push_back({std::to_string(t.id), title, m_docked.count(t.id) != 0});
+        }
+        return st;
+    }
+    std::vector<platwin::Menu> menus() { return edmenu::editorMenus(menuState(), m_s.shortcuts()); }
+
     // A command from the menu, a button or a shortcut.
     void runMenuCommand(std::string_view id) {
         if (id == cmd::Quit) { m_rt.platform().requestClose(); return; }
+        if (id.substr(0, cmd::WindowTabPrefix.size()) == cmd::WindowTabPrefix) {
+            addTab(std::strtoull(std::string(id.substr(cmd::WindowTabPrefix.size())).c_str(), nullptr, 10));
+            return;
+        }
+        if (id == cmd::ResetLayout) { m_resetLayout = true; return; }
+        if (id == cmd::BuildGame) { addTab(tabId("build_game")); return; }
+        if (id == cmd::Deselect) { m_s.editor().selected = flecs::entity{}; return; }
+        if (id == cmd::GizmoSnap) { m_s.gizmo().snap = !m_s.gizmo().snap; return; }
+        if (!edmenu::builtCommand(id)) {
+            std::string label(id);
+            for (const auto& c : m_s.shortcuts().commands())
+                if (c.id == id) label = c.label;
+            LOG_INFO("Editor", "%s is not built yet (WIP)", label.c_str());
+            return;
+        }
+        // Authoring: never while playing (the play boundary).
+        if (id == cmd::ReloadScene || id == cmd::AddRigidBody || id == cmd::Unparent ||
+            id.substr(0, 14) == "entity.create.") {
+            if (m_s.editor().playing()) return;
+            EngineContext ctx = m_s.buildCtx();
+            if (id == cmd::ReloadScene) m_s.reloadScene();
+            else if (id == cmd::AddRigidBody) m_hierarchy.addRigidBodyToSelected(ctx);
+            else if (id == cmd::Unparent) { if (ctx.editor.selected.is_alive()) m_hierarchy.unparent(ctx.editor.selected); }
+            else {
+                using hier::AddKind;
+                const AddKind k = id == cmd::CreateCamera ? AddKind::Camera
+                                : id == cmd::CreateCube ? AddKind::Cube
+                                : id == cmd::CreateSphere ? AddKind::Sphere
+                                : id == cmd::CreatePlane ? AddKind::Plane
+                                : id == cmd::CreateDirLight ? AddKind::DirectionalLight
+                                : id == cmd::CreatePointLight ? AddKind::PointLight
+                                : AddKind::Empty;
+                m_hierarchy.add(ctx, k);
+            }
+            return;
+        }
         if (id == cmd::PlayPause && m_s.editor().simState == SimState::Editing) { play(); return; }
         if (id == cmd::Delete) {
             if (m_s.editor().playing()) return;   // the play boundary: no authoring while playing
@@ -1204,7 +1232,7 @@ private:
                 LOG_ERROR("Editor", "a kit did not load: Play runs without it (see the log above)");
             return;
         }
-        LOG_INFO("Editor", "%.*s is not on the libgui editor yet (WO-105)", (int)id.size(), id.data());
+        LOG_INFO("Editor", "%.*s is not handled by the libgui editor", (int)id.size(), id.data());
     }
     // Play shows the Game View: a game drawn on a tab behind another is a
     // game whose title screen and menus nobody sees. Stop gives the Scene View
@@ -1464,6 +1492,8 @@ private:
     bool m_toolInput = false;     // a tool window had input this frame
     bool m_resetLayout = false;   // Window > Reset Layout, after the frame
     float m_menuBottom = 0;       // where the dock starts in the main window
+    bool m_nativeMenus = false;   // the menus are in the Mac's menu bar, not the strip
+    std::vector<std::string> m_menuQueue;   // chosen there, run at the next frame
     Win* m_hierarchyHost = nullptr;
     edlg::TitleBar m_bar;          // the main window's band where the title bar was
     Win* m_gameHost = nullptr;     // the window showing the Game View

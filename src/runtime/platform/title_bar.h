@@ -22,13 +22,13 @@
 //
 // Per platform:
 //   macOS    implemented (title_bar_macos.mm, Cocoa)
-//   Windows  NOT YET — the equivalent is a WM_NCCALCSIZE handler that zeroes
-//            the non-client top edge while leaving the resize frame intact.
-//            Deliberately not faked with a borderless window; see above.
-//   Linux    NOT YET — depends on the compositor and on whether the WM does
-//            server-side decorations at all.
-// The unimplemented platforms return false and leave the window alone, so the
-// editor gets a normal title bar rather than a broken one.
+//   Windows  implemented (title_bar_windows.cpp, WM_NCCALCSIZE)
+//   Linux    SDL3 only (title_bar_linux_sdl3.cpp): a borderless window with an
+//            SDL hit test — resize edges, and the drag regions the editor
+//            gives (setTitleBarDragRegions); the WM moves and resizes it.
+//            Untested on a real desktop; double-click to maximise is not done.
+// The other builds return false and leave the window alone, so the editor gets
+// a normal title bar rather than a broken one.
 #include <cstdint>
 
 namespace platwin {
@@ -83,6 +83,18 @@ bool titleBarNeedsCustomButtons();
 // ones already do this — but implemented everywhere it is cheap, so the editor
 // does not have to branch on platform to wire a menu item to it.
 bool minimizeWindow(void* nativeWindow);
+
+// Maximised (Windows, Linux) or zoomed (macOS): the drawn maximise button
+// then shows the restore glyph. False where unknown.
+bool isWindowZoomed(void* nativeWindow);
+
+// Where the band standing in for the title bar is empty, in the window's
+// points, as {x, y, w, h} quads: the window moves when one is dragged.
+// Linux needs this up front (the window manager takes the press before the
+// app sees it, through SDL's hit test); macOS and Windows move the window
+// from beginWindowDrag instead and ignore it. Call it each frame the band
+// is drawn; a count of 0 clears it.
+void setTitleBarDragRegions(void* nativeWindow, const float* xywh, int count);
 
 // Whether the OS's own fullscreen control (macOS's green button and
 // Ctrl-Cmd-F) can change the window's mode. A fullscreen-only game turns it off

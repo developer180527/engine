@@ -74,6 +74,14 @@ public:
     // Where each row was drawn last frame, by entity id (the panel test
     // clicks and drags by these), and the space below the rows.
     const std::map<uint64_t, LibguiRect>& rowRects() const { return m_rows; }
+
+    // The Entity menu's items (editor/core/editor_menus.h): what the + menu
+    // and a row's menu do, from outside the panel. An unparent is applied on
+    // the panel's next draw, like a drop.
+    bool canAdd(const EngineContext& ctx, hier::AddKind k) const { return m_model.canAdd(ctx, k); }
+    flecs::entity add(EngineContext& ctx, hier::AddKind k) { return m_model.add(ctx, k); }
+    bool addRigidBodyToSelected(EngineContext& ctx) { return m_model.addRigidBodyToSelected(ctx); }
+    bool unparent(flecs::entity e) { return m_model.requestUnparent(e); }
     LibguiRect belowRect() const { return m_belowRect; }
 
 private:

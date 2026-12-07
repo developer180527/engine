@@ -1302,6 +1302,19 @@ engine_test(asset_browser_model_test LIB engine_runtime engine_cooking)
 # Ctrl elsewhere. The shortcuts used to be "LeftSuper + key", i.e. dead off
 # macOS. GUI-free, so it links editor_core only.
 engine_test(editor_shortcuts_test LIB editor_core)
+# The editor's menus as data: each platform's layout, WIP items, key equivalents.
+engine_test(editor_menus_test LIB editor_core)
+# The same menus in the Mac's menu bar, read back from NSApp.mainMenu (an
+# Objective-C++ test, so not engine_test's .cpp).
+if(APPLE AND NOT ENGINE_SERVER_BUILD)
+    add_executable(native_menu_test native_menu_test.mm)
+    set_source_files_properties(native_menu_test.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_link_libraries(native_menu_test PRIVATE engine_runtime editor_core "-framework Cocoa")
+    target_include_directories(native_menu_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    set_target_properties(native_menu_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    add_test(NAME native_menu_test COMMAND native_menu_test)
+    set_tests_properties(native_menu_test PROPERTIES LABELS unit TIMEOUT 60)
+endif()
 # WO-061: when the editor draws. No GUI, no clock.
 engine_test(editor_redraw_test)
 # The Hierarchy and Inspector models: what add / delete / reparent / edit do,

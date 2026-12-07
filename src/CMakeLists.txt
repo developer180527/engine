@@ -459,20 +459,29 @@ endif()
 # normal title bar (title_bar.h explains why that beats a borderless window).
 if(APPLE)
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_macos.mm)
+    # The editor's menus in the Mac's menu bar (native_menu.h). ARC: it holds
+    # Cocoa objects in C++ state.
+    list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/native_menu_macos.mm)
+    set_source_files_properties(runtime/platform/native_menu_macos.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     # Colour stage C: EDR needs Cocoa + QuartzCore, so it is ObjC++ too.
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/hdr_surface_macos.mm)
 elseif(WIN32)
     # UNVERIFIED — written without a Windows toolchain to compile it against.
     # See the header of that file and docs/process/roadmap.md.
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_windows.cpp)
+    list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/native_menu_stub.cpp)   # menus in the window
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/hdr_surface_stub.cpp)
 else()
-    # Linux/BSD: no implementation. Whether a title bar exists at all is the
-    # COMPOSITOR's decision there (server- vs client-side decorations), and it
-    # differs between GNOME, KDE and the wlroots compositors — there is no
-    # portable "hide the title bar but keep the window" call to make. Falls
-    # back to a normal title bar rather than guessing.
-    list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_stub.cpp)
+    # Linux/BSD: there is no portable "hide the title bar but keep the window"
+    # call (decorations are the compositor's). With SDL3 the window draws its
+    # own, as Chrome does, and SDL's hit test hands moves and resizes back to
+    # the WM (title_bar_linux_sdl3.cpp). GLFW has no hit test: a normal bar.
+    if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+        list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_linux_sdl3.cpp)
+    else()
+        list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_stub.cpp)
+    endif()
+    list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/native_menu_stub.cpp)   # menus in the window
     # SDR only (see the stub's header). Colour stage C added this to the Apple
     # and Windows branches and not this one, so every Linux link failed on the
     # three platwin:: HDR symbols from 2026-09-17 until WO-038.

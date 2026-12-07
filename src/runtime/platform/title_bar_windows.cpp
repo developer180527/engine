@@ -215,6 +215,13 @@ bool minimizeWindow(void* nativeWindow) {
 // No OS fullscreen toggle exists for an ordinary window here (title_bar.h).
 bool setUserFullscreenEnabled(void*, bool) { return true; }
 
+bool isWindowZoomed(void* nativeWindow) {
+    return nativeWindow && IsZoomed(static_cast<HWND>(nativeWindow));
+}
+
+// Windows moves the window from beginWindowDrag (WM_NCLBUTTONDOWN).
+void setTitleBarDragRegions(void*, const float*, int) {}
+
 } // namespace platwin
 
 #endif // _WIN32

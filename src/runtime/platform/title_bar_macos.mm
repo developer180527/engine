@@ -140,4 +140,12 @@ bool setUserFullscreenEnabled(void* nativeWindow, bool enabled) {
     return true;
 }
 
+bool isWindowZoomed(void* nativeWindow) {
+    if (!nativeWindow || ![NSThread isMainThread]) return false;
+    return [(__bridge NSWindow*)nativeWindow isZoomed];
+}
+
+// macOS moves the window from beginWindowDrag (performWindowDragWithEvent:).
+void setTitleBarDragRegions(void*, const float*, int) {}
+
 } // namespace platwin

@@ -42,6 +42,42 @@ inline constexpr const char* GizmoRotate    = "gizmo.rotate";
 inline constexpr const char* GizmoScale     = "gizmo.scale";
 inline constexpr const char* GizmoSpace     = "gizmo.space";
 
+inline constexpr const char* GizmoSnap      = "gizmo.snap";
+// The menus' commands (the menu model, editor/core/editor_menus.h). Each is
+// either built or shown with a WIP badge there; ids are stable either way.
+inline constexpr const char* NewScene      = "file.new_scene";
+inline constexpr const char* OpenScene     = "file.open_scene";
+inline constexpr const char* OpenRecent    = "file.open_recent";
+inline constexpr const char* SaveAs        = "file.save_as";
+inline constexpr const char* ReloadScene   = "file.reload_scene";
+inline constexpr const char* BuildGame     = "file.build_game";
+inline constexpr const char* CloseProject  = "file.close_project";
+inline constexpr const char* About         = "app.about";
+inline constexpr const char* Preferences   = "app.preferences";
+inline constexpr const char* Deselect      = "edit.deselect";
+inline constexpr const char* Rename        = "edit.rename";
+inline constexpr const char* CreateEmpty   = "entity.create.empty";
+inline constexpr const char* CreateCamera  = "entity.create.camera";
+inline constexpr const char* CreateCube    = "entity.create.cube";
+inline constexpr const char* CreateSphere  = "entity.create.sphere";
+inline constexpr const char* CreatePlane   = "entity.create.plane";
+inline constexpr const char* CreateDirLight   = "entity.create.directional_light";
+inline constexpr const char* CreatePointLight = "entity.create.point_light";
+inline constexpr const char* AddRigidBody  = "entity.add_rigid_body";
+inline constexpr const char* Unparent      = "entity.unparent";
+inline constexpr const char* FrameSelected = "view.frame_selected";
+inline constexpr const char* ShowGrid      = "view.show_grid";
+inline constexpr const char* StepFrame     = "play.step";
+inline constexpr const char* RecookAll     = "tools.recook_all";
+inline constexpr const char* Profiler      = "tools.profiler";
+inline constexpr const char* ResetLayout   = "window.reset_layout";
+inline constexpr const char* HelpDocs      = "help.docs";
+inline constexpr const char* HelpScripting = "help.scripting";
+inline constexpr const char* HelpShortcuts = "help.shortcuts";
+inline constexpr const char* ReportBug     = "help.report_bug";
+// "window.tab:<tab id>": a panel, from the Window menu.
+inline constexpr std::string_view WindowTabPrefix = "window.tab:";
+
 inline bool isGizmoCommand(std::string_view id) {
     return id == GizmoTranslate || id == GizmoRotate || id == GizmoScale || id == GizmoSpace;
 }
@@ -84,6 +120,38 @@ inline void defineEditorCommands(ShortcutMap& m) {
     m.define({cmd::GizmoRotate,    "Rotate Tool",  {on(OnAll, Key::R)}});
     m.define({cmd::GizmoScale,     "Scale Tool",   {on(OnAll, Key::Y)}});
     m.define({cmd::GizmoSpace,     "Toggle Local / World", {on(OnAll, Key::X)}});
+    m.define({cmd::GizmoSnap,      "Snap",                 {}});
+    m.define({cmd::NewScene,     "New Scene",          {on(OnAll, Key::N, ModPrimary)}});
+    m.define({cmd::OpenScene,    "Open Scene…",        {on(OnAll, Key::O, ModPrimary)}});
+    m.define({cmd::OpenRecent,   "Open Recent",        {}});
+    m.define({cmd::SaveAs,       "Save Scene As…",     {on(OnAll, Key::S, ModPrimary | ModShift)}});
+    m.define({cmd::ReloadScene,  "Reload Scene",       {}});
+    m.define({cmd::BuildGame,    "Build Game…",        {on(OnAll, Key::B, ModPrimary | ModShift)}});
+    m.define({cmd::CloseProject, "Close Project",      {}});
+    m.define({cmd::About,        "About",              {}});
+    m.define({cmd::Preferences,  "Editor Preferences…", {}});
+    m.define({cmd::Deselect,     "Deselect",           {}});
+    m.define({cmd::Rename,       "Rename",             {on(OnPc, Key::F2)}});
+    m.define({cmd::CreateEmpty,  "Empty",              {}});
+    m.define({cmd::CreateCamera, "Camera",             {}});
+    m.define({cmd::CreateCube,   "Cube",               {}});
+    m.define({cmd::CreateSphere, "Sphere",             {}});
+    m.define({cmd::CreatePlane,  "Plane",              {}});
+    m.define({cmd::CreateDirLight,   "Directional Light", {}});
+    m.define({cmd::CreatePointLight, "Point Light",       {}});
+    m.define({cmd::AddRigidBody, "Add Rigid Body",     {}});
+    m.define({cmd::Unparent,     "Unparent",           {}});
+    // No default key yet: F is the sample game's Interact during Play.
+    m.define({cmd::FrameSelected, "Frame Selected",    {}});
+    m.define({cmd::ShowGrid,     "Grid",               {}});
+    m.define({cmd::StepFrame,    "Step One Frame",     {}});
+    m.define({cmd::RecookAll,    "Recook All Assets",  {}});
+    m.define({cmd::Profiler,     "Profiler",           {}});
+    m.define({cmd::ResetLayout,  "Reset Layout",       {}});
+    m.define({cmd::HelpDocs,     "Documentation",      {}});
+    m.define({cmd::HelpScripting, "Scripting API",     {}});
+    m.define({cmd::HelpShortcuts, "Keyboard Shortcuts", {}});
+    m.define({cmd::ReportBug,    "Report a Bug…",      {}});
 }
 
 }  // namespace shortcuts
