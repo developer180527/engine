@@ -18,6 +18,7 @@
 #define ICON_FA_SCREWDRIVER_WRENCH  "\xef\x9f\x99"  // U+f7d9  screwdriver-wrench
 #define ICON_FA_SITEMAP             "\xef\x83\xa8"  // U+f0e8  sitemap (hierarchy)
 #define ICON_FA_TERMINAL            "\xef\x84\xa0"  // U+f120  terminal (console)
+#define ICON_FA_KEYBOARD            "\xef\x84\x9c"  // U+f11c  keyboard (shortcuts)
 #define ICON_FA_EYE                 "\xef\x81\xae"  // U+f06e  eye (scene view)
 #define ICON_FA_GAMEPAD             "\xef\x84\x9b"  // U+f11b  gamepad (game view)
 #define ICON_FA_CHART_LINE          "\xef\x88\x81"  // U+f201  chart-line (stats)

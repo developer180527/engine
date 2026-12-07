@@ -425,6 +425,22 @@ private:
     std::string m_open;
 };
 
+// ── Keyboard Shortcuts (Help): every command and its keys ───────────────────
+// The editor's own map, overrides included, as the menus spell it.
+class ShortcutsView {
+public:
+    void draw(libgui::Ui& ui, const shortcuts::ShortcutMap& keys) {
+        auto _c = ui.container(libgui::id("shortcuts"), tv::col(), libgui::Frame::none().clip());
+        auto _s = ui.scroll_area("shortcuts_scroll");
+        ui.label_muted("Every command, with the keys that run it. Text fields keep their own keys.");
+        for (const auto& c : keys.commands()) {
+            const std::string chord = keys.spell(c.id);
+            tv::spanRow(ui, libgui::id(("sc:" + std::string(c.id)).c_str()),
+                        {{c.label, tv::kText}, {chord.empty() ? "   (no keys)" : "   " + chord, tv::kMuted}});
+        }
+    }
+};
+
 // ── Input Bindings: the project's input.json ────────────────────────────────
 class InputBindingsView {
 public:

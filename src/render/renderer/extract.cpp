@@ -469,6 +469,7 @@ RenderView Renderer::buildView(flecs::world& world, const float view[16],
     };
 
     m_items.clear();
+    m_cull.resize(0);   // with the items: the parented append below assumes both start empty
     m_lights.clear();
     m_capture.clear();
     // Per-VIEW, not per-frame, and that is the honest reading: the census

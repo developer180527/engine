@@ -297,6 +297,40 @@ int main(int argc, char** argv) {
     if (brk) CHECK(brokeScenes > 0, "the break '%s' failed the comparison in %d scene(s), images written",
                    brk, brokeScenes);
 
+    // ── The last parentless mesh deleted, a parented one left ───────────────
+    // The cull streams were sized only when parentless items existed, so once the
+    // last of them went the streams kept the previous view's length and the
+    // children appended after it: an assert in debug, and in release a child
+    // culled with the deleted object's bounds (BUG-0273). Here that object is
+    // behind the camera, so the stale bounds drop the child from the picture.
+    if (!record && !brk) {
+        std::printf("\n-- the last parentless mesh deleted, a child left --\n");
+        world.delete_with<Transform>();
+        float view[16], proj[16];
+        viewmath::lookAt(view, {0.0f, 2.0f, 4.0f}, {0, 0.5f, 0}, {0, 1, 0});
+        viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, r.homogeneousDepth());
+        auto childScene = [&] {
+            flecs::entity holder = world.entity().set<Transform>(Transform{});
+            world.entity().child_of(holder)
+                .set<Transform>({{0, 0.5f, 0}, {0, 0, 0, 1}, {1, 1, 1}})
+                .set<MeshRenderer>({prims.cube(), {}});
+            sun(world, 3.0f, false);
+        };
+        childScene();
+        std::vector<uint8_t> alone, after;
+        const bool a = capture(r, view, proj, alone);
+        flecs::entity behind = world.entity()
+            .set<Transform>({{0, 0.5f, 30.0f}, {0, 0, 0, 1}, {1, 1, 1}})
+            .set<MeshRenderer>({prims.cube(), {}});
+        std::vector<uint8_t> with;
+        const bool b = capture(r, view, proj, with);
+        behind.destruct();
+        const bool c = capture(r, view, proj, after);
+        CHECK(a && b && c && (double)compare(after, alone.data()).wrong <= share * kSize * kSize
+                  && (double)compare(with, alone.data()).wrong <= share * kSize * kSize,
+              "the child draws the same before, with and after the parentless cube");
+    }
+
     world.delete_with<Transform>();
     r.shutdown();
     if (g_failures) { std::printf("%d FAILURE(S)\n", g_failures); return 1; }

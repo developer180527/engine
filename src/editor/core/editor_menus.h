@@ -45,6 +45,7 @@ struct MenuState {
     bool prefabInstance = false;      // the selection is an instance's root
     bool primitivesReady = false;     // Cube / Sphere / Plane have meshes
     bool building = false;            // engine_build is running
+    bool canPaste = false;            // Copy or Cut holds a tree, and editing
     // The transform gizmo (editor/gizmo_state.h's, without its flecs).
     enum class Tool : uint8_t { Move, Rotate, Scale };
     Tool tool = Tool::Move;
@@ -63,7 +64,8 @@ inline bool builtCommand(std::string_view id) {
         cmd::ReloadScene, cmd::BuildGame, cmd::Deselect,
         cmd::CreateEmpty, cmd::CreateCamera, cmd::CreateCube, cmd::CreateSphere, cmd::CreatePlane,
         cmd::CreateDirLight, cmd::CreatePointLight, cmd::AddRigidBody, cmd::Unparent,
-        cmd::ResetLayout,
+        cmd::ResetLayout, cmd::Cut, cmd::Copy, cmd::Paste, cmd::Rename, cmd::StepFrame,
+        cmd::FrameSelected, cmd::Profiler, cmd::HelpShortcuts,
     };
     if (id.substr(0, cmd::WindowTabPrefix.size()) == cmd::WindowTabPrefix) return true;
     for (std::string_view b : kBuilt)
@@ -187,7 +189,7 @@ inline std::vector<platwin::Menu> editorMenus(const MenuState& s, const shortcut
             rule,
             item(cmd::Cut, editable),
             item(cmd::Copy, s.hasSelection),
-            item(cmd::Paste, s.editing),
+            item(cmd::Paste, s.canPaste),
             item(cmd::Duplicate, editable),
             item(cmd::Delete, editable),
             rule,

@@ -181,6 +181,34 @@ public:
             check(layoutToml().find("# plugin ") != std::string::npos && applyLayout(layoutToml()) && m_pluginTabs.count(tab),
                   "and the saved layout keeps it");
         }
+        {   // Edit > Rename, Cut and Paste
+            flecs::entity pick;
+            m_rt.ctx().ecs.each([&](flecs::entity e, const Name&) {
+                if (!pick && !e.has<Camera>() && !e.has<Light>() && e.has<Transform>()) pick = e;
+            });
+            if (pick) {
+                LibguiUi* raw = m_wins.front()->ui().raw();
+                m_s.editor().selected = pick;
+                runMenuCommand(cmd::Rename);
+                frames(3);
+                check(libgui_focused(raw) != 0 && m_docked.count(tabId("inspector")),
+                      "Rename gives the Inspector's Name field the keyboard");
+                libgui_set_focus(raw, 0);
+                frames(2);
+                const std::string name = pick.get<Name>().value;
+                runMenuCommand(cmd::Cut);
+                frames(2);
+                check(!pick.is_alive() && m_s.canPaste(), "Cut takes the selection away, and keeps it to paste");
+                runMenuCommand(cmd::Paste);
+                frames(2);
+                const flecs::entity back = m_s.editor().selected;
+                check(back.is_alive() && back.has<Name>() && back.get<Name>().value == name,
+                      "Paste puts it back, named as it was");
+                runMenuCommand(cmd::Undo);
+                runMenuCommand(cmd::Undo);
+                frames(2);
+            }
+        }
         frames(10);   // the scene target follows the view once its size has held
         const float viewAspect = m_sceneRect.h > 0 ? m_sceneRect.w / m_sceneRect.h : 0.0f;
         const float targetAspect = m_rt.sceneH() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 0.0f;
@@ -467,6 +495,12 @@ public:
             check(alive && n >= 15, "a playing animation is drawn");
             spin.destruct();
         }
+        // Last: a tab has no close yet, and an open Profiler is a reason to draw.
+        runMenuCommand(cmd::HelpShortcuts);
+        runMenuCommand(cmd::Profiler);
+        frames(3);
+        check(m_docked.count(tabId("shortcuts")) && m_docked.count(tabId("profiler")),
+              "Keyboard Shortcuts and the Profiler open as tabs");
         check(alive && !m_poisoned, "the editor keeps running");
         return failures;
     }
@@ -523,6 +557,7 @@ private:
             {libgui_id_from_name("input_bindings"), ICON_FA_GAMEPAD "  Input Bindings"},
             {libgui_id_from_name("project_settings"), ICON_FA_SLIDERS "  Project Settings"},
             {libgui_id_from_name("build_game"), ICON_FA_HAMMER "  Build Game"},
+            {libgui_id_from_name("shortcuts"), ICON_FA_KEYBOARD "  Keyboard Shortcuts"},
         };
         return t;
     }
@@ -1237,6 +1272,7 @@ private:
             st.primitivesReady = m_hierarchy.canAdd(ctx, hier::AddKind::Cube);
         }
         st.building = m_build.running();
+        st.canPaste = m_s.canPaste();
         st.tool = m_s.gizmo().operation == GizmoOp::Rotate ? edmenu::MenuState::Tool::Rotate
                 : m_s.gizmo().operation == GizmoOp::Scale  ? edmenu::MenuState::Tool::Scale
                                                            : edmenu::MenuState::Tool::Move;
@@ -1261,6 +1297,20 @@ private:
         }
         if (id == cmd::ResetLayout) { m_resetLayout = true; return; }
         if (id == cmd::BuildGame) { addTab(tabId("build_game")); return; }
+        if (id == cmd::Profiler) { showTab("profiler"); return; }
+        if (id == cmd::HelpShortcuts) { showTab("shortcuts"); return; }
+        if (id == cmd::Rename) {   // the Inspector's Name field, with the keyboard
+            if (m_s.editor().simState != SimState::Editing || !m_s.editor().selected.is_alive()) return;
+            showTab("inspector");
+            m_inspector.focusName();
+            return;
+        }
+        if (id == cmd::Cut) {   // Copy, then Delete: it undoes as a Delete
+            if (m_s.editor().simState != SimState::Editing || !m_s.copySelection()) return;
+            EngineContext ctx = m_s.buildCtx();
+            m_hierarchy.deleteSelected(ctx);
+            return;
+        }
         if (id == cmd::Deselect) { m_s.editor().selected = flecs::entity{}; return; }
         if (id == cmd::GizmoSnap) { m_s.gizmo().snap = !m_s.gizmo().snap; return; }
         if (!edmenu::builtCommand(id)) {
@@ -1414,6 +1464,8 @@ private:
             m_bindings.draw(u, toolContext());
         } else if (tab == tabId("project_settings")) {
             m_settings.draw(u, toolContext());
+        } else if (tab == tabId("shortcuts")) {
+            m_shortcutsView.draw(u, m_s.shortcuts());
         } else if (tab == tabId("build_game")) {
             m_build.draw(u, toolContext());
         } else if (const auto it = m_codeTabs.find(tab); it != m_codeTabs.end()) {
@@ -1426,6 +1478,11 @@ private:
 
     void addTab(uint64_t tab) {
         if (m_docked.insert(tab).second) libgui_dock_add_tab(m_dock, 0, tab);
+    }
+    // A panel, shown and brought forward.
+    void showTab(const char* name) {
+        addTab(tabId(name));
+        libgui_dock_focus_tab(m_dock, tabId(name));
     }
 
     edlg::ToolContext toolContext() {
@@ -1556,6 +1613,7 @@ private:
     edlg::StatsView m_stats;
     edlg::ProfilerView m_profiler;
     edlg::PluginsView m_plugins;
+    edlg::ShortcutsView m_shortcutsView;
     edlg::InputBindingsView m_bindings;
     edlg::BuildView m_build;   // File > Build Game… (WO-131)
     edlg::ProjectSettingsView m_settings;

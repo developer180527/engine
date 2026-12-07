@@ -98,8 +98,11 @@ public:
         m_ctx = nullptr;
         m_e = {};
     }
+    // Edit > Rename: the Name field takes the keyboard at the next draw.
+    void focusName() { m_focusName = true; }
 
 private:
+    bool m_focusName = false;
     // ── Layout and widgets ────────────────────────────────────────────────────
     // A section is a titled column with its own id, which scopes its widgets'
     // labels (libgui's identity is container + label).
@@ -207,6 +210,7 @@ private:
             auto _r = row("name_row");
             m_ui->label("Name");
             const LibguiTextResponse r = m_ui->text_input("inspector_name", m_nameText, "Name");
+            if (m_focusName) { libgui_set_focus(m_ui->raw(), r.response.id); m_focusName = false; }
             if (r.response.focused && !typing) m_nameEdit.begin(e, "name");
             if (r.changed) e.get_mut<Name>().value = m_nameText;
             if (m_nameEdit.active() && (r.submitted || !r.response.focused)) m_nameEdit.commit(*m_ctx, "Rename");

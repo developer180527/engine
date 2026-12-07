@@ -242,28 +242,48 @@ inline std::string uniqueName(flecs::world& w, std::string base) {
     return base;
 }
 
-// ── Duplicate ───────────────────────────────────────────────────────────────
-// `src` and everything under it, copied: new ids, the copy's root beside the
-// original under the same parent, each copied child under its copied parent.
-// A reference from inside the tree to an entity inside it points at that
-// entity's copy; one to outside it points where the original's does. The
-// root gets a name of its own ("Crate (2)"). Not recorded for undo; outside a
-// query.
-inline flecs::entity duplicate(flecs::world& w, flecs::entity src) {
-    if (!src.is_alive()) return {};
+// ── Copy, paste and duplicate ───────────────────────────────────────────────
+// A tree, copied (copyTree): `src` and everything under it, saved as the
+// scene saves it, with the ids it had. Pasted (pasteTree): made again with new
+// ids, the root under the parent the original had (or at the root, if that is
+// gone), each child under its copied parent. A reference from inside the tree
+// to an entity inside it points at that entity's copy; one to outside it
+// points where the original's did. The root gets a name of its own ("Crate
+// (2)"). A tree is data, so it can be pasted after its original is deleted
+// (Cut), and more than once. Not recorded for undo; outside a query.
+struct TreeCopy {
+    std::vector<nlohmann::json> saved;   // parents before children
+    std::vector<uint64_t> ids;           // each one's id when copied
+    std::vector<uint64_t> parents;       // each one's parent's id (the root's: outside the tree)
+    std::string rootName;
+    bool empty() const { return saved.empty(); }
+};
+
+inline TreeCopy copyTree(flecs::world& w, flecs::entity src) {
+    TreeCopy t;
+    if (!src.is_alive()) return t;
     std::vector<flecs::entity> tree{src};
     for (size_t i = 0; i < tree.size(); ++i)   // parents before children
         tree[i].children([&](flecs::entity c) { tree.push_back(c); });
     // A reference is saved as its target's id: every target needs one.
     assignMissingIds(w);
     for (flecs::entity e : tree) ensureEntityId(e);
-
     EntitySerde::SerdeContext save;
     save.mode = EntitySerde::SerdeMode::Memory;
-    std::vector<nlohmann::json> saved;
-    saved.reserve(tree.size());
-    for (flecs::entity e : tree) saved.push_back(EntitySerde::saveEntity(e, save));
+    for (flecs::entity e : tree) {
+        t.saved.push_back(EntitySerde::saveEntity(e, save));
+        t.ids.push_back(EntitySerde::stableIdOf(e));
+        const flecs::entity p = e.target(flecs::ChildOf);
+        t.parents.push_back(p && p.is_alive() ? EntitySerde::stableIdOf(p) : 0);
+    }
+    if (const Name* n = src.try_get<Name>()) t.rootName = n->value;
+    return t;
+}
 
+inline flecs::entity pasteTree(flecs::world& w, const TreeCopy& t) {
+    if (t.empty()) return {};
+    // Before the copy exists, or its own name is taken by it.
+    const std::string name = t.rootName.empty() ? std::string() : uniqueName(w, t.rootName);
     EntityIdIndex index;
     index.build(w);
     std::vector<EntitySerde::SerdeContext::EntityRef> refs;
@@ -272,18 +292,16 @@ inline flecs::entity duplicate(flecs::world& w, flecs::entity src) {
     load.idIndex = &index;
     load.entityRefs = &refs;
     std::vector<std::pair<uint64_t, flecs::entity>> copies;   // the original's id, its copy
-    copies.reserve(tree.size());
-    for (size_t i = 0; i < tree.size(); ++i) {
-        const flecs::entity c = EntitySerde::createEntity(w, saved[i], load, EntitySerde::IdPolicy::Generate);
-        copies.push_back({EntitySerde::stableIdOf(tree[i]), c});
-    }
-    // Parents: the root's own; a child's copied one.
-    if (const flecs::entity p = src.target(flecs::ChildOf); p && p.is_alive()) copies[0].second.add(flecs::ChildOf, p);
-    for (size_t i = 1; i < tree.size(); ++i) {
-        const uint64_t pid = EntitySerde::stableIdOf(tree[i].target(flecs::ChildOf));
+    copies.reserve(t.saved.size());
+    for (size_t i = 0; i < t.saved.size(); ++i)
+        copies.push_back({t.ids[i], EntitySerde::createEntity(w, t.saved[i], load, EntitySerde::IdPolicy::Generate)});
+    // Parents: the root's own, if it is still there; a child's copied one.
+    if (t.parents[0])
+        if (const auto it = index.map.find(t.parents[0]); it != index.map.end() && it->second.is_alive())
+            copies[0].second.add(flecs::ChildOf, it->second);
+    for (size_t i = 1; i < copies.size(); ++i)
         for (const auto& [id, c] : copies)
-            if (id == pid) { copies[i].second.add(flecs::ChildOf, c); break; }
-    }
+            if (id == t.parents[i]) { copies[i].second.add(flecs::ChildOf, c); break; }
     // References inside the tree go to the copies: the originals' ids, looked
     // up while resolving, now name them.
     for (const auto& [id, c] : copies) index.map[id] = c;
@@ -309,9 +327,12 @@ inline flecs::entity duplicate(flecs::world& w, flecs::entity src) {
         c.set<PrefabPart>({rootId, was.source});
     }
     const flecs::entity root = copies[0].second;
-    if (const Name* n = src.try_get<Name>()) root.set<Name>({uniqueName(w, n->value)});
+    if (!name.empty()) root.set<Name>({name});
     return root;
 }
+
+// Duplicate: copied and pasted at once.
+inline flecs::entity duplicate(flecs::world& w, flecs::entity src) { return pasteTree(w, copyTree(w, src)); }
 
 // Duplicate's memory, for "in a row": the copy made last, where it was put,
 // and the step from its original. Duplicating that copy again after it was

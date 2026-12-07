@@ -85,6 +85,70 @@ int main() {
         CHECK(s.runCommand(cmd::Undo) && s.runCommand(cmd::Redo), "Undo and Redo are the session's");
         CHECK(!s.runCommand(cmd::Settings), "Settings is the front end's: it opens a window");
 
+        std::printf("\n-- Copy, Paste, Cut --\n");
+        {
+            flecs::world& w = rt.ctx().ecs;
+            flecs::entity cube;
+            w.each([&](flecs::entity e, const Name& n) { if (!cube && n.value == "Cube") cube = e; });
+            CHECK(cube.is_alive(), "the scene has its Cube");
+            s.editor().selected = flecs::entity{};
+            CHECK(!s.copySelection() && !s.canPaste(), "Copy with nothing selected copies nothing");
+            s.editor().selected = cube;
+            CHECK(s.runCommand(cmd::Copy) && s.canPaste(), "Copy takes the selection");
+            const flecs::entity a = s.paste();
+            const Name* an = a.is_alive() ? a.try_get<Name>() : nullptr;
+            CHECK(a.is_alive() && a != cube && an && an->value == "Cube (2)" && s.editor().selected == a,
+                  "Paste makes a copy, named apart and selected (%s)", an ? an->value.c_str() : "-");
+            CHECK(a.is_alive() && EntitySerde::stableIdOf(a) != EntitySerde::stableIdOf(cube) &&
+                  a.get<Transform>().position.x == cube.get<Transform>().position.x, "with an id of its own, where the original is");
+            s.runCommand(cmd::Undo);
+            CHECK(!a.is_alive(), "one undo step takes it away");
+            // Cut: Copy, and the front end's Delete. The copy outlives its original.
+            s.editor().undoStack.pushEntityDelete(cube);
+            cube.destruct();
+            const flecs::entity b = s.paste();
+            const Name* bn = b.is_alive() ? b.try_get<Name>() : nullptr;
+            CHECK(bn && bn->value == "Cube", "pasted after its original is gone, it takes the name back (%s)", bn ? bn->value.c_str() : "-");
+            CHECK(s.paste().is_alive(), "and pastes again");
+            s.play();
+            CHECK(!s.canPaste() && !s.paste(), "not while playing (the play boundary)");
+            s.stop();
+        }
+
+        std::printf("\n-- Step Frame, Frame Selected --\n");
+        {
+            float view[16], proj[16];
+            s.sceneCamera(view, proj);
+            s.play();
+            s.pause();
+            const uint64_t t0 = rt.simulationTicks();
+            s.tickWorld(1.0f / 60.0f, view, proj, false);
+            CHECK(rt.simulationTicks() == t0, "paused, a frame steps nothing");
+            CHECK(s.runCommand(cmd::StepFrame), "Step Frame is the session's");
+            s.tickWorld(1.0f / 60.0f, view, proj, false);
+            const uint64_t t1 = rt.simulationTicks();
+            s.tickWorld(1.0f / 60.0f, view, proj, false);
+            CHECK(t1 == t0 + 1 && rt.simulationTicks() == t1, "paused, Step Frame is one step (%llu), and only one",
+                  (unsigned long long)(t1 - t0));
+            s.stop();
+            s.runCommand(cmd::StepFrame);
+            CHECK(rt.simulationTicks() == t1, "editing, it does nothing");
+
+            flecs::entity sun;
+            rt.ctx().ecs.each([&](flecs::entity e, const Name& n) { if (!sun && n.value == "Sun") sun = e; });
+            s.editor().selected = sun;
+            const bx::Vec3 f = s.camera().forward();
+            CHECK(s.runCommand(cmd::FrameSelected), "Frame Selected is the session's");
+            float m[16];
+            getWorldMatrix(sun, m);
+            const bx::Vec3 to = bx::sub({m[12], m[13], m[14]}, s.camera().position);
+            const float along = bx::dot(to, f);
+            CHECK(along > 0.5f && bx::length(bx::sub(to, bx::mul(f, along))) < 1e-3f,
+                  "the camera looks at the selection, from %.1f away, its direction kept", along);
+            s.editor().selected = flecs::entity{};
+            CHECK(!s.frameSelected(), "with nothing selected it does nothing");
+        }
+
         std::printf("\n-- reasons to draw --\n");
         const double now = EditorSession::seconds();
         s.redraw().drawn(now);

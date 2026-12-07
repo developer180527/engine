@@ -17,6 +17,8 @@
 #include "components/name.h"
 #include "components/spinner.h"
 #include "components/transform_hierarchy.h"   // getWorldMatrix: Play from Selection
+#include "components/mesh_renderer.h"        // Frame Selected: the mesh's bounds
+#include "render/mesh.h"
 #include "core/jobs/jobs.h"
 #include "core/logger.h"
 #include "editor/core/editor_commands.h"
@@ -222,6 +224,10 @@ public:
         // The selection and everything under it, beside itself; again after
         // moving the copy, the same step on (WO-126).
         else if (id == cmd::Duplicate) lay::duplicateSelected(m_rt.ctx().ecs, m_editor, m_duplicateRow);
+        else if (id == cmd::Copy) copySelection();
+        else if (id == cmd::Paste) paste();
+        else if (id == cmd::StepFrame) stepFrame();
+        else if (id == cmd::FrameSelected) frameSelected();
         else if (id == cmd::CreatePrefab || id == cmd::ApplyPrefab || id == cmd::RevertPrefab) {
             pfe::Env env = prefabEnv();
             std::string why;
@@ -246,6 +252,57 @@ public:
             else m_gizmo.mode = m_gizmo.mode == GizmoSpace::Local ? GizmoSpace::World : GizmoSpace::Local;
         }
         else return false;
+        return true;
+    }
+
+    // ── The clipboard: Copy, Cut and Paste ───────────────────────────────────
+    // The selection's tree as data (lay::copyTree), the editor's own: an
+    // entity is not text another program could take. Cut is a Copy and the
+    // front end's Delete, so it undoes as a Delete does.
+    bool copySelection() {
+        if (!m_editor.selected.is_alive()) return false;
+        m_clipboard = lay::copyTree(m_rt.ctx().ecs, m_editor.selected);
+        return !m_clipboard.empty();
+    }
+    bool canPaste() const { return !m_clipboard.empty() && m_editor.simState == SimState::Editing; }
+    // A copy of what was copied, where it was, selected; one undo step.
+    flecs::entity paste() {
+        if (!canPaste()) return {};
+        const flecs::entity e = lay::pasteTree(m_rt.ctx().ecs, m_clipboard);
+        if (!e) return {};
+        m_editor.undoStack.pushEntityAdd(e, "Paste");
+        m_editor.selected = e;
+        m_editor.sceneDirty = true;
+        return e;
+    }
+
+    // Paused: one fixed step of the simulation, at the next frame.
+    void stepFrame() { if (m_editor.simState == SimState::Paused) m_stepPending = true; }
+
+    // The Scene View's camera moved back along its own view until the
+    // selection fills about half of it: its mesh's bounds, scaled, or a
+    // metre around it with none. The camera keeps its direction.
+    bool frameSelected() {
+        const flecs::entity e = m_editor.selected;
+        if (!e.is_alive() || !e.has<Transform>()) return false;
+        float m[16];
+        getWorldMatrix(e, m);
+        bx::Vec3 center{m[12], m[13], m[14]};
+        float radius = 1.0f;
+        const MeshRenderer* mr = e.try_get<MeshRenderer>();
+        const Mesh* mesh = mr ? m_rt.ctx().assets.getMesh(mr->mesh) : nullptr;
+        if (mesh && mesh->hasBounds()) {
+            const bx::Vec3 c = mesh->boundsCenter(), size = mesh->boundsSize();
+            center = {m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12],
+                      m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13],
+                      m[2] * c.x + m[6] * c.y + m[10] * c.z + m[14]};
+            const float scale = std::max({bx::length({m[0], m[1], m[2]}), bx::length({m[4], m[5], m[6]}),
+                                          bx::length({m[8], m[9], m[10]})});
+            radius = std::max(0.05f, 0.5f * bx::length(size) * scale);
+        }
+        const float halfFov = 0.5f * m_rt.fov() * 0.017453292f;
+        const float dist = radius / std::max(0.05f, std::sin(halfFov)) * 1.5f;
+        m_cam.position = bx::sub(center, bx::mul(m_cam.forward(), dist));
         return true;
     }
 
@@ -339,8 +396,11 @@ public:
         resizeSceneTarget();
         if (!playing()) drawNavigation();
         m_rt.tick(dt, view, proj, gizmoInUse);
-        // Paused skips this: pause is "don't call tickSimulation".
+        // Paused skips this: pause is "don't call tickSimulation", but for
+        // Step Frame's one step.
         if (playing()) m_rt.tickSimulation(dt);
+        else if (m_stepPending && m_editor.simState == SimState::Paused) m_rt.tickSimulation(EngineRuntime::kSimDt);
+        m_stepPending = false;
     }
     // The navigation mesh, while its entity is selected: its polygons' edges
     // a little above the ground, blue, or orange when stale (navt::stale).
@@ -510,6 +570,8 @@ private:
     CookService* m_cookService = nullptr;
     int m_materialRetryTick = 0;
     EditorCamera m_cam;
+    lay::TreeCopy m_clipboard;       // Copy's tree, for Paste
+    bool m_stepPending = false;      // Step Frame, at the next tick
     PrimaryCameraFinder m_cameraFinder;   // the game view's camera (a cached query)
     EditorState m_editor;
     GizmoState m_gizmo;
