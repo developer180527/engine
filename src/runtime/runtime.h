@@ -76,9 +76,11 @@ struct EngineConfig {
     // startup. Disable for tools that bring their own database connection.
     bool openAssetDatabase = true;
 
-    // Populate the world with the demo spinning-cube grid when no scene is
-    // loaded. Games that build their own world from scratch disable this.
-    bool defaultScene = true;
+    // Populate the world with the demo grid: nine spinning cubes, not saved
+    // and not listed (components/demo_grid.h). Off unless asked: an empty
+    // world costs nothing, and the grid's spinners are a reason to draw every
+    // frame, so an editor showing it never went idle (BUG-0272).
+    bool defaultScene = false;
 
     // ── Extended-range (HDR) output for the game window ─────────────────────
     // Colour pipeline stage C. Off by default: it changes what the swapchain IS

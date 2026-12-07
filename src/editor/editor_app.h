@@ -43,6 +43,7 @@
 #include "editor/gizmo.h"
 #include "editor/core/editor_commands.h"
 #include "editor/core/redraw.h"
+#include "components/demo_grid.h"
 #include "editor/core/session.h"
 #include "core/jobs/jobs.h"
 #include "components/animator.h"
@@ -145,7 +146,10 @@ public:
         else {
             int n = 0;
             double cpu = 0;
-            m_rt.ctx().ecs.each([](Spinner& sp) { sp = {}; });   // a template may have one
+            // Nothing in the world but the project's own: no demo grid, whose
+            // spinners kept the editor drawing every frame (BUG-0272). The
+            // spinners are not stopped here: that hid it.
+            check(m_rt.ctx().ecs.count<DemoGrid>() == 0, "the world holds only the project's entities (no demo grid)");
             for (int tries = 0; alive && tries < 3; ++tries) {
                 stepFor(2.0, alive);
                 const std::clock_t c = std::clock();   // CPU time; wall time on Windows
