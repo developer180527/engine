@@ -46,6 +46,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **ready** | — |
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
+| [WO-145](WO-145-renderer-contract-complete-and-judged.md) | The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means | Renderer & RHI | contract renderer-provider, docs, public API (eng), tests | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 

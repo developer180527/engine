@@ -34,7 +34,7 @@ Not blocked by librhi's ABI being unfrozen: the engine builds librhi from source
 - [ ] the two renderers compared on the same scene: the images match within a stated tolerance (a readback test), and the submit counters and GPU time are recorded side by side
 - [ ] the 4 096-draw ceiling gone from the librhi renderer, shown by a scene of 20 000 unbatched draws, measured with `render_submit_bench`'s method
 - [ ] the editor's ImGui drawn through whichever renderer the project uses (or the editor-viewport study's answer from WO-075, if it says otherwise)
-- [ ] the renderer contract (DR-0039) is called frozen only once librhi passes `renderer_conformance` beside bgfx; what bending it took is recorded here (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08)
+- [ ] librhi passes both parts of `renderer_conformance` (protocol, and the picture WO-145 adds) beside bgfx; what bending the contract took is recorded here (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08). The freeze itself is WO-145's: a third renderer with different constraints
 
 ## Contract
 Nothing: a project that does not choose it gets exactly what it gets today, because `forward-bgfx` stays the default and renders as before after every commit. Each bgfx assumption is replaced in the same commit that makes both renderers use the general form.
