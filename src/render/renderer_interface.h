@@ -78,7 +78,7 @@ struct LodCensus {
 // Unreal's `-nullrhi` is for. A LEAN SERVER is a different problem and this
 // does not solve it: under a null renderer the real renderer still links and
 // still builds draw lists into nothing. That needs a build target that
-// excludes the render TUs (docs/rhi/phases.md G1c step B).
+// excludes the render TUs (docs/contracts/gpu-seam.md, the server link).
 struct IRenderer {
     virtual ~IRenderer() = default;
 

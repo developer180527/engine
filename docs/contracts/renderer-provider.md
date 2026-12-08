@@ -27,7 +27,7 @@ into surfaces the engine gives.
 
 It replaces the shape of `IRenderer` (`renderer.md`), which is the bgfx
 renderer's own and stays in use until that renderer moves behind this table
-(`renderer-contract.md` §5 step 3). Only the null renderer implements it so
+(WO-099). Only the null renderer implements it so
 far. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
 three renderers have held it.
 

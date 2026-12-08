@@ -13,14 +13,14 @@ tests:
   - tests/render_golden_test.cpp
 covers:
   - src/render/renderer_interface.h
-verified: 2026-12-07
+verified: 2026-12-08
 ---
 
 # renderer — what the runtime asks of a renderer
 
 > Superseded in shape by `renderer-provider.md` (DR-0039): a C table that names
 > no GPU API. This one stays in use for the bgfx renderer until it moves behind
-> that table (`renderer-contract.md` §5 step 3).
+> that table (WO-099).
 
 `IRenderer`: scene/game/backbuffer rendering, render targets, display
 transforms, diagnostics. `Renderer` is the bgfx implementation; `NullRenderer`

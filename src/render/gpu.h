@@ -23,7 +23,7 @@
 //   ** LOADING PRODUCES BYTES. UPLOADING PRODUCES HANDLES. THEY ARE DIFFERENT
 //      FUNCTIONS, AND ONLY THE SECOND ONE NEEDS A GPU. **
 //
-// See docs/rhi/evidence-coupling.md section 2.1 and docs/rhi/phases.md G1.
+// See docs/contracts/gpu-seam.md.
 //
 // ── What this is NOT ────────────────────────────────────────────────────────
 // This is not the RHI. The RHI (docs/rhi/) is a bindless, GPU-driven API with

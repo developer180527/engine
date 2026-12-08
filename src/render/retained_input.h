@@ -1,6 +1,6 @@
 #pragma once
 // ── retained_input — which rows of the retained scene to write this frame ────
-// WO-072, the P3b step of docs/plans/renderer-program.md §9: the retained
+// WO-072, the P3b step of src/render/world/info.md: the retained
 // render scene (render/world/render_scene.h) is written INCREMENTALLY, from
 // the world's change streams (components/change_stream.h), instead of
 // wholesale from a capture of every object.

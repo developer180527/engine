@@ -645,7 +645,7 @@ def rule_c_abi_header_purity() -> Rule:
 def rule_bx_creep() -> Rule:
     r = Rule("RHI-01", "bgfx's math library does not spread further",
              "docs/rhi/evidence-coupling.md — \"the bx problem is a different "
-             "project\"; docs/rhi/phases.md G2 replaces bgfx, not bx.",
+             "project\"; WO-090 replaces bgfx, not bx.",
              "check_gpu_seam.py deliberately ignores bx, because bx is MATH and "
              "not graphics. That is right, and it leaves the second bgfx-family "
              "dependency ungated — while bx::Vec3 and bx::Quaternion are already "
@@ -1111,7 +1111,7 @@ _RHI_CMAKE_BANNED = (
 
 def rule_rhi_stands_alone() -> Rule:
     r = Rule("RHI-02", "the RHI library includes nothing of the engine's, and the engine only its public headers",
-             "DR-0012; docs/rhi/README.md \"The library's home\"; WO-057.",
+             "DR-0012; WO-057; WO-090 (librhi).",
              "the RHI is meant for other projects and developers; an engine, "
              "bgfx or bx include makes it engine code that cannot be built, "
              "tested or shipped without the engine, and an engine file reaching "

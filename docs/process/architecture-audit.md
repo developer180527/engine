@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-07
+verified: 2026-12-08
 covers:
   - scripts/engine_audit.py
   - scripts/audit_cron.sh

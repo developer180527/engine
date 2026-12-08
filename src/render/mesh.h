@@ -20,7 +20,7 @@ struct SubmeshRange {
 };
 
 struct Mesh {
-    // Opaque since G1 (docs/rhi/phases.md). These were bgfx handles, and that
+    // Opaque since G1 (docs/contracts/gpu-seam.md). These were bgfx handles, and that
     // put <bgfx/bgfx.h> into every file that so much as named a Mesh — which
     // is how five loaders ended up calling the driver directly.
     gpu::VertexBufferHandle vbh;

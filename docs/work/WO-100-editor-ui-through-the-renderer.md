@@ -14,13 +14,13 @@ touches:
   - src/editor/editor_app.h
   - src/editor/panels/game_view_panel.h
   - tests/renderer_conformance/renderer_conformance.cpp
-source: docs/plans/editor-viewport-study.md §4-5 (2026-11-30); renderer-contract.md §5 step 4
+source: the editor-viewport study §4-5 (2026-11-30; removed 2026-12-08, in git history); DR-0039
 ---
 ## Why
-The study settled it: the renderer draws the editor's UI (option A), and a viewport is an editor-viewport surface shown by its id. Today the editor draws its UI through bgfx itself (ImGui now, libgui after WO-105), shows the scene and game views by bgfx texture index, and asks bgfx for `homogeneousDepth`.
+The study settled it: the renderer draws the editor's UI (option A); a viewport is an editor-viewport surface shown by its id; the editor holds no GPU handle and asks the GPU nothing (views are lenses, DR-0039, so each renderer builds its own projection); thumbnails and previews come from the `capture` part. Sharing images across processes (option B) is not built: it is for an editor that outlives its renderer. Today the editor draws its UI through bgfx itself (ImGui now, libgui after WO-105), shows the scene and game views by bgfx texture index, and asks bgfx for `homogeneousDepth`.
 
 ## Done when
-- [ ] the `ui` part in `eng_renderer.h`, from the study's draft, with its two open questions (display scale, 16- or 32-bit indices) settled by measurement and recorded here
+- [ ] the `ui` part in `eng_renderer.h` (the study's draft is ImGui-shaped: start from libgui's output), with its two open questions (display scale, 16- or 32-bit indices) settled by measurement and recorded here
 - [ ] the bgfx renderer implements it, and the editor's libgui renderer (moved into `src/editor/` by WO-104) draws through it instead of through bgfx, tool windows included. libgui's output is one instance of six vec4s per primitive, or the same frame as triangles (28 floats a vertex) for a renderer that cannot carry six; which one the `ui` part takes is part of the 16/32-bit index question above
 - [ ] the scene and game views are `ENG_SURFACE_EDITOR_VIEWPORT` surfaces, and no file under `src/editor/` names bgfx or a `gpu::` handle (an architecture-audit rule, so it stays true)
 - [ ] the suite requires `ui` 1 and `capture` 1 of every renderer with `CAP_EDITOR`, and checks the texture protocol and a drawn list

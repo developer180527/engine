@@ -6,6 +6,8 @@ program: providers
 priority: P1
 size: L
 state: active
+claimed: 2026-12-06
+owner: developer180527
 depends: [WO-104]
 touches:
   - src/editor/main.cpp

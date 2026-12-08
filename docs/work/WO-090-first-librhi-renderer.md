@@ -15,7 +15,7 @@ touches:
   - src/assets/cookers/material/
   - src/render/
   - src/editor/imgui/
-source: conversation 2026-11-26 ("fix the engine first, or build a AAA renderer first?"); docs/rhi/migration.md (strangle, never rewrite); docs/rhi/phases.md G3 and G4; WO-027's split; librhi at eafb2e6 (ABI 0.51)
+source: conversation 2026-11-26 ("fix the engine first, or build a AAA renderer first?"); the RHI migration and phase plans, G3 and G4 (strangle, never rewrite; removed, in git history); WO-027's split; librhi at eafb2e6 (ABI 0.51)
 ---
 ## Why
 librhi (github.com/developer180527/librhi) is the engine's bindless GPU API over Metal 4, Vulkan 1.3 and D3D12, and it has never had a real consumer; its own freeze gate lists one. The engine has one renderer, and everything around it is shaped by bgfx: shaders are bgfx `.sc` cooked by `shaderc`, materials name texture slots, meshes carry bgfx's vertex layout, the editor's ImGui draws through bgfx, and the pipeline stops at 4 096 draws because per-draw uniforms fill Metal's fixed 8 MB scratch (`ForwardPipeline::kMaxDrawsPerFrame`).

@@ -12,7 +12,7 @@ tests:
   - tests/gpu_seam_test.cpp
 covers:
   - src/render/gpu.h
-verified: 2026-12-03
+verified: 2026-12-08
 ---
 
 # gpu-seam — the renderer's own GPU vocabulary

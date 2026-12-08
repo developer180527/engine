@@ -7,6 +7,11 @@
     python3 scripts/work_orders.py board          regenerate docs/work/BOARD.md
     python3 scripts/work_orders.py board --check  fail if BOARD.md is out of date (CI)
     python3 scripts/work_orders.py archive        move finished orders to DONE.md
+    python3 scripts/work_orders.py claim WO-NNN [--as NAME]   start it: active, owned by you
+    python3 scripts/work_orders.py release WO-NNN [--park UNTIL]   stop holding it
+    python3 scripts/work_orders.py who            who holds what (here and origin/main), stale claims
+    python3 scripts/work_orders.py systems [NAME] open orders by the system they change
+    python3 scripts/work_orders.py conflicts WO-NNN   open orders sharing its files or systems
     python3 scripts/work_orders.py decisions      regenerate docs/process/decisions/README.md
     python3 scripts/work_orders.py decisions --check   ... fail if it is out of date (CI)
 
@@ -55,7 +60,8 @@ PROGRAMS = {
     "renderer":    "Renderer & RHI",
     "providers":   "Providers & modules",
 }
-WIP_LIMIT = 2   # active orders at once. Half-finished work is what costs context.
+WIP_LIMIT = 2   # active orders per owner. Half-finished work is what costs context.
+CLAIM_STALE_DAYS = 14   # `who` and `brief` flag a claim older than this with no commit on its files
 
 REQUIRED = ("status", "id", "title", "program", "priority", "size", "state")
 ID_RE = re.compile(r"^WO-\d{3}$")
@@ -98,7 +104,10 @@ class Order:
 # A deliberately small YAML subset — `key: value`, `key: [a, b]`, and `- item`
 # lists — so this has no dependency and no surprises.
 def parse(path: Path) -> Order | str:
-    text = path.read_text(encoding="utf-8")
+    return parse_text(path, path.read_text(encoding="utf-8"))
+
+
+def parse_text(path: Path, text: str) -> Order | str:
     if not text.startswith("---\n"):
         return "no front-matter"
     end = text.find("\n---\n", 4)
@@ -350,11 +359,257 @@ def check(root: Path, orders: list[Order]) -> list[str]:
         if c:
             errs.append(f"dependency cycle through {c}"); break
 
-    active = [o.id for o in orders if o.state == "active"]
-    if len(active) > WIP_LIMIT:
-        errs.append(f"{len(active)} orders active ({', '.join(active)}); the limit "
-                    f"is {WIP_LIMIT} — finish or park one before starting another")
+    errs += check_owners(orders)
     return errs
+
+
+# ── Owners and systems ───────────────────────────────────────────────────────
+# Several people or agents work from one board. An active order names its
+# `owner:` and the day it was `claimed:`; `claim` and `release` write both, so
+# nobody edits them by hand. Two owners may not hold active orders whose
+# `touches:` overlap (the same path, or one inside the other): that is the
+# collision this exists to stop, and it is refused before work starts rather
+# than found in a merge. The systems an order targets are DERIVED from its
+# `touches:` and the subsystems' info.md files, never typed, so they cannot
+# drift from the paths.
+
+def overlaps(a: str, b: str) -> bool:
+    a, b = a.rstrip("/"), b.rstrip("/")
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def system_roots(root: Path) -> list[str]:
+    """Every directory with an info.md: the subsystems, deepest first."""
+    dirs = []
+    for base in ("src", "modules"):
+        for p in (root / base).rglob("info.md") if (root / base).exists() else []:
+            rel = p.parent.relative_to(root).as_posix()
+            if "third_party" not in rel:
+                dirs.append(rel)
+    return sorted(dirs, key=lambda d: -d.count("/"))
+
+
+def system_of(path: str, roots: list[str]) -> str:
+    for d in roots:
+        if overlaps(path, d) and not d.startswith(path.rstrip("/") + "/"):
+            return d[4:] if d.startswith("src/") else d
+    parts = path.split("/")
+    if parts[0] == "include":
+        return "public API" + (f" ({parts[1]})" if len(parts) > 1 else "")
+    if parts[:2] == ["docs", "contracts"] and len(parts) > 2:
+        return "contract " + Path(parts[2]).stem
+    if parts[0] == "src" and len(parts) > 2:
+        return parts[1]
+    if parts[0] in ("samples", "third_party") and len(parts) > 1:
+        return f"{parts[0]}/{Path(parts[1]).stem}"
+    return {"docs": "docs", "tests": "tests", "scripts": "tooling"}.get(parts[0], parts[0])
+
+
+def systems(o: Order, roots: list[str]) -> list[str]:
+    return sorted({system_of(t, roots) for t in o.lst("touches")})
+
+
+def check_owners(orders: list[Order]) -> list[str]:
+    errs = []
+    live = [o for o in orders if not o.meta.get("archived")]
+    for o in live:
+        owner = str(o.meta.get("owner", "") or "")
+        if o.state == "active":
+            if not owner:
+                errs.append(f"{o.path.name}: active with no `owner:` — start work with "
+                            "`work_orders.py claim WO-NNN --as NAME`")
+            if not DATE_RE.match(str(o.meta.get("claimed", ""))):
+                errs.append(f"{o.path.name}: active needs `claimed: YYYY-MM-DD` (claim writes it)")
+        elif owner and o.state in ("todo", "parked"):
+            errs.append(f"{o.path.name}: {o.state} but owned by {owner} — "
+                        "`release` it, or `claim` makes it active")
+    by_owner: dict[str, list[str]] = {}
+    for o in live:
+        if o.state == "active" and o.meta.get("owner"):
+            by_owner.setdefault(str(o.meta["owner"]), []).append(o.id)
+    for who, ids in sorted(by_owner.items()):
+        if len(ids) > WIP_LIMIT:
+            errs.append(f"{who} has {len(ids)} orders active ({', '.join(ids)}); the limit is "
+                        f"{WIP_LIMIT} per owner — finish or release one before claiming another")
+    act = [o for o in live if o.state == "active"]
+    for i, a in enumerate(act):
+        for b in act[i + 1:]:
+            if a.meta.get("owner") == b.meta.get("owner"):
+                continue
+            hit = next(((x, y) for x in a.lst("touches") for y in b.lst("touches") if overlaps(x, y)), None)
+            if hit:
+                errs.append(f"{a.id} ({a.meta.get('owner')}) and {b.id} ({b.meta.get('owner')}) are both "
+                            f"active and both touch {hit[0] if len(hit[0]) >= len(hit[1]) else hit[1]} — "
+                            "one of them waits, or they agree on a split and say so in `touches:`")
+    return errs
+
+
+def remote_orders(root: Path, ref: str = "origin/main") -> list[Order]:
+    """The orders as `ref` has them (last fetched; nothing touches the network),
+    so a claim pushed from another checkout is seen before a second one is made."""
+    if git(root, "rev-parse", "--verify", "-q", ref) is None:
+        return []
+    names = git(root, "ls-tree", "--name-only", f"{ref}:{WORK_DIR}") or ""
+    names = [n for n in names.split() if n.startswith("WO-") and n.endswith(".md")]
+    if not names:
+        return []
+    req = "".join(f"{ref}:{WORK_DIR}/{n}\n" for n in names)
+    r = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=req.encode(),
+                       capture_output=True)
+    if r.returncode:
+        return []
+    out, data, pos = [], r.stdout, 0
+    for n in names:
+        nl = data.index(b"\n", pos)
+        head = data[pos:nl].split()
+        if len(head) < 3 or head[1] != b"blob":
+            pos = nl + 1
+            continue
+        size = int(head[2])
+        o = parse_text(Path(n), data[nl + 1:nl + 1 + size].decode("utf-8", "replace"))
+        pos = nl + 1 + size + 1
+        if not isinstance(o, str):
+            out.append(o)
+    return out
+
+
+def set_meta(path: Path, set_: dict, drop: tuple = ()) -> None:
+    """Rewrite single-line front-matter keys in place; new keys go after `state:`."""
+    text = path.read_text(encoding="utf-8")
+    end = text.find("\n---\n", 4)
+    lines = text[4:end].split("\n")
+    lines = [l for l in lines if not any(l.startswith(k + ":") for k in drop)]
+    for k, v in set_.items():
+        i = next((n for n, l in enumerate(lines) if l.startswith(k + ":")), None)
+        if i is not None:
+            lines[i] = f"{k}: {v}"
+        else:
+            at = next(n for n, l in enumerate(lines) if l.startswith("state:"))
+            lines.insert(at + 1, f"{k}: {v}")
+    path.write_text("---\n" + "\n".join(lines) + text[end:], encoding="utf-8")
+
+
+def default_owner(root: Path) -> str:
+    import os
+    return os.environ.get("WO_OWNER") or (git(root, "config", "user.name") or "").strip()
+
+
+def claim(root: Path, orders: list[Order], oid: str, owner: str) -> int:
+    by_id = {o.id: o for o in orders}
+    o = by_id.get(oid)
+    if not o or o.meta.get("archived"):
+        print(f"{oid}: no such open order"); return 1
+    if not owner:
+        print("who is claiming? pass --as NAME, or set WO_OWNER"); return 1
+    if o.state != "todo":
+        held = f" by {o.meta.get('owner')}" if o.meta.get("owner") else ""
+        print(f"{oid} is {o.state}{held}; only a todo order can be claimed"); return 1
+    open_deps = [d for d in o.lst("depends") if d in by_id and by_id[d].state != "done"]
+    if open_deps:
+        print(f"{oid} is blocked by {', '.join(open_deps)}"); return 1
+    mine = [x.id for x in orders if x.state == "active" and x.meta.get("owner") == owner]
+    if len(mine) >= WIP_LIMIT:
+        print(f"{owner} already holds {', '.join(mine)} (limit {WIP_LIMIT}); finish or release one"); return 1
+    # Theirs, here and as last fetched: a claim pushed elsewhere counts.
+    theirs = {x.id: x for x in remote_orders(root)
+              if x.state == "active" and x.meta.get("owner") not in (None, owner)}
+    theirs.update({x.id: x for x in orders if x.state == "active" and x.meta.get("owner") not in (None, owner)})
+    if oid in theirs:
+        print(f"{oid} is already claimed by {theirs[oid].meta.get('owner')} on the remote"); return 1
+    for x in theirs.values():
+        hit = [t for t in o.lst("touches") for u in x.lst("touches") if overlaps(t, u)]
+        if hit:
+            print(f"{oid} touches {hit[0]}, which {x.id} ({x.meta.get('owner')}) is working on; "
+                  "wait, or agree a split and narrow `touches:`"); return 1
+    set_meta(o.path, {"state": "active", "owner": owner,
+                      "claimed": datetime.now().strftime("%Y-%m-%d")})
+    print(f"{oid} claimed by {owner}. Others see it once it is committed and pushed:\n"
+          f"  git add -- {WORK_DIR}/{o.path.name} {WORK_DIR}/{BOARD} && "
+          f"git commit -m \"{oid}: claimed by {owner}\" && git push")
+    return 0
+
+
+def release(root: Path, orders: list[Order], oid: str, park: str | None) -> int:
+    o = next((x for x in orders if x.id == oid and not x.meta.get("archived")), None)
+    if not o or o.state != "active":
+        print(f"{oid} is not active"); return 1
+    if park:
+        set_meta(o.path, {"state": "parked", "parked-until": park}, drop=("owner", "claimed"))
+    else:
+        set_meta(o.path, {"state": "todo"}, drop=("owner", "claimed"))
+    print(f"{oid} released ({'parked' if park else 'todo'})")
+    return 0
+
+
+def last_touch(root: Path, o: Order) -> str:
+    return (git(root, "log", "-1", "--format=%as", "--", *o.lst("touches")) or "").strip() \
+        if o.lst("touches") else ""
+
+
+def print_who(root: Path, orders: list[Order]) -> None:
+    roots = system_roots(root)
+    act = [o for o in orders if o.state == "active"]
+    local = {o.id for o in act}
+    remote = [o for o in remote_orders(root) if o.state == "active" and o.id not in local]
+    if not act and not remote:
+        print("Nobody holds an order. `next` lists what is ready."); return
+    today = datetime.now().date()
+    for o in sorted(act, key=lambda x: (str(x.meta.get("owner")), x.id)):
+        d, t = o.boxes()
+        claimed = str(o.meta.get("claimed", ""))
+        last = last_touch(root, o)
+        stale = ""
+        if DATE_RE.match(claimed):
+            ref = max(claimed, last) if last else claimed
+            days = (today - datetime.strptime(ref, "%Y-%m-%d").date()).days
+            if days > CLAIM_STALE_DAYS:
+                stale = f"  STALE: nothing on its files for {days} days"
+        print(f"{o.meta.get('owner', '?'):<18} {o.id}  {d}/{t}  since {claimed or '?'}{stale}")
+        print(f"{'':<18} {o.meta['title']}")
+        print(f"{'':<18} systems: {', '.join(systems(o, roots)) or '-'}")
+    for o in remote:
+        print(f"{o.meta.get('owner', '?'):<18} {o.id}  (on origin/main, not here yet: pull)")
+
+
+def print_systems(root: Path, orders: list[Order], name: str | None) -> None:
+    roots = system_roots(root)
+    idx: dict[str, list[Order]] = {}
+    for o in orders:
+        if o.state in ("done",) or o.meta.get("archived"):
+            continue
+        for s_ in systems(o, roots):
+            idx.setdefault(s_, []).append(o)
+    by_id = {o.id: o for o in orders}
+    for s_ in sorted(idx):
+        if name and name.lower() not in s_.lower():
+            continue
+        print(s_)
+        for o in sorted(idx[s_], key=sort_key):
+            st = status_of(o, by_id).replace("**", "")
+            who = f" [{o.meta['owner']}]" if o.meta.get("owner") else ""
+            print(f"  {o.id} {o.priority} {st:<22}{who} {o.meta['title'][:70]}")
+
+
+def print_conflicts(root: Path, orders: list[Order], oid: str) -> int:
+    o = next((x for x in orders if x.id == oid), None)
+    if not o:
+        print(f"{oid}: no such order"); return 1
+    roots = system_roots(root)
+    mine = set(systems(o, roots))
+    found = False
+    for x in orders:
+        if x.id == oid or x.state in ("done",) or x.meta.get("archived"):
+            continue
+        paths = sorted({t for t in o.lst("touches") for u in x.lst("touches") if overlaps(t, u)})
+        shared = mine & set(systems(x, roots))
+        if paths or shared:
+            found = True
+            who = f" [{x.meta['owner']}]" if x.meta.get("owner") else ""
+            print(f"{x.id} {x.state}{who}: " + ("same files " + ", ".join(paths) if paths
+                                               else "same systems " + ", ".join(sorted(shared))))
+    if not found:
+        print(f"{oid} shares no file and no system with any open order")
+    return 0
 
 
 # ── Board ────────────────────────────────────────────────────────────────────
@@ -393,8 +648,9 @@ def first_line(o: Order, sec="Why") -> str:
     return ""
 
 
-def render(orders: list[Order]) -> str:
+def render(orders: list[Order], root: Path = REPO) -> str:
     by_id = {o.id: o for o in orders}
+    roots = system_roots(root)
     link = lambda o: f"[{o.id}]({o.path.name})"
     out = ["---", "status: plan", "---",
            "# Work board", "",
@@ -411,7 +667,8 @@ def render(orders: list[Order]) -> str:
         out += ["Nothing. Start the first order under **Next up**.", ""]
     for o in act:
         d, t = o.boxes()
-        out.append(f"- {link(o)} **{o.meta['title']}** — {d}/{t} done. Still open:")
+        out.append(f"- {link(o)} **{o.meta['title']}** — {o.meta.get('owner', '?')}, since "
+                   f"{o.meta.get('claimed', '?')}; {d}/{t} done; systems: {', '.join(systems(o, roots)) or '—'}. Still open:")
         out += [f"  - {i}" for i in o.open_items()] or ["  - (all ticked: close it)"]
     out.append("")
 
@@ -429,12 +686,12 @@ def render(orders: list[Order]) -> str:
                       key=sort_key)
         if not rows: continue
         out += [f"## {p} — {meaning}", "",
-                "| order | title | area | size | status | contracts |",
-                "|---|---|---|---|---|---|"]
+                "| order | title | area | systems | size | status | owner |",
+                "|---|---|---|---|---|---|---|"]
         for o in rows:
-            cs = ", ".join(o.lst("contracts") + [c + " (new)" for c in o.lst("new-contracts")])
             out.append(f"| {link(o)} | {o.meta['title']} | {PROGRAMS.get(o.meta['program'], '?')} "
-                       f"| {o.meta['size']} | {status_of(o, by_id)} | {cs or '—'} |")
+                       f"| {', '.join(systems(o, roots)) or '—'} | {o.meta['size']} "
+                       f"| {status_of(o, by_id)} | {o.meta.get('owner') or '—'} |")
         out.append("")
 
     parked = sorted([o for o in orders if o.state == "parked"], key=sort_key)
@@ -818,6 +1075,15 @@ def main(argv=None) -> int:
     sub.add_parser("next")
     sub.add_parser("archive", help="move finished orders to DONE.md")
     br = sub.add_parser("brief", help="regain context: git, lanes, stale docs, the queue")
+    c = sub.add_parser("claim", help="start an order: active, with you as its owner")
+    c.add_argument("id"); c.add_argument("--as", dest="owner", help="default: $WO_OWNER, else git user.name")
+    r = sub.add_parser("release", help="stop holding an order: back to todo, or --park")
+    r.add_argument("id"); r.add_argument("--park", metavar="UNTIL", help="park it, saying what unparks it")
+    sub.add_parser("who", help="who holds what, here and on origin/main, and stale claims")
+    sy = sub.add_parser("systems", help="open orders grouped by the system they change")
+    sy.add_argument("name", nargs="?", help="only systems whose name contains this")
+    cf = sub.add_parser("conflicts", help="open orders sharing files or systems with one order")
+    cf.add_argument("id")
     br.add_argument("--since", help="a git ref to list commits from (default: your "
                                     "last commit before today)")
     a = ap.parse_args(argv)
@@ -832,6 +1098,27 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "brief":                 # runs even with errors: that is when you need it
         return brief(a.root, orders, errs, a.since)
+    if a.cmd == "who":                   # read-only views run even with errors
+        print_who(a.root, orders); return 0
+    if a.cmd == "systems":
+        print_systems(a.root, orders, a.name); return 0
+    if a.cmd == "conflicts":
+        return print_conflicts(a.root, orders, a.id)
+    if a.cmd in ("claim", "release"):
+        # Judged on the tree without this change; refused if the tree is already wrong
+        # in a way the claim would not fix.
+        rc = (claim(a.root, orders, a.id, a.owner or default_owner(a.root)) if a.cmd == "claim"
+              else release(a.root, orders, a.id, a.park))
+        if rc:
+            return rc
+        orders, errs = load(a.root)
+        errs += check(a.root, orders)
+        if errs:
+            print(f"{len(errs)} work-order error(s) after {a.cmd}:")
+            for x in errs: print("  " + x)
+            return 1
+        (a.root / WORK_DIR / BOARD).write_text(render(orders, a.root), encoding="utf-8")
+        return 0
     if errs:
         print(f"{len(errs)} work-order error(s):")
         for x in errs: print("  " + x)
@@ -858,7 +1145,7 @@ def main(argv=None) -> int:
         return 0
 
     if a.cmd == "board":
-        text = render(orders)
+        text = render(orders, a.root)
         path = a.root / WORK_DIR / BOARD
         if a.check:
             cur = path.read_text(encoding="utf-8") if path.exists() else ""

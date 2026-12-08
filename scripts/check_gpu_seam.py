@@ -4,7 +4,7 @@
 The engine used to parse assets and upload them in the same function, in five
 files spread across src/assets/ and src/runtime/. That coupling is what made a
 headless dedicated server, a second backend and an embedding host all
-impossible at once, and removing it is docs/rhi/phases.md G1.
+impossible at once, and removing it is docs/contracts/gpu-seam.md.
 
 Removing it is the easy half. KEEPING it removed is this script, because the
 coupling does not come back as a decision — it comes back as one `#include
@@ -93,7 +93,7 @@ def main() -> int:
             "  gpu::destroy                    release one\n"
             "\nIf you are inside src/render/ and genuinely need the backend "
             "handle, include render/gpu_bgfx.h and convert with gpu::toBgfx().\n"
-            "See docs/rhi/phases.md G1 and src/render/gpu.h.\n"
+            "See docs/contracts/gpu-seam.md and src/render/gpu.h.\n"
         )
         return 1
 

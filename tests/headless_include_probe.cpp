@@ -18,7 +18,7 @@
 // not — the runtime still calls Renderer methods whose definitions live in TUs
 // that use bgfx, so the symbols are required even in a build that never creates
 // a device. Closing that needs a null renderer implementation, which is a
-// design decision recorded in docs/rhi/phases.md G1c, not an oversight here.
+// design decision recorded in docs/contracts/gpu-seam.md, not an oversight here.
 //
 // bx IS ALLOWED. It is bgfx's MATH library — Vec3, mtxMul — and 18 files depend
 // on it for maths alone. Whether to keep it is a separate question on its own

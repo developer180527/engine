@@ -102,7 +102,7 @@ including kinds the engine has never heard of.
 
 | Kind | Built | Contract | Planned |
 |---|---|---|---|
-| Rendering | bgfx forward renderer (`forward-bgfx`), or none, by name | `renderer.md` (bgfx-shaped) | the renderer contract; librhi AAA renderer; WebGPU renderer for the web ([renderer-contract.md](docs/plans/renderer-contract.md)) |
+| Rendering | bgfx forward renderer (`forward-bgfx`), or none, by name | `renderer.md` (bgfx-shaped) | the renderer contract; librhi AAA renderer; WebGPU renderer for the web ([DR-0039](docs/process/decisions/DR-0039-the-renderer-contract-is-a-versioned-c-table.md)) |
 | Physics | Jolt, or none, by name in `project.json` | `engine-plugin.md` | the world API instead of `flecs::world` |
 | Audio | miniaudio, or none | `audio-provider.md` (C ABI) | takes the engine audio format (WO-069) |
 | Scripting | Lua, or none | `script-services.md` | precompiled Lua in shipped games (WO-068) |
@@ -226,7 +226,7 @@ loader goes when kits link statically (WO-025).
 - Every renderer stands behind one contract that names no GPU API: it reads the
   world, owns GPU residency, declares the cook profiles it needs, and draws into
   surfaces the engine provides. The web gets its own WebGPU renderer
-  ([renderer-contract.md](docs/plans/renderer-contract.md)).
+  ([DR-0039](docs/process/decisions/DR-0039-the-renderer-contract-is-a-versioned-c-table.md)).
 
 ## 12. UI
 

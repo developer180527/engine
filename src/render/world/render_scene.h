@@ -1,7 +1,7 @@
 #pragma once
 // ── render_scene — the retained scene's table, ids and lifetime (P3a) ─────────
 //
-// renderer-program.md §9 is the design; this is its first phase (WO-019). Every
+// src/render/world/info.md is the design; this is its first phase (WO-019). Every
 // frame the renderer used to rebuild its whole description of the scene and
 // throw it away. This is the table that will REMEMBER it instead: one row per
 // drawable object, named by a stable `RenderObjectId`, alive from the frame the

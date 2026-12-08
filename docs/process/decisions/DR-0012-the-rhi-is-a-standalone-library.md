@@ -4,7 +4,7 @@ id: DR-0012
 title: The RHI is built as a standalone, reusable library; bgfx is not its upper bound
 date: 2026-10-05
 source:
-  - docs/rhi/phases.md
+  - archive:docs/rhi/phases.md
 ---
 
 ## Decided

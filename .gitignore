@@ -12,6 +12,7 @@ build-ship/
 build-sdk/
 build-ab/
 build-sdl3/
+build-inst/
 
 # RelWithDebInfo + -DENGINE_PROFILE=1 — the frame-time measurement tree
 build-prof/

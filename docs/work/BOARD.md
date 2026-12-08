@@ -12,11 +12,11 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — 18/21 done. Still open:
+- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: CMakeLists.txt, editor, runtime, scene, tests, tooling. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
   - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP. Built since: Cut, Copy, Paste, Rename, Step Frame, Frame Selected, Profiler, Keyboard Shortcuts; then File's New Scene, Open Scene, Open Recent and Save As (`EditorSession`, a dialog in `libgui/panels/scene_files_view.h`; the open scene is saved first, as quitting saves it; recent scenes in `editor.json`) and Close Project (the editor starts again with no project, so the hub). The ImGui editor has none of these. Still WIP, each waiting on something: About and Preferences, Select All (multi-select), Show Grid, Recook All (a forced recook), Docs, Scripting, Report Bug. Checked off when those are built
   - window chrome: the hidden title bar on macOS, and the drawn buttons on Windows. macOS done (slice 5); the Windows buttons are drawn but unchecked on Windows
-- [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — 1/7 done. Still open:
+- [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — developer180527, since 2026-12-06; 1/7 done; systems: CMakeLists.txt, physics, public API (eng), runtime, samples/last_rotor. Still open:
   - **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
   - **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
   - **Three levels:** an abandoned town, a way through (sewers or woods), the base; at the base, survivors and the helicopter end the game
@@ -32,57 +32,66 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
-| order | title | area | size | status | contracts |
-|---|---|---|---|---|---|
-| [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | L | **ready** | renderer, gpu-seam |
-| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | L | **ready** | renderer-provider, renderer |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | L | **active** 18/21 | — |
-| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | M | **ready** | — |
-| [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | L | **ready** | — |
-| [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | M | **ready** | — |
-| [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | L | **active** 1/7 | — |
-| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | L | blocked by WO-124, WO-125, WO-105 | prefab-format |
+| order | title | area | systems | size | status | owner |
+|---|---|---|---|---|---|---|
+| [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | CMakeLists.txt, assets/cookers/material, assets/cookers/shader, editor, render, runtime | L | **ready** | — |
+| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | CMakeLists.txt, editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
+| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |
+| [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | capi, public API (eng), scene, tests | L | **ready** | — |
+| [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | public API (eng), tooling | M | **ready** | — |
+| [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | CMakeLists.txt, physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
+| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125, WO-105 | — |
 
 ## P2 — the planned programmes, in dependency order.
 
-| order | title | area | size | status | contracts |
-|---|---|---|---|---|---|
-| [WO-021](WO-021-os-services-layer.md) | `os::` layer in core — one file per OS family | Portability | L | blocked by WO-006 | os-services (new) |
-| [WO-026](WO-026-rhi-g0a-spike.md) | RHI G0a baseline — what the bgfx path costs at 50 000 objects, so the RHI has a number to beat | Renderer & RHI | S | **ready** | — |
-| [WO-035](WO-035-fbx-units.md) | FBX units — decide whether imports arrive in metres | Asset import & cooking | M | **ready** | — |
-| [WO-055](WO-055-fuzz-cooked-clips.md) | Fuzz the cooked clip format a shipped game reads | Asset import & cooking | S | **ready** | cooker |
-| [WO-059](WO-059-os-link-scope.md) | OS frameworks and X11 are linked by the target that calls them, not handed to every consumer | Portability | S | **ready** | — |
-| [WO-064](WO-064-keyboard-from-events.md) | The keyboard snapshot is built from key events, not about 315 key polls a frame | Providers & modules | S | **ready** | input-source |
-| [WO-065](WO-065-job-pool-idle-cost.md) | The job pool costs nothing when there is no work, measured, and starts as small as the work | Providers & modules | S | **ready** | — |
-| [WO-066](WO-066-shipping-build-absent-not-disabled.md) | Shipping build — development machinery absent from the binary, not switched off | Process & context | L | **ready** | — |
-| [WO-068](WO-068-nothing-cooked-at-runtime.md) | Nothing is cooked or compiled at runtime — shaders' final driver step is the only exception | Asset import & cooking | L | blocked by WO-069 | — |
-| [WO-069](WO-069-engine-owned-animation-and-audio-formats.md) | Cooked animation and audio in the engine's own formats, so changing a provider never changes them | Asset import & cooking | L | **ready** | audio-provider |
-| [WO-077](WO-077-swap-providers-at-dev-time.md) | Swap a provider at development time — loaded by name, changed when the simulation stops | Providers & modules | L | **ready** | engine-plugin, audio-provider |
-| [WO-079](WO-079-job-system-follow-ups.md) | Job system follow-ups — the last private threads, a frame-start wake, other platforms, retiring enkiTS | Process & context | M | **ready** | — |
-| [WO-081](WO-081-farm-phase-0.md) | The home server, phase 0 — pulls main, builds four trees, quiet enough to measure, noise floor known | Process & context | M | blocked by WO-080 | — |
-| [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | M | blocked by WO-081 | — |
-| [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | L | blocked by WO-082 | — |
-| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | L | blocked by WO-082 | — |
-| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | M | blocked by WO-099, WO-105 | renderer-provider |
-| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | S | blocked by WO-102 | — |
-| [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | S | blocked by WO-105 | — |
-| [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | S | **ready** | — |
-| [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | L | blocked by WO-122 | kit-abi |
-| [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | L | **ready** | — |
-| [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | M | **ready** | — |
+| order | title | area | systems | size | status | owner |
+|---|---|---|---|---|---|---|
+| [WO-021](WO-021-os-services-layer.md) | `os::` layer in core — one file per OS family | Portability | assets, core, editor, modules/assetlib, project, public API (engine), runtime, src | L | blocked by WO-006 | — |
+| [WO-026](WO-026-rhi-g0a-spike.md) | RHI G0a baseline — what the bgfx path costs at 50 000 objects, so the RHI has a number to beat | Renderer & RHI | render, tooling | S | **ready** | — |
+| [WO-035](WO-035-fbx-units.md) | FBX units — decide whether imports arrive in metres | Asset import & cooking | assets | M | **ready** | — |
+| [WO-055](WO-055-fuzz-cooked-clips.md) | Fuzz the cooked clip format a shipped game reads | Asset import & cooking | animation, tests | S | **ready** | — |
+| [WO-059](WO-059-os-link-scope.md) | OS frameworks and X11 are linked by the target that calls them, not handed to every consumer | Portability | src | S | **ready** | — |
+| [WO-064](WO-064-keyboard-from-events.md) | The keyboard snapshot is built from key events, not about 315 key polls a frame | Providers & modules | runtime | S | **ready** | — |
+| [WO-065](WO-065-job-pool-idle-cost.md) | The job pool costs nothing when there is no work, measured, and starts as small as the work | Providers & modules | assets, core/jobs, runtime | S | **ready** | — |
+| [WO-066](WO-066-shipping-build-absent-not-disabled.md) | Shipping build — development machinery absent from the binary, not switched off | Process & context | core, src, tests, tools | L | **ready** | — |
+| [WO-068](WO-068-nothing-cooked-at-runtime.md) | Nothing is cooked or compiled at runtime — shaders' final driver step is the only exception | Asset import & cooking | animation, audio, plugins, runtime, tools | L | blocked by WO-069 | — |
+| [WO-069](WO-069-engine-owned-animation-and-audio-formats.md) | Cooked animation and audio in the engine's own formats, so changing a provider never changes them | Asset import & cooking | animation, assets, audio, modules/assetlib, tools | L | **ready** | — |
+| [WO-077](WO-077-swap-providers-at-dev-time.md) | Swap a provider at development time — loaded by name, changed when the simulation stops | Providers & modules | audio, plugins, runtime, src, tools | L | **ready** | — |
+| [WO-079](WO-079-job-system-follow-ups.md) | Job system follow-ups — the last private threads, a frame-start wake, other platforms, retiring enkiTS | Process & context | .github, assets, core/jobs, runtime, src, tests | M | **ready** | — |
+| [WO-081](WO-081-farm-phase-0.md) | The home server, phase 0 — pulls main, builds four trees, quiet enough to measure, noise floor known | Process & context | tests, tooling | M | blocked by WO-080 | — |
+| [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | tests | M | blocked by WO-081 | — |
+| [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
+| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082 | — |
+| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | editor, public API (eng), tests | M | blocked by WO-099, WO-105 | — |
+| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | .github, .gitmodules, CMakeLists.txt, editor, runtime, src, third_party/glfw | S | blocked by WO-102 | — |
+| [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | CMakeLists.txt, editor, runtime, third_party/ImGuizmo, third_party/imgui | S | blocked by WO-105 | — |
+| [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | core/memory, tests | S | **ready** | — |
+| [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | public API (engine), runtime | L | blocked by WO-122, WO-135, WO-137 | — |
+| [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | capi, components, editor, public API (eng), runtime, tests | L | **ready** | — |
+| [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | tools/packaging | M | **ready** | — |
+| [WO-132](WO-132-ios-and-android-on-bgfx.md) | iOS and Android — the engine runs on phones on today's renderer, and CI plays a game on both | Portability | core, runtime, samples/last_rotor, tools/packaging | L | blocked by WO-025, WO-059 | — |
+| [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-090, WO-099 | — |
+| [WO-134](WO-134-renderer-features-required-and-fallbacks.md) | A project names the renderer features it needs; a renderer without one is refused at boot, and every optional feature has a written fallback | Providers & modules | contract renderer-provider, project, public API (eng), tests | M | blocked by WO-099 | — |
+| [WO-135](WO-135-game-code-owns-its-memory.md) | Game code's memory in the eng API — its own tags, level arenas, pools and budgets; GPU memory visible | Providers & modules | capi, core/memory, plugins, public API (eng) | M | **ready** | — |
+| [WO-136](WO-136-plugin-package.md) | A plugin is one folder — manifest, runtime part, editor part, content — installed into a project and shipped by engine_build without its editor half | Providers & modules | docs, project, tools, tools/packaging | L | **ready** | — |
+| [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105 | — |
+| [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
+| [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng) | L | blocked by WO-090 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
-| order | title | area | size | status | contracts |
-|---|---|---|---|---|---|
-| [WO-023](WO-023-gpu-resident-materials.md) | Material data GPU-resident — the CPU binds indices, never walks contents | Renderer & RHI | L | **ready** | render-pipeline |
-| [WO-028](WO-028-audio-provider-outbound-seam.md) | Finish the audio provider's outbound seam (B) before any physics ABI | Providers & modules | M | **ready** | audio-provider |
-| [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | M | **ready** | render-pipeline |
-| [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | S | **ready** | — |
-| [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | S | **ready** | — |
-| [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | L | **ready** | — |
-| [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | M | **ready** | — |
-| [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | M | **ready** | — |
+| order | title | area | systems | size | status | owner |
+|---|---|---|---|---|---|---|
+| [WO-023](WO-023-gpu-resident-materials.md) | Material data GPU-resident — the CPU binds indices, never walks contents | Renderer & RHI | render, tooling | L | **ready** | — |
+| [WO-028](WO-028-audio-provider-outbound-seam.md) | Finish the audio provider's outbound seam (B) before any physics ABI | Providers & modules | docs, public API (engine) | M | **ready** | — |
+| [WO-031](WO-031-shader-hot-reload.md) | Shader hot-reload — the runtime picks up a re-cooked shader | Renderer & RHI | render, render/shader | M | **ready** | — |
+| [WO-034](WO-034-frustum-near-plane-homogeneous-depth.md) | Frustum near plane is wrong under homogeneous depth (OpenGL) | Renderer & RHI | render/world | S | **ready** | — |
+| [WO-060](WO-060-ozz-out-of-engine-headers.md) | ozz stays in the animation .cpp files; engine headers show engine types | Asset import & cooking | animation, systems | S | **ready** | — |
+| [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | physics, runtime, tests | L | **ready** | — |
+| [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | core, modules/hid, runtime | M | **ready** | — |
+| [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | docker, tools/packaging | M | **ready** | — |
+| [WO-140](WO-140-retire-modules-rhi.md) | modules/rhi retired — the empty RHI shell removed now that the engine uses librhi | Renderer & RHI | .github, modules, tests, tooling | S | blocked by WO-090 | — |
 
 ## Parked — on purpose, with what would unpark it
 
@@ -93,7 +102,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | S | a week of passing Android perf runs from 2026-12-05 (run 47486840386); then continue-on-error comes off |
 | [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | M | a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item |
 | [WO-025](WO-025-static-module-registration.md) | Static module registration for platforms without dlopen | M | a console or iOS target is real |
-| [WO-027](WO-027-custom-rhi.md) | Custom RHI implementation | XL | WO-056 (the G2 prerequisites) is done, then split into G-phase orders of size L or less |
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 

@@ -23,6 +23,14 @@ It prints, in well under a second and without building anything:
 `python3 scripts/work_orders.py next` is the queue part alone. The full
 picture is [BOARD.md](BOARD.md).
 
+**More than one person or agent?** `claim WO-NNN --as NAME` starts an order
+(active, with `owner:` and `claimed:`); commit and push that at once, because a
+claim is seen through git. `release WO-NNN [--park UNTIL]` gives it back. `who`
+shows who holds what, here and on `origin/main`, and flags a claim with no
+commit on its files for 14 days. `systems [NAME]` lists open orders by the
+system they change (derived from `touches:` and the subsystems' `info.md`), and
+`conflicts WO-NNN` shows what an order would collide with.
+
 ## What this is
 
 Every piece of planned work is one file here: `WO-NNN-short-name.md`. The board
@@ -76,7 +84,8 @@ into a line in [DONE.md](DONE.md) and deletes the file. Parked orders add `parke
 
 | rule | why |
 |---|---|
-| **No more than 2 orders active** | Half-finished work is what costs context. Finish or park one before starting another. |
+| **No more than 2 orders active per owner; an active order names its `owner:` and `claimed:` date, and an unstarted one has neither** | Half-finished work is what costs context, and the board must say who holds what. |
+| **Two owners never hold active orders whose `touches:` overlap** | The collision is refused when work starts, not found in a merge. `claim` also reads `origin/main`'s claims. |
 | **Nothing XL unless parked** | If it's too big to start, it's too big to keep in your head. Split it first. |
 | **"Done when" must be checkboxes** | "Done" must be checkable. The ticks are also the progress shown on the board, so you can see where you stopped. |
 | **Done means every box ticked, plus a date and evidence** | Nothing is done because it *feels* done. |

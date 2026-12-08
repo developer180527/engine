@@ -1,6 +1,6 @@
 // ── render_scene_test — the retained scene's table, ids and lifetime (WO-019) ──
 //
-// P3a of the retained scene (docs/plans/renderer-program.md §9): one row per
+// P3a of the retained scene (src/render/world/info.md): one row per
 // drawable object, a stable id per row, and the LIVE -> RETIRED -> FREE rule
 // that keeps a slot the GPU may still read from being reused. Hermetic: the
 // table is GPU-free and runtime-free (render/world/), so this needs no device,

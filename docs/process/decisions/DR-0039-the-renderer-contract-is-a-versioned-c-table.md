@@ -4,7 +4,7 @@ id: DR-0039
 title: The renderer contract is a versioned C table that names no GPU API
 date: 2026-11-30
 source:
-  - docs/plans/renderer-contract.md
+  - archive:docs/plans/renderer-contract.md
   - archive:docs/work/WO-075-renderer-contract-headers.md
 ---
 

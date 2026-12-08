@@ -52,8 +52,8 @@ the renderer's own order: retained scene, then the render graph when needed.)*
 An RHI's shape is set by what its consumer asks of it. Built against today's immediate-mode renderer, it
 would be optimised for a consumer we are about to replace. So the retained scene
 (P3) lands on bgfx first, and the RHI stays in research (a throwaway spike)
-until P3 has said what it needs. Detail and phases:
-[`renderer-program.md`](../plans/renderer-program.md).
+until P3 has said what it needs. The renderer orders now: WO-099, WO-090, WO-133
+on [the board](../work/BOARD.md).
 - *The render graph comes after the need for it.* Two passes do not need a
   graph. Post-processing creates the need, and that is tier-2 customisation,
   worth building only once tier-1 (material + shader) is proven.
@@ -107,7 +107,7 @@ the second active slot. Game UI waits until a game needs a HUD.
 - **Networking.** `modules/net` is an FFI seam with nothing behind it, and the
   transport is undecided. It waits for a game that needs it.
 - **Cascaded shadows, occlusion culling, texture streaming.** These are renderer
-  phases, sequenced in `renderer-program.md` after the retained scene.
+  phases, after the render graph (WO-133).
 - **The ImGui editor front ends are untested.** The panel logic moved into
   GUI-free models, which are tested, and what is left is drawing.
 

@@ -2,7 +2,7 @@
 //
 // The SERVER BUILD's replacement for render/gpu.cpp. Same symbols, same header,
 // no graphics API: this is the translation unit that lets `engine_runtime_server`
-// link without bgfx (docs/rhi/phases.md G1c step B).
+// link without bgfx (docs/contracts/gpu-seam.md, the server link).
 //
 // ── Why a whole TU instead of a flag ────────────────────────────────────────
 // gpu.cpp ALREADY behaves exactly like this when no device exists — staging

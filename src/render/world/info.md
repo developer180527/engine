@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-04
+verified: 2026-12-08
 covers:
   - src/render/world/
 tests:

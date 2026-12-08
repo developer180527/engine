@@ -6,7 +6,7 @@ program: providers
 priority: P2
 size: L
 state: todo
-depends: [WO-122]
+depends: [WO-122, WO-135, WO-137]
 contracts: [kit-abi]
 touches:
   - include/engine/engine_api.h

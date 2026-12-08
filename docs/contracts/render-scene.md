@@ -14,14 +14,14 @@ tests:
 covers:
   - src/render/world/render_scene.h
   - src/render/world/render_scene.cpp
-verified: 2026-11-28
+verified: 2026-12-08
 ---
 
 # render-scene — the retained scene's rows
 
 `create / update / destroy → RenderObjectId`: one row per drawable object, the
 table the renderer will remember instead of rebuilding every frame
-(`docs/plans/renderer-program.md` §9). P3a (WO-019) built it and proves it.
+(`src/render/world/info.md`). P3a (WO-019) built it and proves it.
 Since P3b (WO-072) the renderer writes it INCREMENTALLY when
 `ENGINE_RENDER_TABLE=1`: `RenderScene::applyChanged` writes the rows the
 world's change streams report and retires reported owners with no row;

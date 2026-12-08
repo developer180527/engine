@@ -6,7 +6,7 @@
  * pipelines, command lists: docs/rhi/design-api.md) arrives here first.
  *
  * Today it is the module's shell, and says so: no backend is built yet
- * (G2, docs/rhi/phases.md), so rhi_backends_built() reports none.
+ * (G2; the backends are librhi's, WO-090), so rhi_backends_built() reports none.
  *
  * Versioning. RHI_VERSION is the version of THIS header; rhi_version() is
  * the version of the library linked. A consumer that compares the two finds

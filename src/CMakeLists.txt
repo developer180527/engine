@@ -566,7 +566,7 @@ set_source_files_properties(
 )
 
 # ── engine_runtime_server — the same engine with no graphics dependency ──────
-# G1c step B (docs/rhi/phases.md). The exit criterion for G1c is "engine_runtime
+# G1c step B (docs/contracts/gpu-seam.md). The exit criterion for G1c is "engine_runtime
 # links without bgfx for a server target", and this is that target.
 #
 # A SEPARATE TARGET, NOT AN OPTION, and that is the load-bearing choice. An

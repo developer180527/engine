@@ -12,7 +12,7 @@ touches:
   - src/render/renderer.h
   - src/runtime/runtime_boot.cpp
   - src/render/renderer_interface.h
-source: docs/plans/renderer-contract.md §5 step 3; DR-0039
+source: DR-0039; the renderer-contract plan §5 step 3 (removed 2026-12-08, in git history)
 ---
 ## Why
 DR-0039 decided the contract, and only the null renderer implements it. The runtime still drives the bgfx renderer through `IRenderer`, which hands it the engine's bgfx-handle registries and asks for `homogeneousDepth`.

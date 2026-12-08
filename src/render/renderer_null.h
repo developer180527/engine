@@ -23,7 +23,7 @@
 //
 // WHAT THIS DOES NOT DO: make a lean server binary. The real Renderer still
 // links, because the runtime is compiled once. Excluding the render TUs is a
-// build-target problem (docs/rhi/phases.md G1c step B), and it is that step —
+// build-target problem (docs/contracts/gpu-seam.md, the server link), and it is that step —
 // not this one — that satisfies "engine_runtime links without bgfx".
 struct NullRenderer final : IRenderer {
     // ── Lifecycle ──────────────────────────────────────────────────────────

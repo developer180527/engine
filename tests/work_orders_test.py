@@ -158,8 +158,9 @@ rejects("cycle", with_("WO-002-b.md", order("WO-002", depends="WO-003", contract
         contract_sec="Nothing: x")), "dependency cycle")
 f = base()
 for i in (5, 6, 7):
-    f[f"WO-00{i}-x.md"] = order(f"WO-00{i}", state="active")
-rejects("WIP limit", f, "3 orders active")
+    f[f"WO-00{i}-x.md"] = order(f"WO-00{i}", state="active", touches=f"src/{i}.cpp",
+                                extra="owner: ann\nclaimed: 2026-12-01")
+rejects("WIP limit per owner", f, "ann has 3 orders active")
 
 # Titles: a value that STARTS with a quote but is not wrapped in quotes keeps it.
 f = with_("WO-003-c.md", order("WO-003").replace("title: Order WO-003", 'title: "Reveal" works'))
@@ -171,14 +172,16 @@ check("| `os::` layer |" in board, "a fully quoted title must be unwrapped once"
 # ── The board is derived, and --check catches drift ──────────────────────────
 rc, _, board = run(base(), ("board",))
 check(rc == 0, "board generation failed")
-check("| [WO-003](WO-003-c.md) | Order WO-003 | Asset import & cooking | M | blocked by WO-002 |" in board,
+check("| [WO-003](WO-003-c.md) | Order WO-003 | Asset import & cooking | src | M | blocked by WO-002 | — |" in board,
       "WO-003 should be derived as blocked by WO-002:\n" + board)
 check("1. [WO-002](WO-002-b.md)" in board, "WO-002 (deps done) should be first under Next up")
 check("## Parked" in board and "later" in board, "parked order and its until-condition missing from board")
 check("| [WO-001](WO-001-a.md) | Order WO-001 | 2026-09-01 | abc123 |" in board, "done row missing")
-f = base(); f["WO-005-x.md"] = order("WO-005", state="active", done_when="- [x] one\n- [ ] two")
+f = base(); f["WO-005-x.md"] = order("WO-005", state="active", done_when="- [x] one\n- [ ] two",
+                                    extra="owner: ann\nclaimed: 2026-12-01")
 rc, _, board = run(f, ("board",))
-check("2/1" not in board and "1/2 done. Still open:" in board and "  - two" in board,
+check("2/1" not in board and "ann, since 2026-12-01; 1/2 done; systems: src. Still open:" in board
+      and "  - two" in board,
       "active order should show progress and its open items:\n" + board)
 
 # ── rank: the roadmap's sequence within a priority ───────────────────────────
@@ -445,6 +448,90 @@ with tempfile.TemporaryDirectory() as td:
 bad_date = base()["WO-001-a.md"].replace("done: 2026-09-01", "done: 2026-9-1")
 check(bad_date != base()["WO-001-a.md"], "the fixture has a done: line to change")
 rejects("done: 2026-9-1", with_("WO-001-a.md", bad_date), "done: YYYY-MM-DD")
+
+# ── Owners: who holds an order, and two owners never on the same files ───────
+ann = "owner: ann\nclaimed: 2026-12-01"
+bob = "owner: bob\nclaimed: 2026-12-02"
+f = base(); f["WO-005-x.md"] = order("WO-005", state="active")
+rejects("active with no owner", f, "active with no `owner:`")
+f = base(); f["WO-005-x.md"] = order("WO-005", state="active", extra="owner: ann")
+rejects("owner with no claimed date", f, "active needs `claimed:")
+f = base(); f["WO-005-x.md"] = order("WO-005", extra="owner: ann")
+rejects("a todo order with an owner", f, "todo but owned by ann")
+f = base()
+f["WO-005-x.md"] = order("WO-005", state="active", touches="src", extra=ann)
+f["WO-006-x.md"] = order("WO-006", state="active", touches="src/a.cpp", extra=bob)
+rejects("two owners on overlapping paths", f, "both touch src/a.cpp")
+f["WO-006-x.md"] = order("WO-006", state="active", touches="src/a.cpp", extra=ann.replace("12-01", "12-03"))
+rc, out, _ = run(f)
+check(rc == 0, f"one owner may hold two orders on the same files:\n{out}")
+
+# system_of: the deepest info.md directory wins; outside src, a readable name.
+roots = ["src/core/memory", "src/core", "modules/net"]
+for path, want in [("src/core/memory/mem.cpp", "core/memory"), ("src/core/os/posix.cpp", "core"),
+                   ("modules/net/src/x.c", "modules/net"), ("include/eng/eng_ui.h", "public API (eng)"),
+                   ("docs/contracts/renderer.md", "contract renderer"), ("src/render/x.cpp", "render"),
+                   ("tests/a_test.cpp", "tests"), ("samples/last_rotor", "samples/last_rotor"),
+                   ("src/core", "core")]:
+    got = wo.system_of(path, roots)
+    check(got == want, f"system_of({path!r}) = {got!r}, want {want!r}")
+
+# claim / release, end to end on a scratch tree.
+def tree(files):
+    td = tempfile.TemporaryDirectory(); root = Path(td.name)
+    (root / "docs/work").mkdir(parents=True); (root / "docs/contracts").mkdir(parents=True)
+    (root / "src").mkdir(); (root / "src/a.cpp").write_text(""); (root / "src/b.cpp").write_text("")
+    (root / "docs/contracts/cooker.md").write_text("---\ncontract: cooker\n---\n")
+    for name, text in files.items():
+        (root / "docs/work" / name).write_text(text)
+    return td, root
+def cmd(root, *argv):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        rc = wo.main(["--root", str(root), *argv])
+    return rc, out.getvalue()
+
+td, root = tree(base())
+rc, out = cmd(root, "claim", "WO-003", "--as", "ann")
+check(rc == 1 and "blocked by WO-002" in out, f"a blocked order cannot be claimed:\n{out}")
+rc, out = cmd(root, "claim", "WO-002", "--as", "ann")
+text = (root / "docs/work/WO-002-b.md").read_text()
+check(rc == 0 and "state: active" in text and "owner: ann" in text and "claimed: " in text,
+      f"claim makes it active and owned:\n{out}\n{text}")
+check("ann" in (root / "docs/work/BOARD.md").read_text(), "claim regenerates the board with the owner")
+rc, out = cmd(root, "claim", "WO-002", "--as", "bob")
+check(rc == 1 and "is active" in out, f"a held order cannot be claimed again:\n{out}")
+rc, out = cmd(root, "release", "WO-002")
+text = (root / "docs/work/WO-002-b.md").read_text()
+check(rc == 0 and "state: todo" in text and "owner:" not in text and "claimed:" not in text,
+      f"release returns it to todo and drops the owner:\n{out}\n{text}")
+td.cleanup()
+
+f = base()
+f["WO-005-x.md"] = order("WO-005", state="active", touches="src/a.cpp", extra=bob)
+f["WO-006-x.md"] = order("WO-006", touches="src/a.cpp")
+td, root = tree(f)
+rc, out = cmd(root, "claim", "WO-006", "--as", "ann")
+check(rc == 1 and "WO-005 (bob)" in out, f"a claim on files another owner holds is refused:\n{out}")
+rc, out = cmd(root, "conflicts", "WO-006")
+check(rc == 0 and "WO-005 active [bob]: same files src/a.cpp" in out, f"conflicts names the collision:\n{out}")
+td.cleanup()
+
+# A claim pushed from another checkout is seen through origin/main.
+f = base(); f["WO-006-x.md"] = order("WO-006", touches="src/a.cpp")
+td, root = tree(f)
+def sh(*a): subprocess.run(a, cwd=root, check=True, capture_output=True)
+sh("git", "init", "-q"); sh("git", "add", ".")
+sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+(root / "docs/work/WO-007-y.md").write_text(order("WO-007", state="active", touches="src/a.cpp", extra=bob))
+sh("git", "add", "."); sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "bob claims")
+sh("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+sh("git", "reset", "-q", "--hard", "HEAD~1")
+rc, out = cmd(root, "claim", "WO-006", "--as", "ann")
+check(rc == 1 and "WO-007 (bob)" in out, f"bob's claim on origin/main blocks ann's overlapping claim:\n{out}")
+rc, out = cmd(root, "who")
+check("WO-007  (on origin/main, not here yet: pull)" in out, f"who shows the remote-only claim:\n{out}")
+td.cleanup()
 
 if failures:
     print(f"\n{len(failures)} failure(s)")

@@ -366,7 +366,7 @@ private:
     // while the model matrix is hot, instead of once per view inside each cull.
     rworld::CullStreamStore m_cull;
 
-    // ── The retained scene, P3a (WO-019, renderer-program.md §9) ────────────
+    // ── The retained scene, P3a (WO-019, src/render/world/info.md) ────────────
     // One RenderScene per world drawn. On the FIRST view of a frame for a world
     // (§9.3: one apply point), extraction also captures each item's
     // view-independent row (level 0's mesh and key, before LOD) into
