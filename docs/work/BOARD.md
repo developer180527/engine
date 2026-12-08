@@ -44,7 +44,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125, WO-105 | — |
 | [WO-141](WO-141-eng-api-promises-checked.md) | The eng API's promises checked by machine — one generated description, an interface diff in CI, thread affinity declared and enforced | Providers & modules | public API (eng), tests, tooling | M | **ready** | — |
 | [WO-142](WO-142-scene-identity-and-upgrades.md) | Scenes keep their identity and upgrade — ids given once, a resave changes nothing, a version per component, every old format still loads | Providers & modules | contract prefab-format, project, scene, tests | M | **ready** | — |
-| [WO-143](WO-143-determinism-guarantee.md) | Same binary, same platform, same inputs, same world — determinism as a guarantee, checked by a hash per tick | Providers & modules | core/jobs, public API (eng), runtime, tooling | L | **ready** | — |
+| [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 
