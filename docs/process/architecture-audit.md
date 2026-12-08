@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-08
+verified: 2026-12-09
 covers:
   - scripts/engine_audit.py
   - scripts/audit_cron.sh
@@ -63,7 +63,7 @@ rule nobody agreed to.
 | `IMP-01` | Assimp is included only by the Assimp front end (`src/assets/import/frontend_assimp*`); no debt since WO-018 deleted the two runtime importers | `docs/plans/imported-scene.md` §2 |
 | `CAM-01` | no `bx::mtxLookAt` / `mtxProj` / `mtxOrtho` outside `src/render/view_math.h`: one handedness for every camera | `src/render/view_math.h` |
 | `OS-01` | in `src/core` and `src/runtime`, an `#else` after an OS check is `#error "port: …"` or marked `// any OS: <why>`; `docs/process/porting.md` is current | `src/core/os_family.h` |
-| `OS-02` | in `src/` and `include/`, an OS header (`<windows.h>`, `<pthread.h>`, `<sys/mman.h>`, `<dlfcn.h>`, …) is included only by `src/core/os/`, the platform backends (`src/runtime/platform/`) and two named files: the engine calls the OS through `engine::os` | `src/core/os/os_system.h`, WO-021 |
+| `OS-02` | in `src/` and `include/`, an OS header (`<windows.h>`, `<pthread.h>`, `<sys/mman.h>`, `<dlfcn.h>`, …) is included only by `src/core/os/`, the platform backends (`src/runtime/platform/`) and three named files (the last the wgpu renderer's `CAMetalLayer`, WO-146): the engine calls the OS through `engine::os` | `src/core/os/os_system.h`, WO-021 |
 | `THREAD-01` | `std::thread(`, `std::jthread` and `std::async(` appear nowhere in `src/` but `src/core/thread_start.h`: the engine starts threads through `engine::threads::start`, which gives each 8 MB of stack on every OS (`os::startThread`) | `src/core/thread_start.h`, `src/core/memory/mem.h` |
 | `DOC-01` | every directory of code is covered by some document | `engineering-standards.md` §1 |
 | `PROV-01` | a provider's files (its manifest's `"files"`) include no other provider's files, except a header its kind shares as the contract (`"shares"`) | `docs/plans/provider-selection.md` §6, WO-087 |

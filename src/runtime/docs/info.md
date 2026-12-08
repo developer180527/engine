@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-08
+verified: 2026-12-09
 parses-external-input: true
 covers:
   - src/runtime/
