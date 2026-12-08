@@ -6,6 +6,7 @@
 #include "runtime/runtime.h"
 #include "core/logger.h"
 #include "core/jobs/jobs.h"
+#include "core/memory/mem.h"
 #include "runtime/services/asset_service.h"
 #include "runtime/services/scene_service.h"
 #include "components/mesh_renderer.h"
@@ -198,6 +199,18 @@ void EngineRuntime::frameHousekeeping() {
         if (freedTex)
             LOG_INFO("AssetService", "texture eviction freed %.1f MB",
                      (double)freedTex / (1024.0 * 1024.0));
+    }
+
+    // Once a second, by the clock rather than a frame count (a frame count is a
+    // tenth of a second at 600 fps and six seconds unseen): heap blocks that
+    // have held nothing for a whole second give their pages back. What a
+    // system needed once (the navmesh bake's 3 MB of heightfields) is then not
+    // resident for the rest of the run. A block in use every frame is never
+    // touched, so this is no system call on a steady frame.
+    if (const int64_t now = steadyNowNs(); now - m_trimNs >= 1000000000) {
+        m_trimNs = now;
+        ENGINE_PROFILE_SCOPE("MemTrim");
+        mem::trim();
     }
 }
 

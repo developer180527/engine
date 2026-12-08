@@ -54,6 +54,16 @@ void unmapAligned(void* raw, size_t size) noexcept {
     if (raw) ::munmap(raw, size);
 }
 
+// A fresh anonymous mapping over the range replaces its pages with zero-fill
+// ones in one call, on macOS and Linux alike. madvise would be lighter but
+// differs: Linux's MADV_DONTNEED zero-fills, macOS's MADV_FREE_REUSABLE keeps
+// the old bytes in some pages and wants a matching MADV_FREE_REUSE before
+// reuse, which a pool that TLSF writes into at any moment cannot promise.
+bool discardPages(void* addr, size_t size) noexcept {
+    if (!addr || !size) return true;
+    return ::mmap(addr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) == addr;
+}
+
 // ── Shared libraries ─────────────────────────────────────────────────────────
 Library openLibrary(const std::filesystem::path& path) noexcept {
     return ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);

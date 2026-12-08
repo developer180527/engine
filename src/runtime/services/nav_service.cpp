@@ -49,8 +49,16 @@ constexpr unsigned short kFlagWalk = 0x01;
 // parameter, so it is asking for malloc's guarantee and must get at least that.
 // See BUG-0028 — under-promising here is exactly the defect that produced a
 // crash on x64 and nothing on arm64.
-void* navAlloc(size_t size, rcAllocHint)  { return mem::alloc(size, alignof(max_align_t), mem::Tag::Nav); }
-void* navAllocDt(size_t size, dtAllocHint){ return mem::alloc(size, alignof(max_align_t), mem::Tag::Nav); }
+//
+// Recast only builds, so everything it allocates is scratch, and so is Detour's
+// TEMP: they go to NavBake, which is empty when a bake ends. On Nav, the navmesh
+// and query would sit in the same 2 MB blocks as the scratch and keep 3 MB of
+// freed heightfields resident for the whole game; apart, mem::trim() gives the
+// bake's blocks back.
+void* navAlloc(size_t size, rcAllocHint)  { return mem::alloc(size, alignof(max_align_t), mem::Tag::NavBake); }
+void* navAllocDt(size_t size, dtAllocHint hint) {
+    return mem::alloc(size, alignof(max_align_t), hint == DT_ALLOC_TEMP ? mem::Tag::NavBake : mem::Tag::Nav);
+}
 void  navFree(void* p)                    { mem::free(p); }
 
 // Installed once, before any Recast or Detour call. A function-local static's

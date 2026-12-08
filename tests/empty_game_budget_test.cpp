@@ -70,6 +70,7 @@ int main() {
         {"Animation", mem::Tag::Animation}, {"Assets", mem::Tag::Assets},
         {"Frame", mem::Tag::Frame}, {"Nav", mem::Tag::Nav}, {"Sim", mem::Tag::Sim},
         {"Replay", mem::Tag::Replay}, {"Platform", mem::Tag::Platform},
+        {"NavBake", mem::Tag::NavBake},
     };
     double total = 0;
     for (const Row& r : rows) {

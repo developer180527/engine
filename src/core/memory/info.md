@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-05
+verified: 2026-12-08
 covers:
   - src/core/memory/
 tests:
@@ -27,8 +27,8 @@ answers "is this pointer ours at all"; a miss means FOREIGN memory
 std::free/std::realloc.
 
 ## Allocators
-- **TLSF** (third_party/tlsf, vendored) per tag heap — O(1) malloc/free,
-  bounded fragmentation; grows 2MB at a time; blocks recycle, never unmap.
+- **TLSF** (third_party/tlsf, vendored) per tag heap; grows 2MB at a time; blocks stay mapped,
+  but `mem::trim()` (once a second) gives an idle empty block's pages back (`os::discardPages`).
 - **Large path** (>= 1MB): dedicated aligned mapping, unmapped on free. Every
   mapping is `engine::os::mapAligned` (`src/core/os/`): mmap, or VirtualAlloc.
 - **FrameArena** (core/frame_arena.h) stays the per-frame linear allocator.
@@ -47,7 +47,7 @@ std::free/std::realloc.
 | ozz                        | SetDefaulAllocator [sic] at runtime init | Animation |
 | miniaudio                  | engine config allocationCallbacks        | Audio |
 | ImGui                      | SetAllocatorFunctions (imgui_bgfx.cpp)   | Editor |
-| Recast/Detour              | rc/dtAllocSetCustom (nav_service.cpp)     | Nav |
+| Recast/Detour              | rc/dtAllocSetCustom (nav_service.cpp)     | NavBake (Recast, Detour TEMP), Nav (the navmesh) |
 | AsyncLoader thread         | MEM_SCOPE(Assets) around the worker loop | Assets |
 | Tick command/intent buffers, command ring | MEM_SCOPE(Sim) on the growth path (sim_command.cpp, sim_intent.cpp, runtime_sim.cpp) | Sim |
 | Takes (record, loaded take, encode/decode) | MEM_SCOPE(Replay) around the appends only (take.cpp, runtime_sim.cpp) | Replay |
@@ -59,8 +59,8 @@ is compiled into any given build. Deferred as one item rather than half-done:
 fixing GLFW alone leaves the same hole for whichever backend ships. See
 `open-questions.md`.
 
-**Nav, Sim and Replay have tests.** `nav_test` asserts the bake lands on
-`Tag::Nav` (231 allocations, ~82 KB) and fails if the hooks are removed.
+**Nav, Sim and Replay have tests.** `nav_test` asserts the navmesh lands on
+`Tag::Nav` and the bake's scratch on `Tag::NavBake`, which ends empty.
 `sim_replay_test` §2b asserts `Sim` and `Replay` hold live bytes AND make zero
 allocations across 100 warm recorded ticks — the steady-state property, not only
 the attribution. Every other row in this table is a claim with nothing behind it — a dependency bump that changes a

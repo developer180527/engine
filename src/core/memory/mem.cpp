@@ -44,18 +44,24 @@ struct BlockHeader {
     uint32_t magic;
     uint8_t  tag;
     uint8_t  isLarge;
-    uint16_t _pad;
+    uint8_t  discarded;   // pool only: its pages went back to the OS at the last trim
+    uint8_t  _pad;
     size_t   mapBytes;    // whole mapping (large spans may exceed kBlockSize)
     size_t   userBytes;   // large only: the caller's requested size
     Shard*   shard;       // pool blocks only: owning shard (for free routing)
     void*    mapRaw;      // what goes back to the OS; == this except on Windows
+    // Pool blocks only, under the owning shard's lock: allocations live in
+    // this block, and the trim epoch of the latest one. An empty block with
+    // no allocation since before the previous trim gives its pages back.
+    uint32_t live;
+    uint32_t lastUse;
 };
 static_assert(sizeof(BlockHeader) <= kHeaderSize, "header must fit the line");
 
 constexpr const char* kTagNames[(size_t)Tag::Count] = {
     "Core", "Frame", "Assets", "Rendering", "Animation", "Physics",
     "Scripting", "ECS", "Audio", "Jobs", "Editor", "Nav", "Sim", "Replay",
-    "Platform",
+    "Platform", "NavBake",
 };
 // The array is sized by the enum, so a NEW TAG WITHOUT A NAME is a
 // zero-initialised entry — tagName() would return an empty string and the
@@ -228,6 +234,16 @@ inline bool regHas(uintptr_t base) {
     return false;
 }
 
+// ── Pool blocks, for trim() ─────────────────────────────────────────────────
+// Append-only: a pool block is never unmapped, so trim() can read the header of
+// every block listed here without racing an unmap. The registry cannot serve:
+// it also lists large blocks, which another thread may unmap mid-read.
+std::atomic<uintptr_t> g_poolBlocks[kRegSlots];
+std::atomic<size_t>    g_poolCount{0};
+ImmortalMutex          g_poolMu {};
+// Bumped by every trim(). Stamped into a block's lastUse when it allocates.
+std::atomic<uint32_t>  g_trimEpoch{1};
+
 struct TagHeap;
 inline TagHeap& heap(Tag t);
 
@@ -247,6 +263,8 @@ struct Shard {
         h->magic = kMagic; h->tag = (uint8_t)tag; h->isLarge = 0;
         h->mapBytes = kBlockSize; h->userBytes = 0; h->shard = this;
         h->mapRaw = m.raw;
+        h->discarded = 0; h->live = 0;
+        h->lastUse = g_trimEpoch.load(std::memory_order_relaxed);
         // REGISTER BEFORE PUBLISHING TO TLSF. If the registry refuses, a pool
         // added here would hand out pointers that headerOf() cannot resolve —
         // free() would route them to std::free() and corrupt the system heap.
@@ -259,6 +277,17 @@ struct Shard {
         void* pool = (char*)b + kHeaderSize;
         if (!tlsf) tlsf = tlsf_create_with_pool(pool, kBlockSize - kHeaderSize);
         else       tlsf_add_pool(tlsf, pool, kBlockSize - kHeaderSize);
+        // Listed after its header is whole. Shards grow under their own locks,
+        // so the list takes one of its own. A full list only means trim()
+        // never sees this block; nothing else reads it.
+        {
+            ImmortalLock pl(g_poolMu);
+            const size_t n = g_poolCount.load(std::memory_order_relaxed);
+            if (n < kRegSlots) {
+                g_poolBlocks[n].store((uintptr_t)b, std::memory_order_relaxed);
+                g_poolCount.store(n + 1, std::memory_order_release);
+            }
+        }
         return true;
     }
     void*  allocate(Tag tag, size_t size, size_t align);   // needs heap() → below
@@ -324,12 +353,21 @@ void* Shard::allocate(Tag tag, size_t size, size_t align) {
         p = align <= 8 ? tlsf_malloc(tlsf, size) : tlsf_memalign(tlsf, align, size);
         if (!p) return nullptr;
     }
+    auto* b = (BlockHeader*)((uintptr_t)p & kBlockMask);
+    ++b->live;
+    b->lastUse = g_trimEpoch.load(std::memory_order_relaxed);
+    b->discarded = 0;
     heap(tag).bump(tlsf_block_size(p));
     return p;
 }
 void Shard::release(Tag tag, void* p) {
     uint64_t sz;
-    { ImmortalLock lk(mu); sz = tlsf_block_size(p); tlsf_free(tlsf, p); }
+    {
+        ImmortalLock lk(mu);
+        sz = tlsf_block_size(p);
+        tlsf_free(tlsf, p);
+        --((BlockHeader*)((uintptr_t)p & kBlockMask))->live;
+    }
     heap(tag).drop(sz);
 }
 
@@ -544,6 +582,33 @@ void setBudget(Tag t, uint64_t bytes) {
 
 uint64_t mappedBytes()   { return g_mappedBytes.load(std::memory_order_relaxed); }
 uint64_t mapEventCount() { return g_mapEvents.load(std::memory_order_relaxed); }
+
+uint64_t trim() {
+    // A block qualifies when it is empty now and nothing has been allocated in
+    // it since before the PREVIOUS trim: a whole interval. So a
+    // block that empties and fills again every frame is never touched, and a
+    // steady frame costs no system call; one that peaked once (a navmesh bake's
+    // heightfields, a level load's scratch) gives its pages back.
+    const uint32_t epoch = g_trimEpoch.fetch_add(1, std::memory_order_relaxed) + 1;
+    const size_t page = pageSize();
+    const size_t n = g_poolCount.load(std::memory_order_acquire);
+    uint64_t given = 0;
+    for (size_t i = 0; i < n; ++i) {
+        auto* h = (BlockHeader*)g_poolBlocks[i].load(std::memory_order_relaxed);
+        if (!h) continue;
+        ImmortalLock lk(h->shard->mu);
+        if (h->live != 0 || h->discarded || epoch - h->lastUse < 2) continue;
+        // With nothing live, TLSF holds the pool as one free block: its header
+        // and free-list links in the first page, the end sentinel in the last.
+        // Everything between is bytes nobody reads, so it can go. Under the
+        // shard's lock, so no allocation lands in it meanwhile.
+        if (engine::os::discardPages((char*)h + page, kBlockSize - 2 * page)) {
+            h->discarded = 1;
+            given += kBlockSize - 2 * page;
+        }
+    }
+    return given;
+}
 
 void logStats(const char* label) {
     std::fprintf(stderr, "[mem] %s — mapped %.1f MB, %llu map events\n",

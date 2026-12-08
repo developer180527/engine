@@ -617,6 +617,7 @@ private:
     double     m_capFps = 0, m_unfocusedCapFps = 0;
     bool       m_pacedFocused = true;
     int64_t    m_refreshReadNs = 0;     // when the display's rate was last read
+    int64_t    m_trimNs = 0;            // when mem::trim() last ran (frameHousekeeping)
     uint64_t   m_framesPresented = 0;   // frameEnd(true) calls, for tests
     int  m_residencyTick = 0;   // frames since the last eviction sweep
 

@@ -23,6 +23,14 @@ struct Region {
 };
 Region mapAligned(size_t size, size_t alignment) noexcept;
 void   unmapAligned(void* raw, size_t size) noexcept;
+// Give the pages of [addr, addr + size) back to the OS and leave the range
+// mapped. Their contents are undefined afterwards (zeros on POSIX, where the
+// next touch takes a fresh zero page; Windows may keep old bytes).
+// For memory whose contents nobody needs any more but whose address must stay
+// valid (an empty pool block of the allocator). `addr` and `size` are
+// page-aligned and inside one region from mapAligned. False if the OS refused,
+// in which case the range is unchanged.
+bool   discardPages(void* addr, size_t size) noexcept;
 
 // A lock that needs no constructor and no destructor: all zero bytes is an
 // unlocked lock, on every OS (Apple's os_unfair_lock, Linux's pthread_mutex_t,

@@ -138,6 +138,18 @@ int main() {
           "the routed total is a real navmesh, not one incidental allocation "
           "(%llu bytes)", (unsigned long long)navStats.currentBytes);
 
+    // The bake's scratch is apart from the navmesh, and all of it is freed:
+    // Recast allocated through NavBake, and nothing is live there now. Mixed
+    // into Nav's blocks, the navmesh kept the freed heightfields' pages
+    // resident for the whole run, where mem::trim() could not give them back.
+    const mem::TagStats bakeStats = mem::stats(mem::Tag::NavBake);
+    CHECK(bakeStats.allocCount > 0 && bakeStats.peakBytes > navStats.currentBytes,
+          "Recast's scratch went to NavBake (%llu allocations, %llu bytes at most)",
+          (unsigned long long)bakeStats.allocCount, (unsigned long long)bakeStats.peakBytes);
+    CHECK(bakeStats.currentBytes == 0,
+          "nothing of the bake is live after it (%llu bytes on NavBake)",
+          (unsigned long long)bakeStats.currentBytes);
+
     // ── A saved mesh (WO-125) ──────────────────────────────────────────────
     std::printf("-- saved and loaded --\n");
     const std::vector<uint8_t> bytes = nav.save();

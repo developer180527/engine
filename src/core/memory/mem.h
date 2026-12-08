@@ -16,9 +16,10 @@
 //            mapped into a shard, stays mapped and stays in that shard's pool
 //            list for the life of the process. Two consequences worth knowing
 //            before you budget against these numbers:
-//              * committed memory is the historical HIGH-WATER of every
-//                (tag, shard) pair, not the current live set. A tag that
-//                spiked once holds that peak forever.
+//              * mapped memory is the historical HIGH-WATER of every
+//                (tag, shard) pair, not the current live set. RESIDENT memory
+//                is not: trim() gives back the pages of an empty block with no
+//                allocation for a whole trim interval; the block stays mapped.
 //              * pools are striped kShards ways, so a tag allocated from by
 //                many threads holds up to kShards separate 2MB blocks even
 //                when very little is live.
@@ -67,10 +68,12 @@ enum class Tag : uint8_t {
     Audio,        // miniaudio
     Jobs,         // the scheduler's queues, job blocks and scratch
     Editor,       // ImGui + editor-only state
-    Nav,          // Recast bake scratch + the Detour navmesh and query
+    Nav,          // the Detour navmesh and query: what a bake leaves behind
     Sim,          // the tick's command/intent buffers and the command ring
     Replay,       // takes: recording, a loaded take, encode/decode
     Platform,     // the window backend's own allocations (SDL3, WO-102)
+    NavBake,      // Recast's build scratch: empty once a bake ends, so its
+                  // blocks hold nothing the navmesh needs and trim() frees them
     Count
 };
 const char* tagName(Tag t);
@@ -151,6 +154,14 @@ TagStats stats(Tag t);
 void     setBudget(Tag t, uint64_t bytes);
 uint64_t mappedBytes();      // total OS memory held (blocks + large)
 uint64_t mapEventCount();    // lifetime mmap calls — THE syscall metric
+// Give back the pages of every pool block that is empty and has had nothing
+// allocated in it since before the previous trim(); the blocks stay mapped and
+// in their pools. Returns the
+// bytes given back. Called about once a second by the runtime: a block that
+// empties and refills within an interval is never touched, so a steady frame
+// makes no system call, and memory a system needed once (a navmesh bake, a
+// level load) is not held for the rest of the run.
+uint64_t trim();
 void     logStats(const char* label);   // one-line-per-active-tag dump
 
 // Optional explicit warmup (EngineRuntime::init calls it to pay first-touch

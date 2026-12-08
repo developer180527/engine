@@ -101,6 +101,18 @@ void unmapAligned(void* raw, size_t) noexcept {
     if (raw) ::VirtualFree(raw, 0, MEM_RELEASE);   // MEM_RELEASE wants length 0
 }
 
+// MEM_RESET: the pages' contents are no longer wanted, so Windows drops them
+// instead of paging them out, and the commit stays (decommitting and committing
+// again could fail half way and leave the range unusable). VirtualUnlock on
+// pages that are not locked fails, by design, but takes them out of the working
+// set now rather than under pressure: the documented companion of MEM_RESET.
+bool discardPages(void* addr, size_t size) noexcept {
+    if (!addr || !size) return true;
+    if (!::VirtualAlloc(addr, size, MEM_RESET, PAGE_READWRITE)) return false;
+    ::VirtualUnlock(addr, size);
+    return true;
+}
+
 // SRWLOCK_INIT is all zero, and there is no destroy call in the API at all.
 static_assert(sizeof(SRWLOCK) <= sizeof(RawMutex::storage), "RawMutex too small");
 void lock(RawMutex& m) noexcept   { ::AcquireSRWLockExclusive(reinterpret_cast<PSRWLOCK>(m.storage)); }

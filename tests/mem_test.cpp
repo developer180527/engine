@@ -405,6 +405,45 @@ int main() {
         CHECK(mem::stats(kTag).budgetBytes == 0, "0 clears the budget");
     }
 
+    // ── trim(): an empty block gives its pages back, a used one does not ────
+    // A block qualifies when it is empty and nothing has been allocated in it
+    // since before the previous trim. A block with one live allocation keeps
+    // every byte, and a block given back still serves allocations: it stays
+    // mapped and in its pool.
+    {
+        std::printf("\n-- trim --\n");
+        constexpr mem::Tag kTag = mem::Tag::NavBake;   // nothing else here bakes
+        std::vector<void*> ps;
+        for (int i = 0; i < 24; ++i) {                 // 1.5 MB: one 2 MB block
+            ps.push_back(mem::alloc(64 * 1024, alignof(max_align_t), kTag));
+            std::memset(ps.back(), 0xAB, 64 * 1024);
+        }
+        // Same tag, same thread: the same block as the 24.
+        unsigned char* keep = (unsigned char*)mem::alloc(4096, alignof(max_align_t), kTag);
+        std::memset(keep, 0x5A, 4096);
+        for (void* p : ps) mem::free(p);
+        mem::trim();
+        mem::trim();
+        bool intact = true;
+        for (int i = 0; i < 4096; ++i) intact &= keep[i] == 0x5A;
+        CHECK(intact, "a block with one live allocation keeps its bytes through trims");
+
+        mem::free(keep);
+        const uint64_t mapped = mem::mappedBytes();
+        // Nothing was allocated in it since before the trims above, so the
+        // first trim after the last free may already take it.
+        const uint64_t given = mem::trim() + mem::trim();
+        CHECK(given >= 1024 * 1024,
+              "an empty block with no allocation for a whole interval gives its pages back (%llu bytes)",
+              (unsigned long long)given);
+        CHECK(mem::mappedBytes() == mapped, "and stays mapped: trim is not an unmap");
+        void* again = mem::alloc(64 * 1024, alignof(max_align_t), kTag);
+        CHECK(again && mem::owns(again), "a block given back still allocates");
+        std::memset(again, 0xCD, 64 * 1024);
+        CHECK(((unsigned char*)again)[64 * 1024 - 1] == 0xCD, "and its memory is writable");
+        mem::free(again);
+    }
+
     if (g_failures) {
         std::printf("mem_test: FAIL — %d failure(s)\n", g_failures);
         return 1;
