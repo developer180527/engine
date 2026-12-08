@@ -80,10 +80,10 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-090, WO-099 | — |
 | [WO-134](WO-134-renderer-features-required-and-fallbacks.md) | A project names the renderer features it needs; a renderer without one is refused at boot, and every optional feature has a written fallback | Providers & modules | contract renderer-provider, project, public API (eng), tests | M | blocked by WO-099 | — |
 | [WO-135](WO-135-game-code-owns-its-memory.md) | Game code's memory in the eng API — its own tags, level arenas, pools and budgets; GPU memory visible | Providers & modules | capi, core/memory, plugins, public API (eng) | M | **ready** | — |
-| [WO-136](WO-136-plugin-package.md) | A plugin is one folder with a manifest — runtime, editor and developer parts, prebuilt or source; linked into the shipped game, its editor part never shipped, its version locked | Providers & modules | docs, project, public API (eng), public API (engine), tools, tools/packaging | L | blocked by WO-025 | — |
-| [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105 | — |
+| [WO-136](WO-136-plugin-package.md) | A plugin is one folder with a manifest — runtime, editor and developer parts, prebuilt or source; linked into the shipped game, its editor part never shipped, its version locked | Providers & modules | docs, project, public API (eng), public API (engine), tools, tools/packaging | L | blocked by WO-025, WO-141 | — |
+| [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105, WO-142, WO-144 | — |
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
-| [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng) | L | blocked by WO-090 | — |
+| [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | blocked by WO-090 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -97,7 +97,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-120](WO-120-physics-scale-attachment-and-declared-authority.md) | Physics follows scale, bodies can be attached, and who moves an entity is declared, not guessed | Providers & modules | physics, runtime, tests | L | **ready** | — |
 | [WO-121](WO-121-runtime-costs-the-open-questions-name.md) | The runtime's known costs, measured and cut — kit load, the HID lock, world matrices | Providers & modules | core, modules/hid, runtime | M | **ready** | — |
 | [WO-130](WO-130-linux-target.md) | Linux target — built in the sniper container, a portable .tar.gz | Portability | docker, tools/packaging | M | **ready** | — |
-| [WO-140](WO-140-retire-modules-rhi.md) | modules/rhi retired — the empty RHI shell removed now that the engine uses librhi | Renderer & RHI | .github, modules, tests, tooling | S | blocked by WO-090 | — |
+| [WO-140](WO-140-retire-modules-rhi.md) | modules/rhi retired — the empty RHI shell removed now that the engine uses librhi | Renderer & RHI | .github, modules, tests, tooling | S | **ready** | — |
 
 ## Parked — on purpose, with what would unpark it
 

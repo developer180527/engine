@@ -6,7 +6,7 @@ program: providers
 priority: P2
 size: L
 state: todo
-depends: [WO-105]
+depends: [WO-105, WO-142, WO-144]
 touches:
   - include/eng/
   - src/editor/libgui/panels/plugin_view.h
@@ -21,7 +21,8 @@ A plugin's editor UI today is `onEditorUI` on the old kit table: five widgets (t
 - [ ] **Windows:** a module registers dockable windows and builds them with libgui's C API, as game UI does (`eng_ui.h`); they save in the layout like the editor's own
 - [ ] **Hooks:** menu items and shortcuts; an inspector section for a component it owns; viewport overlays and gizmos; actions on an asset's context menu
 - [ ] **Assets:** write a mesh, texture or prefab into the project as a source asset (assetlib gives it its UUID; the cooker cooks it like any other), and re-generate it in place, keeping its UUID so scenes that use it follow
-- [ ] **Scene:** create, change and delete entities in the open scene inside one undo step
+- [ ] **Scene:** create, change and delete entities in the open scene inside one undo step; what a tool places is **authored** (saved, with a stable id, like a hand-placed entity), which is WO-142's rule, not a generated entity that is rebuilt every run and never saved
+- [ ] re-generating replaces what the tool placed before (found by the ids it recorded), not a second copy; asset references survive a cache wipe because identity is in the sidecar (WO-144)
 - [ ] **Out of process:** a generator that may crash runs as an add-on (`addon_protocol.h`), its result applied as one undo step
 - [ ] **Proof:** a house generator sample: a window with parameters, "Generate" writes meshes and a prefab and places it; undo removes all of it; the built game contains the house and none of the generator
 

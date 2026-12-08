@@ -22,7 +22,8 @@ What is missing is a scene file that changes only when the user changes somethin
 
 ## Done when
 **Only what was authored**
-- [ ] an entity made by code at run time or edit time is marked as made and never saved (Unity's `DontSave`, Unreal's transient), `DemoGrid` included; a kit's generated entities the same
+- [ ] **authored or made, one rule:** an entity made by code that runs again every time the scene loads (`level.cpp`'s Zombie Spawns, `DemoGrid`, a kit's `on_world_start`) is marked as made and never saved (Unity's `DontSave`, Unreal's transient); an entity an editor tool places once is authored and saved like a hand-placed one (WO-137), with an id that does not change when it is placed again
+- [ ] the mark is a flag on the entity, set by the API that creates it (made by default from game code, authored from `eng_editor.h`), not a list of names; the inspector shows it
 - [ ] the 0.003 m found: what moves a body outside Play, fixed, and the save never writes a value a simulation produced
 
 **Canonical**

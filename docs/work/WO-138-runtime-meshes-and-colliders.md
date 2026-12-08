@@ -17,7 +17,8 @@ source: owner 2026-12-08 (water and procedural-building plugins)
 Code can only load meshes from cooked files (`engLoadMesh`). A water surface, a building generated at run time, a destructible wall or a terrain chunk needs a mesh made from its own vertices, updated as it changes, and often a collider of the same shape.
 
 ## Done when
-- [ ] `engCreateMesh(world, desc, &mesh)`: positions, normals, uvs (optional tangents, colours), 16- or 32-bit indices, sub-meshes with a material each; bounds computed
+- [ ] `engCreateMesh(world, desc, &mesh)`: positions, normals, uvs (optional tangents), 16- or 32-bit indices, sub-meshes with a material each; bounds computed
+- [ ] **the engine's fixed vertex layouts, not a layout per mesh:** a made mesh is `gpu::VertexFormat::Standard` (position, normal, tangent, uv: `vertex.h`), tangents computed when not given; WO-139 promises every pipeline is known at cook, which a layout described at run time breaks. Vertex colour, if water or foliage needs it, is a new entry in `VertexFormat`, added with its programs, not made at run time
 - [ ] `engUpdateMesh`: whole or a range; a dynamic mesh updated every frame costs one upload, measured on a 64×64 water grid
 - [ ] `engCreateMeshCollider` (static triangle mesh) and `engCreateConvexCollider`, from the same arrays; a body uses one like any shape
 - [ ] a made mesh is not saved in a scene (as made materials are not); the editor says so on the entity

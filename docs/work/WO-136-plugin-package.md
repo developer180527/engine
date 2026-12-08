@@ -6,7 +6,7 @@ program: providers
 priority: P2
 size: L
 state: todo
-depends: [WO-025]
+depends: [WO-025, WO-141]
 touches:
   - src/project/project_context.h
   - src/tools/engine_build.cpp
