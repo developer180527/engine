@@ -52,6 +52,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
 | [WO-021](WO-021-os-services-layer.md) | `os::` layer in core — one file per OS family | Portability | assets, core, editor, modules/assetlib, project, public API (engine), runtime, src | L | blocked by WO-006 | — |
+| [WO-025](WO-025-static-module-registration.md) | Static module registration — kits linked into the shipped game, and on platforms without dlopen | Providers & modules | public API (engine), runtime | M | **ready** | — |
 | [WO-026](WO-026-rhi-g0a-spike.md) | RHI G0a baseline — what the bgfx path costs at 50 000 objects, so the RHI has a number to beat | Renderer & RHI | render, tooling | S | **ready** | — |
 | [WO-035](WO-035-fbx-units.md) | FBX units — decide whether imports arrive in metres | Asset import & cooking | assets | M | **ready** | — |
 | [WO-055](WO-055-fuzz-cooked-clips.md) | Fuzz the cooked clip format a shipped game reads | Asset import & cooking | animation, tests | S | **ready** | — |
@@ -78,7 +79,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-090, WO-099 | — |
 | [WO-134](WO-134-renderer-features-required-and-fallbacks.md) | A project names the renderer features it needs; a renderer without one is refused at boot, and every optional feature has a written fallback | Providers & modules | contract renderer-provider, project, public API (eng), tests | M | blocked by WO-099 | — |
 | [WO-135](WO-135-game-code-owns-its-memory.md) | Game code's memory in the eng API — its own tags, level arenas, pools and budgets; GPU memory visible | Providers & modules | capi, core/memory, plugins, public API (eng) | M | **ready** | — |
-| [WO-136](WO-136-plugin-package.md) | A plugin is one folder — manifest, runtime part, editor part, content — installed into a project and shipped by engine_build without its editor half | Providers & modules | docs, project, tools, tools/packaging | L | **ready** | — |
+| [WO-136](WO-136-plugin-package.md) | A plugin is one folder with a manifest — runtime, editor and developer parts, prebuilt or source; linked into the shipped game, its editor part never shipped, its version locked | Providers & modules | docs, project, public API (eng), public API (engine), tools, tools/packaging | L | blocked by WO-025 | — |
 | [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105 | — |
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng) | L | blocked by WO-090 | — |
@@ -105,7 +106,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-006](WO-006-unknown-os-is-a-compile-error.md) | An unknown OS is a compile error with a to-do list, not silently POSIX | M | WO-038 turns the Linux and Windows CI legs green; the one open item is that confirmation |
 | [WO-080](WO-080-perf-ci-every-platform.md) | The core measured and fuzzed in CI on six platforms — Windows and Linux on x64 and arm64, macOS arm64, Android | S | a week of passing Android perf runs from 2026-12-05 (run 47486840386); then continue-on-error comes off |
 | [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | M | a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item |
-| [WO-025](WO-025-static-module-registration.md) | Static module registration for platforms without dlopen | M | a console or iOS target is real |
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
