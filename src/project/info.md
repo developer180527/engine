@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-07
+verified: 2026-12-08
 parses-external-input: true
 covers:
   - src/project/

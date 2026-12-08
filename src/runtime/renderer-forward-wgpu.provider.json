@@ -1,0 +1,13 @@
+{
+  "kind": "renderer",
+  "name": "forward-wgpu",
+  "contract": "renderer",
+  "platforms": ["macos"],
+  "flavours": ["client"],
+  "needs": ["display"],
+  "sdk": ["ENGINE_WGPU_DIR"],
+  "requires": [],
+  "capabilities": [],
+  "files": ["../render/wgpu/"],
+  "shares": ["../render/renderer_interface.h"]
+}

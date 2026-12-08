@@ -682,6 +682,20 @@ if(ENGINE_WITH_LIBRHI)
                      ${CMAKE_BINARY_DIR}/third_party/librhi EXCLUDE_FROM_ALL)
 endif()
 
+# ── wgpu — the second renderer's GPU API, built by cargo (WO-146) ──────────
+# The renderer order is bgfx, wgpu, librhi. macOS first, where it is tested;
+# elsewhere asked for by hand until its port there is done.
+if(APPLE AND ENGINE_WITH_RUST)
+    set(_engine_wgpu_default ON)
+else()
+    set(_engine_wgpu_default OFF)
+endif()
+option(ENGINE_WITH_WGPU "Build wgpu-native (third_party/wgpu-native) for the wgpu renderer (WO-146)"
+       ${_engine_wgpu_default})
+if(ENGINE_WITH_WGPU)
+    include(${CMAKE_SOURCE_DIR}/cmake/EngineWgpu.cmake)
+endif()
+
 # ── Providers: declared once, built where they can run (WO-085) ──────────────
 # Each provider's manifest sits beside its source; engine_provider() reads it
 # and engine_providers_apply() decides, per target, whether it is built here.
@@ -704,6 +718,10 @@ engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
     INCLUDES ${CMAKE_SOURCE_DIR}/third_party/miniaudio ${CMAKE_SOURCE_DIR}/third_party/stb)   # stb_vorbis
 engine_provider(MANIFEST plugins/audio-none.provider.json)
 engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
+# The wgpu renderer (WO-146): built where wgpu is (ENGINE_WITH_WGPU sets its SDK).
+engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
+    SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_surface_macos.mm
+    LINKS engine::wgpu "-framework QuartzCore" "-framework AppKit")
 engine_provider(MANIFEST runtime/renderer-none.provider.json
     SOURCES render/null_renderer_provider.cpp)   # the contract's null renderer (DR-0039)
 engine_providers_apply(engine_runtime FLAVOUR client

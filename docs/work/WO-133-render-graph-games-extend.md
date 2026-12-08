@@ -6,7 +6,7 @@ program: renderer
 priority: P2
 size: L
 state: todo
-depends: [WO-090, WO-099]
+depends: [WO-146, WO-099]
 touches:
   - include/eng/eng_renderer.h
   - src/render/pipeline/

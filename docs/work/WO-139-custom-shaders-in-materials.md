@@ -6,7 +6,7 @@ program: renderer
 priority: P2
 size: L
 state: todo
-depends: [WO-090]
+depends: [WO-146]
 touches:
   - src/assets/cookers/shader/
   - src/assets/cookers/material/
@@ -29,7 +29,7 @@ Half of this exists. A cooked material already names its own shader and sets val
 - [ ] **every pass:** a shader declares whether it moves vertices or discards pixels; if so, its own depth-only variant is cooked and the shadow and depth passes use it; otherwise they keep the shared program (no cost for the common case); a test: a displaced plane's shadow matches its displaced shape
 - [ ] **search path:** a project's and each plugin's `content/` are on the shader search path, plugin shaders named `<plugin>/<shader>` so two plugins cannot collide
 - [ ] **features used:** `standard.shader` declares its real options (normal map, alpha test, emissive) and a material's mask picks the variant, proving the path before a project relies on it
-- [ ] **Slang source** with declared parameters, textures and features, cooked per renderer through the shader cooker and DDC (WO-090's path); a shader a renderer cannot cook is refused at cook time by name; `.sc` shaders stay until each is ported, and then leave (no second path kept)
+- [ ] **Slang source** with declared parameters, textures and features, cooked per renderer through the shader cooker and DDC (WO-146's path); a shader a renderer cannot cook is refused at cook time by name; `.sc` shaders stay until each is ported, and then leave (no second path kept)
 - [ ] a transparent or refracting shader declares that it reads the scene's colour or depth, and is drawn after opaque objects (with WO-133 when it lands; before it, refused by name)
 - [ ] **No permutation explosion, no compile stutter** (Unity's variant counts, Unreal's PSO stutter and its retrofitted precaching; research 2026-12-08): a shader over its declared permutation cap is refused at cook by name; every pipeline a game can use (material × pass × vertex format: the fixed set, WO-138) is known at cook and made at load; a test counts pipelines made after the first frame: zero
 - [ ] the editor's material inspector is built from the declared parameters

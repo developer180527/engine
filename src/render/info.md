@@ -26,6 +26,13 @@ editor's Play) the screen UI goes over the Game View's display target instead
 of the backbuffer, and that target is `setGameViewSize`'s size (the game's
 screen, letterboxed by the editor), no longer the Scene View's.
 
+`wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
+this one and chosen per project; the third will be librhi's (WO-090). It shares
+nothing above with bgfx's: its own device, surface (`wgpu_surface_macos.mm`
+puts a CAMetalLayer on the window), frames in flight and read-back. So far it
+clears and draws one triangle; the forward pipeline's passes come over one at
+a time (WO-146's log).
+
 ## Texture ownership: the cache is the authority
 
 `GpuResourceCache` refcounts by KEY, because a handle is a slot index the

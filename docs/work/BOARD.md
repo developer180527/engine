@@ -12,17 +12,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-090](WO-090-first-librhi-renderer.md) **The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-08; 0/10 done; systems: .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, editor, project, render, runtime, src, tests, third_party/librhi. Still open:
-  - librhi pinned as a dependency at one commit, built from source with the engine on macOS, `RHI_BUILD_TESTS` off; the pinned commit and its ABI version recorded in this order's log; the Null backend used for headless tests
-  - a `renderer-forward-rhi` provider (manifest, macOS first) chosen in `project.json` beside `forward-bgfx`, that opens the engine's window through `librhi_present`, clears it and draws one triangle; refused by name on a platform it was not built for (WO-086)
-  - shaders: one Slang source per current shader, cooked per renderer (bgfx `.sc` for bgfx, SPIR-V and metallib for librhi) through the shader cooker and DDC; the cooked shader names its renderer, so a mismatched one is refused at load by name (G3)
-  - materials name their textures; which slot or bindless index each lands in is the renderer's choice. The bgfx renderer still reads today's `.cmat` files unchanged
-  - meshes: the cook defines the vertex format, bgfx reads it as a vertex layout and librhi pulls it by index in the shader; both draw the same mesh from the same cooked file
-  - the forward pipeline ported pass by pass (shadow, opaque, output): per-draw data in a buffer indexed by the draw ID, no per-draw uniforms (G4)
-  - the two renderers compared on the same scene: the images match within a stated tolerance (a readback test), and the submit counters and GPU time are recorded side by side
-  - the 4 096-draw ceiling gone from the librhi renderer, shown by a scene of 20 000 unbatched draws, measured with `render_submit_bench`'s method
-  - the editor's ImGui drawn through whichever renderer the project uses (or the editor-viewport study's answer from WO-075, if it says otherwise)
-  - librhi passes both parts of `renderer_conformance` (protocol, and the picture WO-145 adds) beside bgfx; what bending the contract took is recorded here (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08). The freeze itself is WO-145's: a third renderer with different constraints
 - [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
   - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP. Built since: Cut, Copy, Paste, Rename, Step Frame, Frame Selected, Profiler, Keyboard Shortcuts; then File's New Scene, Open Scene, Open Recent and Save As (`EditorSession`, a dialog in `libgui/panels/scene_files_view.h`; the open scene is saved first, as quitting saves it; recent scenes in `editor.json`) and Close Project (the editor starts again with no project, so the hub). The ImGui editor has none of these. Still WIP, each waiting on something: About and Preferences, Select All (multi-select), Show Grid, Recook All (a forced recook), Docs, Scripting, Report Bug. Checked off when those are built
@@ -34,6 +23,15 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
+- [WO-146](WO-146-second-renderer-on-wgpu.md) **The second renderer on wgpu — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-08; 2/10 done; systems: .gitmodules, assets/cookers/material, assets/cookers/shader, cmake, project, render, runtime, src, tests, third_party/wgpu-native, tooling. Still open:
+  - shaders: one Slang source per current shader, cooked per renderer (bgfx `.sc` for bgfx, WGSL for wgpu) through the shader cooker and DDC; the cooked shader names its renderer, so a mismatched one is refused at load by name (G3)
+  - materials name their textures; which slot or binding each lands in is the renderer's choice. The bgfx renderer still reads today's `.cmat` files unchanged
+  - meshes: the cook defines the vertex format, and both renderers draw the same mesh from the same cooked file
+  - the forward pipeline ported pass by pass (shadow, opaque, output): per-draw data in a storage buffer indexed by instance, no per-draw uniforms (G4)
+  - the two renderers compared on the same scene: the images match within a stated tolerance (a readback test), and the submit counters and GPU time are recorded side by side
+  - the 4 096-draw ceiling gone from the wgpu renderer, shown by a scene of 20 000 unbatched draws, measured with `render_submit_bench`'s method
+  - the editor's UI drawn through whichever renderer the project uses (or WO-100's answer, if it says otherwise)
+  - wgpu passes both parts of `renderer_conformance` (protocol, and the picture WO-145 adds) beside bgfx; what bending the contract took is recorded here
 
 ## Next up
 
@@ -45,7 +43,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-090](WO-090-first-librhi-renderer.md) | The first librhi renderer — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, editor, project, render, runtime, src, tests, third_party/librhi | L | **active** 0/10 | claude |
+| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, editor, project, render, runtime, src, tests, third_party/librhi | L | blocked by WO-146 | — |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |
@@ -58,6 +56,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
 | [WO-145](WO-145-renderer-contract-complete-and-judged.md) | The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means | Renderer & RHI | contract renderer-provider, docs, public API (eng), tests | L | **ready** | — |
+| [WO-146](WO-146-second-renderer-on-wgpu.md) | The second renderer on wgpu — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, assets/cookers/material, assets/cookers/shader, cmake, project, render, runtime, src, tests, third_party/wgpu-native, tooling | L | **active** 2/10 | claude |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -88,13 +87,13 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | capi, components, editor, public API (eng), runtime, tests | L | **ready** | — |
 | [WO-129](WO-129-macos-target.md) | macOS target — a signed, notarized .app in a .dmg | Portability | tools/packaging | M | **ready** | — |
 | [WO-132](WO-132-ios-and-android-on-bgfx.md) | iOS and Android — the engine runs on phones on today's renderer, and CI plays a game on both | Portability | core, runtime, samples/last_rotor, tools/packaging | L | blocked by WO-025, WO-059 | — |
-| [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-090, WO-099 | — |
+| [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-146, WO-099 | — |
 | [WO-134](WO-134-renderer-features-required-and-fallbacks.md) | A project names the renderer features it needs; a renderer without one is refused at boot, and every optional feature has a written fallback | Providers & modules | contract renderer-provider, project, public API (eng), tests | M | blocked by WO-099 | — |
 | [WO-135](WO-135-game-code-owns-its-memory.md) | Game code's memory in the eng API — its own tags, level arenas, pools and budgets; GPU memory visible | Providers & modules | capi, core/memory, plugins, public API (eng) | M | **ready** | — |
 | [WO-136](WO-136-plugin-package.md) | A plugin is one folder with a manifest — runtime, editor and developer parts, prebuilt or source; linked into the shipped game, its editor part never shipped, its version locked | Providers & modules | docs, project, public API (eng), public API (engine), tools, tools/packaging | L | blocked by WO-025, WO-141 | — |
 | [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105, WO-142, WO-144 | — |
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
-| [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | blocked by WO-090 | — |
+| [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | blocked by WO-146 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 

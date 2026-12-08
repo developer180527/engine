@@ -39,7 +39,7 @@ What it does not yet say, found 2026-12-08:
 
 **Judged**
 - [ ] the frame budget written and measured by the suite: at most N frames in flight, extract within a stated share of the frame, picking within one frame
-- [ ] DR-0039's freeze made concrete: frozen when bgfx (WO-099), librhi (WO-090) and one renderer with different constraints (WebGPU or a mobile tiler) pass both parts; the null renderer passes the protocol and does not count
+- [ ] DR-0039's freeze made concrete: frozen when bgfx (WO-099), wgpu (WO-146, WebGPU's constraints) and librhi (WO-090) pass both parts; the null renderer passes the protocol and does not count
 - [ ] growth rule: the graph, custom materials, UI and readback each arrive as an optional part with its own version; the core table changes only by its contract version until frozen, and not after
 
 ## Contract

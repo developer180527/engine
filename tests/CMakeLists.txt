@@ -601,6 +601,13 @@ target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="
 if(TARGET rhi::rhi)
     engine_test(librhi_pin_test LIB rhi::rhi)
 endif()
+# The wgpu renderer draws (forward-wgpu, WO-146): offscreen, read back. No
+# GPU adapter: exit 77, reported as skipped.
+if(TARGET engine_provider_renderer_forward_wgpu)
+    engine_test(wgpu_renderer_test TIMEOUT 60)
+    target_link_libraries(wgpu_renderer_test PRIVATE engine::wgpu)   # wgpuGetVersion
+    set_tests_properties(wgpu_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
 add_executable(eng_query_bench eng_query_bench.cpp)

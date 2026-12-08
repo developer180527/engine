@@ -58,3 +58,6 @@
 [submodule "third_party/librhi"]
 	path = third_party/librhi
 	url = https://github.com/developer180527/librhi.git
+[submodule "third_party/wgpu-native"]
+	path = third_party/wgpu-native
+	url = https://github.com/gfx-rs/wgpu-native.git

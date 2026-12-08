@@ -25,11 +25,15 @@
 #include "engine_providers_built.h"
 #include "project/provider_resolve.h"
 #include "core/device_select.h"
-#if !defined(ENGINE_PROVIDER_RENDERER_FORWARD_BGFX) || !defined(ENGINE_PROVIDER_RENDERER_NONE)
+#if !defined(ENGINE_PROVIDER_RENDERER_FORWARD_BGFX) || !defined(ENGINE_PROVIDER_RENDERER_NONE) \
+    || !defined(ENGINE_PROVIDER_RENDERER_FORWARD_WGPU)
 #error "a renderer has no manifest (no engine_provider() call in src/CMakeLists.txt)"
 #endif
 #if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX && ENGINE_SERVER_BUILD
 #error "forward-bgfx is built into a server target; its manifest's flavours must exclude server"
+#endif
+#if ENGINE_PROVIDER_RENDERER_FORWARD_WGPU
+#include "render/wgpu/wgpu_renderer.h"   // the second renderer, on wgpu (WO-146)
 #endif
 #include "runtime/platform/glfw_platform.h"
 #include "core/logger.h"
@@ -180,6 +184,11 @@ void EngineRuntime::registerRenderers(providers::Registry& r) {
                       auto r = std::make_unique<Renderer>();
                       r->setDevice(pc.device);   // backend order, device capabilities (WO-089)
                       return std::unique_ptr<IRenderer>(std::move(r)); });
+#endif
+#if ENGINE_PROVIDER_RENDERER_FORWARD_WGPU
+    r.addRenderer("forward-wgpu", "the wgpu renderer (WO-146: clears and draws a triangle so far)",
+                  [](const providers::ProviderContext&) {
+                      return std::unique_ptr<IRenderer>(std::make_unique<WgpuRenderer>()); });
 #endif
 #if ENGINE_PROVIDER_RENDERER_NONE
     r.addRenderer("none", "no renderer: nothing is drawn",

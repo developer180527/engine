@@ -28,4 +28,4 @@ The engine runs on no phone. The renderer is not the reason: bgfx already draws 
 - [ ] **Kept honest:** CI boots the iOS simulator and an Android emulator and plays the Last Rotor's scripted run (WO-124) on each; one real phone of each runs it before this closes, since emulators show neither real GPU memory nor speed
 
 ## Not in scope
-A new renderer (WO-090, the WebGPU one after). Store submission. Phone-specific art or controls beyond what playing needs.
+A new renderer (wgpu is WO-146, librhi WO-090). Store submission. Phone-specific art or controls beyond what playing needs.
