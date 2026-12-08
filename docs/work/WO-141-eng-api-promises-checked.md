@@ -1,28 +1,59 @@
 ---
 status: plan
 id: WO-141
-title: The eng API's promises checked by machine — one generated description, an interface diff in CI, thread affinity declared and enforced
+title: The eng API's promise, written and checked — one generated description, compatibility from what a module uses, thread rules as data, a recorded baseline, behaviour tied to tests
 program: providers
 priority: P1
 size: M
 state: todo
 depends: []
+new-contracts: [eng-api]
 touches:
   - include/eng/
   - scripts/gen_lua_eng.py
-  - tests/
-source: research 2026-12-08 (how shipping engines keep a public API: Godot's extension_api.json and method hashes, Vulkan's growable structs and namespaced extensions, Unity's thread checks)
+  - scripts/gen_eng_client.py
+  - src/capi/
+  - tests/fixtures/
+source: research 2026-12-08 (Godot's lookup by name since 4.1 and its compatibility_maximum, added because forward compatibility broke even in patch releases; SDL's append-only jump table; Vulkan's vk.xml, whose externsync marks generate the thread checks; webgpu.h generated from YAML with Force32 enums; Steam serving old interface versions; libabigail's CI gate); DR-0028
 ---
 ## Why
-`eng` is the surface games, Lua and plugins (WO-136/137) will be built against, so it is the hardest thing to change later. The rules exist as prose: `struct_size` on growable structs, `ENG_API_VERSION`, `ENG_ERROR_WRONG_THREAD`, which functions any thread may call (`eng_engine.h`). Nothing checks them. Godot learned this the hard way: GDExtension broke every extension until 4.1 moved to functions looked up by name and kept old method hashes bound. Unity checks the thread at run time; nobody declares it where tools can read it.
+`eng` is the surface games, Lua and plugins (WO-136/137) are built against, so it is the hardest thing to change later. Much is right already: lookup by name (`engGetProc`, its table generated as `eng_procs.inc`); `eng_client.h` generated, with `ENG_CLIENT_ABSENT` for a missing function; Lua generated, every function placed or the build fails (`lua_eng_current`); growable structs (`struct_size`, `ENG_INIT`, read up to the caller's size); one `EngResult` whose values are only appended and a thread-local `engGetLastErrorMessage`; ownership written in `eng_base.h`; engine and world thread checks in every build (`checkEngine`, `checkWorld`); the version gate (`versionMismatch`: exact minor before 1.0).
+
+What is missing, found 2026-12-08:
+1. **The promise is archived.** DR-0028 says that from 1.0 the API carries "the promise in `engine-api.md` §2 (source, binary, behaviour, data), checked in CI"; that page is only in git history, and `docs/contracts/` has none for `eng`.
+2. **Two parsers.** `gen_lua_eng.py` and `gen_eng_client.py` each read the headers their own way; the docs come from neither.
+3. **No baseline.** 288 functions, their structs and enums are recorded nowhere, though components already are (`kit_abi_headers.txt`, WO-051).
+4. **Thread rules are prose** ("callable from any thread: engCreateEngine, engLog, engGetProc…", and what jobs may touch); the checks are placed by hand and Lua's "code on other threads" exclusions are listed by hand.
+5. **No `since`, no deprecation.** After 1.0 a module built against 1.3 that uses only 1.0 functions is refused on 1.2 by its version number alone.
+6. **Enum widths unchecked.** `EngResult` is a fixed `int32_t`; nothing says every enum is.
+7. **Behaviour is promised, not tied.** Header comments state behaviour ("zero is always the default"); no link says which test holds each. Tools that diff binaries cannot see it, and it is what broke Godot's extensions in patch releases.
 
 ## Done when
-- [ ] **One description:** `eng_api.json` generated from the headers (functions, structs with field order, enums with values, handles, the version each was added in), by the parser `gen_lua_eng.py` already has; Lua, the docs' function list and WO-110's "one list" come from it
-- [ ] **Interface diff:** the description of the last tagged release is kept; CI compares against it. A removed or changed function, a struct field moved or retyped, an enum value renumbered: reported by name. Before 1.0 the owner decides (no shims, the repo's rule); from 1.0 it fails unless the major version moves
-- [ ] **Growth:** a growable struct only grows at its end and a frozen value type never changes size, both checked against the description
-- [ ] **Thread affinity declared:** each function carries `ENG_THREAD_MAIN`, `ENG_THREAD_ANY` or `ENG_THREAD_JOB` in its header, read into the description; debug builds check it and fail with `ENG_ERROR_WRONG_THREAD`; a test calls a main-only function from a worker
-- [ ] **Changing a signature:** the function gets a new name (`engFoo2`, Vulkan's way) and the old one is `ENG_DEPRECATED(since, replacement)`, a compiler warning, removed only at a major version
-- [ ] **Extensions:** a provider's own function group is named `vendor.feature.vN` and fetched as a whole (shared with WO-134)
+**Written**
+- [ ] `docs/contracts/eng-api.md`: the promise DR-0028 points to (source, binary, behaviour, data); what major and minor mean before and after 1.0; how long a deprecated function lives; growable structs, append-only enums and results, ownership and threads as rules
+
+**One description**
+- [ ] `eng_api.json` generated by one parser from the headers: every function with its parameters, every struct with field order and whether it grows, every enum with values and width, handles, thread affinity, `since`, deprecation
+- [ ] `eng_client.h`, `eng_procs.inc`, Lua's wrappers and the docs' function list are generated from it; the two parsers are gone
+
+**Compatibility from use**
+- [ ] `eng_client.h` records which functions and struct sizes a module uses in its `EngModuleDesc`; at load the engine refuses only what it lacks, naming the function; after 1.0 that replaces the minor-version comparison (before 1.0 the exact minor stays required)
+- [ ] a test: a module that uses only old functions loads on an engine whose minor is lower than the one it was built against; one that needs a function the engine lacks is refused, naming it
+
+**Thread rules as data**
+- [ ] every declaration carries `ENG_THREAD_MAIN`, `ENG_THREAD_ANY` or `ENG_THREAD_JOB` (Vulkan's `externsync`, as data); the generator fails on one without it
+- [ ] the checks and Lua's thread exclusions are generated from it; a test calls each main-only function from a worker and gets `ENG_ERROR_WRONG_THREAD`
+
+**Baseline**
+- [ ] a recorded file like `kit_abi_headers.txt`: per function, struct and enum a signature hash and `since`; CI compares. A removed or changed entry is reported by name; before 1.0 the owner approves it (no shims), from 1.0 it fails unless the major version moves
+- [ ] `ENG_DEPRECATED(since, replacement)`: a compiler warning, kept until the next major; a changed signature gets a new name (`engFoo2`)
+- [ ] every enum and flag type is a fixed width, checked from the description
+
+**Behaviour tied**
+- [ ] each behaviour a header comment promises carries the name of the test that holds it; the doctor fails on a claim with no test and on a test that no longer exists
+
+## Contract
+Nothing: no function, struct or value changes; the headers gain annotations and the module description gains its list of used functions.
 
 ## Not in scope
-Declaring 1.0 (WO-110). Bindings beyond C, C++ and Lua.
+Declaring 1.0 (WO-110). Bindings beyond C, C++ and Lua. Provider extension groups (WO-134 names them; this order's description carries them once they exist).
