@@ -55,3 +55,6 @@
 [submodule "third_party/zstd"]
 	path = third_party/zstd
 	url = https://github.com/facebook/zstd
+[submodule "third_party/librhi"]
+	path = third_party/librhi
+	url = https://github.com/developer180527/librhi.git

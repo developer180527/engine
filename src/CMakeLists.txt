@@ -641,6 +641,47 @@ add_library(engine_runtime_server STATIC
     runtime/platform/window_ops_null.cpp
 )
 
+# ── librhi — the second renderer's GPU API, built from source (WO-090) ──────
+# Pinned as the submodule third_party/librhi at one commit, moved on purpose
+# (its ABI is unfrozen; building it here means header and library cannot
+# disagree). Its own tests are off. EXCLUDE_FROM_ALL: nothing is compiled
+# until a target links rhi::rhi, so a tree that does not use it pays nothing.
+# macOS first, where it is tested; elsewhere it is asked for by hand.
+if(APPLE)
+    set(_engine_librhi_default ON)
+else()
+    set(_engine_librhi_default OFF)
+endif()
+option(ENGINE_WITH_LIBRHI "Build librhi (third_party/librhi) for the librhi renderer (WO-090)"
+       ${_engine_librhi_default})
+if(ENGINE_WITH_LIBRHI)
+    if(NOT EXISTS ${CMAKE_SOURCE_DIR}/third_party/librhi/CMakeLists.txt)
+        message(FATAL_ERROR "ENGINE_WITH_LIBRHI: third_party/librhi is empty — "
+                            "git submodule update --init third_party/librhi, or -DENGINE_WITH_LIBRHI=OFF")
+    endif()
+    # Plain variables, not cache entries: librhi's option() honours them
+    # (CMP0077), and no build tree's cache is rewritten.
+    set(RHI_BUILD_TESTS OFF)
+    set(RHI_SHARED OFF)
+    # librhi checks the SDK for Metal 4, not that the Metal compiler runs; since
+    # Xcode 26 that compiler is a separate download, gone after an Xcode update
+    # until fetched again, and the build then fails compiling librhi's own
+    # kernels. Asked here, so such a Mac builds librhi with the Null backend
+    # and says why, instead of failing the engine's build.
+    if(APPLE AND NOT (DEFINED RHI_BACKEND_METAL AND NOT RHI_BACKEND_METAL))
+        execute_process(COMMAND xcrun -sdk macosx metal --version
+                        RESULT_VARIABLE _engine_metal_rc OUTPUT_QUIET ERROR_QUIET)
+        if(NOT _engine_metal_rc EQUAL 0)
+            set(RHI_BACKEND_METAL OFF)
+            message(WARNING "librhi: the Metal compiler does not run (xcrun metal), so librhi is built "
+                            "with its Null backend only. Fetch it with: "
+                            "xcodebuild -downloadComponent MetalToolchain")
+        endif()
+    endif()
+    add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/librhi
+                     ${CMAKE_BINARY_DIR}/third_party/librhi EXCLUDE_FROM_ALL)
+endif()
+
 # ── Providers: declared once, built where they can run (WO-085) ──────────────
 # Each provider's manifest sits beside its source; engine_provider() reads it
 # and engine_providers_apply() decides, per target, whether it is built here.

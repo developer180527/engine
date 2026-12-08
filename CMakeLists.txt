@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(engine C CXX)   # C: tlsf (memory manager backend)
+# Objective-C++ on Apple: librhi's Metal backend (WO-090, src/CMakeLists.txt).
+# A language must be enabled here, at the top: enabled only in librhi's own
+# directory, CMake cannot write its rules ("CMAKE_OBJCXX_COMPILE_OBJECT").
+if(APPLE)
+    enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -10,7 +10,6 @@ claimed: 2026-12-06
 owner: developer180527
 depends: [WO-067]
 touches:
-  - CMakeLists.txt
   - include/eng
   - samples/last_rotor
   - src/physics/jolt_provider.cpp

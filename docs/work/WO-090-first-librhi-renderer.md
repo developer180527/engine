@@ -5,12 +5,21 @@ title: The first librhi renderer — a provider beside bgfx, the forward pipelin
 program: renderer
 priority: P1
 size: L
-state: todo
+state: active
+claimed: 2026-12-08
+owner: claude
 depends: [WO-071, WO-075]
 contracts: [renderer, gpu-seam]
 touches:
+  - .gitmodules
+  - third_party/librhi
   - CMakeLists.txt
-  - src/runtime/
+  - src/CMakeLists.txt
+  - tests/CMakeLists.txt
+  - tests/librhi_pin_test.cpp
+  - src/runtime/runtime_boot.cpp
+  - src/runtime/runtime.h
+  - src/project/provider_resolve.cpp
   - src/assets/cookers/shader/
   - src/assets/cookers/material/
   - src/render/
@@ -44,3 +53,9 @@ Nothing: a project that does not choose it gets exactly what it gets today, beca
 - Windows and Linux for this provider: the backends exist in librhi, but the first port is macOS, where it is tested. They follow on the same code once the farm or a rented box can run them (G0b).
 - The render graph, GPU-driven culling, ray tracing, mesh shaders (G5 to G8): each its own order, after this one.
 - Parallel recording: measured at 0.41 ms for 4 000 unbatched draws (`render_submit_bench`, 2026-11-26); librhi records lists on many threads when a renderer needs it, and this one does not yet.
+
+## Log
+- 2026-12-08 claimed by claude. The owner had WO-105 and WO-124 active, which listed the root and test `CMakeLists.txt` whole; with the owner's agreement their entries were narrowed to what is left in each (WO-124's root wiring and WO-105's test registrations are done), so WO-090 can list them.
+- 2026-12-08 slice 1: librhi is the submodule `third_party/librhi`, pinned at eafb2e6 (origin/main, ABI 0.51), built from source in the engine's tree by `src/CMakeLists.txt` with `RHI_BUILD_TESTS` off, `EXCLUDE_FROM_ALL` (nothing compiles until a target links `rhi::rhi`). `ENGINE_WITH_LIBRHI` is ON on Apple, OFF elsewhere. The root `CMakeLists.txt` enables OBJCXX on Apple: librhi's Metal backend needs it, and CMake writes a language's rules only when the top directory enables it. `librhi_pin_test` checks the library's ABI against the header's, makes and destroys a Null device, and sees another ABI major refused; a static_assert fails the build when the pin moves without the test.
+- 2026-12-08 found: since Xcode 26 the Metal compiler is a separate download, and an Xcode update removes it (this Mac, Xcode 27B47: "uninstalled"). librhi checks only the SDK, so its build failed compiling its own kernels. The engine now asks `xcrun metal` and builds librhi with the Null backend, with a warning naming `xcodebuild -downloadComponent MetalToolchain`, instead of failing. The check belongs in librhi's own configure too; when librhi takes it, this one goes.
+- 2026-12-08 found: librhi was a private repository while every CI job checks out submodules recursively; the owner chose to make it public, as libgui is; the submodule must not be pushed before it is, or CI fails at checkout.

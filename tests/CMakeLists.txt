@@ -596,6 +596,11 @@ target_include_directories(renderer_conformance PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 engine_test(renderer_conformance_test LIB renderer_conformance)
 target_include_directories(renderer_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# librhi at its pin, built from source with the engine; its Null backend for
+# headless tests (WO-090). Absent when ENGINE_WITH_LIBRHI is off.
+if(TARGET rhi::rhi)
+    engine_test(librhi_pin_test LIB rhi::rhi)
+endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
 add_executable(eng_query_bench eng_query_bench.cpp)

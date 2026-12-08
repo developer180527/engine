@@ -22,9 +22,7 @@ touches:
   - src/editor/editor_theme.h
   - src/editor/info.md
   - src/editor/libgui
-  - CMakeLists.txt
   - scripts/check_gpu_seam.py
-  - tests/CMakeLists.txt
   - tests/editor_libgui_panels_test.cpp
   - src/runtime/scripting/engine_api.cpp
   - src/editor/undo_stack.h
