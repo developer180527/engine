@@ -1,33 +1,46 @@
 ---
 status: plan
 id: WO-142
-title: Scenes keep their identity and upgrade — ids given once, a resave changes nothing, a version per component, every old format still loads
+title: Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats
 program: providers
 priority: P1
 size: M
 state: todo
 depends: []
-contracts: [prefab-format, scene-service]
+contracts: [scene-service]
 touches:
   - src/scene/
   - src/project/
-  - docs/contracts/prefab-format.md
-  - tests/fixtures/
-source: research 2026-12-08 (Unity's guid+fileID and FormerlySerializedAs, Unreal's custom versions per subsystem and its path-reference redirectors, Godot 4's uid:// retrofit, UE5's one file per actor)
+  - tests/fixtures/scenes/
+  - docs/process/decisions/DR-0034-old-data-migrates.md
+source: research 2026-12-08 (Unity's FormerlySerializedAs and HideFlags.DontSave, and its YAML merge keyed on fileID; Unreal's custom versions and One File Per Actor; Blender's do_versions, DNA renames and two-year retirement; O3DE's per-class converters)
 ---
 ## Why
-Saved projects are the part users cannot recover if we get it wrong. Scenes carry one `"version": 1` for the whole file, so a kit that changes its component has no way to upgrade old scenes. Ids are not reliably stable: on 2026-12-08 a resave of `town_square.scene` with no edits gave a Zombie Spawn a new id (it is made by `level.cpp` at run time) and moved two bodies by 0.003 m. Every engine that referenced assets by path regretted it (Unreal's redirectors; Godot added `uid://` in 4.0); Unity's guid plus local id has held for fifteen years, and Unreal's per-subsystem versions let a plugin evolve its data without touching anyone else's.
+Most of the upgrade machinery exists: DR-0034 (old data migrates; unknown components are kept and saved back unchanged, which Unity does not do), a revision and migrations per component (`component_schema.h`, `"$rev"`), prefab part ids derived from the instance (`prefab::partId`), asset references as UUID plus path, fixtures that `scene_schema_test` reads. Asset identity itself is WO-144.
+
+What is missing is a scene file that changes only when the user changes something. On 2026-12-08 a resave of `town_square.scene` with no edit gave Zombie Spawns new ids (made by `level.cpp`, and saved because only `DemoGrid` is skipped) and moved two bodies by 0.003 m. Entities are written in flecs's table order, so adding a component to one can reorder the file. Floats are written widened to double (`0.11999999731779099` for 0.12). Every such change is a noisy diff and a false merge conflict. A renamed field or key needs a migration where Unity needs one attribute; the file's `"version": 1` is never read; nothing says when an old format may stop loading.
 
 ## Done when
-- [ ] **Ids given once:** at creation (editor, prefab instance, engine spawn), never at save; what code makes at run time is not written into the scene unless it was authored there
-- [ ] **A resave changes nothing:** load and save each sample scene twice with no edit; the bytes are identical; a value the simulation changed is never written back
-- [ ] **Versions per component:** the scene header lists each component type's version, engine's, kits' and the game's alike; a type registers upgrade steps n to n+1; an older one is upgraded on load, a newer one refused naming the type and both versions. Prefabs and `project.json` the same
-- [ ] **Upgrade corpus:** `tests/fixtures/scenes/` keeps a scene written by every version ever shipped; each loads, upgrades and resaves in CI
-- [ ] **References:** an asset by its UUID with a path kept as a hint; a moved or renamed asset breaks nothing; a missing UUID falls back to the hint and says so
-- [ ] **Large levels:** one file per entity measured against one file per scene (a two-person edit merged by git), and the choice recorded as a decision
+**Only what was authored**
+- [ ] an entity made by code at run time or edit time is marked as made and never saved (Unity's `DontSave`, Unreal's transient), `DemoGrid` included; a kit's generated entities the same
+- [ ] the 0.003 m found: what moves a body outside Play, fixed, and the save never writes a value a simulation produced
+
+**Canonical**
+- [ ] entities written sorted by id, parents before children; components and fields in a fixed order; floats in the shortest form that reads back to the same bits (`std::to_chars`)
+- [ ] **a resave changes nothing:** every committed scene, prefab and `project.json` loaded and saved gives identical bytes, a test over the repository's samples
+- [ ] the file's `"version"` names the file's own layout (order, float form), read on load; component revisions stay per component
+
+**Upgrades**
+- [ ] **renames:** a component schema lists the field names and keys it was saved under before (Unity's `FormerlySerializedAs`); a rename needs no migration
+- [ ] **the corpus is a rule:** a change to a schema's revision, the file layout or the prefab format adds a fixture under `tests/fixtures/scenes/`, checked by the doctor; a whole sample project is kept as a fixture too
+- [ ] **retirement written into DR-0034:** how long a migration is kept and what converts after (Blender keeps two years, then its last LTS converts), or that it is kept for ever, with the reason
+
+**Merging**
+- [ ] a git merge driver for scenes keyed by entity id, then component, then field (Unity's Smart Merge, which works only because fileIDs are stable); two edits to different entities of one scene merge with no conflict, a test
+- [ ] one file per entity (Unreal's One File Per Actor, painful outside Perforce) measured against the driver on a large scene, and the choice recorded
 
 ## Contract
-Nothing: today's scenes load unchanged, as version 1 of every component they hold.
+Nothing: a scene saved today loads unchanged; its first save in the new order is its last large diff.
 
 ## Not in scope
-Binary scene formats (the cooked `.cooked` file stays the cooker's).
+Asset identity (WO-144). Binary scene formats (the cooked file stays the cooker's).
