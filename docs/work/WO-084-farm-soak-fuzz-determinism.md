@@ -6,7 +6,7 @@ program: process
 priority: P2
 size: L
 state: todo
-depends: [WO-082]
+depends: [WO-082, WO-143]
 touches:
   - tests/jobs_fuzz_test.cpp
   - scripts/farm/
@@ -19,7 +19,7 @@ Leaks, slow growth and rare races show up over days, not in a test lane's minute
 - [ ] a soak program on the C API: a churning scene (spawn and destroy, scene load and unload, physics, animation, heavy jobs), recording memory per tag, mapped bytes, frame percentiles, threads, file descriptors and job stats every minute
 - [ ] it stops and keeps evidence on a crash (core dump), a sanitizer report, a hang past a watchdog limit, or a steady slope in memory or descriptors
 - [ ] `jobs_fuzz_test` and the `fuzz-explore` targets with fresh seeds through the night, alternating ASan and TSan builds; failures deduplicated, minimised and written as corpus candidates
-- [ ] the determinism lane: per-tick world hashes of a fixed scene from the server, kept so the Mac can compare its own
+- [ ] the determinism lane: per-tick world hashes (`engWorldHash`, WO-143) of the Last Rotor's scripted run from the server, kept so the Mac can compare its own
 
 ## Contract
 Nothing.

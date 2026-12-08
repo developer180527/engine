@@ -20,6 +20,7 @@ Consoles and iOS can't `dlopen`. A game can already avoid modules altogether by 
 ## Done when
 - [ ] `ENGINE_GAME_MODULE` has a static form with per-module symbol names plus a registration table
 - [ ] the loader accepts either source; a test links two modules statically into one binary
+- [ ] static-first (Unreal's monolithic builds, Godot's `entry_symbol`, Unity's `__Internal`; research 2026-12-08): each module exports one uniquely named entry; `dlopen` only finds that same entry; a desktop CI leg links a kit statically so the iOS path cannot rot
 
 ## Contract
 Nothing: on a no-dlopen platform the loader finds zero dynamic modules and reports it once. It never fails silently.

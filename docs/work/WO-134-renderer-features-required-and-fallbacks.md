@@ -20,6 +20,7 @@ Renderers differ: one has ray tracing or the render graph, another (WebGPU, the 
 ## Done when
 - [ ] **Required:** `project.json` lists the renderer features a target needs; the engine and `engine_build` refuse a renderer that lacks one, naming the feature and the renderer, before any scene loads
 - [ ] **Fallbacks:** each optional capability's behaviour when absent is written in `renderer-provider.md` (shadow map for ray-traced shadows, say) and checked by `renderer_conformance`
+- [ ] **A feature matrix as data:** each renderer publishes its capabilities in a form tools read (its manifest), and the docs' table is generated from it; one content set, several renderers, as Godot 4's Forward+, Mobile and Compatibility are, never Unity's render pipelines whose swap broke every material (research 2026-12-08)
 - [ ] **Extensions:** a renderer's own features are named groups, `engRendererExtension("librhi.raytracing.v1")`, NULL when absent, so code that uses one is visibly tied to it
 - [ ] **Scripts:** C and Lua ask `has(feature)`; an absent feature's calls return `ENG_ERROR_UNSUPPORTED`, never crash and never do nothing quietly
 - [ ] **Contract versions:** adding a capability or group is a minor version; removing or changing one is a major version, refused by a game built for the old one

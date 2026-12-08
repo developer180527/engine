@@ -42,6 +42,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | public API (eng), tooling | M | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | CMakeLists.txt, physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
 | [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125, WO-105 | — |
+| [WO-141](WO-141-eng-api-promises-checked.md) | The eng API's promises checked by machine — one generated description, an interface diff in CI, thread affinity declared and enforced | Providers & modules | public API (eng), tests, tooling | M | **ready** | — |
+| [WO-142](WO-142-scene-identity-and-upgrades.md) | Scenes keep their identity and upgrade — ids given once, a resave changes nothing, a version per component, every old format still loads | Providers & modules | contract prefab-format, project, scene, tests | M | **ready** | — |
+| [WO-143](WO-143-determinism-guarantee.md) | Same binary, same platform, same inputs, same world — determinism as a guarantee, checked by a hash per tick | Providers & modules | core/jobs, public API (eng), runtime, tooling | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -62,7 +65,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-081](WO-081-farm-phase-0.md) | The home server, phase 0 — pulls main, builds four trees, quiet enough to measure, noise floor known | Process & context | tests, tooling | M | blocked by WO-080 | — |
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | tests | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
-| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082 | — |
+| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082, WO-143 | — |
 | [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | editor, public API (eng), tests | M | blocked by WO-099, WO-105 | — |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | .github, .gitmodules, CMakeLists.txt, editor, runtime, src, third_party/glfw | S | blocked by WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | CMakeLists.txt, editor, runtime, third_party/ImGuizmo, third_party/imgui | S | blocked by WO-105 | — |

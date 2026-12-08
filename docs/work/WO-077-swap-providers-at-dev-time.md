@@ -33,6 +33,7 @@ A developer should be able to try another physics, audio or renderer provider wi
 - [ ] `engine_host --provider physics=none` and the same in `engine_player` (development builds only) override `project.json` for one run
 - [ ] a provider that needs a cook profile the project has not cooked asks for it as a cook request (WO-018), and the swap completes when the cook does
 - [ ] under the shipping build setting (WO-066) the loader and the swap are absent from the binary, checked by the symbol check
+- [ ] **What a swap promises:** the API, not identical behaviour (Unreal's PhysX to Chaos and Godot's Jolt server both made games re-tune; research 2026-12-08); written in each provider contract, and its conformance suite holds the basics within stated tolerances (a body at rest stays at rest, restitution, ray hits, character steps)
 - [ ] the editor shows the provider per kind and the capabilities it reports, and greys out what the chosen one lacks
 
 ## Contract
