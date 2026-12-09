@@ -1,4 +1,5 @@
-// renderer_compare_test — bgfx and wgpu draw the same scenes (WO-146).
+// renderer_compare_test — bgfx and wgpu draw the same scenes (WO-146), and
+// librhi where it is built (WO-090).
 //
 // Each reference scene (render_scenes.h, the golden test's, and a rotated cube
 // and two skinned quads besides) is drawn by the bgfx renderer, then by the wgpu
@@ -15,6 +16,10 @@
 //
 // Built with game UI, a game's screen UI, UI over a scene and a UI panel in
 // the world are compared the same way (WO-148).
+//
+// Built with the librhi renderer (forward-librhi), it draws every scene too,
+// and is held to wgpu's image by the same rule, with its counters and GPU
+// time printed beside the others.
 //
 // No GPU, or no wgpu adapter: exit 77, reported as skipped.
 #include <algorithm>
@@ -45,6 +50,10 @@
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_renderer.h"
 #include "render_scenes.h"
+#if ENGINE_COMPARE_LIBRHI
+#include "render/librhi/librhi_forward.h"
+#include "render/librhi/librhi_renderer.h"
+#endif
 
 #include <assetlib/mesh_asset.h>
 
@@ -175,7 +184,7 @@ bool readBack(const std::function<void()>& frame, const std::function<EngResult(
 // The share of pixels whose worst channel differs past kChannel, and that
 // worst; both images written as PPMs when asked or when they fail.
 double compareImages(const char* name, const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
-                     bool writeImages, int& worst) {
+                     bool writeImages, int& worst, const char* nameA = "bgfx", const char* nameB = "wgpu") {
     size_t wrong = 0;
     worst = 0;
     for (size_t p = 0; p + 3 < a.size() && p + 3 < b.size(); p += 4) {
@@ -188,7 +197,7 @@ double compareImages(const char* name, const std::vector<uint8_t>& a, const std:
     const double share = double(wrong) / (double(kSize) * kSize);
     if (writeImages || share > kWrongShare) {
         for (int k = 0; k < 2; ++k) {
-            const std::string path = std::string(name) + (k ? ".wgpu.ppm" : ".bgfx.ppm");
+            const std::string path = std::string(name) + "." + (k ? nameB : nameA) + ".ppm";
             if (FILE* f = std::fopen(path.c_str(), "wb")) {
                 std::fprintf(f, "P6 %d %d 255\n", kSize, kSize);
                 const auto& img = k ? b : a;
@@ -300,6 +309,56 @@ bool runWgpu(std::vector<Result>& results) {
     CHECK(clean, "wgpu reported no validation error");
     return true;
 }
+
+#if ENGINE_COMPARE_LIBRHI
+// The librhi renderer, as wgpu's: offscreen, its scene drawn by the forward
+// passes (librhi_forward.h), read back through `capture`.
+bool runLibrhi(std::vector<Result>& results) {
+    flecs::world world;
+    AssetRegistry assets;
+    TextureRegistry textures;
+    MaterialRegistry materials;
+    SkeletonRegistry skeletons;
+    LibrhiRenderer r;
+    r.setShadowResolution(1024);
+    if (!r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+        std::printf("  skip  librhi: no device here: %s\n", r.initError().c_str());
+        return false;
+    }
+    PrimitiveLibrary prims;
+    prims.init(assets);
+    makeSkinned(assets, skeletons);
+    const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
+    renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
+    for (const auto& sc : allScenes()) {
+        world.delete_with<Transform>();
+        sc.build(world, prims, false);
+        float view[16], proj[16];
+        viewOf(sc, r.homogeneousDepth(), view, proj);
+        Result res;
+        auto frame = [&] { r.renderToBackbuffer(view, proj, kClear, nullptr); r.frame(); };
+        double gpu = 0;
+        int timed = 0;
+        for (int i = 0; i < kTimedFrames; ++i) {
+            frame();
+            if (i > 2 && r.gpuTimeMs() >= 0) { gpu += r.gpuTimeMs(); ++timed; }
+        }
+        if (timed) res.gpuMs = gpu / timed;
+        const librhifwd::Stats& st = r.forwardStats();
+        res.draws = st.drawCalls;
+        res.shadowDraws = st.shadowDrawCalls;
+        res.items = st.instances;
+        if (!readBack(frame, [&](uint8_t* p, uint64_t* n) { return r.readPixels(DisplayView::Scene, p, n); },
+                      res.image))
+            std::printf("  FAIL  librhi: %s did not read back\n", sc.name), ++g_failures;
+        results.push_back(std::move(res));
+    }
+    world.delete_with<Transform>();
+    r.shutdown();
+    CHECK(r.gpuErrors() == 0, "librhi reported no validation error, shutdown included");
+    return true;
+}
+#endif
 
 #if ENGINE_WITH_GAME_UI
 // ── A game's UI on both (WO-148) ──────────────────────────────────────────────
@@ -532,6 +591,31 @@ int main(int argc, char** argv) {
         CHECK(bgfxR[i].items == wgpuR[i].items, "%s: both drew the same items (%u)", scenes[i].name,
               bgfxR[i].items);
     }
+#if ENGINE_COMPARE_LIBRHI
+    // librhi against wgpu, scene by scene, by the same rule; its counters and
+    // GPU time beside wgpu's and bgfx's.
+    std::vector<Result> rhiR;
+    if (runLibrhi(rhiR)) {
+        std::printf("\n  %-13s %8s %8s   %6s %6s %6s   %6s %6s %6s   %9s %9s %9s\n", "librhi", "wrong%", "worst",
+                    "draws", "", "", "shadow", "", "", "gpu ms", "", "");
+        std::printf("  %-13s %8s %8s   %6s %6s %6s   %6s %6s %6s   %9s %9s %9s\n", "vs wgpu", "", "", "bgfx", "wgpu",
+                    "librhi", "bgfx", "wgpu", "librhi", "bgfx", "wgpu", "librhi");
+        for (size_t i = 0; i < scenes.size() && i < rhiR.size() && i < wgpuR.size() && i < bgfxR.size(); ++i) {
+            int worst = 0;
+            const double share = compareImages(scenes[i].name, wgpuR[i].image, rhiR[i].image, writeImages, worst,
+                                               "wgpu", "librhi");
+            std::printf("  %-13s %7.3f%% %8d   %6u %6u %6u   %6u %6u %6u   %9.3f %9.3f %9.3f\n", scenes[i].name,
+                        share * 100.0, worst, bgfxR[i].draws, wgpuR[i].draws, rhiR[i].draws, bgfxR[i].shadowDraws,
+                        wgpuR[i].shadowDraws, rhiR[i].shadowDraws, bgfxR[i].gpuMs, wgpuR[i].gpuMs, rhiR[i].gpuMs);
+            CHECK(share <= kWrongShare, "%s: librhi against wgpu, %.3f%% of pixels differ by more than %d (limit %.1f%%)",
+                  scenes[i].name, share * 100.0, kChannel, kWrongShare * 100.0);
+            CHECK(rhiR[i].items == wgpuR[i].items && rhiR[i].draws == wgpuR[i].draws
+                      && rhiR[i].shadowDraws == wgpuR[i].shadowDraws,
+                  "%s: librhi drew wgpu's items, draws and shadow draws (%u, %u, %u)", scenes[i].name,
+                  rhiR[i].items, rhiR[i].draws, rhiR[i].shadowDraws);
+        }
+    }
+#endif
 #if ENGINE_WITH_GAME_UI
     compareUi(writeImages);
 #endif

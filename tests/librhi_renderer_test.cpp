@@ -116,7 +116,9 @@ int main() {
               "no size: ENG_ERROR_INVALID_ARGUMENT");
     }
 
-    // The camera's clear colour, then the triangle over it.
+    // The camera's clear colour, then the triangle over it: a program in
+    // place of the scene (the scene's passes are renderer_compare_test's).
+    r.useTriangle();
     const float clearA[4] = {0.25f, 0.5f, 0.75f, 1.0f};
     r.renderToBackbuffer(kIdentity, kIdentity, clearA, nullptr);
     std::vector<unsigned char> px(size_t(kSize) * kSize * 4);
@@ -166,6 +168,7 @@ int main() {
     {
         LibrhiRenderer r2;
         if (r2.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+            r2.useTriangle();
             assetlib::ShaderAsset bad;
             bad.name = "bad";
             bad.renderer = "librhi";
@@ -493,7 +496,7 @@ int main() {
 
     // Draws handed to it are counted and the count resets with the frame.
     r.submitDraw({}, {}, kIdentity);
-    check(r.submittedDrawCount() == 1, "a submitted draw is counted");
+    check(r.submittedDrawCount() == 0, "a draw of no mesh is not taken");
     r.frame();
     check(r.submittedDrawCount() == 0, "the frame resets the count");
 

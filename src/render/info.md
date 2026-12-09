@@ -53,18 +53,16 @@ bindings, filled by texture name, and one cooked for bgfx is refused by name
 layouts on both are the mesh's cooked flags (`assetlib::kVertexAttributes`).
 
 `librhi/` is the third renderer, `forward-librhi` (WO-090), for what WebGPU
-lacks (bindless, ray tracing, mesh shaders); librhi's C API (its C++ wrapper
-needs C++23). It presents through librhi_present into the CAMetalLayer, or
-offscreen with two frames in flight; validation errors are counted, not
-librhi's abort. `useShader` draws a shader cooked for librhi, refusing
-another's (G3); `useMaterial` hands it the material's textures by name as
-bindless indices in root constants (`shaders/librhi/material.slang`). Its seam
-backend (`librhi_gpu.cpp`): vertices a storage buffer (no vertex buffers),
-uploads through staging, RGBA8 and BC (no ASTC/ETC2); it never takes a seam
-another renderer holds. `useMesh` draws a cooked mesh, its vertices pulled by
-index through `shaders/librhi/mesh.slang` in the layout its flags say;
-`librhi_renderer_test` matches wgpu's triangle and mesh exactly. Not yet:
-passes, UI. Not built without the Metal compiler.
+lacks (bindless, ray tracing, mesh shaders), on librhi's C API (its C++
+wrapper needs C++23); presents through librhi_present, or offscreen.
+`librhi_forward.cpp` is wgpu's shadow, opaque and output passes with nothing
+bound: per-draw entries (model, material, the mesh's vertex buffer and flags)
+read by the draw ID, vertices pulled (`shaders/librhi/mesh.slang`), so two
+pipelines draw every layout, skinned or not; `renderer_compare_test` holds
+it to wgpu's image. Its seam backend (`librhi_gpu.cpp`): vertices a storage
+buffer, uploads through staging, RGBA8 and BC; never a seam another renderer
+holds. For tests, `useShader`/`useMaterial`/`useMesh` draw a cooked program
+in place of the scene. Not yet: UI, LUT, debug lines; needs the Metal compiler.
 
 ## Texture ownership: the cache is the authority
 

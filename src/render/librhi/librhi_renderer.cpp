@@ -18,6 +18,7 @@
 #include <assetlib/texture_asset.h>
 
 #include "core/logger.h"
+#include "render/librhi/librhi_forward.h"
 #include "render/librhi/librhi_gpu.h"
 #include "render/material.h"
 #include "render/metal_layer.h"
@@ -111,6 +112,8 @@ struct LibrhiRenderer::Gpu {
     RhiSampler linear{};
     TextureRegistry* textures = nullptr;
 
+    librhifwd::ForwardPass forward;       // the scene's passes
+
     RhiTexture fallback(const std::string& name) const {
         if (name.empty() || name == "white") return white;
         if (name == "flatNormal") return flatNormal;
@@ -151,8 +154,8 @@ const char* LibrhiRenderer::backendName() const {
     return m_gpu && m_gpu->device ? backendLabel(rhiGetBackend(m_gpu->device)) : "none";
 }
 
-bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRegistry&,
-                          TextureRegistry& textures, MaterialRegistry&, SkeletonRegistry&) {
+bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world& world, AssetRegistry& assets,
+                          TextureRegistry& textures, MaterialRegistry& materials, SkeletonRegistry& skeletons) {
     auto fail = [&](std::string why) {
         m_initError = "forward-librhi: " + why;
         LOG_ERROR("Renderer", "%s", m_initError.c_str());
@@ -225,6 +228,12 @@ bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world&, Asset
                     + rhiGetLastErrorMessage());
     g.materialWords[8] = g.linear.index;
     g.textures = &textures;
+    std::string why;
+    if (!g.forward.init(g.device, kFormat, {g.white, g.flatNormal, g.linear}, why)) return fail(why);
+    g.forward.setShadowResolution(m_shadowResolution);
+    m_extract.attach(world, assets, &skeletons);
+    m_editorWorld = &world;
+    m_materials = &materials;
     // The asset path's uploads land on this device while it is up: unless
     // another renderer (a test's first) holds the seam, which stays its.
     g.seam = librhigpu::open(g.device);
@@ -272,6 +281,7 @@ bool LibrhiRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why
     rhiWaitIdle(g.device);
     rhiDestroyPipeline(g.device, g.triangle);
     g.triangle = p;
+    m_programOnly = true;
     // Its textures, each its fallback until a material names it.
     g.samplers = sh.samplers;
     g.inputs = sh.vertexInputs;
@@ -293,6 +303,7 @@ void LibrhiRenderer::useTriangle() {
     if (!valid(p)) { g.error("the triangle pipeline could not be made"); return; }
     rhiDestroyPipeline(g.device, g.triangle);
     g.triangle = p;
+    m_programOnly = true;
     g.samplers.clear();
     g.inputs.clear();
     g.meshVb = {};
@@ -326,6 +337,7 @@ bool LibrhiRenderer::useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle
     g.meshIb = ibh;
     g.meshIndices = indexCount;
     g.meshGoneSaid = false;
+    m_programOnly = true;
     return true;
 }
 
@@ -371,6 +383,7 @@ void LibrhiRenderer::shutdown() {
     Gpu& g = *m_gpu;
     if (g.device) {
         rhiWaitIdle(g.device);   // the GPU done with everything
+        g.forward.release();
         if (valid(g.readback)) rhiDestroyBuffer(g.device, g.readback);
         if (valid(g.triangle)) rhiDestroyPipeline(g.device, g.triangle);
         if (valid(g.offscreen)) rhiDestroyTexture(g.device, g.offscreen);
@@ -397,9 +410,76 @@ void LibrhiRenderer::resize(int w, int h) {
     rhiSwapchainResize(m_gpu->swapchain, m_width, m_height);   // the next acquire rebuilds
 }
 
-void LibrhiRenderer::renderToBackbuffer(const float[16], const float[16], const float clear[4],
-                                        flecs::world*) {
+void LibrhiRenderer::renderToBackbuffer(const float view[16], const float proj[16], const float clear[4],
+                                        flecs::world* world) {
     if (clear) std::memcpy(m_clear, clear, sizeof m_clear);
+    if (m_programOnly || !m_gpu || !m_gpu->device || !view || !proj) return;
+    flecs::world* w = world ? world : m_editorWorld;
+    if (!w || !m_materials || !m_gpu->textures) return;
+    const RenderView rv = m_extract.build(*w, view, proj);
+    m_gpu->forward.prepare(rv, *m_materials, *m_gpu->textures);
+}
+
+void LibrhiRenderer::setDisplayTransform(DisplayView view, const DisplayTransform& t) {
+    if (view == DisplayView::Backbuffer) m_display = t;
+}
+
+void LibrhiRenderer::setShadowResolution(uint32_t px) {
+    m_shadowResolution = px;
+    if (m_gpu) m_gpu->forward.setShadowResolution(px);
+}
+
+const librhifwd::Stats& LibrhiRenderer::forwardStats() const {
+    static const librhifwd::Stats kNone{};
+    return m_gpu ? m_gpu->forward.stats() : kNone;
+}
+
+double LibrhiRenderer::gpuTimeMs() const { return m_gpu ? m_gpu->forward.gpuTimeMs() : -1.0; }
+
+uint64_t LibrhiRenderer::shadowMapBytes() const { return m_gpu ? m_gpu->forward.shadowMapBytes() : 0; }
+
+// The frame without a scene: cleared to the camera's colour, and the
+// program drawn when one is set (useTriangle, useShader, useMesh).
+void LibrhiRenderer::recordProgram(RhiCommandList* cl, RhiTexture target, uint32_t w, uint32_t h) {
+    Gpu& g = *m_gpu;
+    RhiTransition toTarget{};
+    toTarget.texture = target;
+    toTarget.layout = RHI_LAYOUT_COLOR_TARGET;
+    toTarget.discard = 1;
+    rhiCmdTransition(cl, &toTarget, 1);
+    RhiRenderingDesc rd = desc<RhiRenderingDesc>();
+    rd.color_count = 1;
+    rd.colors[0].texture = target;
+    rd.colors[0].load = RHI_LOAD_CLEAR;
+    rd.colors[0].store = RHI_STORE_STORE;
+    std::memcpy(rd.colors[0].clear_color, m_clear, sizeof m_clear);
+    rd.width = w;
+    rd.height = h;
+    rhiCmdBeginRendering(cl, &rd);
+    if (!m_programOnly) return rhiCmdEndRendering(cl);   // no view this frame: the clear alone
+    rhiCmdSetPipeline(cl, g.triangle);
+    // Word 0 is librhi's (the draw ID); the user words from 1.
+    bool drawn = false;
+    if (g.meshVb.valid()) {
+        const librhigpu::VertexBuffer vb = librhigpu::vertexBuffer(g.device, g.meshVb);
+        const librhigpu::IndexBuffer ib = librhigpu::indexBuffer(g.device, g.meshIb);
+        if (valid(vb.buffer) && valid(ib.buffer)) {
+            g.materialWords[9] = vb.buffer.index;
+            g.materialWords[10] = vb.flags;
+            rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
+            rhiCmdSetIndexBuffer(cl, ib.buffer, 0, ib.use32 ? RHI_INDEX_UINT32 : RHI_INDEX_UINT16);
+            rhiCmdDrawIndexed(cl, g.meshIndices, 1, 0, 0, 0, 0);
+        } else if (!g.meshGoneSaid) {
+            g.meshGoneSaid = true;
+            LOG_WARN("Renderer", "forward-librhi: the mesh drawn was destroyed; nothing is drawn until the next");
+        }
+        drawn = true;
+    }
+    if (!drawn) {
+        rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
+        rhiCmdDraw(cl, 3, 1, 0, 0, 0);
+    }
+    rhiCmdEndRendering(cl);
 }
 
 void LibrhiRenderer::frame() {
@@ -426,43 +506,11 @@ void LibrhiRenderer::frame() {
 
     RhiCommandList* cl = rhiBeginCommandList(g.device, RHI_QUEUE_GRAPHICS);
     if (!cl) { g.error("no command list"); endFrame(); return; }
-    RhiTransition toTarget{};
-    toTarget.texture = target;
-    toTarget.layout = RHI_LAYOUT_COLOR_TARGET;
-    toTarget.discard = 1;
-    rhiCmdTransition(cl, &toTarget, 1);
-    RhiRenderingDesc rd = desc<RhiRenderingDesc>();
-    rd.color_count = 1;
-    rd.colors[0].texture = target;
-    rd.colors[0].load = RHI_LOAD_CLEAR;
-    rd.colors[0].store = RHI_STORE_STORE;
-    std::memcpy(rd.colors[0].clear_color, m_clear, sizeof m_clear);
-    rd.width = w;
-    rd.height = h;
-    rhiCmdBeginRendering(cl, &rd);
-    rhiCmdSetPipeline(cl, g.triangle);
-    // Word 0 is librhi's (the draw ID); the user words from 1.
-    bool drawn = false;
-    if (g.meshVb.valid()) {
-        const librhigpu::VertexBuffer vb = librhigpu::vertexBuffer(g.device, g.meshVb);
-        const librhigpu::IndexBuffer ib = librhigpu::indexBuffer(g.device, g.meshIb);
-        if (valid(vb.buffer) && valid(ib.buffer)) {
-            g.materialWords[9] = vb.buffer.index;
-            g.materialWords[10] = vb.flags;
-            rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
-            rhiCmdSetIndexBuffer(cl, ib.buffer, 0, ib.use32 ? RHI_INDEX_UINT32 : RHI_INDEX_UINT16);
-            rhiCmdDrawIndexed(cl, g.meshIndices, 1, 0, 0, 0, 0);
-        } else if (!g.meshGoneSaid) {
-            g.meshGoneSaid = true;
-            LOG_WARN("Renderer", "forward-librhi: the mesh drawn was destroyed; nothing is drawn until the next");
-        }
-        drawn = true;
-    }
-    if (!drawn) {
-        rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
-        rhiCmdDraw(cl, 3, 1, 0, 0, 0);
-    }
-    rhiCmdEndRendering(cl);
+    // The scene, through the forward passes, when a view was prepared;
+    // otherwise the program (tests), or the clear colour alone.
+    const bool scene = !m_programOnly && g.forward.prepared();
+    if (scene) g.forward.encode(cl, target, w, h, m_clear, m_display);
+    else recordProgram(cl, target, w, h);
 
     // A capture asked for, and the read-back buffer free: the copy goes in
     // this frame.
@@ -503,6 +551,7 @@ void LibrhiRenderer::frame() {
     sub.list_count = 1;
     const RhiTimelineValue done = rhiQueueSubmit(g.device, &sub);
     if (!done) g.error("submit failed");
+    if (scene) g.forward.submitted(done);
 
     if (copying && done) {
         g.captureWanted = false;

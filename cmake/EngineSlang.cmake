@@ -16,11 +16,14 @@
 #       compiles every entry point of <source.slang> to one WGSL module at build
 #       time and writes it into <out.h> as `constexpr const char* <symbol>`.
 #       Modules are imported from shaders/; name the ones it imports.
-#   engine_slang_metallib_header(<source.slang> <out.h> <symbol> [DEPENDS <imports>...])
+#   engine_slang_metallib_header(<source.slang> <out.h> <symbol> [DEPENDS <imports>...]
+#                                [DEFINES <NAME>...])
 #       compiles every entry point of <source.slang> to one metallib at build
 #       time (slangc runs Apple's Metal compiler, `xcrun metal`) and writes it
 #       into <out.h> as `const unsigned char <symbol>[]` and `<symbol>_size`
 #       (cmake/EmbedFile.cmake): the librhi renderer's built-in shaders (WO-090).
+#       librhi's shader modules (rhi.*) are on the path, and its heaps' 39029
+#       warning is off, as the shader cooker's librhi profile has them.
 set(ENGINE_SLANG_VERSION 2026.19)
 
 # The release archive for each host the engine builds on, and its SHA-256 as
@@ -133,14 +136,20 @@ function(engine_slang_wgsl_header source out symbol)
 endfunction()
 
 function(engine_slang_metallib_header source out symbol)
-    cmake_parse_arguments(ARG "" "" "DEPENDS" ${ARGN})
+    cmake_parse_arguments(ARG "" "" "DEPENDS;DEFINES" ${ARGN})
     get_filename_component(_name ${source} NAME_WE)
     set(_lib "${CMAKE_CURRENT_BINARY_DIR}/slang/${_name}.metallib")
+    set(_defs "")
+    foreach(_d ${ARG_DEFINES})
+        list(APPEND _defs "-D${_d}")
+    endforeach()
     add_custom_command(
         OUTPUT "${out}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/slang"
         COMMAND "${ENGINE_SLANGC}" "${source}" -target metallib -warnings-as-errors all
-                -I "${CMAKE_SOURCE_DIR}/shaders" -o "${_lib}"
+                -warnings-disable 39029 ${_defs}
+                -I "${CMAKE_SOURCE_DIR}/shaders" -I "${CMAKE_SOURCE_DIR}/third_party/librhi/shaders"
+                -o "${_lib}"
         COMMAND ${CMAKE_COMMAND} -DIN=${_lib} -DOUT=${out} -DSYMBOL=${symbol}
                 -P "${CMAKE_SOURCE_DIR}/cmake/EmbedFile.cmake"
         DEPENDS "${source}" ${ARG_DEPENDS} "${ENGINE_SLANGC}" "${CMAKE_SOURCE_DIR}/cmake/EmbedFile.cmake"

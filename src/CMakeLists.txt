@@ -727,10 +727,23 @@ engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
 if(ENGINE_SLANGC AND ENGINE_LIBRHI_GPU_DIR)
     engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/triangle.slang
         ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h kTriangleMetallib)
+    set(_rhi_sh ${CMAKE_SOURCE_DIR}/third_party/librhi/shaders/rhi)
+    engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/librhi/standard.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/standard_metallib.h kStandardMetallib
+        DEPENDS ${CMAKE_SOURCE_DIR}/shaders/surface.slang ${CMAKE_SOURCE_DIR}/shaders/librhi/mesh.slang
+                ${_rhi_sh}/indirect.slang ${_rhi_sh}/bindless.slang
+        DEFINES MESH_POSITION MESH_NORMAL MESH_TANGENT MESH_TEXCOORD0 MESH_BLENDINDICES MESH_BLENDWEIGHT)
+    engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/librhi/output.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/output_metallib.h kOutputMetallib
+        DEPENDS ${CMAKE_SOURCE_DIR}/shaders/output_pass.slang ${CMAKE_SOURCE_DIR}/shaders/colour.slang
+                ${_rhi_sh}/indirect.slang ${_rhi_sh}/bindless.slang)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-librhi.provider.json
-    SOURCES render/librhi/librhi_renderer.cpp render/librhi/librhi_gpu.cpp render/metal_layer_macos.mm
+    SOURCES render/librhi/librhi_renderer.cpp render/librhi/librhi_gpu.cpp render/librhi/librhi_forward.cpp
+            render/metal_layer_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/standard_metallib.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/output_metallib.h
     LINKS rhi::rhi rhi::present assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json
