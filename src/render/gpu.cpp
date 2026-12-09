@@ -1,228 +1,114 @@
-// ── gpu — the bgfx implementation of the asset path's upload seam ───────────
-// The ONE translation unit outside src/render/renderer/ that turns engine bytes
-// into GPU handles. A second backend adds a sibling .cpp; nothing else moves.
+// ── gpu — the asset path's upload seam, dispatched to the running renderer ──
+// gpu.h's functions, answered by whichever backend the running renderer
+// installed (render/gpu_backend.h): bgfx's (gpu_bgfx.cpp), wgpu's
+// (wgpu/wgpu_gpu.cpp). With none installed there is no device, and this file
+// gives the headless answers itself: null staging, invalid handles, no-op
+// destroys. It names no graphics API, so the server build links it as is.
 #include "render/gpu.h"
-#include "render/gpu_bgfx.h"
+#include "render/gpu_backend.h"
 
 #include <atomic>
-#include <cstdio>
-#include <map>
-#include <mutex>
-#include <set>
 
-#include <assetlib/mesh_asset.h>
-#include <bgfx/bgfx.h>
-
-#include "render/cooked_texture.h"   // cookedTexBgfxFormat
-#include "render/skinned_vertex.h"
-#include "render/vertex.h"
+#include <assetlib/texture_asset.h>
 
 namespace gpu {
 namespace {
+// Read on loader workers (staging, the format query) while the main thread may
+// be installing or removing it: atomic, so a worker sees a backend or none.
+std::atomic<const Backend*> g_backend{nullptr};
+}  // namespace
 
-// Whether a device exists. Atomic because staging happens on loader workers
-// while the main thread may be tearing the device down at shutdown; the worker
-// must see a definite answer rather than a torn one.
-std::atomic<bool> g_device{false};
-
-const bgfx::Memory* mem(Blob* b) { return reinterpret_cast<const bgfx::Memory*>(b); }
-Blob* blob(const bgfx::Memory* m) {
-    return reinterpret_cast<Blob*>(const_cast<bgfx::Memory*>(m));
+void install(const Backend* backend) { g_backend.store(backend); }
+const char* installedBackend() {
+    const Backend* b = g_backend.load();
+    return b ? b->name : nullptr;
 }
-
-// ── Vertex layouts, from the cooked flags, in the one file allowed to name a
-// backend (WO-146). Built once per flag set: the engine has a handful.
-const bgfx::VertexLayout& layoutForFlags(VertexFlags flags) {
-    static std::mutex mu;
-    static std::map<VertexFlags, bgfx::VertexLayout> made;
-    std::lock_guard<std::mutex> lk(mu);
-    if (const auto it = made.find(flags); it != made.end()) return it->second;
-    bgfx::VertexLayout v;
-    v.begin();
-    for (const auto& a : assetlib::kVertexAttributes) {
-        if (!(flags & a.flag)) continue;
-        bgfx::Attrib::Enum attr = bgfx::Attrib::Count;
-        switch (a.flag) {
-            case assetlib::VF_POSITION: attr = bgfx::Attrib::Position;  break;
-            case assetlib::VF_NORMAL:   attr = bgfx::Attrib::Normal;    break;
-            case assetlib::VF_TANGENT:  attr = bgfx::Attrib::Tangent;   break;
-            case assetlib::VF_UV0:      attr = bgfx::Attrib::TexCoord0; break;
-            case assetlib::VF_UV1:      attr = bgfx::Attrib::TexCoord1; break;
-            case assetlib::VF_COLOR:    attr = bgfx::Attrib::Color0;    break;
-            case assetlib::VF_JOINTS:   attr = bgfx::Attrib::Indices;   break;
-            case assetlib::VF_WEIGHTS:  attr = bgfx::Attrib::Weight;    break;
-        }
-        const bgfx::AttribType::Enum type = a.type == assetlib::kAttrFloat32
-                                                ? bgfx::AttribType::Float : bgfx::AttribType::Uint8;
-        // Every 8-bit attribute is read normalized, the joint indices too:
-        // bgfx's skinning shaders scale them back by 255, as they always have.
-        v.add(attr, uint8_t(a.components), type, a.type != assetlib::kAttrFloat32);
-    }
-    v.end();
-    return made.emplace(flags, v).first->second;
-}
-
-// The engine's own vertex structs are two flag sets; their bytes and the
-// flags' stride must agree, and the compiler checks it.
-static_assert(assetlib::vertexStride(Vertex::kVertexFlags) == sizeof(Vertex),
-              "Vertex and its flags disagree");
-static_assert(assetlib::vertexStride(SkinnedVertex::kVertexFlags) == sizeof(SkinnedVertex),
-              "SkinnedVertex and its flags disagree");
-
-} // namespace
-
-const bgfx::VertexLayout& bgfxLayoutFor(VertexFlags flags) { return layoutForFlags(flags); }
-
-void setDeviceAvailable(bool available) { g_device.store(available); }
-bool deviceAvailable()                  { return g_device.load(); }
+bool deviceAvailable() { return g_backend.load() != nullptr; }
 
 // ── Staging ─────────────────────────────────────────────────────────────────
-// bgfx::copy is thread-safe (its pool allocator wraps malloc), which is the
-// property the async loader is built on: the 64 MB memcpy of a texture happens
-// on the worker and the main thread only creates a handle.
-//
-// The null-when-headless guard is not a formality. bgfx::copy dereferences an
-// allocator that only exists after bgfx::init, so calling it in a process with
-// no device is a crash, not an error — and "parse a mesh in a test" is a thing
-// this engine legitimately does.
+// Null with no backend: a headless process spends no copy on a payload it will
+// never upload.
 Blob* copy(const void* data, uint32_t bytes) {
-    if (!g_device.load() || data == nullptr || bytes == 0) return nullptr;
-    return blob(bgfx::copy(data, bytes));
+    const Backend* b = g_backend.load();
+    if (!b || data == nullptr || bytes == 0) return nullptr;
+    return b->copy(data, bytes);
 }
-
 Blob* alloc(uint32_t bytes) {
-    if (!g_device.load() || bytes == 0) return nullptr;
-    return blob(bgfx::alloc(bytes));
+    const Backend* b = g_backend.load();
+    if (!b || bytes == 0) return nullptr;
+    return b->alloc(bytes);
 }
-
-void* blobData(Blob* b) {
-    return b ? const_cast<uint8_t*>(mem(b)->data) : nullptr;
+void* blobData(Blob* blob) {
+    const Backend* b = g_backend.load();
+    return (b && blob) ? b->blobData(blob) : nullptr;
 }
-
-uint32_t blobSize(const Blob* b) {
-    return b ? mem(const_cast<Blob*>(b))->size : 0u;
+uint32_t blobSize(const Blob* blob) {
+    const Backend* b = g_backend.load();
+    return (b && blob) ? b->blobSize(blob) : 0u;
 }
 
 // ── Creation ────────────────────────────────────────────────────────────────
 VertexBufferHandle createVertexBuffer(Blob* data, VertexFlags flags) {
-    if (!g_device.load() || !data) return {};
-    // The flags were checked where the bytes were read (assetlib::loadMesh
-    // refuses a stride they do not describe); refusing here would strand the
-    // blob (see Blob in gpu.h).
-    const bgfx::VertexBufferHandle h = bgfx::createVertexBuffer(mem(data), layoutForFlags(flags));
-    return { bgfx::isValid(h) ? h.idx : kInvalidIdx };
+    const Backend* b = g_backend.load();
+    if (!b || !data) return {};
+    return b->createVertexBuffer(data, flags);
 }
-
 IndexBufferHandle createIndexBuffer(Blob* data, IndexFormat fmt) {
-    if (!g_device.load() || !data) return {};
-    const bgfx::IndexBufferHandle h = (fmt == IndexFormat::U32)
-        ? bgfx::createIndexBuffer(mem(data), BGFX_BUFFER_INDEX32)
-        : bgfx::createIndexBuffer(mem(data));
-    return { bgfx::isValid(h) ? h.idx : kInvalidIdx };
+    const Backend* b = g_backend.load();
+    if (!b || !data) return {};
+    return b->createIndexBuffer(data, fmt);
 }
-
-// Reported-once bookkeeping. A mis-targeted build fails on EVERY texture for
-// the same reason, and printing per texture buries the one line that explains
-// it under a thousand identical ones.
-bool reportOnce(uint32_t format) {
-    static std::mutex          mu;
-    static std::set<uint32_t>  seen;
-    std::lock_guard<std::mutex> lk(mu);
-    return seen.insert(format).second;
-}
-
 bool textureFormatSupported(uint32_t format, ColourSpace cs) {
-    if (!g_device.load()) return false;
-
-    const bgfx::TextureFormat::Enum fmt = cookedTexBgfxFormat(format);
-
-    // Two refusals that used to be one silent fallback. Defaulting an unknown id
-    // to RGBA8 hands block-compressed bytes to the driver as raw pixels: garbage
-    // on a good day, a read past the end of a too-small buffer on a bad one.
-    if (fmt == bgfx::TextureFormat::Count) {
-        if (reportOnce(format))
-            std::printf("[gpu] unknown texture format id %u — refusing upload. "
-                        "Cooked by a newer engine?\n", format);
-        return false;
-    }
-    // isTextureValid reads caps fixed at device creation, so this is safe to ask
-    // from a loader worker — which is the whole point: the answer decides
-    // whether the 64 MB decode-and-memcpy is worth doing at all.
-    //
-    // The sRGB flag goes into the SAME query, because bgfx validates it against
-    // the per-format BGFX_CAPS_FORMAT_TEXTURE_2D_SRGB bit: a format can be
-    // sampleable and still have no sRGB variant (BC5 never does — it only ever
-    // carries normal maps, which is why the cooker never tags one sRGB).
-    const uint64_t flags = (cs == ColourSpace::Srgb) ? BGFX_TEXTURE_SRGB : 0;
-    if (!bgfx::isTextureValid(0, false, 1, fmt, flags)) {
-        // Keyed with the colour space folded in, so "no sRGB BC7" and "no BC7 at
-        // all" are reported separately rather than one hiding the other.
-        const uint32_t key = format | (cs == ColourSpace::Srgb ? 0x80000000u : 0u);
-        if (reportOnce(key))
-            std::printf("[gpu] %s%s is not supported by this GPU — %s\n",
-                        assetlib::texFormatName(format),
-                        cs == ColourSpace::Srgb ? " (sRGB)" : "",
-                        cs == ColourSpace::Srgb
-                            ? "no sRGB variant of this format on this backend."
-                            : "this content was cooked for a different target. "
-                              "Re-cook with COOK_TEX_TARGET=bc|astc|etc2.");
-        return false;
-    }
-    return true;
+    const Backend* b = g_backend.load();
+    return b && b->textureFormatSupported(format, cs);
+}
+TextureHandle createTexture2D(uint16_t width, uint16_t height, uint16_t mips,
+                              uint32_t format, ColourSpace cs, Blob* data) {
+    const Backend* b = g_backend.load();
+    if (!b || !data) return {};
+    return b->createTexture2D(width, height, mips, format, cs, data);
 }
 
+// A pure function of the header, the same for every backend: the cooked
+// format's own block geometry (assetlib/texture_asset.h), each mip down to
+// 1x1 when there is more than one. It is what both backends read: bgfx works
+// the size out itself, and wgpu writes each mip from these offsets.
 bool textureSizeMatches(uint32_t width, uint32_t height, uint32_t mips,
                         uint32_t format, size_t bytes) {
     if (width == 0 || height == 0 || width > 0xFFFF || height > 0xFFFF) return false;
-    const bgfx::TextureFormat::Enum fmt = cookedTexBgfxFormat(format);
-    if (fmt == bgfx::TextureFormat::Count) return false;
-    bgfx::TextureInfo info{};
-    bgfx::calcTextureSize(info, (uint16_t)width, (uint16_t)height, 1, false, mips > 1, 1, fmt);
-    return (size_t)info.storageSize == bytes;
-}
-
-TextureHandle createTexture2D(uint16_t width, uint16_t height, uint16_t mips,
-                              uint32_t format, ColourSpace cs, Blob* data) {
-    if (!g_device.load() || !data) return {};
-
-    // BACKSTOP, not the check. Callers pre-check with textureFormatSupported()
-    // before staging, because refusing here strands `data` for the life of the
-    // process — the backend has no way to release staging memory no command
-    // consumed. Reaching this branch with a live blob is a caller bug, and it
-    // says so rather than failing quietly.
-    if (!textureFormatSupported(format, cs)) {
-        std::printf("[gpu] BUG: createTexture2D refused format %u (%ux%u) with a "
-                    "staged payload — %u bytes are now stranded for the life of "
-                    "the process. Call textureFormatSupported() BEFORE staging "
-                    "(render/gpu.h).\n", format, width, height, blobSize(data));
-        return {};
+    if (format > assetlib::kTexEACRG11) return false;
+    size_t need = 0;
+    uint32_t w = width, h = height;
+    for (;;) {
+        need += assetlib::texMipBytes(format, w, h);
+        if (mips <= 1 || (w == 1 && h == 1)) break;
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
     }
-
-    const bgfx::TextureHandle h = bgfx::createTexture2D(
-        width, height, mips > 1, 1, cookedTexBgfxFormat(format),
-        cs == ColourSpace::Srgb ? BGFX_TEXTURE_SRGB : 0, mem(data));
-    return { bgfx::isValid(h) ? h.idx : kInvalidIdx };
+    return need == bytes;
 }
 
 // ── Destruction ─────────────────────────────────────────────────────────────
-// Guarded on the device flag as well as on validity: a handle outliving
-// shutdown is normal (registries are torn down after the device on some paths)
-// and destroying into a dead bgfx is a crash. bgfx frees everything it owns at
-// shutdown anyway, so skipping is correct rather than a leak.
+// Each nulls the handle. With no backend the handle's device is gone (it
+// freed everything it owned), so skipping is correct rather than a leak.
 void destroy(VertexBufferHandle& h) {
-    if (h.valid() && g_device.load()) bgfx::destroy(bgfx::VertexBufferHandle{h.idx});
+    const Backend* b = g_backend.load();
+    if (h.valid() && b) b->destroyVertexBuffer(h.idx);
     h.idx = kInvalidIdx;
 }
 void destroy(IndexBufferHandle& h) {
-    if (h.valid() && g_device.load()) bgfx::destroy(bgfx::IndexBufferHandle{h.idx});
+    const Backend* b = g_backend.load();
+    if (h.valid() && b) b->destroyIndexBuffer(h.idx);
     h.idx = kInvalidIdx;
 }
 void destroy(TextureHandle& h) {
-    if (h.valid() && g_device.load()) bgfx::destroy(bgfx::TextureHandle{h.idx});
+    const Backend* b = g_backend.load();
+    if (h.valid() && b) b->destroyTexture(h.idx);
     h.idx = kInvalidIdx;
 }
 void destroy(FrameBufferHandle& h) {
-    if (h.valid() && g_device.load()) bgfx::destroy(bgfx::FrameBufferHandle{h.idx});
+    const Backend* b = g_backend.load();
+    if (h.valid() && b) b->destroyFrameBuffer(h.idx);
     h.idx = kInvalidIdx;
 }
 

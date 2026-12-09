@@ -2,6 +2,7 @@
 #include <bgfx/bgfx.h>
 
 #include "render/gpu.h"
+#include "render/gpu_backend.h"
 
 // ── gpu_bgfx — converting an opaque handle back into a bgfx one ──────────────
 //
@@ -23,9 +24,12 @@
 // take rhi:: handles and there will be nothing to convert.
 namespace gpu {
 // The bgfx layout a vertex buffer of these cooked flags is created with
-// (WO-146): defined in gpu.cpp, named here so a test can hold it against the
+// (WO-146): defined in gpu_bgfx.cpp, named here so a test can hold it against the
 // layouts the engine wrote by hand before the flags described them.
 const bgfx::VertexLayout& bgfxLayoutFor(VertexFlags flags);
+// bgfx's backend for the upload seam (gpu_bgfx.cpp): the forward-bgfx
+// renderer installs it while its device is up (render/gpu_backend.h).
+const Backend& bgfxBackend();
 
 inline bgfx::VertexBufferHandle toBgfx(VertexBufferHandle h) {
     return bgfx::VertexBufferHandle{h.idx};

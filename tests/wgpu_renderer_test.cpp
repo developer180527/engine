@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <assetlib/shader_asset.h>
+#include <assetlib/texture_asset.h>
 
 #include <flecs.h>
 
@@ -28,13 +29,19 @@
 #include "render/asset_registry.h"
 #include "render/material.h"
 #include "render/material_registry.h"
+#include "render/gpu.h"
+#include "render/gpu_backend.h"
+#include "render/texture.h"
+#include "render/wgpu/wgpu_gpu.h"
 #include "render/wgpu/wgpu_renderer.h"
 #include "render/texture_registry.h"
 
 #include <wgpu.h>
 
 #if WGPU_TEST_COOKS
+#include "assets/asset_storage.h"
 #include "assets/cookers/mesh/mesh_cooker.h"
+#include "assets/loaders/mesh_loader.h"
 #include "assets/cookers/shader/shader_cooker.h"
 #include <assetlib/mesh_asset.h>
 #include <cstring>
@@ -93,6 +100,8 @@ int main() {
         return kSkip;
     }
     check(r.sceneW() == kSize && r.sceneH() == kSize, "the offscreen target is the size asked for");
+    check(gpu::installedBackend() && std::string(gpu::installedBackend()) == "wgpu",
+          "the upload seam is wgpu's while it is up (WO-146)");
     check(!r.homogeneousDepth(), "depth is [0, 1]");
 
     // The capture contract, before any frame.
@@ -182,6 +191,8 @@ int main() {
             }
             r2.shutdown();
         }
+        check(gpu::installedBackend() && std::string(gpu::installedBackend()) == "wgpu",
+              "a second wgpu renderer coming and going leaves the first one's seam open");
     }
 
 #if WGPU_TEST_COOKS
@@ -269,7 +280,7 @@ int main() {
         Material loaded = mat;
         loaded.textureBinds[0].texture = TextureHandle{1};
         check(!r.useMaterial(loaded, &why) && why.find("baseColor") != std::string::npos,
-              "a material naming a loaded texture is refused (textures are not on wgpu yet)");
+              "a material naming a texture the registry does not have is refused");
         Material odd = mat;
         odd.textureBinds[0].fallback = "magenta";
         check(!r.useMaterial(odd, &why) && why.find("magenta") != std::string::npos,
@@ -290,7 +301,18 @@ int main() {
         const assetlib::CookResult mres = MeshCooker{}.cook(mctx);
         if (!mres.success) std::printf("        cook tri.obj: %s\n", mres.error.c_str());
         assetlib::MeshAsset tri3;
-        const bool meshCooked = mres.success && assetlib::loadMesh(tri3, mctx.outputPath);
+        // Read twice: here for the normal it carries, and by the runtime's
+        // own loader (MeshBinaryLoader), which uploads it through the seam,
+        // where it lands on wgpu because wgpu's backend is installed.
+        bool meshCooked = mres.success && assetlib::loadMesh(tri3, mctx.outputPath);
+        AssetStorage storage{assets, textures, materials};
+        const MeshHandle triHandle = meshCooked
+            ? MeshBinaryLoader::load(mctx.outputPath, (dir / "tri.obj").string(), storage) : MeshHandle{};
+        const Mesh* triMesh = assets.getMesh(triHandle);
+        check(triMesh && triMesh->vbh.valid() && triMesh->ibh.valid(),
+              "the runtime's mesh loader uploads it through the seam, into a wgpu buffer");
+        meshCooked = meshCooked && triMesh;
+        auto useTri = [&] { return r.useMesh(triMesh->vbh, triMesh->ibh, triMesh->indexCount, &why); };
         check(meshCooked && tri3.header.vertexFlags == (assetlib::VF_POSITION | assetlib::VF_NORMAL
                                                         | assetlib::VF_TANGENT | assetlib::VF_UV0),
               "the mesh cooker writes the format as flags: position, normal, tangent, uv0");
@@ -305,8 +327,7 @@ int main() {
         const bool litCooked = cook("lit", R"({ "name": "lit", "slang": "lit.slang" })", lit);
         check(litCooked && lit.vertexInputs.size() == 2,
               "a shader's cook records the vertex attributes it reads");
-        const bool drawsMesh = meshCooked && litCooked && r.useShader(lit, &why)
-                               && r.useMesh(tri3, &why);
+        const bool drawsMesh = meshCooked && litCooked && r.useShader(lit, &why) && useTri();
         if (!drawsMesh) std::printf("        %s\n", why.c_str());
         check(drawsMesh, "the cooked mesh is taken");
         r.renderToBackbuffer(identity, identity, clearA, nullptr);
@@ -349,9 +370,17 @@ int main() {
                             reinterpret_cast<const uint8_t*>(pcIdx) + sizeof pcIdx);
         pc.submeshes.emplace_back().indexCount = 3;
         assetlib::MeshAsset pcRead;
-        const bool pcFile = assetlib::saveMesh(pc, dir / "pc.cmesh")
-                            && assetlib::loadMesh(pcRead, dir / "pc.cmesh");
+        bool pcFile = assetlib::saveMesh(pc, dir / "pc.cmesh")
+                      && assetlib::loadMesh(pcRead, dir / "pc.cmesh");
         check(pcFile && pcRead.header.vertexStride == 28, "a 28-byte position-normal-colour mesh round-trips");
+        // The runtime's loaders draw the engine's two formats only, so this
+        // one goes through the seam by hand, as they call it.
+        gpu::VertexBufferHandle pcVb = gpu::createVertexBuffer(
+            gpu::copy(pcRead.vertexData.data(), uint32_t(pcRead.vertexData.size())), pcRead.header.vertexFlags);
+        gpu::IndexBufferHandle pcIb = gpu::createIndexBuffer(
+            gpu::copy(pcRead.indexData.data(), uint32_t(pcRead.indexData.size())), gpu::IndexFormat::U16);
+        pcFile = pcFile && pcVb.valid() && pcIb.valid();
+        auto usePc = [&] { return r.useMesh(pcVb, pcIb, 3, &why); };
         std::ofstream(dir / "tint.slang")
             << "struct VsOut { float4 position : SV_Position; float4 colour : COLOR; };\n"
                "[shader(\"vertex\")] VsOut vsMain(float3 position : POSITION, float4 colour : COLOR) {\n"
@@ -361,7 +390,7 @@ int main() {
         const bool tintCooked = cook("tint", R"({ "name": "tint", "slang": "tint.slang" })", tint);
         // The lit shader reads no colour: this mesh is fine for it too, so
         // take the mesh first, then the shader (the other order of the two).
-        const bool drawsPc = pcFile && tintCooked && r.useMesh(pcRead, &why) && r.useShader(tint, &why);
+        const bool drawsPc = pcFile && tintCooked && usePc() && r.useShader(tint, &why);
         if (!drawsPc) std::printf("        %s\n", why.c_str());
         check(drawsPc, "a mesh of another layout, then a shader reading its colour, are taken");
         r.renderToBackbuffer(identity, identity, clearA, nullptr);
@@ -378,13 +407,61 @@ int main() {
         const bool tanCooked = cook("tan", R"({ "name": "tan", "slang": "tan.slang" })", tan);
         check(tanCooked && !r.useShader(tan, &why) && why.find("TANGENT") != std::string::npos,
               "a shader reading a tangent the current mesh lacks is refused by its semantic");
-        check(meshCooked && !r.useMesh(tri3, &why) && why.find("COLOR") != std::string::npos,
+        check(meshCooked && !useTri() && why.find("COLOR") != std::string::npos,
               "a mesh without the colour the current shader reads is refused, naming COLOR");
-        check(meshCooked && r.useShader(lit, &why) && r.useMesh(tri3, &why) && tanCooked
+        check(meshCooked && r.useShader(lit, &why) && useTri() && tanCooked
                   && r.useShader(tan, &why),
               "the tangent shader is taken once the mesh carries a tangent");
-        check(pcFile && !r.useMesh(pcRead, &why) && why.find("TANGENT") != std::string::npos,
+        check(pcFile && !usePc() && why.find("TANGENT") != std::string::npos,
               "and a mesh without one is then refused, by the same name");
+        check(!r.useMesh(pcVb, pcIb, 4, &why) && why.find("indices") != std::string::npos,
+              "a draw of more indices than the buffer holds is refused");
+        gpu::destroy(pcVb);
+        gpu::destroy(pcIb);
+        check(!r.useMesh(pcVb, pcIb, 3, &why) && why.find("not wgpu's") != std::string::npos,
+              "a destroyed mesh is refused");
+
+        // ── Textures through the seam (WO-146) ──────────────────────────────
+        // A loaded texture is the registry's, uploaded through gpu.h as the
+        // runtime's loaders do; the material names it and wgpu binds it.
+        const uint8_t orange[2 * 2 * 4] = {255, 128, 0, 255, 255, 128, 0, 255,
+                                           255, 128, 0, 255, 255, 128, 0, 255};
+        check(gpu::textureFormatSupported(assetlib::kTexRGBA8, gpu::ColourSpace::Linear),
+              "RGBA8 can be uploaded");
+        const gpu::TextureHandle th = gpu::createTexture2D(2, 2, 1, assetlib::kTexRGBA8,
+            gpu::ColourSpace::Linear, gpu::copy(orange, sizeof orange));
+        const TextureHandle orangeTex = textures.addTexture(Texture(th, 2, 2));
+        check(th.valid(), "a texture uploads through the seam");
+        Material withTex = mat;
+        withTex.textureBinds[0].texture = orangeTex;   // baseColor
+        const bool texBound = texCooked && r.useShader(tex, &why) && r.useMaterial(withTex, &why);
+        if (!texBound) std::printf("        %s\n", why.c_str());
+        check(texBound, "a material naming a loaded texture is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (texBound && capture(r, px))
+            check(near(at(px, kSize / 2, kSize / 2), 255, 128, 0), "the loaded texture is what draws");
+
+        // BC1, one 4x4 block of pure red (both endpoints 0xF800, every index
+        // 0): a compressed format reaches wgpu where the device has BC.
+        const uint8_t redBlock[8] = {0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0};
+        if (gpu::textureFormatSupported(assetlib::kTexBC1, gpu::ColourSpace::Linear)) {
+            const gpu::TextureHandle bh = gpu::createTexture2D(4, 4, 1, assetlib::kTexBC1,
+                gpu::ColourSpace::Linear, gpu::copy(redBlock, sizeof redBlock));
+            Material withBc = withTex;
+            withBc.textureBinds[0].texture = textures.addTexture(Texture(bh, 4, 4));
+            const bool bcBound = bh.valid() && r.useMaterial(withBc, &why);
+            check(bcBound, "a BC1 texture uploads and is taken");
+            r.renderToBackbuffer(identity, identity, clearA, nullptr);
+            if (bcBound && capture(r, px))
+                check(near(at(px, kSize / 2, kSize / 2), 255, 0, 0), "it draws its red");
+            textures.removeTexture(withBc.textureBinds[0].texture);
+        } else {
+            std::printf("  note  this device has no BC compression: BC1 not tried\n");
+        }
+        check(textures.removeTexture(orangeTex) && !r.useMaterial(withTex, &why)
+                  && why.find("baseColor") != std::string::npos,
+              "once the registry drops it, a material naming it is refused");
+        check(r.useMaterial(mat, &why), "and the fallbacks still bind");
         fs::remove_all(dir, ec);
     }
 #endif
@@ -405,7 +482,16 @@ int main() {
               "a texture the shader did not declare for materials is refused by name");
     }
 
+    // The registries still hold the cooked triangle's buffers (and whatever
+    // else the test left): shutdown releases each, and closes the seam.
+    const uint32_t held = wgpugpu::liveResources();
     r.shutdown();
+    check(!gpu::installedBackend() && wgpugpu::liveResources() == 0
+              && wgpugpu::releasedAtLastClose() == held,
+          "shutdown closes the seam and releases what the loaders still held");
+#if WGPU_TEST_COOKS
+    check(held >= 2, "the loaded mesh's two buffers were still held then");
+#endif
     check(r.gpuErrors() == 0, "wgpu reported no validation error, shutdown included");
     std::printf("%s\n", g_failures ? "wgpu_renderer_test: FAILED" : "wgpu_renderer_test: passed");
     return g_failures ? 1 : 0;

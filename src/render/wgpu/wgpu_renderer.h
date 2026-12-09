@@ -18,7 +18,7 @@
 
 #include "render/renderer_interface.h"
 
-namespace assetlib { struct MeshAsset; struct ShaderAsset; }
+namespace assetlib { struct ShaderAsset; }
 struct Material;
 
 struct WgpuRenderer final : IRenderer {
@@ -92,20 +92,24 @@ struct WgpuRenderer final : IRenderer {
     bool useShader(const assetlib::ShaderAsset& shader, std::string* why = nullptr);
 
     // Binds the material's textures to that shader by NAME: each of the
-    // shader's texture bindings gets the material's texture of the same name,
-    // else the fallback. Where a texture lands is this renderer's business,
-    // read from the cooked shader; the material only names it (WO-146). The
-    // engine's loaded textures are bgfx's until the meshes item: a material
-    // naming one is refused, not drawn with a fallback.
+    // shader's texture bindings gets the material's texture of the same name
+    // (a loaded one, from the texture registry, uploaded through the seam
+    // while this renderer was up), else the fallback. Where a texture lands
+    // is this renderer's business, read from the cooked shader; the material
+    // only names it (WO-146). A texture that is not this renderer's is
+    // refused, not drawn with a fallback.
     bool useMaterial(const Material& material, std::string* why = nullptr);
 
-    // Draws a cooked mesh (indexed) with the current shader, in place of the
-    // three vertices a shader reading none draws. The vertex layout is the
-    // mesh's own, from its cooked flags (mesh_asset.h), the format bgfx reads
-    // the same file in; each vertex input the shader's cook recorded is found
-    // in it by attribute. A mesh missing one is refused by its semantic, and
-    // so is a shader whose input the current mesh lacks (WO-146).
-    bool useMesh(const assetlib::MeshAsset& mesh, std::string* why = nullptr);
+    // Draws a mesh (indexed) with the current shader, in place of the three
+    // vertices a shader reading none draws. Its buffers are the upload seam's
+    // (gpu.h), as the runtime's loaders make them from a cooked file while
+    // this renderer is up; a handle another renderer made is refused. The
+    // vertex layout is the mesh's own cooked flags (mesh_asset.h), the format
+    // bgfx reads the same file in; each vertex input the shader's cook
+    // recorded is found in it by attribute. A mesh missing one is refused by
+    // its semantic, and so is a shader whose input the current mesh lacks.
+    bool useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle ibh, uint32_t indexCount,
+                 std::string* why = nullptr);
 
     void setVsync(bool on) override { m_vsync = on; }
     bool vsync() const override { return m_vsync; }

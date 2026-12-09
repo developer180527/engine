@@ -515,10 +515,11 @@ add_library(engine_runtime STATIC
     runtime/frame_stats_channel.cpp
     ${ENGINE_PLATFORM_SOURCES}
     runtime/platform/platform_factory.cpp
-    # The asset path's upload seam (G1). The ONLY TU outside render/renderer/
-    # that turns engine bytes into GPU handles — a second backend adds a
-    # sibling here and nothing in src/assets or src/runtime moves.
+    # The asset path's upload seam (G1): gpu.cpp dispatches to the running
+    # renderer's backend (render/gpu_backend.h) and names no graphics API;
+    # gpu_bgfx.cpp is bgfx's backend. wgpu's is in its provider (WO-146).
     render/gpu.cpp
+    render/gpu_bgfx.cpp
     render/renderer.cpp               # pipeline ownership + RenderContext
     # Renderer, one concern per TU (see src/render/info.md).
     render/renderer/device.cpp        # bgfx init/shutdown + Rendering-heap allocator
@@ -586,7 +587,8 @@ set_source_files_properties(
 # Unreal makes the same call: TargetType.Server is a target, not a flag.
 #
 # WHAT IT DROPS, and each one is a TU that names bgfx:
-#   render/gpu.cpp              -> render/gpu_null.cpp (same symbols, no backend)
+#   render/gpu_bgfx.cpp         bgfx's backend for the seam; gpu.cpp stays and,
+#                               with no backend installed, answers headless
 #   render/renderer*.cpp        the device, targets, extraction
 #   render/pipeline/*.cpp       the forward pipeline's passes
 #   render/shader/shader_library.cpp   cooked shader -> GPU program
@@ -607,7 +609,7 @@ set(ENGINE_SERVER_EXCLUDED
     # load libX11. platform_factory.cpp stays and returns a HeadlessPlatform;
     # window_ops_null.cpp below supplies the per-window seam.
     ${ENGINE_PLATFORM_SOURCES}
-    render/gpu.cpp
+    render/gpu_bgfx.cpp
     render/renderer.cpp
     render/renderer/device.cpp
     render/renderer/targets.cpp
@@ -620,7 +622,7 @@ set(ENGINE_SERVER_EXCLUDED
     render/shader/shader_library.cpp
     render/diag/frame_gpu_stats.cpp
     # The editor's load-by-source-path loader. It reads cooked files and would
-    # link here (gpu_null has upload's symbols), but its job is asking a
+    # link here (gpu.cpp answers upload headless), but its job is asking a
     # cooker for what is missing, and a server has no cooker: it loads cooked
     # scenes through SceneService.
     runtime/services/async_loader/loader.cpp
@@ -645,8 +647,8 @@ endforeach()
 add_library(engine_runtime_server STATIC
     ${ENGINE_SERVER_SOURCES}
     # The null halves. Each is the same header with no backend behind it, which
-    # is what keeps every caller above identical across the two builds.
-    render/gpu_null.cpp
+    # is what keeps every caller above identical across the two builds. (The
+    # upload seam needs none: gpu.cpp with no backend installed is headless.)
     runtime/platform/window_ops_null.cpp
 )
 
@@ -735,7 +737,7 @@ if(ENGINE_SLANGC)
         ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h kTriangleWgsl)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
-    SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_surface_macos.mm
+    SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_surface_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h
     LINKS engine::wgpu assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)

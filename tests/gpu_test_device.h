@@ -4,6 +4,7 @@
 #include <bgfx/bgfx.h>
 
 #include "render/gpu.h"
+#include "render/gpu_bgfx.h"   // bgfxBackend: the seam a real device opens
 
 // ── A headless device for tests, with the upload seam OPEN ──────────────────
 //
@@ -34,7 +35,7 @@ inline bool initTestDevice(uint16_t width = 16, uint16_t height = 16) {
         std::printf("FAIL bgfx init\n");
         return false;
     }
-    gpu::setDeviceAvailable(true);
+    gpu::install(&gpu::bgfxBackend());
     bgfx::frame();
     return true;
 }
@@ -43,7 +44,7 @@ inline bool initTestDevice(uint16_t width = 16, uint16_t height = 16) {
 // resource destroyed after this point is a no-op instead of a call into a dead
 // bgfx, which is what makes registry teardown order not matter.
 inline void shutdownTestDevice() {
-    gpu::setDeviceAvailable(false);
+    gpu::install(nullptr);
     bgfx::shutdown();
 }
 

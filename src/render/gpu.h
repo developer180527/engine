@@ -196,16 +196,12 @@ void destroy(TextureHandle& h);
 // teardown.
 void destroy(FrameBufferHandle& h);
 
-// True when a device exists and creation can succeed. False in a headless
-// process — a dedicated server, a cook worker, most tests — where every
-// create*() returns an invalid handle and every destroy() is a no-op, so the
-// asset path runs to completion and simply produces no handles.
+// True when a device exists and creation can succeed: the running renderer
+// installed its backend (render/gpu_backend.h; bgfx's or wgpu's, WO-146).
+// False in a headless process — a dedicated server, a cook worker, most
+// tests — where every create*() returns an invalid handle and every destroy()
+// is a no-op, so the asset path runs to completion and simply produces no
+// handles.
 bool deviceAvailable();
-
-// HOST-INTERNAL. Called by Renderer::init/shutdown and by nothing else — it is
-// the one place that knows a device came up. Declared here rather than in a
-// detail header because there is exactly one caller and hiding it would cost
-// more than it explains.
-void setDeviceAvailable(bool available);
 
 } // namespace gpu

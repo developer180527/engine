@@ -27,6 +27,7 @@
 
 #include "gpu_test_device.h"
 #include "render/gpu.h"
+#include "render/cooked_texture.h"
 #include "render/gpu_bgfx.h"
 #include "render/skinned_vertex.h"
 #include "render/vertex.h"
@@ -221,6 +222,27 @@ int main() {
         CHECK(c.getStride() == 28 && c.getOffset(bgfx::Attrib::Color0) == 24 && c.has(bgfx::Attrib::Color0)
               && !c.has(bgfx::Attrib::Tangent),
               "another flag set: position, normal, colour at byte 24, 28 bytes");
+    }
+
+    // ── 8. The payload size is the cooked format's, not a backend's ────────
+    // textureSizeMatches moved out of bgfx's backend into the dispatcher
+    // (WO-146), computed from assetlib's block geometry. It must give exactly
+    // what bgfx computes and reads, every format, odd sizes and mips included.
+    {
+        std::printf("\n-- 8. payload size against bgfx's --\n");
+        int agree = 0, tried = 0;
+        const uint16_t sizes[][2] = {{4, 4}, {8, 8}, {64, 32}, {256, 256}, {12, 12}, {24, 40}, {1, 1}, {5, 3}};
+        for (uint32_t f = 0; f <= assetlib::kTexEACRG11; ++f)
+            for (const auto& wh : sizes)
+                for (int mips : {1, 2}) {
+                    bgfx::TextureInfo info{};
+                    bgfx::calcTextureSize(info, wh[0], wh[1], 1, false, mips > 1, 1, cookedTexBgfxFormat(f));
+                    ++tried;
+                    if (gpu::textureSizeMatches(wh[0], wh[1], uint32_t(mips), f, info.storageSize)) ++agree;
+                    else std::printf("        %s %ux%u mips=%d: bgfx reads %u bytes\n",
+                                     assetlib::texFormatName(f), wh[0], wh[1], mips, info.storageSize);
+                }
+        CHECK(agree == tried, "every format and size agrees with bgfx (%d of %d)", agree, tried);
     }
 
     if (g_failures) {

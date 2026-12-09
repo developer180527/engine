@@ -253,7 +253,7 @@ bool Renderer::init(void* nwh, int width, int height,
     // Open the asset path's upload seam. Until this, gpu::create* returns
     // invalid handles and gpu::copy returns null, so a headless process can
     // parse assets without ever reaching a driver (render/gpu.h).
-    gpu::setDeviceAvailable(true);
+    gpu::install(&gpu::bgfxBackend());
 
     // The output pass BEFORE the targets: it decides the HDR target's format
     // from the device caps, and createSceneFB needs that answer.
@@ -338,7 +338,7 @@ void Renderer::shutdown() {
     // Close the seam BEFORE bgfx goes down, so a resource destroyed later —
     // registries outlive the device on some teardown paths — becomes a no-op
     // instead of a call into a dead bgfx.
-    gpu::setDeviceAvailable(false);
+    gpu::install(nullptr);
     LOG_INFO("Renderer", "bgfx heap: %.2f MB live at shutdown, %.2f MB peak "
              "(transient floor %u KB vertex, %u KB index)",
              rdev::deviceHeapLive() / 1048576.0, rdev::deviceHeapPeak() / 1048576.0,

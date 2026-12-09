@@ -36,15 +36,19 @@ made, refusing by name one cooked for bgfx, as `shader/shader_select.cpp`
 refuses bgfx one cooked for wgpu (G3). Its bind group layout is the cooked
 shader's bindings; `useMaterial` fills it by name, each texture binding getting
 the material's texture of that name or its fallback (white, flat normal, from
-the renderer's own 1×1 textures). The engine's loaded textures are bgfx
-objects, so a material naming one is refused until meshes and textures come
-over, as is a shader binding anything but its declared textures and samplers.
+the renderer's own 1×1 textures), or a loaded texture from the registry. A
+texture this renderer did not upload is refused, as is a shader binding
+anything but its declared textures and samplers.
 `useMesh` takes a cooked mesh and draws it indexed: the vertex layout is the
 mesh's own cooked flags (`assetlib::kVertexAttributes`), read at the locations
 the shader's cook recorded for each attribute, and a shader and mesh that
 disagree on one are refused by its semantic. bgfx builds its layouts from the
-same flags (`gpu::createVertexBuffer` takes them; `gpu.cpp` makes one layout
-per flag set). So far it draws one program and one mesh;
+same flags (`gpu::createVertexBuffer` takes them; `gpu_bgfx.cpp` makes one
+layout per flag set).
+
+**The upload seam serves the running renderer** (`gpu_backend.h`): bgfx's
+backend or wgpu's (`wgpu/wgpu_gpu.cpp`), so under forward-wgpu the loaders make
+wgpu buffers and textures; with none installed it is headless (the server's). So far it draws one program and one mesh;
 the forward pipeline's passes come over one at a time (WO-146's log).
 
 ## Texture ownership: the cache is the authority

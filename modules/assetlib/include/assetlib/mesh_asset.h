@@ -19,7 +19,7 @@ enum VertexFlags : uint32_t {
 
 // The cooked vertex format IS these flags (WO-146): attributes in this order,
 // each present one packed after the last, nothing between. A renderer builds
-// its vertex layout from them (bgfx in render/gpu.cpp, wgpu in its renderer),
+// its vertex layout from them (bgfx in render/gpu_bgfx.cpp, wgpu in its renderer),
 // and loadMesh refuses a stride that disagrees.
 enum VertexAttribType : uint32_t { kAttrFloat32, kAttrUnorm8, kAttrUint8 };
 struct VertexAttribute {

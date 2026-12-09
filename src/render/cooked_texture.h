@@ -2,7 +2,7 @@
 // ── cooked_texture — the engine's texture format id -> bgfx's ───────────────
 // The cooker packs blocks + a full mip chain in exactly bgfx's expected layout,
 // so an upload is a header read and one create; this is the vocabulary map that
-// create needs. Renderer-internal: gpu.cpp is its only includer.
+// create needs. Renderer-internal: gpu_bgfx.cpp (bgfx's backend for the seam) includes it, and gpu_seam_test.
 //
 // ── WHAT USED TO BE HERE ────────────────────────────────────────────────────
 // A `createCookedTexture(TextureAsset)` lived beside this map, with the unknown-

@@ -6,8 +6,9 @@ state: provisional
 owner: src/render
 header: src/render/gpu.h
 implementations:
-  - real: src/render/gpu.cpp
-  - null: src/render/gpu_null.cpp
+  - real: src/render/gpu_bgfx.cpp
+  - real: src/render/wgpu/wgpu_gpu.cpp
+  - null: src/render/gpu.cpp
 tests:
   - tests/gpu_seam_test.cpp
 covers:
@@ -18,18 +19,24 @@ verified: 2026-12-09
 # gpu-seam — the renderer's own GPU vocabulary
 
 Free functions over opaque handles (`gpu::TextureHandle`, `gpu::ColourSpace`, …)
-so render code outside the bgfx backend names no bgfx type. One implementation
-is linked: bgfx, or the null one for server builds. `check_gpu_seam.py` gates
-new bgfx includes outside the seam.
+so render code outside the bgfx backend names no bgfx type. `gpu.cpp`
+dispatches each call to the backend the running renderer installed
+(`render/gpu_backend.h`, WO-146): bgfx's (`gpu_bgfx.cpp`) or wgpu's
+(`wgpu/wgpu_gpu.cpp`). With none installed (a server build, a cook worker,
+most tests, a renderer that is down) it answers headless itself, so the
+server links `gpu.cpp` and no backend. `check_gpu_seam.py` gates new bgfx
+includes outside the seam.
 
 ## Nothing
 Not yet written.
 
 ## Ownership
-Not yet written.
+A handle is its backend's while that backend is installed; destroying it after
+is a no-op (the device freed it). A blob is consumed by its create (gpu.h).
 
 ## Threading
-Not yet written.
+Staging and `textureFormatSupported` from any thread (the backend is read
+atomically); creation and destruction on the main thread.
 
 ## Timing
 Not yet written.

@@ -13,6 +13,9 @@
 
 #include "core/logger.h"
 #include "render/material.h"
+#include "render/texture.h"
+#include "render/texture_registry.h"
+#include "render/wgpu/wgpu_gpu.h"
 #include "render/wgpu/wgpu_surface.h"
 
 namespace {
@@ -83,6 +86,7 @@ struct WgpuRenderer::Gpu {
         }
     };
     Program program;
+    const TextureRegistry* textures = nullptr;   // the runtime's, from init
     // The one mesh it draws, a cooked mesh (useMesh), in the layout its
     // flags describe. None: the program draws three vertices from nothing.
     struct MeshBuffers {
@@ -240,23 +244,30 @@ struct WgpuRenderer::Gpu {
                 e.sampler = linear;
             } else {
                 std::string fallback;
+                WGPUTextureView loaded = nullptr;
                 for (const auto& smp : prog.samplers)
                     if (smp.name == b.name) fallback = smp.fallback;
                 if (mat) {
                     for (const auto& tb : mat->textureBinds) {
                         if (tb.name != b.name) continue;
-                        // The engine's textures are bgfx's until the meshes
-                        // item brings them over (WO-146): refused, not
-                        // silently drawn with the fallback.
-                        if (tb.texture.valid()) {
-                            why = "material texture \"" + b.name + "\" is a loaded texture; "
-                                  "forward-wgpu has none of the engine's textures yet";
-                            return nullptr;
-                        }
                         fallback = tb.fallback;
+                        // A loaded texture: the registry's, uploaded through
+                        // the seam while this renderer's backend was in.
+                        // One that is not wgpu's is refused, not drawn with
+                        // the fallback.
+                        if (tb.texture.valid()) {
+                            const Texture* t = textures ? textures->getTexture(tb.texture) : nullptr;
+                            loaded = t ? wgpugpu::textureView(device, t->handle) : nullptr;
+                            if (!loaded) {
+                                why = "material texture \"" + b.name + "\" is not a texture "
+                                      "this renderer uploaded (none in the registry, or another "
+                                      "renderer's)";
+                                return nullptr;
+                            }
+                        }
                     }
                 }
-                e.textureView = fallbackView(fallback);
+                e.textureView = loaded ? loaded : fallbackView(fallback);
                 if (!e.textureView) {
                     why = "texture \"" + b.name + "\": no fallback called \"" + fallback + "\"";
                     return nullptr;
@@ -293,7 +304,7 @@ WgpuRenderer::~WgpuRenderer() { shutdown(); }
 uint32_t WgpuRenderer::gpuErrors() const { return m_gpu ? m_gpu->errors.load() : m_errorsAtShutdown; }
 
 bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRegistry&,
-                        TextureRegistry&, MaterialRegistry&, SkeletonRegistry&) {
+                        TextureRegistry& textures, MaterialRegistry&, SkeletonRegistry&) {
     auto fail = [&](std::string why) {
         m_initError = "forward-wgpu: " + why;
         LOG_ERROR("Renderer", "%s", m_initError.c_str());
@@ -346,6 +357,14 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     Ask d;
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     dd.label = sv("forward-wgpu");
+    // Every texture compression the adapter has: which one a project's
+    // textures are in is its cook target's choice (COOK_TEX_TARGET).
+    std::vector<WGPUFeatureName> features;
+    for (WGPUFeatureName f : {WGPUFeatureName_TextureCompressionBC, WGPUFeatureName_TextureCompressionETC2,
+                              WGPUFeatureName_TextureCompressionASTC})
+        if (wgpuAdapterHasFeature(g.adapter, f)) features.push_back(f);
+    dd.requiredFeatureCount = features.size();
+    dd.requiredFeatures = features.data();
     dd.uncapturedErrorCallbackInfo.userdata1 = &g.errors;
     dd.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType type, WGPUStringView msg, void* u, void*) {
         static_cast<std::atomic<uint32_t>*>(u)->fetch_add(1);
@@ -372,6 +391,12 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     if (!d.out) return fail("no GPU device" + (d.error.empty() ? std::string() : ": " + d.error));
     g.device = static_cast<WGPUDevice>(d.out);
     g.queue = wgpuDeviceGetQueue(g.device);
+    g.textures = &textures;
+    // The upload seam is this device's from here: the runtime's loaders make
+    // wgpu buffers and textures (render/gpu_backend.h).
+    if (!wgpugpu::open(g.device, g.queue))
+        LOG_WARN("Renderer", "forward-wgpu: another wgpu device has the upload seam; this "
+                 "renderer draws none of the engine's meshes or textures");
 
     if (g.surface) {
         WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
@@ -436,6 +461,9 @@ void WgpuRenderer::shutdown() {
     }
     g.program.release();
     g.mesh.release();
+    // The seam closed before the device goes: what the loaders still hold is
+    // released here, and their destroys become no-ops.
+    wgpugpu::close(g.device);
     if (g.linear) wgpuSamplerRelease(g.linear);
     if (g.whiteView) wgpuTextureViewRelease(g.whiteView);
     if (g.white) wgpuTextureRelease(g.white);
@@ -736,7 +764,8 @@ bool WgpuRenderer::useMaterial(const Material& material, std::string* why) {
     return true;
 }
 
-bool WgpuRenderer::useMesh(const assetlib::MeshAsset& m, std::string* why) {
+bool WgpuRenderer::useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle ibh,
+                           uint32_t indexCount, std::string* why) {
     auto refuse = [&](std::string w) {
         LOG_ERROR("Renderer", "forward-wgpu: %s", w.c_str());
         if (why) *why = std::move(w);
@@ -744,65 +773,41 @@ bool WgpuRenderer::useMesh(const assetlib::MeshAsset& m, std::string* why) {
     };
     if (!m_gpu || !m_gpu->device) return refuse("useMesh before init");
     Gpu& g = *m_gpu;
-    const auto& h = m.header;
-    // What loadMesh checks, checked again: a MeshAsset may be built by other
-    // means, and these numbers become a vertex layout and a draw range.
-    if (!(h.vertexFlags & assetlib::VF_POSITION) || (h.vertexFlags & ~assetlib::kAllVertexFlags)
-        || h.vertexStride != assetlib::vertexStride(h.vertexFlags))
-        return refuse("a mesh whose vertex flags (0x" + [&] { char b[16]; std::snprintf(b, sizeof b, "%x", h.vertexFlags); return std::string(b); }()
-                      + ") do not describe its " + std::to_string(h.vertexStride) + "-byte vertex");
-    if ((h.indexStride != 2 && h.indexStride != 4) || h.indexCount == 0 || h.vertexCount == 0
-        || m.vertexData.size() != size_t(h.vertexCount) * h.vertexStride
-        || m.indexData.size() != size_t(h.indexCount) * h.indexStride)
-        return refuse("a mesh whose counts and bytes disagree");
+    // The handles are the seam's (gpu.h): what the runtime's loaders made
+    // while this renderer's backend was installed. Another's, or a destroyed
+    // one, is not a buffer here.
+    const wgpugpu::VertexBuffer vb = wgpugpu::vertexBuffer(g.device, vbh);
+    const wgpugpu::IndexBuffer ib = wgpugpu::indexBuffer(g.device, ibh);
+    if (!vb.buffer || !ib.buffer)
+        return refuse("a mesh whose buffers are not wgpu's (made by another renderer, or destroyed)");
+    if (indexCount == 0 || uint64_t(indexCount) * (ib.use32 ? 4 : 2) > ib.bytes)
+        return refuse("a draw of " + std::to_string(indexCount) + " indices from a buffer of "
+                      + std::to_string(ib.bytes) + " bytes");
     for (const auto& in : g.program.inputs)
-        if (!(h.vertexFlags & in.attribute))
+        if (!(vb.flags & in.attribute))
             return refuse("shader \"" + g.program.name + "\" reads "
                           + semanticOf(in.attribute) + ", which this mesh does not carry");
 
-    // Buffers are made mapped and filled in place: their size a multiple of 4,
-    // as WebGPU asks (three 16-bit indices are 6 bytes).
-    auto buffer = [&](const std::vector<uint8_t>& bytes, WGPUBufferUsage usage, const char* label) {
-        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-        bd.label = sv(label);
-        bd.usage = usage;
-        bd.size = (bytes.size() + 3) & ~size_t(3);
-        bd.mappedAtCreation = true;
-        WGPUBuffer b = wgpuDeviceCreateBuffer(g.device, &bd);
-        if (!b) return b;
-        void* dst = wgpuBufferGetMappedRange(b, 0, bd.size);
-        if (dst) {
-            std::memset(dst, 0, bd.size);
-            std::memcpy(dst, bytes.data(), bytes.size());
-        }
-        wgpuBufferUnmap(b);
-        return b;
-    };
-    Gpu::MeshBuffers mb;
-    mb.vertices = buffer(m.vertexData, WGPUBufferUsage_Vertex, "forward-wgpu mesh vertices");
-    mb.indices = buffer(m.indexData, WGPUBufferUsage_Index, "forward-wgpu mesh indices");
-    mb.flags = h.vertexFlags;
-    mb.indexCount = h.indexCount;
-    mb.use32 = h.indexStride == 4;
-    if (!mb.vertices || !mb.indices) {
-        mb.release();
-        return refuse("the mesh's buffers could not be made");
-    }
     // The pipeline reads vertices as this mesh lays them out.
-    if (!g.program.inputs.empty() && g.program.layoutFlags != mb.flags) {
+    if (!g.program.inputs.empty() && g.program.layoutFlags != vb.flags) {
         std::string w;
         WGPURenderPipeline p = g.makePipeline(g.program.vsWgsl, g.program.vsEntry, g.program.fsWgsl,
                                               g.program.fsEntry, g.program.name, g.program.layout,
-                                              g.program.inputs, mb.flags, w);
-        if (!p) {
-            mb.release();
-            return refuse("shader \"" + g.program.name + "\": " + w);
-        }
+                                              g.program.inputs, vb.flags, w);
+        if (!p) return refuse("shader \"" + g.program.name + "\": " + w);
         wgpuRenderPipelineRelease(g.program.pipeline);
         g.program.pipeline = p;
-        g.program.layoutFlags = mb.flags;
+        g.program.layoutFlags = vb.flags;
     }
+    // Held, not owned: the seam's pool owns them, and destroying the mesh
+    // there leaves these references until the next useMesh or shutdown.
+    wgpuBufferAddRef(vb.buffer);
+    wgpuBufferAddRef(ib.buffer);
     g.mesh.release();
-    g.mesh = mb;
+    g.mesh.vertices = vb.buffer;
+    g.mesh.indices = ib.buffer;
+    g.mesh.flags = vb.flags;
+    g.mesh.indexCount = indexCount;
+    g.mesh.use32 = ib.use32;
     return true;
 }

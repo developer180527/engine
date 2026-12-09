@@ -23,7 +23,7 @@ struct Vertex {
 
     // The cooked vertex format this struct is (WO-146): the flags a mesh of
     // these vertices carries, from which each renderer lays out its buffer.
-    // gpu.cpp static_asserts that their stride is this struct's size.
+    // gpu_bgfx.cpp static_asserts that their stride is this struct's size.
     static constexpr uint32_t kVertexFlags = assetlib::VF_POSITION | assetlib::VF_NORMAL
                                            | assetlib::VF_TANGENT | assetlib::VF_UV0;
 };
