@@ -1,6 +1,7 @@
-// ── wgpu_submit_bench — 20 000 unbatched draws on wgpu, in numbers (WO-146) ──
+// ── forward_submit_bench — 20 000 unbatched draws on wgpu and librhi ─────────
 //
-// render_submit_bench's method on the wgpu renderer: `draws` items on a grid
+// render_submit_bench's method on the wgpu renderer (WO-146) or the librhi one
+// (WO-090), `--renderer wgpu|librhi`: `draws` items on a grid
 // in front of the camera, each its OWN mesh (so no two can share a draw),
 // cycling through `materials` materials; each line the median of 31 frames
 // after 5 warm-up frames. Timed on the CPU: recording (extract, cull, sort,
@@ -8,11 +9,12 @@
 // GPU time from timestamp queries where the adapter has them. bgfx's pipeline
 // stops at ForwardPipeline::kMaxDrawsPerFrame (4 096) because each draw's
 // uniforms fill Metal's 8 MB scratch; wgpu's per-draw data is a storage buffer
-// (G4), so every draw is drawn.
+// and librhi's a buffer read by the draw ID (G4), so every draw is drawn.
 //
-// Also a check (ctest runs `wgpu_submit_bench --check`): 20 000 unbatched
-// items are 20 000 draws, none dropped, with no wgpu error. Numbers belong to
-// an optimised build (Release; build-inst is the profiling tree).
+// Also a check (ctest runs `forward_submit_bench --renderer <r> --check`):
+// 20 000 unbatched items are 20 000 draws, none dropped, with no GPU error.
+// Numbers belong to an optimised build (Release; build-inst is the profiling
+// tree).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -32,8 +34,14 @@
 #include "render/texture_registry.h"
 #include "render/vertex.h"
 #include "render/view_math.h"
+#if FORWARD_BENCH_WGPU
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_renderer.h"
+#endif
+#if FORWARD_BENCH_LIBRHI
+#include "render/librhi/librhi_forward.h"
+#include "render/librhi/librhi_renderer.h"
+#endif
 
 namespace {
 
@@ -46,7 +54,8 @@ double median(std::vector<double> v) {
 
 struct Line { double recordMs, submitMs, gpuMs; uint32_t drawCalls; };
 
-Line measure(WgpuRenderer& r, flecs::world& world, AssetRegistry& assets, MaterialRegistry& materials,
+template <class R>
+Line measure(R& r, flecs::world& world, AssetRegistry& assets, MaterialRegistry& materials,
              uint32_t draws, uint32_t materialCount) {
     std::vector<MaterialHandle> mats;
     const float white[4] = {1, 1, 1, 1};
@@ -97,24 +106,19 @@ Line measure(WgpuRenderer& r, flecs::world& world, AssetRegistry& assets, Materi
     return line;
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    const bool check = argc > 1 && std::strcmp(argv[1], "--check") == 0;
-    jobs::init();
+template <class R>
+int run(const char* name, bool check) {
     flecs::world world;
     AssetRegistry assets;
     TextureRegistry textures;
     MaterialRegistry materials;
     SkeletonRegistry skeletons;
-    WgpuRenderer r;
+    R r;
     if (!r.init(nullptr, 256, 256, world, assets, textures, materials, skeletons)) {
-        std::printf("  skip  no wgpu adapter here: %s\n", r.initError().c_str());
-        jobs::shutdown();
+        std::printf("  skip  no %s device here: %s\n", name, r.initError().c_str());
         return kSkip;
     }
-    std::printf("wgpu_submit_bench: %u job workers%s\n", jobs::workerCount(),
+    std::printf("forward_submit_bench: %s, %u job workers%s\n", name, jobs::workerCount(),
                 check ? " (--check: 20 000 unbatched draws)" : "");
     int failures = 0;
     if (check) {
@@ -127,11 +131,36 @@ int main(int argc, char** argv) {
         for (uint32_t d : {256u, 1024u, 4000u, 20000u})
             for (uint32_t m : {1u, 64u, 1024u}) measure(r, world, assets, materials, d, m);
     }
-    const bool clean = r.gpuErrors() == 0;
-    std::printf("  %s  wgpu reported no validation error\n", clean ? "ok  " : "FAIL");
-    failures += !clean;
     world.delete_with<Transform>();
     r.shutdown();
-    jobs::shutdown();
+    const bool clean = r.gpuErrors() == 0;
+    std::printf("  %s  %s reported no validation error, shutdown included\n", clean ? "ok  " : "FAIL", name);
+    failures += !clean;
     return failures ? 1 : 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    bool check = false;
+    const char* renderer = "wgpu";
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--check") == 0) check = true;
+        else if (std::strcmp(argv[i], "--renderer") == 0 && i + 1 < argc) renderer = argv[++i];
+    }
+    jobs::init();
+    int result = -1;
+#if FORWARD_BENCH_WGPU
+    if (std::strcmp(renderer, "wgpu") == 0) result = run<WgpuRenderer>("wgpu", check);
+#endif
+#if FORWARD_BENCH_LIBRHI
+    if (std::strcmp(renderer, "librhi") == 0) result = run<LibrhiRenderer>("librhi", check);
+#endif
+    jobs::shutdown();
+    if (result < 0) {
+        std::printf("forward_submit_bench: no renderer \"%s\" in this build (wgpu, librhi)\n", renderer);
+        return 2;
+    }
+    return result;
 }

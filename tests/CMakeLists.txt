@@ -619,6 +619,25 @@ if(TARGET engine_provider_renderer_forward_librhi)
     endif()
     set_tests_properties(librhi_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+# 20 000 unbatched draws on wgpu (WO-146) and librhi (WO-090),
+# render_submit_bench's method: numbers when run alone (--renderer), and under
+# ctest the check that every one is drawn.
+if(TARGET engine_provider_renderer_forward_wgpu OR TARGET engine_provider_renderer_forward_librhi)
+    add_executable(forward_submit_bench forward_submit_bench.cpp)
+    target_link_libraries(forward_submit_bench PRIVATE engine_runtime)
+    set_target_properties(forward_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    foreach(_r wgpu librhi)
+        if(TARGET engine_provider_renderer_forward_${_r})
+            string(TOUPPER ${_r} _R)
+            target_compile_definitions(forward_submit_bench PRIVATE FORWARD_BENCH_${_R}=1)
+            add_test(NAME ${_r}_20k_draws COMMAND forward_submit_bench --renderer ${_r} --check)
+            set_tests_properties(${_r}_20k_draws PROPERTIES LABELS unit TIMEOUT 180 SKIP_RETURN_CODE 77)
+        endif()
+    endforeach()
+    if(TARGET engine_provider_renderer_forward_wgpu)
+        target_link_libraries(forward_submit_bench PRIVATE engine::wgpu)
+    endif()
+endif()
 # The wgpu renderer draws (forward-wgpu, WO-146): offscreen, read back. No
 # GPU adapter: exit 77, reported as skipped.
 if(TARGET engine_provider_renderer_forward_wgpu)
@@ -648,13 +667,6 @@ if(TARGET engine_provider_renderer_forward_wgpu)
         target_compile_definitions(renderer_compare_test PRIVATE ENGINE_WITH_GAME_UI=1
                                    LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
     endif()
-    # 20 000 unbatched draws on wgpu (render_submit_bench's method): numbers
-    # when run alone, and under ctest the check that every one is drawn.
-    add_executable(wgpu_submit_bench wgpu_submit_bench.cpp)
-    target_link_libraries(wgpu_submit_bench PRIVATE engine_runtime engine::wgpu)
-    set_target_properties(wgpu_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-    add_test(NAME wgpu_20k_draws COMMAND wgpu_submit_bench --check)
-    set_tests_properties(wgpu_20k_draws PROPERTIES LABELS unit TIMEOUT 180 SKIP_RETURN_CODE 77)
     # A game's UI on wgpu (WO-148): libgui's conformance scenes through the
     # wgpu renderer's UI pass, against libgui's CPU reference.
     if(ENGINE_GAME_UI)
