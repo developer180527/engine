@@ -17,6 +17,10 @@
 // Built with game UI, a game's screen UI, UI over a scene and a UI panel in
 // the world are compared the same way (WO-148).
 //
+// Built with the cook stack, one scene is a mesh the mesh cooker cooks once
+// from an .obj, loaded from that file by each renderer through the runtime's
+// own loader: all three draw the same cooked file (WO-090).
+//
 // Built with the librhi renderer (forward-librhi), it draws every scene too,
 // and is held to wgpu's image by the same rule, with its counters and GPU
 // time printed beside the others.
@@ -50,6 +54,13 @@
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_renderer.h"
 #include "render_scenes.h"
+#if ENGINE_COMPARE_COOKS
+#include <filesystem>
+#include <fstream>
+#include "assets/asset_storage.h"
+#include "assets/cookers/mesh/mesh_cooker.h"
+#include "assets/loaders/mesh_loader.h"
+#endif
 #if ENGINE_COMPARE_LIBRHI
 #include "render/librhi/librhi_forward.h"
 #include "render/librhi/librhi_renderer.h"
@@ -106,9 +117,54 @@ void skinnedQuad(flecs::world& w, const PrimitiveLibrary& p, bool) {
     renderscenes::sun(w, 3.0f, true);
 }
 
+#if ENGINE_COMPARE_COOKS
+// A pyramid on a plane under the shadow-casting sun, from a cooked file: an
+// .obj (its own normals and uvs) through the mesh cooker once, then loaded
+// from the .cmesh by each renderer through MeshBinaryLoader, so its buffers
+// are that renderer's and its vertex layout is the cooker's.
+std::filesystem::path g_cookedPath;
+MeshHandle g_cooked;
+bool cookPyramid() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "engine_renderer_compare_test";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    std::ofstream(dir / "pyramid.obj")
+        << "v -0.5 0 -0.5\nv 0.5 0 -0.5\nv 0.5 0 0.5\nv -0.5 0 0.5\nv 0 0.9 0\n"
+           "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvt 0.5 0.5\n"
+           "vn 0 0.486 0.874\nvn 0.874 0.486 0\nvn 0 0.486 -0.874\nvn -0.874 0.486 0\nvn 0 -1 0\n"
+           "f 4/4/1 3/3/1 5/5/1\nf 3/3/2 2/2/2 5/5/2\nf 2/2/3 1/1/3 5/5/3\nf 1/1/4 4/4/4 5/5/4\n"
+           "f 1/1/5 2/2/5 3/3/5\nf 1/1/5 3/3/5 4/4/5\n";
+    assetlib::CookContext ctx;
+    ctx.sourcePath = dir / "pyramid.obj";
+    ctx.outputPath = dir / "pyramid.cmesh";
+    const assetlib::CookResult res = MeshCooker{}.cook(ctx);
+    if (!res.success) std::printf("  FAIL  cook pyramid.obj: %s\n", res.error.c_str()), ++g_failures;
+    g_cookedPath = ctx.outputPath;
+    return res.success;
+}
+void loadCooked(AssetRegistry& assets, TextureRegistry& textures, MaterialRegistry& materials) {
+    AssetStorage storage{assets, textures, materials};
+    g_cooked = g_cookedPath.empty() ? MeshHandle{} : MeshBinaryLoader::load(g_cookedPath, "pyramid.obj", storage);
+    CHECK(g_cooked.valid(), "the cooked pyramid loads from its file onto this renderer");
+}
+void cookedPyramid(flecs::world& w, const PrimitiveLibrary& p, bool) {
+    renderscenes::place(w, p.plane(), {0, 0, 0}, {6, 1, 6});
+    w.entity()
+        .set<Transform>({{0, 0, 0}, bx::fromAxisAngle({0, 1, 0}, 0.5f), {1.4f, 1.4f, 1.4f}})
+        .set<MeshRenderer>({g_cooked, {}});
+    renderscenes::sun(w, 3.0f, true);
+}
+#else
+void loadCooked(AssetRegistry&, TextureRegistry&, MaterialRegistry&) {}
+#endif
+
 const renderscenes::Scene kExtra[] = {
     {"rotated_cube", rotatedCube, {3.0f, 2.5f, 4.0f}, {0, 0.4f, 0}},
     {"skinned_quads", skinnedQuad, {1.5f, 2.5f, 4.5f}, {-0.5f, 0.5f, 0}},
+#if ENGINE_COMPARE_COOKS
+    {"cooked_mesh", cookedPyramid, {2.2f, 2.0f, 3.2f}, {0, 0.5f, 0}},
+#endif
 };
 
 // The skinned quad's mesh (position, normal, joints, weights; every vertex on
@@ -227,6 +283,7 @@ bool runBgfx(std::vector<Result>& results) {
     PrimitiveLibrary prims;
     prims.init(assets);
     makeSkinned(assets, skeletons);
+    loadCooked(assets, textures, materials);
     const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
     renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
     for (const auto& sc : allScenes()) {
@@ -278,6 +335,7 @@ bool runWgpu(std::vector<Result>& results) {
     PrimitiveLibrary prims;
     prims.init(assets);
     makeSkinned(assets, skeletons);
+    loadCooked(assets, textures, materials);
     const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
     renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
     for (const auto& sc : allScenes()) {
@@ -328,6 +386,7 @@ bool runLibrhi(std::vector<Result>& results) {
     PrimitiveLibrary prims;
     prims.init(assets);
     makeSkinned(assets, skeletons);
+    loadCooked(assets, textures, materials);
     const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
     renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
     for (const auto& sc : allScenes()) {
@@ -572,6 +631,9 @@ int main(int argc, char** argv) {
     const bool writeImages = argc > 1 && std::strcmp(argv[1], "--images") == 0;
     std::printf("renderer_compare_test: bgfx and wgpu, the same scenes at %dx%d\n", kSize, kSize);
     std::vector<Result> bgfxR, wgpuR;
+#if ENGINE_COMPARE_COOKS
+    cookPyramid();
+#endif
     if (!runBgfx(bgfxR)) return kSkip;
     if (!runWgpu(wgpuR)) return kSkip;
     const auto scenes = allScenes();

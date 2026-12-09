@@ -12,8 +12,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-090](WO-090-first-librhi-renderer.md) **The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-09; 7/10 done; systems: .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling. Still open:
-  - meshes: librhi pulls the cooked vertex format (the mesh's flags, WO-146) by index in the shader, from the upload seam's buffers (a librhi backend in `gpu_backend.h`), the vertex and instance indices read through librhi's `rhi_vertexIndex`/`rhi_instanceIndex`; all three renderers draw the same mesh from the same cooked file
+- [WO-090](WO-090-first-librhi-renderer.md) **The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-09; 8/10 done; systems: .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling. Still open:
   - the editor's ImGui drawn through whichever renderer the project uses (or the editor-viewport study's answer from WO-075, if it says otherwise)
   - librhi passes both parts of `renderer_conformance` (protocol, and the picture WO-145 adds) beside bgfx; what bending the contract took is recorded here (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08). The freeze itself is WO-145's: a third renderer with different constraints
 - [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
@@ -38,7 +37,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling | L | **active** 7/10 | claude |
+| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling | L | **active** 8/10 | claude |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |
