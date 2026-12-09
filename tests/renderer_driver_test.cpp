@@ -29,6 +29,7 @@
 #include <libgui.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -136,6 +137,20 @@ int main() {
         return 1;
     }
     EngineRuntime* rt = engInternalRuntime(engine);
+    {   // A refused packet's reloaded assets are told again (untake).
+        RendererHost h{RendererHost::Sources{}};
+        const EngAsset a = ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 3), b = ENG_ASSET(ENG_ASSET_KIND_MESH, 4);
+        h.reloaded(a);
+        check(h.take().size() == 1, "a reloaded asset is taken into the packet");
+        h.untake();
+        h.reloaded(b);
+        h.reloaded(a);
+        const std::vector<EngAsset>& again = h.take();
+        check(again.size() == 2 && std::count(again.begin(), again.end(), a) == 1 &&
+                  std::count(again.begin(), again.end(), b) == 1,
+              "the packet refused: told again next frame, once");
+        check(h.take().empty(), "and taken once");
+    }
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_renderer_driver_test";
     std::filesystem::create_directories(dir);
     writeTexture(dir / "red.ctex", 255, 0, 0);

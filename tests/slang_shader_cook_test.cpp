@@ -438,6 +438,7 @@ int main() {
                       "each slice holds its own entry point and not the other's");
             }
         }
+#if ENGINE_TEST_LIBRHI_MODULES   // librhi's rhi.* modules: the submodule is checked out
         {
             assetlib::ShaderAsset sh;
             const assetlib::CookResult r = cookRhi("bindless",
@@ -518,6 +519,7 @@ int main() {
                       && r.error.find("vertex buffers") != std::string::npos,
                   "a librhi shader reading a vertex input is refused by name: %s", r.error.c_str());
         }
+#endif  // ENGINE_TEST_LIBRHI_MODULES
 #else
         assetlib::ShaderAsset sh;
         const assetlib::CookResult r = cookRhi("rhitri", "// unused\n", sh);

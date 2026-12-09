@@ -1,0 +1,36 @@
+# The repo's submodules, shallow and recursive, as actions/checkout's
+# `submodules: recursive` fetched them, but librhi apart: it is a private
+# repository, which the workflow's own token cannot read, and one unreadable
+# submodule failed every job at checkout. librhi is fetched with the
+# LIBRHI_TOKEN secret (a token that can read developer180527/librhi) when the
+# repository has one; without it the job builds with ENGINE_WITH_LIBRHI=OFF
+# (src/CMakeLists.txt reads it from the environment) and says so.
+name: Submodules
+description: Fetch the submodules; librhi only with a token that can read it.
+inputs:
+  librhi-token:
+    description: A token that can read the private librhi repository, or empty.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Submodules (librhi apart)
+      shell: bash
+      env:
+        LIBRHI_TOKEN: ${{ inputs.librhi-token }}
+      run: |
+        set -euo pipefail
+        paths=$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}' | grep -vx 'third_party/librhi')
+        # shellcheck disable=SC2086
+        git submodule update --init --recursive --depth 1 -- $paths
+        # The token in librhi's URL alone; the checkout's own header (the
+        # workflow token, which cannot read it) emptied for this fetch.
+        if [ -n "$LIBRHI_TOKEN" ] && git -c "http.https://github.com/.extraheader=" \
+             -c "url.https://x-access-token:${LIBRHI_TOKEN}@github.com/developer180527/librhi.insteadOf=https://github.com/developer180527/librhi" \
+             submodule update --init --recursive --depth 1 -- third_party/librhi; then
+          echo "librhi: fetched with LIBRHI_TOKEN"
+        else
+          echo "::warning::librhi is private and was not fetched (no LIBRHI_TOKEN secret, or it cannot read the repository): this job builds without the librhi renderer"
+          echo "ENGINE_WITH_LIBRHI=OFF" >> "$GITHUB_ENV"
+        fi

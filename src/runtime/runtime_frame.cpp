@@ -246,14 +246,16 @@ void EngineRuntime::frameEnd() { frameEnd(true); }
 
 // The renderer behind the contract: one extract and present, with the primary
 // camera's view (tick) and GameUi's frame (queued on the driver). A frame not
-// presented, or with no camera, hands nothing on.
+// presented hands nothing on. With no camera there is no view, and the UI is
+// still drawn (over black), as the IRenderer path draws it: a title screen
+// needs no camera.
 void EngineRuntime::contractFrame(bool present) {
-    if (!present || !m_contractViewReady) {
+    const bool viewed = m_contractViewReady;
+    m_contractViewReady = false;
+    if (!present) {
         m_rendererDriver->dropQueuedUis();
-        m_contractViewReady = false;
         return;
     }
-    m_contractViewReady = false;
     RendererDriver::Frame f;
     f.index = ++m_contractFrames;
     f.time = m_simElapsed;
@@ -261,10 +263,13 @@ void EngineRuntime::contractFrame(bool present) {
     f.debug = &m_debugDraw;
     bool presented = false;
     std::string why;
-    if (m_rendererDriver->frame(&m_contractView, 1, f, presented, why) != ENG_OK) {
+    // Logged once for each run of dropped frames: a frame drawn again ends it.
+    if (m_rendererDriver->frame(viewed ? &m_contractView : nullptr, viewed ? 1u : 0u, f, presented, why) != ENG_OK) {
         if (!m_contractFrameFailed)
             LOG_ERROR("Renderer", "forward-bgfx behind the contract dropped a frame: %s", why.c_str());
         m_contractFrameFailed = true;
+    } else {
+        m_contractFrameFailed = false;
     }
 }
 

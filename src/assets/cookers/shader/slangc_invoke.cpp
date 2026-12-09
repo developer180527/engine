@@ -71,6 +71,28 @@ std::string slangcVersion(const fs::path& exe) {
     return known[exe] = v;
 }
 
+std::string metalCompilerVersion() {
+    static std::mutex mu;
+    static bool asked = false;
+    static std::string v;
+    std::lock_guard<std::mutex> lock(mu);
+    if (asked) return v;
+    asked = true;
+#if defined(__APPLE__)
+    const fs::path log = scratchPath("metal-version.txt");
+    const auto run = engine::os::runProcess("/usr/bin/xcrun", {"metal", "--version"}, log);
+    if (run.started && run.exited && run.exitCode == 0) {
+        // The first line only: the rest names where the toolchain is mounted,
+        // which moves with no change to the compiler.
+        const std::string out = slurp(log);
+        v = trim(out.substr(0, out.find('\n')));
+    }
+    std::error_code ec;
+    fs::remove(log, ec);
+#endif
+    return v;
+}
+
 CompileResult compileSlang(const fs::path& exe, const SlangRequest& req, SlangTarget target) {
     CompileResult res;
     std::error_code ec;

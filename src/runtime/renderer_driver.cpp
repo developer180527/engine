@@ -178,7 +178,11 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
     m_host->setExtracting(true);
     EngResult r = m_provider->extract(m_self, &p);
     m_host->setExtracting(false);
-    if (r != ENG_OK) { why = lastError(); return r; }
+    if (r != ENG_OK) {
+        m_host->untake();   // the renderer never read what changed: told again next frame
+        why = lastError();
+        return r;
+    }
     EngPresentInfo info{};
     info.struct_size = sizeof info;
     r = m_provider->present(m_self, &info);

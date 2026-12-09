@@ -172,6 +172,12 @@ const std::vector<EngAsset>& RendererHost::take() {
     return m_taken;
 }
 
+void RendererHost::untake() {
+    for (EngAsset a : m_taken)
+        if (std::find(m_reloaded.begin(), m_reloaded.end(), a) == m_reloaded.end()) m_reloaded.push_back(a);
+    m_taken.clear();
+}
+
 int RendererHost::held() const {
     int n = 0;
     for (const auto& [a, e] : m_entries) n += int(e.holds);

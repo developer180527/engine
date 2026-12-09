@@ -6,7 +6,7 @@
 //! u32   magic 'CSHD'
 //! u32   version (5)
 //! str   name
-//! str   renderer       ; "bgfx" | "wgpu": every variant's profile is its
+//! str   renderer       ; "bgfx" | "wgpu" | "librhi": every variant's profile is its
 //! str   vsEntry        ; entry points, Slang's; empty for bgfx
 //! str   fsEntry
 //! u32   featureCount   ; str  each
@@ -51,20 +51,23 @@ pub enum Profile {
     Dxbc = 2,
     /// The wgpu renderer's, cooked from Slang (WO-146).
     Wgsl = 3,
+    /// Metal 4's, the librhi renderer's (WO-090): cooked on an Apple host only.
+    Metallib = 4,
 }
 
 impl Profile {
     pub fn from_u32(v: u32) -> Option<Self> {
         use Profile::*;
-        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dxbc, 3 => Wgsl, _ => return None })
+        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dxbc, 3 => Wgsl, 4 => Metallib, _ => return None })
     }
     pub fn name(self) -> &'static str {
         use Profile::*;
-        match self { Metal => "metal", Spirv => "spirv", Dxbc => "dxbc", Wgsl => "wgsl" }
+        match self { Metal => "metal", Spirv => "spirv", Dxbc => "dxbc", Wgsl => "wgsl", Metallib => "metallib" }
     }
     /// The renderer whose shaders this profile's bytes are.
     pub fn renderer(self) -> &'static str {
-        if self == Profile::Wgsl { "wgpu" } else { "bgfx" }
+        use Profile::*;
+        match self { Metal | Spirv | Dxbc => "bgfx", Wgsl => "wgpu", Metallib => "librhi" }
     }
 }
 

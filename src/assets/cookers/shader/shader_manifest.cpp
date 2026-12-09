@@ -53,9 +53,10 @@ bool readDefaults(const json& j, uint32_t comps, float (&out)[4],
 
 } // namespace
 
-ManifestParseResult parseShaderManifest(const std::string& text,
-                                        const std::filesystem::path& baseDir,
-                                        ShaderManifest& out) {
+namespace {
+
+ManifestParseResult parseManifest(const std::string& text, const std::filesystem::path& baseDir,
+                                  ShaderManifest& out) {
     ManifestParseResult r;
     out = {};
 
@@ -316,6 +317,24 @@ ManifestParseResult parseShaderManifest(const std::string& text,
 
     r.ok = true;
     return r;
+}
+
+} // namespace
+
+// A value of the wrong type (j.value("name", std::string{}) over a number)
+// throws from nlohmann; it is this file's error, never the whole cook's: the
+// cook key reads the manifest too, outside cook()'s exception net.
+ManifestParseResult parseShaderManifest(const std::string& text,
+                                        const std::filesystem::path& baseDir,
+                                        ShaderManifest& out) {
+    try {
+        return parseManifest(text, baseDir, out);
+    } catch (const std::exception& e) {
+        out = {};
+        ManifestParseResult r;
+        r.error = std::string("a value of the wrong type: ") + e.what();
+        return r;
+    }
 }
 
 } // namespace shadercook

@@ -257,7 +257,17 @@ ShaderCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
     if (v.empty())
         return assetlib::SettingsFingerprint::failed(
             "\"" + man.name + "\" needs slangc, which was not found (ENGINE_SLANGC)");
-    return fp + ";slangc=" + v;
+    fp += ";slangc=" + v;
+    // A metallib is slangc's Metal source compiled by Apple's Metal compiler:
+    // that compiler is the recipe too.
+    if (std::find(profiles.begin(), profiles.end(), uint32_t(assetlib::kProfileMetallib)) != profiles.end()) {
+        const std::string metal = metalCompilerVersion();
+        if (metal.empty())
+            return assetlib::SettingsFingerprint::failed(
+                "\"" + man.name + "\" needs the Metal compiler (xcrun metal), which does not run");
+        fp += ";metal=" + metal;
+    }
+    return fp;
 }
 
 // Both stage sources, TRANSITIVELY through `import` and #include, so editing

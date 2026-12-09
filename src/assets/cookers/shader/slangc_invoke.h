@@ -50,6 +50,12 @@ std::filesystem::path findSlangc();
 // run. It keys the cook: two versions may emit different code from one source.
 std::string slangcVersion(const std::filesystem::path& slangcExe);
 
+// The Metal compiler slangc runs for a metallib (`xcrun metal`): the first
+// line of its --version ("Apple metal version 32023.922 (...)"), asked once;
+// empty when it cannot run. It keys the librhi profile's cook: an Xcode or
+// Metal toolchain update may emit other code from one source.
+std::string metalCompilerVersion();
+
 // The code for `target` (WGSL text, SPIR-V words or DXBC), the entry point
 // keeping its name in WGSL.
 CompileResult compileSlang(const std::filesystem::path& slangcExe, const SlangRequest& req,

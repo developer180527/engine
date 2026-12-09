@@ -138,6 +138,33 @@ void checkPictures(const EngRendererProvider* P, EngWorld* world) {
               "a second view's viewport clears its rect only, over the first");
     }
     if (gotB) check(near(at(pb, 16, 8), 0, 255, 0), "another surface has its own picture");
+    {   // A resize with a read in flight: bgfx writes the read into pixels the
+        // old target held (kept until then, not freed under it; ASan's lane
+        // sees a write after free), and nothing is captured at the new size
+        // before a frame is presented at it (no colour texture to copy yet).
+        const EngRenderView one[1] = {v[2]};
+        EngFramePacket f{};
+        f.struct_size = sizeof f;
+        f.view_count = 1;
+        f.views = one;
+        f.frame_index = 100;
+        check(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK, "b presented again");
+        uint64_t n = pb.size();
+        check(cap->read_pixels(self, b, pb.data(), &n) == ENG_NOT_READY, "a read of b asked for: in flight");
+        check(P->resize_surface(self, b, 16, 8) == ENG_OK, "b resized with its read in flight");
+        std::vector<unsigned char> small(16 * 8 * 4);
+        n = small.size();
+        check(cap->read_pixels(self, b, small.data(), &n) == ENG_NOT_READY,
+              "nothing captured at the new size before a frame is presented at it");
+        bool got = false;
+        for (uint64_t frame = 101; frame < 121 && !got; ++frame) {
+            f.frame_index = frame;
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) break;
+            n = small.size();
+            got = cap->read_pixels(self, b, small.data(), &n) == ENG_OK;
+        }
+        check(got && small[(4 * 16 + 8) * 4 + 1] >= 254, "then b reads back green at its new size");
+    }
     P->destroy(self);
     // Its block from project.json (config_json): shadow_resolution, and
     // nothing else, each refusal by name.

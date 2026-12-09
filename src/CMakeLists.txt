@@ -617,7 +617,11 @@ add_library(engine_runtime_server STATIC
 # disagree). Its own tests are off. EXCLUDE_FROM_ALL: nothing is compiled
 # until a target links rhi::rhi, so a tree that does not use it pays nothing.
 # macOS first, where it is tested; elsewhere it is asked for by hand.
-if(APPLE)
+# $ENV{ENGINE_WITH_LIBRHI} sets the default where a job cannot fetch the
+# private submodule (CI: .github/actions/submodules writes it).
+if(DEFINED ENV{ENGINE_WITH_LIBRHI})
+    set(_engine_librhi_default $ENV{ENGINE_WITH_LIBRHI})
+elseif(APPLE)
     set(_engine_librhi_default ON)
 else()
     set(_engine_librhi_default OFF)

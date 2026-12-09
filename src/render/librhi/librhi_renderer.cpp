@@ -305,8 +305,9 @@ bool LibrhiRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why
         g.error("a cooked shader's pipeline was refused");
         return refuse(std::string("was refused by librhi: ") + rhiGetLastErrorMessage());
     }
-    // The old pipeline may be in a frame still on the GPU.
-    rhiWaitIdle(g.device);
+    // The old pipeline may be in a frame still on the GPU: librhi's destroy
+    // is deferred until the work submitted before it is done (rhi.h), so no
+    // wait for the whole GPU here.
     rhiDestroyPipeline(g.device, g.triangle);
     g.triangle = p;
     m_programOnly = true;

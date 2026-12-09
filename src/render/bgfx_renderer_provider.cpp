@@ -180,6 +180,10 @@ struct BgfxProvider final : rendererkit::Renderer {
     uint64_t pass = 0;
 
     std::unordered_map<EngSurface, Target> targets;
+    // A read-back's pixels, kept past their target (resized or destroyed with
+    // a bgfx::read in flight) until the bgfx frame that writes them.
+    struct Retired { uint32_t readyFrame; std::vector<uint8_t> pixels; };
+    std::vector<Retired> retiredReads;
     struct View { EngSurface surface; ::Renderer::SurfaceView v; };
     std::vector<View> frame;           // extract's views, for present
     uint32_t draws = 0;
@@ -732,10 +736,15 @@ struct BgfxProvider final : rendererkit::Renderer {
         assets.clear();
         if (renderer) renderer->shutdown();
         renderer.reset();
+        retiredReads.clear();   // bgfx is down: nothing writes them now
         g_live = false;
     }
 
     void release(Target& t) {
+        // bgfx writes a pending read into these pixels at its frame: they
+        // outlive the target until then.
+        if (t.pending) retiredReads.push_back({t.readyFrame, std::move(t.pixels)});
+        t.pending = false;
         renderer->destroySurfaceTarget(t.t);
         drop(t.swapChain);
         drop(t.readTex);
@@ -797,10 +806,9 @@ struct BgfxProvider final : rendererkit::Renderer {
             return fail(ENG_ERROR_INVALID_ARGUMENT, "resize_surface: %ux%u is past bgfx's 65535 a side", s.width, s.height);
         Target& t = targets[id];
         // bgfx keeps a handle alive for a frame already submitted with it.
+        // Nothing is presented at the new size yet: a capture waits for it.
         release(t);
-        const uint64_t presented = t.presented;
         t = Target{};
-        t.presented = presented;
         if (s.kind != ENG_SURFACE_WINDOW) return make(s, t);
         t.w = s.width;
         t.h = s.height;
@@ -882,10 +890,10 @@ struct BgfxProvider final : rendererkit::Renderer {
             sv.h = uint16_t(std::min<uint32_t>(sv.h, t.h - sv.y));
             renderer->renderToSurface(sv, world, t.t, bgfx::ViewId(kFirstPipelineView + i),
                                       bgfx::ViewId(kFirstOutputView + i));
+            ++draws;   // views drawn, not those skipped
             window = window || t.window;
             if (std::find(drawn.begin(), drawn.end(), v.surface) == drawn.end()) drawn.push_back(v.surface);
         }
-        draws = uint32_t(frame.size());
         frame.clear();
 #if ENGINE_WITH_GAME_UI
         for (size_t i = 0; i < uiFrame.size(); ++i) {
@@ -906,6 +914,10 @@ struct BgfxProvider final : rendererkit::Renderer {
 #endif
         for (EngSurface s : drawn) ++targets[s].presented;
         renderer->frame();   // bgfx::frame, as the bgfx renderer presents
+        const uint32_t now = renderer->bgfxFrameNumber();
+        retiredReads.erase(std::remove_if(retiredReads.begin(), retiredReads.end(),
+                                          [now](const Retired& r) { return now >= r.readyFrame; }),
+                           retiredReads.end());
         info.presented = window ? ENG_TRUE : ENG_FALSE;
         return ENG_OK;
     }
@@ -943,7 +955,8 @@ EngResult BgfxProvider::readPixels(EngSurface s, void* rgba8, uint64_t* size) {
         if (t.readW == t.w && t.readH == t.h) return handOver();
     }
     if (t.have && t.readW == t.w && t.readH == t.h && t.readOf == t.presented) return handOver();
-    if (t.presented == 0) return ENG_NOT_READY;   // nothing presented to it yet
+    // Nothing presented to it (at this size) yet: no colour texture to copy.
+    if (t.presented == 0 || !t.t.colorTex.valid()) return ENG_NOT_READY;
     if (t.readW != t.w || t.readH != t.h || !bgfx::isValid(t.readTex)) {
         drop(t.readTex);
         t.readTex = bgfx::createTexture2D(uint16_t(t.w), uint16_t(t.h), false, 1, bgfx::TextureFormat::RGBA8,

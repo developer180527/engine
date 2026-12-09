@@ -229,8 +229,12 @@ jobs:
           # bgfx.cmake v1.172 stopped carrying them (it would otherwise
           # download them at configure time). Recursive for any that still
           # nest. Shallow: history isn't needed to build.
-          submodules: recursive
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
           fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
 
       # Local fixes to vendored dependencies live as patch files so they
       # survive a fresh clone. Without this step CI builds unpatched sources
@@ -691,8 +695,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
           fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
 
       - name: Apply third-party patches
         if: hashFiles('third_party/patches/*.patch') != ''
@@ -802,8 +810,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
           fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
 
       - name: Apply third-party patches
         if: hashFiles('third_party/patches/*.patch') != ''
@@ -923,8 +935,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
           fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
 
       - name: Apply third-party patches
         if: hashFiles('third_party/patches/*.patch') != ''
@@ -1030,8 +1046,12 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
           fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
 
       - name: Apply third-party patches
         if: hashFiles('third_party/patches/*.patch') != ''

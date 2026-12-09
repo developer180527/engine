@@ -152,6 +152,18 @@ int main() {
                                    base, m).ok, "missing name is rejected");
         CHECK(!parseShaderManifest("{\"name\":\"x\",\"renderer\":\"bgfx\",\"fragment\":\"f.slang\"}",
                                    base, m).ok, "missing vertex is rejected");
+        // A value of the wrong type throws inside nlohmann: the file's error,
+        // returned, never an exception out of the cook key (the whole cook).
+        bool threw = false;
+        ManifestParseResult wrongType;
+        try {
+            wrongType = parseShaderManifest("{\"name\":7,\"renderer\":\"bgfx\",\"vertex\":\"v.slang\","
+                                            "\"fragment\":\"f.slang\"}", base, m);
+        } catch (...) {
+            threw = true;
+        }
+        CHECK(!threw && !wrongType.ok && wrongType.error.find("wrong type") != std::string::npos,
+              "a value of the wrong type is the manifest's error: %s", wrongType.error.c_str());
         auto noRenderer = parseShaderManifest(
             "{\"name\":\"x\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\"}", base, m);
         CHECK(!noRenderer.ok && noRenderer.error.find("renderer") != std::string::npos,

@@ -93,6 +93,15 @@ int main(int argc, char** argv) {
             runtime.shutdown();
             return 1;
         }
+        // The renderer was chosen at startup, with no project; the one opened
+        // may name another, which this editor cannot draw on (as above).
+        if (runtime.project().providers.renderer != runtime.rendererName()) {
+            std::fprintf(stderr, "editor: %s chooses the renderer '%s'; the editor runs only on "
+                         "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
+                         picked.string().c_str(), runtime.project().providers.renderer.c_str());
+            runtime.shutdown();
+            return 1;
+        }
     }
 
     ProjectContext& project = runtime.project();

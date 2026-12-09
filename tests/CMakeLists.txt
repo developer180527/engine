@@ -1332,6 +1332,11 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     target_compile_definitions(slang_shader_cook_test PRIVATE
         ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" ENGINE_BUILD_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
     add_dependencies(slang_shader_cook_test engine_bgfx_shaders)
+    # Its cases through librhi's own shader modules, where the submodule is
+    # checked out (a CI job without the private repository has none).
+    if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/librhi/shaders/rhi/bindless.slang)
+        target_compile_definitions(slang_shader_cook_test PRIVATE ENGINE_TEST_LIBRHI_MODULES=1)
+    endif()
 
     # ── Fuzz targets — two ctest lanes from one binary ───────────────────────
     # engine_fuzz_target(<name>) registers:

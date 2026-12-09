@@ -55,6 +55,9 @@ public:
     void fileChanged(const std::filesystem::path& p);
     // This frame's reloaded assets, valid until the next take().
     const std::vector<EngAsset>& take();
+    // What take() handed out, told again next frame: the packet carrying it
+    // was refused, so the renderer never read it.
+    void untake();
 
     int held() const;   // acquires not yet released
     // Around the renderer's extract (RendererDriver): get_pose answers only
