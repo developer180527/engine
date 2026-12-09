@@ -596,6 +596,12 @@ target_include_directories(renderer_conformance PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 engine_test(renderer_conformance_test LIB renderer_conformance)
 target_include_directories(renderer_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# forward-bgfx behind the contract (WO-099): the suite, then what it draws.
+# No bgfx device: exit 77, reported as skipped.
+engine_test(renderer_conformance_bgfx_test LIB renderer_conformance engine_runtime)
+target_include_directories(renderer_conformance_bgfx_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(renderer_conformance_bgfx_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+set_tests_properties(renderer_conformance_bgfx_test PROPERTIES SKIP_RETURN_CODE 77)
 # librhi at its pin, built from source with the engine; its Null backend for
 # headless tests (WO-090). Absent when ENGINE_WITH_LIBRHI is off.
 if(TARGET rhi::rhi)

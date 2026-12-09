@@ -12,6 +12,12 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
+- [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** — claude, since 2026-12-09; 0/5 done; systems: render, runtime. Still open:
+  - the runtime drives renderers through `EngRendererProvider` only: extract and present each frame, surfaces for the window and the scene and game targets, the null renderer when the project chooses `none`
+  - the bgfx renderer passes `tests/renderer_conformance/`, with a window given on CI machines that have a display
+  - the four GPU registries are the bgfx renderer's own, filled from acquired asset bytes (`acquire_asset`), and no engine header names a `gpu::` handle
+  - the same pixels: WO-098's golden images unchanged, and the 50 000-object fuzz scene's frame time within its budget
+  - `IRenderer` and the old `NullRenderer` removed, or what still needs them recorded here
 - [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
   - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP. Built since: Cut, Copy, Paste, Rename, Step Frame, Frame Selected, Profiler, Keyboard Shortcuts; then File's New Scene, Open Scene, Open Recent and Save As (`EditorSession`, a dialog in `libgui/panels/scene_files_view.h`; the open scene is saved first, as quitting saves it; recent scenes in `editor.json`) and Close Project (the editor starts again with no project, so the hub). The ImGui editor has none of these. Still WIP, each waiting on something: About and Preferences, Select All (multi-select), Show Grid, Recook All (a forced recook), Docs, Scripting, Report Bug. Checked off when those are built
@@ -26,15 +32,15 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## Next up
 
-1. [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** · P1 · size L — DR-0039 decided the contract, and only the null renderer implements it. The runtime still drives the bgfx renderer through `IRenderer`, which hands it the engine's bgfx-handle registries and asks for `homogeneousDepth`.
-2. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
-3. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
+1. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
+2. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
+3. [WO-122](WO-122-api-stability-tags.md) **Each eng function is beta or stable, by a tag beside its name, never by renaming it** · P1 · size M — Real systems must not depend on an API before it has earned trust, but a `_beta` suffix makes promotion a rename that breaks every caller the day the API becomes stable (Vulkan's KHR/EXT aliases are that cost). The stability goes beside the name instead.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
+| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **active** 0/5 | claude |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | capi, public API (eng), scene, tests | L | **ready** | — |

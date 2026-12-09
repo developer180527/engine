@@ -5,7 +5,9 @@ title: The bgfx renderer behind EngRendererProvider, as renderer #1, the same pi
 program: renderer
 priority: P1
 size: L
-state: todo
+state: active
+claimed: 2026-12-09
+owner: claude
 depends: [WO-075, WO-098]
 contracts: [renderer-provider, renderer]
 touches:
@@ -26,3 +28,7 @@ DR-0039 decided the contract, and only the null renderer implements it. The runt
 
 ## Contract
 Nothing: a project choosing `none` gets `engRendererNoneProvider`, which draws nothing and keeps every rule, as now. `renderer` (the as-built `IRenderer`) ends; `renderer-provider` gets its first real implementation.
+
+## Log
+- 2026-12-09 slices 1 to 3 agreed with the owner; slice 4 (the runtime on the table, `IRenderer` gone, the editor's uses rewritten) waits to be asked again, beside WO-105.
+- 2026-12-09 slice 1. `render/renderer_provider_kit.h` keeps the contract's rules once (thread, frame order, surfaces, checks, reasons); `none` is rewritten on it. `render/bgfx_renderer_provider.cpp` is `forward-bgfx`'s table: the bgfx `Renderer` on a windowless device, with registries and a world of its own; a bgfx target per surface (an RGBA8 texture, or a bgfx swap chain on a window); a view clears its surface or viewport, encoded; `capture` and `stats`. `renderer_conformance_bgfx_test` passes the suite, then reads clears back. Mutations caught: clear not encoded, viewport ignored, a second extract taken, the thread unchecked. Next: the forward passes into each surface's target, the world read through the C API (slice 2).

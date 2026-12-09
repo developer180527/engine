@@ -689,7 +689,8 @@ engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
     SOURCES plugins/audio_impl.cpp audio/miniaudio_provider.cpp
     INCLUDES ${CMAKE_SOURCE_DIR}/third_party/miniaudio ${CMAKE_SOURCE_DIR}/third_party/stb)   # stb_vorbis
 engine_provider(MANIFEST plugins/audio-none.provider.json)
-engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
+engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json   # beside the factory, runtime_boot.cpp
+    SOURCES render/bgfx_renderer_provider.cpp)   # behind the contract (WO-099)
 # The wgpu renderer (WO-146): built where wgpu is (ENGINE_WITH_WGPU sets its SDK).
 # Its shaders are Slang, compiled to WGSL as it builds (cmake/EngineSlang.cmake,
 # which every configure requires since WO-147).

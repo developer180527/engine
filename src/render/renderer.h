@@ -201,6 +201,8 @@ public:
     // back. init() then accepts a null window handle, which it otherwise
     // refuses by name.
     void setOffscreen(bool on) { if (!m_initialized) m_offscreen = on; }
+    // What bgfx::frame() last returned: when a bgfx::readTexture has landed.
+    uint32_t bgfxFrameNumber() const { return m_bgfxFrame; }
 
 private:
     // One read back per view (Scene, Game). `pixels` is what bgfx writes into

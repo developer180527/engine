@@ -1,0 +1,342 @@
+#pragma once
+// ── renderer_provider_kit — the contract's bookkeeping, once (WO-099) ───────
+//
+// Every renderer behind include/eng/eng_renderer.h keeps the same rules
+// before it draws anything: the frame thread, the frame order, surfaces and
+// their staleness, argument checks, reasons by name. They are here, so each
+// renderer (none, forward-bgfx, then wgpu's and librhi's) implements only
+// what it draws, and none of them keeps the rules a little differently.
+//
+// A renderer derives from rendererkit::Renderer and overrides its hooks; each
+// hook is called only after the kit has checked the call (the right thread,
+// a well-formed argument, a live surface, the frame order), and a hook that
+// fails says why with fail(). rendererkit::table<T>() is its table, static.
+// T names itself with
+//     static constexpr const char* kName;              // its manifest's name
+//     static constexpr EngRendererCaps kCaps;
+//     static constexpr const char* const* kProfiles;   // its cook profiles (may be null)
+//     static constexpr uint32_t kProfileCount;
+// An optional part's functions start with rendererkit::enter<T>(self), which
+// checks the thread as every table function does.
+//
+// Plain C++ over the header and the standard library: no engine header.
+#include <eng/eng_renderer.h>
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <new>
+#include <string>
+#include <thread>
+#include <unordered_map>
+
+namespace rendererkit {
+
+struct Surface {
+    EngSurfaceKind kind = ENG_SURFACE_OFFSCREEN;
+    uint32_t width = 0, height = 0;
+    EngSurfaceFlags flags = 0;
+    void* nativeWindow = nullptr;    // window surfaces only: valid until destroy_surface returns
+    void* nativeDisplay = nullptr;
+};
+
+inline const char* kindName(EngSurfaceKind k) {
+    switch (k) {
+        case ENG_SURFACE_WINDOW: return "window";
+        case ENG_SURFACE_OFFSCREEN: return "offscreen";
+        case ENG_SURFACE_EDITOR_VIEWPORT: return "editor viewport";
+        default: return "unknown";
+    }
+}
+
+inline void copyReason(const char* text, char* out, uint32_t cap) {
+    if (!out || cap == 0) return;
+    const size_t len = std::strlen(text);
+    const size_t n = len < cap - 1 ? len : cap - 1;
+    std::memcpy(out, text, n);
+    out[n] = '\0';
+}
+
+class Renderer {
+public:
+    virtual ~Renderer() = default;
+
+    // ── Hooks: each after the kit's checks ──
+    // After create's desc checks. A failure's reason goes into `why`; the
+    // object is then deleted without destroy's hook.
+    virtual EngResult init(const EngRendererCreateDesc&, std::string& /*why*/) { return ENG_OK; }
+    // A surface the kit accepted (kind by caps, size, flags, handles), not
+    // yet in surfaces(): make what draws into it, or fail() and it is not made.
+    virtual EngResult surfaceMade(EngSurface, const Surface&) { return ENG_OK; }
+    // A live surface's new size, already in surfaces().
+    virtual EngResult surfaceResized(EngSurface, const Surface&) { return ENG_OK; }
+    // Before it leaves surfaces(), and for each one still alive at destroy.
+    virtual void surfaceGone(EngSurface) {}
+    // A packet the kit checked (every view's surface live, its flags, enums,
+    // viewport and reserved words): capture the frame. A failure is no frame.
+    virtual EngResult extracted(const EngFramePacket&) { return ENG_OK; }
+    // Draw and present what extracted captured. `info` starts presented
+    // false, no GPU time. A failure drops the frame.
+    virtual EngResult presented(EngPresentInfo& /*info*/) { return ENG_OK; }
+    // An optional part by name and version, or null (the kit refuses a null
+    // name and the wrong thread first).
+    virtual const void* part(const char* /*name*/, uint32_t /*version*/) { return nullptr; }
+    // Before destroy deletes it, every surface already gone.
+    virtual void shutdown() {}
+
+    // ── For the renderer ──
+    const std::unordered_map<EngSurface, Surface>& surfaces() const { return m_surfaces; }
+    const Surface* surface(EngSurface s) const {
+        auto it = m_surfaces.find(s);
+        return it == m_surfaces.end() ? nullptr : &it->second;
+    }
+    const char* name() const { return m_name; }
+#if defined(__GNUC__)
+    __attribute__((format(printf, 3, 4)))
+#endif
+    EngResult fail(EngResult code, const char* fmt, ...) {
+        char buf[320];
+        va_list ap;
+        va_start(ap, fmt);
+        std::vsnprintf(buf, sizeof buf, fmt, ap);
+        va_end(ap);
+        m_error = buf;
+        return code;
+    }
+    // On the frame thread? No reason is written when not: the frame thread
+    // may be reading or writing it (BUG-0154).
+    bool onFrameThread() const { return std::this_thread::get_id() == m_frameThread; }
+
+private:
+    template <class T> friend struct Table;
+    std::thread::id m_frameThread;
+    std::unordered_map<EngSurface, Surface> m_surfaces;
+    EngSurface m_nextSurface = 1;   // never reused while the renderer lives
+    bool m_extracted = false;       // an extract waits for its present
+    std::string m_error;
+    const char* m_name = "";
+    EngRendererCaps m_caps = 0;
+
+    bool supports(EngSurfaceKind k) const {
+        switch (k) {
+            case ENG_SURFACE_WINDOW: return (m_caps & ENG_RENDERER_CAP_WINDOW) != 0;
+            case ENG_SURFACE_OFFSCREEN: return (m_caps & (ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS)) != 0;
+            case ENG_SURFACE_EDITOR_VIEWPORT: return (m_caps & ENG_RENDERER_CAP_EDITOR) != 0;
+            default: return false;
+        }
+    }
+    bool wasMade(EngSurface s) const { return s && s < m_nextSurface; }
+    EngResult missing(const char* call, EngSurface s) {
+        return fail(wasMade(s) ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT, "%s: surface %u %s", call, s,
+                    wasMade(s) ? "was destroyed" : "was never made");
+    }
+    EngResult checkView(uint32_t i, const EngRenderView& v) {
+        const Surface* s = surface(v.surface);
+        if (!s)
+            return fail(wasMade(v.surface) ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT,
+                        "extract: view %u draws into surface %u, which %s", i, v.surface,
+                        wasMade(v.surface) ? "was destroyed" : "was never made");
+        if (v.flags & ~(EngViewFlags)ENG_VIEW_F_CLEAR)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u has unknown flags 0x%x", i, v.flags);
+        for (uint32_t w : v.reserved)
+            if (w) return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's reserved words are not zero", i);
+        if (v.projection > ENG_PROJECTION_ORTHOGRAPHIC)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's projection %u is not a projection", i, v.projection);
+        if (v.tone_mapper > ENG_TONE_MAPPER_PBR_NEUTRAL)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's tone mapper %u is not a tone mapper", i,
+                        v.tone_mapper);
+        const bool whole = !v.viewport[0] && !v.viewport[1] && !v.viewport[2] && !v.viewport[3];
+        if (!whole && (v.viewport[2] == 0 || v.viewport[3] == 0 ||
+                       (uint64_t)v.viewport[0] + v.viewport[2] > s->width ||
+                       (uint64_t)v.viewport[1] + v.viewport[3] > s->height))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's viewport %u,%u %ux%u is not inside its %ux%u surface",
+                        i, v.viewport[0], v.viewport[1], v.viewport[2], v.viewport[3], s->width, s->height);
+        return ENG_OK;
+    }
+};
+
+// The table's functions, for one renderer type.
+template <class T> struct Table {
+    static T* self(void* p) { return static_cast<T*>(p); }
+
+    static EngResult create(const EngRendererCreateDesc* d, void** out, char* reason, uint32_t cap) {
+        if (out) *out = nullptr;
+        if (!out || !d || d->struct_size < sizeof(EngRendererCreateDesc)) {
+            copyReason("create: desc is NULL or its struct_size is smaller than EngRendererCreateDesc", reason, cap);
+            return ENG_ERROR_INVALID_ARGUMENT;
+        }
+        if (d->contract_version != ENG_RENDERER_CONTRACT_VERSION) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "create: the engine speaks renderer contract %u, and '%s' was built for %u",
+                          d->contract_version, T::kName, ENG_RENDERER_CONTRACT_VERSION);
+            copyReason(buf, reason, cap);
+            return ENG_ERROR_ABI_MISMATCH;
+        }
+        if (!d->world || !d->host || d->host->struct_size < sizeof(EngRendererHost)) {
+            copyReason("create: no world, or no host (or its struct_size is too small)", reason, cap);
+            return ENG_ERROR_INVALID_ARGUMENT;
+        }
+        T* r = new (std::nothrow) T();
+        if (!r) {
+            copyReason("create: out of memory", reason, cap);
+            return ENG_ERROR_OUT_OF_MEMORY;
+        }
+        r->m_frameThread = std::this_thread::get_id();
+        r->m_name = T::kName;
+        r->m_caps = T::kCaps;
+        std::string why;
+        const EngResult e = r->init(*d, why);
+        if (e != ENG_OK) {
+            const std::string text = std::string("create: ") + (why.empty() ? "the renderer could not start" : why);
+            copyReason(text.c_str(), reason, cap);
+            delete r;
+            return e;
+        }
+        *out = r;
+        copyReason("", reason, cap);
+        return ENG_OK;
+    }
+
+    static void destroy(void* p) {
+        if (!p || !self(p)->onFrameThread()) return;
+        T* r = self(p);
+        for (auto& [id, s] : r->m_surfaces) r->surfaceGone(id);
+        r->m_surfaces.clear();
+        r->shutdown();
+        delete r;
+    }
+
+    static uint32_t lastError(void* p, char* buf, uint32_t cap) {
+        if (!p || !self(p)->onFrameThread()) {
+            copyReason("", buf, cap);
+            return 0;
+        }
+        copyReason(self(p)->m_error.c_str(), buf, cap);
+        return (uint32_t)self(p)->m_error.size();
+    }
+
+    static EngResult createSurface(void* p, const EngSurfaceDesc* d, EngSurface* out) {
+        if (!p) return ENG_ERROR_INVALID_ARGUMENT;
+        T* r = self(p);
+        if (!r->onFrameThread()) return ENG_ERROR_WRONG_THREAD;
+        if (out) *out = 0;
+        if (!out || !d || d->struct_size < sizeof(EngSurfaceDesc))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: desc or out is NULL, or struct_size is too small");
+        if (d->kind > ENG_SURFACE_EDITOR_VIEWPORT)
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: kind %u is not a surface kind", d->kind);
+        if (!r->supports(d->kind))
+            return r->fail(ENG_ERROR_UNSUPPORTED, "create_surface: the '%s' renderer has no %s surfaces", T::kName,
+                           kindName(d->kind));
+        if (d->width == 0 || d->height == 0)
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: %ux%u, and neither may be 0", d->width, d->height);
+        if (d->flags & ~(EngSurfaceFlags)ENG_SURFACE_F_HDR)
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: unknown flags 0x%x", d->flags);
+        if (d->reserved) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: reserved is not zero");
+        if (d->kind == ENG_SURFACE_WINDOW ? d->native_window == nullptr : (d->native_window || d->native_display))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT,
+                           d->kind == ENG_SURFACE_WINDOW ? "create_surface: a window surface needs native_window"
+                                                         : "create_surface: native handles are for window surfaces only");
+        Surface s;
+        s.kind = d->kind;
+        s.width = d->width;
+        s.height = d->height;
+        s.flags = d->flags;
+        s.nativeWindow = d->native_window;
+        s.nativeDisplay = d->native_display;
+        const EngSurface id = r->m_nextSurface;
+        if (EngResult e = r->surfaceMade(id, s)) return e;
+        ++r->m_nextSurface;
+        r->m_surfaces[id] = s;
+        *out = id;
+        return ENG_OK;
+    }
+
+    static EngResult resizeSurface(void* p, EngSurface s, uint32_t w, uint32_t h) {
+        if (!p) return ENG_ERROR_INVALID_ARGUMENT;
+        T* r = self(p);
+        if (!r->onFrameThread()) return ENG_ERROR_WRONG_THREAD;
+        auto it = r->m_surfaces.find(s);
+        if (it == r->m_surfaces.end()) return r->missing("resize_surface", s);
+        if (w == 0 || h == 0)
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "resize_surface: %ux%u, and neither may be 0", w, h);
+        it->second.width = w;
+        it->second.height = h;
+        return r->surfaceResized(s, it->second);
+    }
+
+    static void destroySurface(void* p, EngSurface s) {
+        if (!p || !self(p)->onFrameThread()) return;
+        T* r = self(p);
+        if (!r->m_surfaces.count(s)) return;
+        r->surfaceGone(s);
+        r->m_surfaces.erase(s);
+    }
+
+    static EngResult extract(void* p, const EngFramePacket* f) {
+        if (!p) return ENG_ERROR_INVALID_ARGUMENT;
+        T* r = self(p);
+        if (!r->onFrameThread()) return ENG_ERROR_WRONG_THREAD;
+        if (r->m_extracted) return r->fail(ENG_ERROR_REFUSED, "extract: the last extract has not been presented");
+        if (!f || f->struct_size < sizeof(EngFramePacket))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: packet is NULL or its struct_size is too small");
+        if (f->reserved) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: the packet's reserved word is not zero");
+        if ((f->view_count && !f->views) || (f->debug_line_count && !f->debug_lines) ||
+            (f->reloaded_asset_count && !f->reloaded_assets))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: a count is not zero and its array is NULL");
+        for (uint32_t i = 0; i < f->view_count; ++i)
+            if (EngResult e = r->checkView(i, f->views[i])) return e;
+        for (uint32_t i = 0; i < f->debug_line_count; ++i)
+            if (f->debug_lines[i].reserved)
+                return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: debug line %u's reserved word is not zero", i);
+        if (EngResult e = r->extracted(*f)) return e;
+        r->m_extracted = true;
+        return ENG_OK;
+    }
+
+    static EngResult present(void* p, EngPresentInfo* out) {
+        if (!p) return ENG_ERROR_INVALID_ARGUMENT;
+        T* r = self(p);
+        if (!r->onFrameThread()) return ENG_ERROR_WRONG_THREAD;
+        if (!r->m_extracted) return r->fail(ENG_ERROR_REFUSED, "present: nothing was extracted since the last present");
+        if (out && out->struct_size < sizeof(EngPresentInfo))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "present: out's struct_size is too small");
+        r->m_extracted = false;   // drawn or dropped: the next call is extract
+        EngPresentInfo info{};
+        info.struct_size = sizeof info;
+        info.presented = ENG_FALSE;
+        const EngResult e = r->presented(info);
+        if (out) {
+            out->presented = info.presented;
+            out->gpu_time_ns = info.gpu_time_ns;
+        }
+        return e;
+    }
+
+    static const void* queryInterface(void* p, const char* name, uint32_t version) {
+        if (!p || !name || !self(p)->onFrameThread()) return nullptr;
+        return self(p)->part(name, version);
+    }
+
+    static const EngRendererProvider kTable;
+};
+
+template <class T>
+const EngRendererProvider Table<T>::kTable = {
+    (uint32_t)sizeof(EngRendererProvider), ENG_RENDERER_CONTRACT_VERSION, T::kName, T::kCaps,
+    T::kProfileCount, T::kProfiles,
+    create, destroy, lastError, createSurface, resizeSurface, destroySurface, extract, present, queryInterface,
+};
+
+template <class T> const EngRendererProvider* table() { return &Table<T>::kTable; }
+
+// An optional part's function starts here: the renderer, or null with `e`
+// the result to return (INVALID_ARGUMENT for none, WRONG_THREAD off it).
+template <class T> T* enter(void* p, EngResult& e) {
+    if (!p) { e = ENG_ERROR_INVALID_ARGUMENT; return nullptr; }
+    T* r = static_cast<T*>(p);
+    if (!r->onFrameThread()) { e = ENG_ERROR_WRONG_THREAD; return nullptr; }
+    e = ENG_OK;
+    return r;
+}
+
+}  // namespace rendererkit

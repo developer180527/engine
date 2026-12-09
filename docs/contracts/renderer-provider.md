@@ -7,13 +7,17 @@ owner: include/eng
 header: include/eng/eng_renderer.h
 implementations:
   - null: src/render/null_renderer_provider.cpp#engRendererNoneProvider
+  - forward-bgfx: src/render/bgfx_renderer_provider.cpp#engRendererForwardBgfxProvider
 tests:
   - tests/renderer_conformance_test.cpp
+  - tests/renderer_conformance_bgfx_test.cpp
 covers:
   - include/eng/eng_renderer.h
+  - src/render/renderer_provider_kit.h
   - src/render/null_renderer_provider.cpp
+  - src/render/bgfx_renderer_provider.cpp
   - tests/renderer_conformance/
-verified: 2026-12-04
+verified: 2026-12-09
 ---
 
 # renderer-provider — any renderer, behind a C table
@@ -27,8 +31,9 @@ into surfaces the engine gives.
 
 It replaces the shape of `IRenderer` (`renderer.md`), which is the bgfx
 renderer's own and stays in use until that renderer moves behind this table
-(WO-099). Only the null renderer implements it so
-far. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
+(WO-099). The null renderer implements it, and `forward-bgfx` does in part:
+the protocol passed, views cleared, no scene yet. The rules every renderer
+keeps the same way are `src/render/renderer_provider_kit.h`'s, shared. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
 three renderers have held it.
 
 `tests/renderer_conformance/` is the suite every renderer passes. It plays the
