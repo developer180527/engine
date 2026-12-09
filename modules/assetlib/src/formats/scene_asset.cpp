@@ -39,7 +39,7 @@ bool loadScene(SceneAsset& out, const std::filesystem::path& inPath, std::string
     std::vector<uint8_t> bytes;
     if (!readFile(inPath, bytes)) return refuse("cannot open");
     const uint64_t fileSize = bytes.size();
-    MemReader f{bytes};
+    MemReader f(bytes);
     if (fileSize < sizeof(SceneHeader)) return refuse("truncated (no header)");
 
     f.pod(out.header);

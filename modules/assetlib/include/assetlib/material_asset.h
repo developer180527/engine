@@ -77,5 +77,7 @@ struct MaterialAsset {
 
 bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath);
 bool loadMaterial(MaterialAsset& out,     const std::filesystem::path& inPath);
+// The same from bytes held elsewhere (WO-099).
+bool parseMaterial(MaterialAsset& out, const void* data, size_t size);
 
 } // namespace assetlib

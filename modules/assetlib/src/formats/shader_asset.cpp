@@ -201,7 +201,7 @@ bool saveShader(const ShaderAsset& sh, const std::filesystem::path& outPath) {
 bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
     std::vector<uint8_t> bytes;
     if (!readFile(inPath, bytes)) return false;
-    MemReader f{bytes};
+    MemReader f(bytes);
     auto fail = [&]{ return false; };
 
     uint32_t magic = 0, version = 0;

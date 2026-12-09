@@ -249,5 +249,8 @@ struct MeshAsset {
 
 bool     saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath);
 bool     loadMesh(MeshAsset& out,        const std::filesystem::path& inPath);
+// The same from bytes held elsewhere (a renderer's acquired asset, WO-099);
+// `name` is for messages. Every check loadMesh makes.
+bool     parseMesh(MeshAsset& out, const void* data, size_t size, const char* name);
 
 } // namespace assetlib

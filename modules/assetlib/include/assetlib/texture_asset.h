@@ -182,5 +182,7 @@ struct TextureAsset {
 
 bool saveTexture(const TextureAsset& tex, const std::filesystem::path& outPath);
 bool loadTexture(TextureAsset& out,       const std::filesystem::path& inPath);
+// The same from bytes held elsewhere (WO-099); `name` is for messages.
+bool parseTexture(TextureAsset& out, const void* data, size_t size, const char* name);
 
 } // namespace assetlib

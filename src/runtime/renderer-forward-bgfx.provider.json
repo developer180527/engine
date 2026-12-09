@@ -8,6 +8,7 @@
   "sdk": [],
   "requires": [],
   "capabilities": ["forward", "shadows", "skinning"],
+  "cook_profiles": ["engine-cooked"],
   "device": {
     "needs": ["index32", "depth_d32f"],
     "fallbacks": ["instancing", "render_rgba16f", "texture3d_rgba16f"]

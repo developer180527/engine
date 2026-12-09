@@ -23,6 +23,7 @@
 
 #include "render/gpu.h"
 #include "runtime/services/texture_colour.h"
+#include "render/cooked_upload.h"
 #include <cstring>
 #include <algorithm>
 #include <thread>
@@ -387,190 +388,40 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     }
 
     const auto& hdr = asset.header;
-    // Static (48B Vertex) or v3 skinned (68B SkinnedVertex + bones + ozz
-    // archives). Anything else is a stale cook.
-    // The engine's shaders read two vertex formats; the flags say which.
-    const bool skinned = hdr.version >= 3 && hdr.boneCount > 0
-                      && hdr.vertexFlags == SkinnedVertex::kVertexFlags;
-    if (hdr.vertexFlags != Vertex::kVertexFlags && !skinned) {
-        LOG_ERROR("AssetService",
-            "Stride mismatch: cooked=%u runtime=%zu — re-cook needed: %s",
-            hdr.vertexStride, sizeof(Vertex), cookedPath);
-        return {};
-    }
-    if (skinned && (!m_skeletons || !m_clips)) {
+    const bool wouldSkin = hdr.version >= 3 && hdr.boneCount > 0
+                        && hdr.vertexFlags == SkinnedVertex::kVertexFlags;
+    if (wouldSkin && (!m_skeletons || !m_clips)) {
         LOG_ERROR("AssetService", "skinned cooked mesh but no skeleton/clip "
                   "registries wired: %s", cookedPath);
         return {};
     }
 
-    auto* vertexMem = gpu::copy(asset.vertexData.data(),
-                                  static_cast<uint32_t>(asset.vertexData.size()));
-    auto* indexMem  = gpu::copy(asset.indexData.data(),
-                                  static_cast<uint32_t>(asset.indexData.size()));
-
-    gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(vertexMem, hdr.vertexFlags);
-    gpu::IndexBufferHandle  ibh = (hdr.indexStride == 4)
-        ? gpu::createIndexBuffer(indexMem, gpu::IndexFormat::U32)
-        : gpu::createIndexBuffer(indexMem, gpu::IndexFormat::U16);
-
-    if (!vbh.valid() || !ibh.valid()) {
-        gpu::destroy(vbh);
-        gpu::destroy(ibh);
-        LOG_ERROR("AssetService", "GPU buffer creation failed: %s", cookedPath);
-        return {};
-    }
-
-    Mesh mesh(vbh, ibh, hdr.indexCount);
-    mesh.boundsMin  = { hdr.boundsMin[0], hdr.boundsMin[1], hdr.boundsMin[2] };
-    mesh.boundsMax  = { hdr.boundsMax[0], hdr.boundsMax[1], hdr.boundsMax[2] };
-    mesh.sourcePath = absPath.string();
-
-    const auto sourceDir = absPath.parent_path();
-    std::vector<MaterialHandle> matHandles;
-    matHandles.reserve(asset.materials.size());
-
     // Every resolveTexture below is an ACQUIRE on m_texCache. Record the key of
     // each so unloadMesh can release exactly them — see MeshResidency::textureKeys.
+    const auto sourceDir = absPath.parent_path();
     std::vector<std::string> texKeys;
-    const auto noteAcquired = [&](TextureHandle t) {
-        if (!t.valid()) return;
-        if (std::string k = m_texCache.keyFor(t); !k.empty())
-            texKeys.push_back(std::move(k));
+    const cooked::ResolveTexture resolve = [&](const char* texName) {
+        TextureHandle t = resolveTexture(texName, sourceDir);
+        if (t.valid())
+            if (std::string k = m_texCache.keyFor(t); !k.empty()) texKeys.push_back(std::move(k));
+        return t;
     };
-
-    for (uint32_t mi = 0; mi < static_cast<uint32_t>(asset.materials.size()); ++mi) {
-        const auto& cm = asset.materials[mi];
-        // Phase 5 step 4: a mesh-embedded material becomes the standard
-        // shader's DECLARED form right here, so nothing downstream has to know
-        // it came from geometry rather than a .cmat.
-        TextureHandle base, norm;
-        std::string   baseName, normName;
-        if (cm.flags & assetlib::kMatFlag_HasBaseColor) {
-            base     = resolveTexture(cm.baseColorPath, sourceDir);
-            noteAcquired(base);
-            baseName = cm.baseColorPath;
-        }
-        if (cm.flags & assetlib::kMatFlag_HasNormalMap) {
-            norm     = resolveTexture(cm.normalMapPath, sourceDir);
-            noteAcquired(norm);
-            normName = cm.normalMapPath;
-        }
-        Material mat = Material::standard(cm.baseColorFactor, cm.roughness,
-                                          cm.metallic, base, norm);
-        mat.baseColorName = std::move(baseName);
-        mat.normalMapName = std::move(normName);
-        matHandles.push_back(m_materials.addMaterial(std::move(mat)));
-    }
-
-    // The mesh's material is its FIRST SUBMESH's, not the file's first material.
-    // It used to be matHandles[0] unconditionally, and a single-submesh mesh
-    // (no ranges are built for it, below) drew with whatever the file listed
-    // first. For an OBJ that is Assimp's untextured default, so every cooked
-    // single-material OBJ rendered white (WO-013, cooked_texture_resolution_test).
-    if (!matHandles.empty()) {
-        const uint32_t first = asset.submeshes.empty() ? 0u : asset.submeshes[0].materialIndex;
-        mesh.material = matHandles[first < matHandles.size() ? first : 0u];
-    }
-
-    // A skinned mesh with bone maps lists every range, one included: each
-    // draw gathers its own range's bones (WO-053).
-    const bool boneMaps = skinned && !asset.boneMap.empty();
-    if (asset.submeshes.size() > 1 || boneMaps) {
-        for (const auto& sub : asset.submeshes) {
-            SubmeshRange range;
-            range.indexOffset = sub.indexOffset;
-            range.indexCount  = sub.indexCount;
-            range.material    = (sub.materialIndex < matHandles.size())
-                ? matHandles[sub.materialIndex] : mesh.material;
-            if (boneMaps) { range.boneMapOffset = sub.boneMapOffset; range.boneMapCount = sub.boneMapCount; }
-            mesh.submeshes.push_back(range);
-        }
-    }
-    if (boneMaps) mesh.boneMap = asset.boneMap;
-
-    MeshHandle result = m_meshes.addMesh(std::move(mesh));
-    if (!result.valid()) {   // the registry is full, and said so (WO-115): as a failed load
-        for (MaterialHandle mh : matHandles) m_materials.removeMaterial(mh);
+    // The bytes into GPU objects, as forward-bgfx builds them (render/cooked_upload.h).
+    cooked::MeshBuild built;
+    std::string why;
+    const std::string sourcePath = absPath.string();
+    if (!cooked::buildMesh(asset, sourcePath.c_str(), /*allowSkinned*/ true, m_meshes, m_materials, resolve, built,
+                           why)) {
+        LOG_ERROR("AssetService", "%s: %s", why.c_str(), cookedPath);
         return {};
     }
-
-    // Publish into the shared cache so the next reference to this path reuses
-    // these buffers. Residency bytes match what the async drain records, so
-    // evictOverBudget accounts for sync-loaded meshes too instead of treating
-    // them as free.
-    // ── The cooked LOD chain ────────────────────────────────────────────────
-    // Each level is a real Mesh with its own buffers: the whole point is that a
-    // coarser level costs FEWER triangles, so it cannot share level 0's index
-    // buffer.
-    //
-    // Levels carry their PARENT'S MATERIAL GROUPS (cooked v5). They used to be
-    // one range drawn with material[0], which meant a prop with two material
-    // groups changed colour the moment it crossed a threshold — half the
-    // MegaKit. Decimation rebuilds the index buffer group by group so the ranges
-    // survive; a v4 file (or a genuinely single-material mesh) has no table,
-    // which correctly reads as one range over the whole buffer.
-    std::vector<MeshHandle> lodHandles;
-    uint64_t lodBytes = 0;
-    if (result.valid() && !asset.lods.empty() && !skinned) {
-        for (const auto& lvl : asset.lods) {
-            // indexData, not indexCount: the count is what gets handed to the GPU
-            // as a draw range, and the loader now guarantees the two agree — but
-            // the buffers are what the staging copy reads, so test those.
-            if (lvl.indexData.empty() || lvl.vertexData.empty()) continue;
-            auto* lv = gpu::copy(lvl.vertexData.data(),
-                                  (uint32_t)lvl.vertexData.size());
-            auto* li = gpu::copy(lvl.indexData.data(),
-                                  (uint32_t)lvl.indexData.size());
-            gpu::VertexBufferHandle lvb =
-                gpu::createVertexBuffer(lv, hdr.vertexFlags);
-            gpu::IndexBufferHandle lib = (hdr.indexStride == 4)
-                ? gpu::createIndexBuffer(li, gpu::IndexFormat::U32)
-                : gpu::createIndexBuffer(li, gpu::IndexFormat::U16);
-            if (!lvb.valid() || !lib.valid()) {
-                gpu::destroy(lvb);
-                gpu::destroy(lib);
-                // A level that fails to allocate is not fatal: extraction walks
-                // back toward finer levels and counts the fallback. Losing
-                // detail budget beats losing the object.
-                LOG_WARN("AssetService", "LOD level buffer creation failed: %s",
-                         cookedPath);
-                break;
-            }
-            Mesh lm(lvb, lib, lvl.indexCount);
-            // Level 0's bounds, deliberately — extraction culls and picks the
-            // level from ONE sphere, so a level must not carry a different one.
-            lm.boundsMin  = { hdr.boundsMin[0], hdr.boundsMin[1], hdr.boundsMin[2] };
-            lm.boundsMax  = { hdr.boundsMax[0], hdr.boundsMax[1], hdr.boundsMax[2] };
-            // Level 0's material rule (above): the first submesh's, not index 0.
-            {
-                const uint32_t first = lvl.submeshes.empty() ? 0u : lvl.submeshes[0].materialIndex;
-                lm.material = matHandles.empty() ? MaterialHandle{}
-                            : matHandles[first < matHandles.size() ? first : 0u];
-            }
-            lm.sourcePath = absPath.string();
-            // The level's own material groups, resolved against the SAME
-            // material handles as level 0 — the cooker stores an index into the
-            // mesh's embedded material list, which is what matHandles is.
-            for (const auto& sub : lvl.submeshes) {
-                SubmeshRange range;
-                range.indexOffset = sub.indexOffset;
-                range.indexCount  = sub.indexCount;
-                range.material    = (sub.materialIndex < matHandles.size())
-                    ? matHandles[sub.materialIndex] : lm.material;
-                lm.submeshes.push_back(range);
-            }
-            const MeshHandle lh = m_meshes.addMesh(std::move(lm));
-            if (!lh.valid()) break;
-            lodHandles.push_back(lh);
-            lodBytes += (uint64_t)lvl.vertexData.size() + (uint64_t)lvl.indexData.size();
-        }
-        if (outLods) outLods->levels = lodHandles;
-    }
+    const MeshHandle result = built.mesh;
+    const bool skinned = built.skinned;
+    const std::vector<MeshHandle>& lodHandles = built.lods;
+    if (outLods) outLods->levels = lodHandles;
 
     if (result.valid()) {
-        const uint64_t bytes = (uint64_t)asset.vertexData.size()
-                             + (uint64_t)asset.indexData.size() + lodBytes;
+        const uint64_t bytes = built.bytes;
         std::lock_guard<std::mutex> lk(m_loadedMtx);
         MeshResidency& entry = m_loadedMeshes[key];
         entry = { result, bytes, ++m_useClock, lodHandles, std::move(texKeys) };
@@ -727,33 +578,10 @@ MaterialHandle AssetService::loadMaterialAsset(const char* name) {
         return {};
     }
 
-    Material mat;
-    // No `dataDriven` flag any more — every material is. What distinguishes a
-    // .cmat is that it NAMES its shader, which is what routes it to a program
-    // of its own rather than the built-in one.
-    mat.shaderName  = ma.shaderName;
-    mat.featureMask = ma.featureMask;
-    mat.doubleSided = ma.doubleSided;
-
-    // Blocks are copied verbatim. The cooker already resolved every name,
-    // checked arity and filled defaults against the shader's declared
-    // interface, so there is nothing left to validate here — validating again
-    // would be a second, drifting source of truth.
-    mat.blocks.reserve(ma.uniforms.size());
-    for (const auto& u : ma.uniforms)
-        mat.blocks.push_back({ u.name, u.values });
-
-    // Textures go through the same dedup/residency path as everything else, so
-    // a material sharing an image with a mesh does not upload it twice.
-    // Resolved relative to the PROJECT root: a .material names source paths
-    // ("textures/rust.png") the way an author typed them.
-    mat.textureBinds.reserve(ma.textures.size());
-    for (const auto& t : ma.textures) {
-        Material::TextureBind bind;
-        bind.name     = t.name;
-        bind.uniform  = t.uniform;
-        bind.stage    = t.stage;
-        bind.fallback = t.fallback;
+    // Each texture through the same dedup/residency path as everything else,
+    // so a material sharing an image with a mesh does not upload it twice.
+    Material mat = cooked::materialFrom(ma, [&](const assetlib::MaterialTexture& t) {
+        TextureHandle tex;
         // The COOKED reference first, and it is the only one that works in a
         // shipped dist: there is no registry there, so `path` — a project
         // source path — resolves to nothing. engine_build fills this in when
@@ -761,24 +589,24 @@ MaterialHandle AssetService::loadMaterialAsset(const char* name) {
         // is both available and authoritative.
         if (!t.cooked.empty() && !m_cacheRoot.empty()) {
             const auto abs = m_cacheRoot / t.cooked;
-            std::error_code ec;
-            if (content::mount().exists(abs))
-                bind.texture = loadTextureFromCooked(abs);
-            if (!bind.texture.valid())
+            if (content::mount().exists(abs)) tex = loadTextureFromCooked(abs);
+            if (!tex.valid())
                 LOG_WARN("AssetService", "material %s: cooked texture %s is "
                          "missing or unreadable — the package is incomplete",
                          ma.name.c_str(), t.cooked.c_str());
         }
-        if (!bind.texture.valid() && !t.path.empty()) {
-            bind.texture = resolveTexture(t.path.c_str(), m_projectRoot);
-            if (!bind.texture.valid())
+        // Resolved relative to the PROJECT root: a .material names source
+        // paths ("textures/rust.png") the way an author typed them.
+        if (!tex.valid() && !t.path.empty()) {
+            tex = resolveTexture(t.path.c_str(), m_projectRoot);
+            if (!tex.valid())
                 LOG_WARN("AssetService", "material %s: texture %s did not "
                          "load — binding the %s fallback", ma.name.c_str(),
                          t.path.c_str(),
                          t.fallback.empty() ? "default" : t.fallback.c_str());
         }
-        mat.textureBinds.push_back(std::move(bind));
-    }
+        return tex;
+    });
 
     const MaterialHandle h = m_materials.addMaterial(std::move(mat), ma.name.c_str());
     if (!h.valid()) return {};   // the registry is full, and said so (WO-115): not cached
@@ -980,42 +808,15 @@ TextureHandle AssetService::loadTextureFromCooked(
                 return false;
             }
 
-            // Format-aware: BC7/BC5 blocks + mips upload as-is. The two
-            // refusals this used to get from createCookedTexture (unknown
-            // format id, format the GPU cannot sample) now live in
-            // gpu::createTexture2D, which is the only door.
-            // Pre-checked, so the staging copy below is never spent on a
-            // payload createTexture2D would refuse (render/gpu.h).
+            // Format-aware: BC7/BC5 blocks + mips upload as-is, as forward-bgfx
+            // uploads them (render/cooked_upload.h).
             const std::string texName = absPath.filename().string();
-            const gpu::ColourSpace cs = cookedColourSpace(texAsset.header,
-                                                          texName.c_str());
-            if (!gpu::textureFormatSupported(texAsset.header.format, cs)) {
-                LOG_ERROR("AssetService", "unsupported texture format: %s",
-                          absPath.string().c_str());
+            std::string why;
+            created = cooked::uploadTexture(texAsset, texName.c_str(), m_textures, why);
+            if (!created.valid()) {
+                LOG_ERROR("AssetService", "%s: %s", why.c_str(), absPath.string().c_str());
                 return false;
             }
-            if (!gpu::textureSizeMatches(texAsset.header.width, texAsset.header.height, texAsset.header.mipCount, texAsset.header.format, texAsset.pixels.size())) {
-                LOG_ERROR("AssetService", "texture payload does not match its header "
-                          "(truncated or damaged; re-cook): %s", absPath.string().c_str());
-                return false;
-            }
-            gpu::TextureHandle th = gpu::createTexture2D(
-                (uint16_t)texAsset.header.width,
-                (uint16_t)texAsset.header.height,
-                (uint16_t)(texAsset.header.mipCount ? texAsset.header.mipCount : 1),
-                texAsset.header.format, cs,
-                gpu::copy(texAsset.pixels.data(), (uint32_t)texAsset.pixels.size()));
-            if (!th.valid()) {
-                LOG_ERROR("AssetService", "GPU texture creation failed: %s",
-                          absPath.string().c_str());
-                return false;
-            }
-
-            Texture tex(th,
-                        static_cast<uint16_t>(texAsset.header.width),
-                        static_cast<uint16_t>(texAsset.header.height));
-
-            created = m_textures.addTexture(std::move(tex));
             // GPU cost is the uploaded payload: BC blocks + the whole mip
             // chain, which is what the .ctex already holds.
             bytes = texAsset.pixels.size();

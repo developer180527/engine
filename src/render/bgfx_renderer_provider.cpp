@@ -44,6 +44,9 @@
 #include "eng/eng_components.h"
 #include "eng/eng_world.h"
 #include "render/asset_registry.h"
+#include "core/logger.h"
+#include "render/cooked_upload.h"
+#include "render/material.h"
 #include "render/primitive_library.h"
 #include "render/gpu_bgfx.h"   // toBgfx / fromBgfx: this is the bgfx renderer's own file
 #include "render/material_registry.h"
@@ -95,8 +98,11 @@ void drop(bgfx::FrameBufferHandle& f) {
 struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kName = "forward-bgfx";
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;
-    static constexpr const char* const* kProfiles = nullptr;   // it acquires nothing yet (slice 3)
-    static constexpr uint32_t kProfileCount = 0;
+    // The engine's cooked formats, as assetlib writes them: a mesh, a
+    // texture, a .material. Every renderer that reads these bytes declares it.
+    static constexpr const char* kProfileNames[1] = {"engine-cooked"};
+    static constexpr const char* const* kProfiles = kProfileNames;
+    static constexpr uint32_t kProfileCount = 1;
 
     // Its own world, the engine's mirrored into it through the C API at each
     // extract (mirror()), and its own registries: the built-in meshes now,
@@ -113,7 +119,21 @@ struct BgfxProvider final : rendererkit::Renderer {
     EngWorld* engWorld = nullptr;
     EngComponent cTransform = 0, cMesh = 0, cLight = 0;
     EngQuery qTransform = 0, qMesh = 0, qLight = 0;
-    std::unordered_map<uint32_t, MeshHandle> meshes;   // the engine's mesh id: ours
+    std::unordered_map<uint32_t, MeshHandle> meshes;   // the built-in meshes: the engine's id, ours
+
+    // ── Assets, from acquired bytes ──
+    // Each acquired, parsed, uploaded and released at once: the GPU holds the
+    // copy. Loading: asked again each frame (NOT_READY, or a texture of it
+    // still loading). Missing: not asked again until the engine names it in
+    // reloaded_assets. A texture is held by every mesh and material using it.
+    EngRendererHost host{};
+    enum class Got { Loading, Ready, Missing };
+    struct HeldTexture { TextureHandle tex; uint32_t users = 0; };
+    std::unordered_map<EngAsset, HeldTexture> heldTextures;
+    struct MeshEntry { Got got = Got::Loading; cooked::MeshBuild build; std::vector<EngAsset> textures; };
+    std::unordered_map<uint32_t, MeshEntry> loadedMeshes;   // the engine's mesh id
+    struct MaterialEntry { Got got = Got::Loading; MaterialHandle h; std::vector<EngAsset> textures; };
+    std::unordered_map<uint32_t, MaterialEntry> loadedMaterials;   // the engine's material id
     struct Mirrored { flecs::entity e; EngEntity parent = 0; uint64_t seen = 0; bool mesh = false, light = false; };
     std::unordered_map<EngEntity, Mirrored> mirrored;
     uint64_t pass = 0;
@@ -141,6 +161,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         }
         primitives.init(assets);
         engWorld = desc.world;
+        host = *desc.host;
         g_live = true;
         return ENG_OK;
     }
@@ -184,6 +205,187 @@ struct BgfxProvider final : rendererkit::Renderer {
         engQueryEnd(it);
     }
 
+    // An asset's bytes, if they are what we read: the kind asked for, in our
+    // profile. Released by the caller (release()); anything else is released
+    // here and is Missing, with why in the log.
+    EngResult acquire(EngAsset a, EngAssetKind kind, EngAssetBytes& b) {
+        b = EngAssetBytes{};
+        b.struct_size = sizeof b;
+        const EngResult r = host.acquire_asset(host.user, a, &b);
+        if (r != ENG_OK) return r == ENG_NOT_READY ? ENG_NOT_READY : ENG_ERROR_NOT_FOUND;
+        const char* name = b.name ? b.name : "?";
+        if (b.kind != kind || !b.profile || std::strcmp(b.profile, kProfileNames[0]) != 0 || !b.bytes) {
+            LOG_WARN("forward-bgfx", "asset %s (0x%08x): kind %u in profile '%s', and it reads kind %u in '%s'", name,
+                     a, b.kind, b.profile ? b.profile : "", kind, kProfileNames[0]);
+            host.release_asset(host.user, a);
+            return ENG_ERROR_NOT_FOUND;
+        }
+        return ENG_OK;
+    }
+    void release(EngAsset a) { host.release_asset(host.user, a); }
+
+    // A texture by its path in a cooked asset's bytes, held for `holder`.
+    // Invalid: none (the material's fallback), or still loading (`pending`).
+    TextureHandle texture(const std::string& path, std::vector<EngAsset>& holder, bool& pending) {
+        EngAsset a = 0;
+        if (path.empty() || host.find_asset(host.user, ENG_ASSET_KIND_TEXTURE, path.c_str(), &a) != ENG_OK || !a)
+            return {};
+        auto held = heldTextures.find(a);
+        if (held == heldTextures.end()) {
+            EngAssetBytes b;
+            const EngResult r = acquire(a, ENG_ASSET_KIND_TEXTURE, b);
+            if (r == ENG_NOT_READY) pending = true;
+            if (r != ENG_OK) return {};
+            assetlib::TextureAsset tex;
+            std::string why;
+            TextureHandle h;
+            if (!assetlib::parseTexture(tex, b.bytes, size_t(b.size), b.name ? b.name : path.c_str()))
+                why = "not a cooked texture";
+            else
+                h = cooked::uploadTexture(tex, path.c_str(), textures, why);
+            release(a);
+            if (!h.valid()) {
+                LOG_WARN("forward-bgfx", "texture %s: %s", path.c_str(), why.c_str());
+                return {};
+            }
+            held = heldTextures.emplace(a, HeldTexture{h, 0}).first;
+        }
+        ++held->second.users;
+        holder.push_back(a);
+        return held->second.tex;
+    }
+    void letGo(std::vector<EngAsset>& holder) {
+        for (EngAsset a : holder) {
+            auto held = heldTextures.find(a);
+            if (held == heldTextures.end() || --held->second.users) continue;
+            textures.removeTexture(held->second.tex);
+            heldTextures.erase(held);
+        }
+        holder.clear();
+    }
+
+    void unload(MeshEntry& m) {
+        cooked::removeMesh(m.build, assets, materials);
+        m.build = cooked::MeshBuild{};
+        letGo(m.textures);
+    }
+    void unload(MaterialEntry& m) {
+        if (m.h.valid()) materials.removeMaterial(m.h);
+        m.h = {};
+        letGo(m.textures);
+    }
+
+    // The mesh the engine calls `id`: a built-in one, or one made from its bytes.
+    MeshHandle meshFor(uint32_t id) {
+        if (auto p = meshes.find(id); p != meshes.end()) return p->second;
+        MeshEntry& m = loadedMeshes[id];
+        if (m.got == Got::Ready) return m.build.mesh;
+        if (m.got == Got::Missing) return {};
+        const EngAsset a = ENG_ASSET(ENG_ASSET_KIND_MESH, id);
+        EngAssetBytes b;
+        const EngResult r = acquire(a, ENG_ASSET_KIND_MESH, b);
+        if (r != ENG_OK) {
+            if (r != ENG_NOT_READY) m.got = Got::Missing;
+            return {};
+        }
+        const std::string name = b.name ? b.name : "mesh";
+        // A mesh names its materials' textures by a basename beside it.
+        const size_t slash = name.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string() : name.substr(0, slash + 1);
+        bool pending = false;
+        assetlib::MeshAsset parsed;
+        std::string why;
+        bool ok = assetlib::parseMesh(parsed, b.bytes, size_t(b.size), name.c_str());
+        if (!ok) why = "not a cooked mesh";
+        release(a);
+        // Skinned meshes wait for a skeleton read through the C API (slice 4).
+        ok = ok && cooked::buildMesh(parsed, name.c_str(), /*allowSkinned*/ false, assets, materials,
+                                     [&](const char* tex) { return texture(dir + tex, m.textures, pending); },
+                                     m.build, why);
+        if (ok && pending) {   // a texture still loading: the whole mesh again next frame
+            unload(m);
+            return {};
+        }
+        if (!ok) {
+            letGo(m.textures);
+            LOG_WARN("forward-bgfx", "mesh %s: %s", name.c_str(), why.c_str());
+            m.got = Got::Missing;
+            return {};
+        }
+        m.got = Got::Ready;
+        return m.build.mesh;
+    }
+
+    // A material override the engine calls `id`, from its .material's bytes.
+    MaterialHandle materialFor(uint32_t id) {
+        MaterialEntry& m = loadedMaterials[id];
+        if (m.got == Got::Ready) return m.h;
+        if (m.got == Got::Missing) return {};
+        const EngAsset a = ENG_ASSET(ENG_ASSET_KIND_MATERIAL, id);
+        EngAssetBytes b;
+        const EngResult r = acquire(a, ENG_ASSET_KIND_MATERIAL, b);
+        if (r != ENG_OK) {
+            if (r != ENG_NOT_READY) m.got = Got::Missing;
+            return {};
+        }
+        assetlib::MaterialAsset ma;
+        const bool ok = assetlib::parseMaterial(ma, b.bytes, size_t(b.size));
+        const std::string name = b.name ? b.name : "material";
+        release(a);
+        if (!ok) {
+            LOG_WARN("forward-bgfx", "material %s: not a cooked material", name.c_str());
+            m.got = Got::Missing;
+            return {};
+        }
+        bool pending = false;
+        // Its textures by their cooked path; a dev project's source path when it has none.
+        Material mat = cooked::materialFrom(ma, [&](const assetlib::MaterialTexture& t) {
+            return texture(t.cooked.empty() ? t.path : t.cooked, m.textures, pending);
+        });
+        if (pending) {
+            letGo(m.textures);
+            return {};
+        }
+        m.h = materials.addMaterial(std::move(mat), ma.name.c_str());
+        m.got = m.h.valid() ? Got::Ready : Got::Missing;
+        if (!m.h.valid()) letGo(m.textures);
+        return m.h;
+    }
+
+    // What the engine says changed: made again from its bytes when next drawn.
+    // A texture's change remakes every mesh and material holding it.
+    void reloaded(const EngFramePacket& f) {
+        for (uint32_t i = 0; i < f.reloaded_asset_count; ++i) {
+            const EngAsset a = f.reloaded_assets[i];
+            const uint32_t id = ENG_ASSET_ID_OF(a);
+            switch (ENG_ASSET_KIND_OF(a)) {
+                case ENG_ASSET_KIND_MESH:
+                    if (auto m = loadedMeshes.find(id); m != loadedMeshes.end()) {
+                        unload(m->second);
+                        loadedMeshes.erase(m);
+                    }
+                    break;
+                case ENG_ASSET_KIND_MATERIAL:
+                    if (auto m = loadedMaterials.find(id); m != loadedMaterials.end()) {
+                        unload(m->second);
+                        loadedMaterials.erase(m);
+                    }
+                    break;
+                case ENG_ASSET_KIND_TEXTURE: {
+                    auto holds = [a](const std::vector<EngAsset>& v) {
+                        return std::find(v.begin(), v.end(), a) != v.end();
+                    };
+                    for (auto m = loadedMeshes.begin(); m != loadedMeshes.end();)
+                        if (holds(m->second.textures)) { unload(m->second); m = loadedMeshes.erase(m); } else ++m;
+                    for (auto m = loadedMaterials.begin(); m != loadedMaterials.end();)
+                        if (holds(m->second.textures)) { unload(m->second); m = loadedMaterials.erase(m); } else ++m;
+                    break;
+                }
+                default: break;
+            }
+        }
+    }
+
     // The engine's world into ours: every entity with a Transform, its parent,
     // its MeshRenderer (a mesh we have; slice 3 brings the rest) and its Light.
     // All of it each extract, for now: the change streams that make it cost
@@ -221,10 +423,12 @@ struct BgfxProvider final : rendererkit::Renderer {
         each(qMesh, [&](EngEntity id, void* const* cols, uint32_t i) {
             const EngMeshRenderer& emr = static_cast<const EngMeshRenderer*>(cols[1])[i];
             auto m = mirrored.find(id);
-            auto mesh = meshes.find(emr.mesh);
-            if (m == mirrored.end() || mesh == meshes.end()) return;   // not ours yet: drawn without it
+            if (m == mirrored.end()) return;
             MeshRenderer mr;
-            mr.mesh = mesh->second;   // its override is a material we have not acquired (slice 3)
+            mr.mesh = meshFor(emr.mesh);
+            if (!mr.mesh.valid()) return;   // loading or missing: drawn without it
+            // An override still loading draws with the mesh's own material meanwhile.
+            if (emr.material_override) mr.materialOverride = materialFor(emr.material_override);
             m->second.e.set<MeshRenderer>(mr);
             m->second.mesh = true;
         });
@@ -266,6 +470,11 @@ struct BgfxProvider final : rendererkit::Renderer {
         }
         mirrored.clear();
         meshes.clear();
+        // Every acquire was released when it was uploaded; the GPU copies go
+        // with the registries below.
+        loadedMeshes.clear();
+        loadedMaterials.clear();
+        heldTextures.clear();
         for (auto& [id, t] : targets) release(t);
         targets.clear();
         // The registries' GPU objects before the device, as the runtime does.
@@ -345,6 +554,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (f.view_count > kMaxViews)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u views, and forward-bgfx draws at most %u a frame",
                         f.view_count, kMaxViews);
+        reloaded(f);
         mirror();
         frame.clear();
         const bool homogeneous = renderer->homogeneousDepth();

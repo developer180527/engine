@@ -31,8 +31,8 @@ into surfaces the engine gives.
 
 It replaces the shape of `IRenderer` (`renderer.md`), which is the bgfx
 renderer's own and stays in use until that renderer moves behind this table
-(WO-099). The null renderer implements it, and `forward-bgfx` does in part:
-the world drawn through its forward passes, its built-in meshes only. The rules every renderer
+(WO-099). The null renderer implements it, and `forward-bgfx` draws the world
+through its forward passes, from acquired bytes. The rules every renderer
 keeps the same way are `src/render/renderer_provider_kit.h`'s, shared. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
 three renderers have held it.
 
@@ -65,6 +65,12 @@ A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
   pointer lasts.
 - An asset's bytes stay as they were until every acquire of it is released,
   even when it is reloaded or deleted. A missing asset never fails a frame.
+
+## Assets
+An `EngAsset` is `ENG_ASSET(kind, id)`: a mesh's is its own id (DR-0039,
+contract 2). The host's `find_asset` resolves a path in cooked bytes without
+acquiring. Bytes of another kind or profile are refused as missing.
+`engine-cooked` is assetlib's formats; a mesh's textures sit beside it.
 - A surface's value is never reused while the renderer lives.
 - `destroy` frees every surface still alive.
 

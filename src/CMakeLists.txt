@@ -501,6 +501,7 @@ add_library(engine_runtime STATIC
     render/shader/shader_select.cpp
     render/shader/shader_library.cpp
     runtime/services/asset_service.cpp
+    render/cooked_upload.cpp          # a parsed cooked mesh or texture into the registries (AssetService, forward-bgfx)
     runtime/services/scene_service.cpp
     runtime/services/lut_library.cpp   # grading LUTs by path (colour stage B3)
     runtime/services/nav_service.cpp

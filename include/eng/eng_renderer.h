@@ -94,7 +94,7 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 1u
+#define ENG_RENDERER_CONTRACT_VERSION 2u   /* 2: asset ids carry their kind; the host finds by path */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -202,6 +202,15 @@ enum {
     ENG_ASSET_KIND_SKELETON = 3,
     ENG_ASSET_KIND_OTHER = 4
 };
+/* An asset's id names its kind: the top 4 bits are its EngAssetKind, the low
+ * 28 the engine's id for it among that kind (EngMeshRenderer.mesh is a mesh's,
+ * .material_override a material's). A mesh's id is its own, kind 0. 0 is none. */
+#define ENG_ASSET_KIND_SHIFT 28u
+#define ENG_ASSET_ID_MASK 0x0FFFFFFFu
+#define ENG_ASSET(kind, id) ((EngAsset)(((uint32_t)(kind) << ENG_ASSET_KIND_SHIFT) | ((uint32_t)(id) & ENG_ASSET_ID_MASK)))
+#define ENG_ASSET_KIND_OF(asset) ((EngAssetKind)((uint32_t)(asset) >> ENG_ASSET_KIND_SHIFT))
+#define ENG_ASSET_ID_OF(asset) ((uint32_t)(asset) & ENG_ASSET_ID_MASK)
+
 typedef struct EngAssetBytes {
     uint32_t struct_size;    /* set by the renderer */
     EngAssetKind kind;
@@ -223,6 +232,10 @@ typedef struct EngRendererHost {
      * acquire needs its release. */
     EngResult (*acquire_asset)(void* user, EngAsset asset, EngAssetBytes* out);
     void (*release_asset)(void* user, EngAsset asset);   /* undoes one acquire */
+    /* The asset a cooked asset's bytes name by path (a mesh's material's
+     * texture: its cooked path), of that kind, to acquire. Never blocks, and
+     * finding is not acquiring. ENG_ERROR_NOT_FOUND for no such asset. */
+    EngResult (*find_asset)(void* user, EngAssetKind kind, const char* path, EngAsset* out);
 } EngRendererHost;
 
 typedef struct EngRendererCreateDesc {

@@ -57,11 +57,16 @@ struct FakeHost {
     bool deleted = false;
     std::vector<unsigned char> mesh = std::vector<unsigned char>(64, 0x5a);
 };
+// The host's assets: past the engine's built-in meshes' ids, which a renderer
+// draws as its own and never acquires.
+constexpr EngAsset kMeshAsset = 1000;      // bytes no renderer can read
+constexpr EngAsset kLoadingAsset = 1001;   // still loading, every time
+
 EngResult acquireAsset(void* user, EngAsset a, EngAssetBytes* out) {
     auto* h = static_cast<FakeHost*>(user);
     if (!out || out->struct_size < sizeof(EngAssetBytes)) return ENG_ERROR_INVALID_ARGUMENT;
-    if (a == 2) return ENG_NOT_READY;   // still loading, every time
-    if (a != 1 || h->deleted) return ENG_ERROR_NOT_FOUND;
+    if (a == kLoadingAsset) return ENG_NOT_READY;
+    if (a != kMeshAsset || h->deleted) return ENG_ERROR_NOT_FOUND;
     out->kind = ENG_ASSET_KIND_MESH;
     out->size = h->mesh.size();
     out->bytes = h->mesh.data();
@@ -73,8 +78,19 @@ EngResult acquireAsset(void* user, EngAsset a, EngAssetBytes* out) {
     return ENG_OK;
 }
 void releaseAsset(void* user, EngAsset a) {
-    if (a == 1) --static_cast<FakeHost*>(user)->outstanding;
+    if (a == kMeshAsset) --static_cast<FakeHost*>(user)->outstanding;
 }
+EngResult findAsset(void*, EngAssetKind, const char* path, EngAsset* out) {
+    if (!path || !out) return ENG_ERROR_INVALID_ARGUMENT;
+    return ENG_ERROR_NOT_FOUND;   // the suite's one mesh names nothing
+}
+
+// An asset's id names its kind (eng_renderer.h); a mesh's is its own id.
+static_assert(ENG_ASSET(ENG_ASSET_KIND_MESH, 7) == 7, "a mesh's asset id is its own");
+static_assert(ENG_ASSET_KIND_OF(ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 7)) == ENG_ASSET_KIND_TEXTURE &&
+              ENG_ASSET_ID_OF(ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 7)) == 7 &&
+              ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 7) != ENG_ASSET(ENG_ASSET_KIND_MATERIAL, 7),
+              "the same id of two kinds is two assets");
 
 EngRendererCreateDesc goodDesc(EngWorld* w, const EngRendererHost* h) {
     EngRendererCreateDesc d{};
@@ -210,7 +226,11 @@ Content addContent(EngWorld* w) {
     if (ids[1]) engAddComponent(w, k.camera, ids[1], nullptr, 0);
     for (int i = 0; i < 3; ++i) {
         EngEntity e = make("conformance.mesh", (float)i * 2);
-        if (ids[2]) engAddComponent(w, e, ids[2], nullptr, 0);
+        // The first draws the host's mesh, bytes no renderer can read (64 of
+        // 0x5a), reloaded and deleted in 6c; the second one still loading.
+        // Read, refused, asked again, and frames go on.
+        EngMeshRenderer mr{i == 0 ? kMeshAsset : i == 1 ? kLoadingAsset : 0u, 0};
+        if (ids[2]) engAddComponent(w, e, ids[2], &mr, sizeof mr);
         Marker m{{(float)i, 2, 3, 4}, (uint32_t)i, 0};
         if (marker) engAddComponent(w, e, marker, &m, sizeof m);
     }
@@ -301,6 +321,11 @@ void* checkCreate(EngWorld* w, const EngRendererHost* host) {
     d = goodDesc(w, nullptr);
     r = P->create(&d, &self, reason, sizeof reason);
     CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "no host: INVALID_ARGUMENT (%s)", reason);
+    EngRendererHost noFind = *host;
+    noFind.find_asset = nullptr;
+    d = goodDesc(w, &noFind);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "a host without find_asset: INVALID_ARGUMENT (%s)", reason);
 
     char tiny[8];
     std::memset(tiny, 'x', sizeof tiny);
@@ -566,7 +591,7 @@ void checkLifetimes(void* self, EngEntity camera) {
 // ── 6c. An asset reloaded, then deleted ──
 void checkAssets(FakeHost& h, void* self, EngSurface s, EngEntity camera) {
     std::printf("6c. assets that change and go\n");
-    const EngAsset one[] = {1};
+    const EngAsset one[] = {kMeshAsset};
     bool ok = true;
     uint64_t frame = 50;
     auto run = [&](bool named) {
@@ -596,7 +621,7 @@ void checkReadOnly(const RendererConformance& c, void* self, EngSurface s, const
     const Snapshot before = snapshot(c, k);
     CHECK(!before.bytes.empty() && before.entities >= k.entities.size(), "the suite's content is there (%zu values, %llu entities)",
           before.bytes.size(), (unsigned long long)before.entities);
-    const EngAsset reloaded[] = {1, 2, 99};
+    const EngAsset reloaded[] = {kMeshAsset, kLoadingAsset, 99};
     EngDebugLine line{{0, 0, 0}, {1, 2, 3}, {0, 1, 0}, 0};
     bool ok = true;
     for (uint64_t i = 0; i < 30; ++i) {
@@ -692,6 +717,7 @@ int runRendererConformance(const RendererConformance& c) {
     fake.host.user = &fake;
     fake.host.acquire_asset = acquireAsset;
     fake.host.release_asset = releaseAsset;
+    fake.host.find_asset = findAsset;
     const Content content = addContent(c.world);
 
     void* self = checkCreate(c.world, &fake.host);

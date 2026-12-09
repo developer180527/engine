@@ -22,7 +22,11 @@ bool saveTexture(const TextureAsset& tex, const std::filesystem::path& outPath) 
 bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
     std::vector<uint8_t> bytes;
     if (!readFile(inPath, bytes)) return false;
-    MemReader f{bytes};
+    return parseTexture(out, bytes.data(), bytes.size(), inPath.string().c_str());
+}
+
+bool parseTexture(TextureAsset& out, const void* data, size_t size, const char* name) {
+    MemReader f(static_cast<const uint8_t*>(data), size);
     TextureHeader h;
     if (!f.pod(h) || h.magic != 0x54455820) return false;
     out.header = h;
@@ -39,7 +43,7 @@ bool loadTexture(TextureAsset& out, const std::filesystem::path& inPath) {
     } else if (h.colourSpace >= kTexColourCount) {
         log(LogLevel::Warning, "TextureAsset", "%s: unknown colour space %u — refusing. "
                     "Cooked by a newer engine?",
-                    inPath.string().c_str(), (unsigned)h.colourSpace);
+                    name, (unsigned)h.colourSpace);
         return false;
     }
 

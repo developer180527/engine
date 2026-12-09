@@ -13,6 +13,15 @@
 
 #include "capi/eng_internal.h"
 #include "render/bgfx_renderer_provider.h"
+#include "render/material.h"
+#include "render/primitive_library.h"
+#include <assetlib/material_asset.h>
+#include <assetlib/mesh_asset.h>
+#include <assetlib/texture_asset.h>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include "runtime/runtime.h"
 #include "runtime/sim_hash.h"
 
@@ -40,6 +49,7 @@ uint64_t hashWorld(void* engine) {
 
 EngResult acquireNothing(void*, EngAsset, EngAssetBytes*) { return ENG_ERROR_NOT_FOUND; }
 void releaseNothing(void*, EngAsset) {}
+EngResult findNothing(void*, EngAssetKind, const char*, EngAsset*) { return ENG_ERROR_NOT_FOUND; }
 
 int encoded(float linear) {
     const float s = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
@@ -53,6 +63,7 @@ void checkPictures(const EngRendererProvider* P, EngWorld* world) {
     host.struct_size = sizeof host;
     host.acquire_asset = acquireNothing;
     host.release_asset = releaseNothing;
+    host.find_asset = findNothing;
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -157,6 +168,7 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
     host.struct_size = sizeof host;
     host.acquire_asset = acquireNothing;
     host.release_asset = releaseNothing;
+    host.find_asset = findNothing;
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -286,6 +298,215 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
     engDestroyWorld(world);
 }
 
+// ── Assets from acquired bytes: the engine's cooked formats ──
+// A host serving real cooked bytes (assetlib's writers): a cube whose embedded
+// material names a texture beside it, the texture, and a .material.
+constexpr uint32_t kCubeMesh = 1000;   // past the built-in meshes' ids
+constexpr uint32_t kBlueMaterial = 7;
+constexpr EngAsset kRedTexture = ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 5);
+struct CookedHost {
+    std::vector<uint8_t> mesh, texture, material;
+    int textureNotReady = 0;          // frames the texture still answers NOT_READY
+    bool meshAsTexture = false;       // the mesh's bytes claim another kind
+    int acquires = 0, outstanding = 0, finds = 0;
+};
+EngResult cookedAcquire(void* user, EngAsset a, EngAssetBytes* out) {
+    auto* h = static_cast<CookedHost*>(user);
+    const std::vector<uint8_t>* bytes = nullptr;
+    if (a == ENG_ASSET(ENG_ASSET_KIND_MESH, kCubeMesh)) {
+        bytes = &h->mesh;
+        out->kind = h->meshAsTexture ? ENG_ASSET_KIND_TEXTURE : ENG_ASSET_KIND_MESH;
+        out->name = "test/cube.cmesh";
+    } else if (a == kRedTexture) {
+        if (h->textureNotReady > 0) return ENG_NOT_READY;
+        bytes = &h->texture;
+        out->kind = ENG_ASSET_KIND_TEXTURE;
+        out->name = "test/red.ctex";
+    } else if (a == ENG_ASSET(ENG_ASSET_KIND_MATERIAL, kBlueMaterial)) {
+        bytes = &h->material;
+        out->kind = ENG_ASSET_KIND_MATERIAL;
+        out->name = "test/blue.cmat";
+    } else {
+        return ENG_ERROR_NOT_FOUND;
+    }
+    out->bytes = bytes->data();
+    out->size = bytes->size();
+    out->profile = "engine-cooked";
+    ++h->acquires;
+    ++h->outstanding;
+    return ENG_OK;
+}
+void cookedRelease(void* user, EngAsset) { --static_cast<CookedHost*>(user)->outstanding; }
+EngResult cookedFind(void* user, EngAssetKind kind, const char* path, EngAsset* out) {
+    ++static_cast<CookedHost*>(user)->finds;
+    if (kind != ENG_ASSET_KIND_TEXTURE || std::string(path) != "test/red.ctex") return ENG_ERROR_NOT_FOUND;
+    *out = kRedTexture;
+    return ENG_OK;
+}
+
+std::vector<uint8_t> fileBytes(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+std::vector<uint8_t> cookedTexture(const std::filesystem::path& dir, uint8_t r, uint8_t g, uint8_t b) {
+    assetlib::TextureAsset t;
+    t.header.width = t.header.height = 2;
+    t.header.colourSpace = assetlib::kTexColourSrgb;
+    for (int i = 0; i < 4; ++i) t.pixels.insert(t.pixels.end(), {r, g, b, 255});
+    assetlib::saveTexture(t, dir / "t.ctex");
+    return fileBytes(dir / "t.ctex");
+}
+
+void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
+    std::printf("forward-bgfx draws assets from their cooked bytes\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_bgfx_cooked_test";
+    std::filesystem::create_directories(dir);
+    CookedHost h;
+    {
+        assetlib::MeshAsset m;
+        std::vector<Vertex> v;
+        std::vector<uint32_t> idx;
+        PrimitiveLibrary::cubeGeometry(v, idx);
+        m.header.vertexFlags = Vertex::kVertexFlags;
+        m.header.vertexStride = sizeof(Vertex);
+        m.header.vertexCount = uint32_t(v.size());
+        m.header.indexCount = uint32_t(idx.size());
+        m.header.submeshCount = 1;
+        m.header.materialCount = 1;
+        for (int i = 0; i < 3; ++i) { m.header.boundsMin[i] = -1; m.header.boundsMax[i] = 1; }
+        m.vertexData.assign(reinterpret_cast<const uint8_t*>(v.data()),
+                            reinterpret_cast<const uint8_t*>(v.data() + v.size()));
+        m.indexData.assign(reinterpret_cast<const uint8_t*>(idx.data()),
+                           reinterpret_cast<const uint8_t*>(idx.data() + idx.size()));
+        assetlib::MeshSubmesh sub;
+        sub.indexCount = m.header.indexCount;
+        m.submeshes.push_back(sub);
+        assetlib::CookedMaterial cm;
+        cm.flags = assetlib::kMatFlag_HasBaseColor;
+        std::snprintf(cm.baseColorPath, sizeof cm.baseColorPath, "red.ctex");
+        m.materials.push_back(cm);
+        assetlib::saveMesh(m, dir / "cube.cmesh");
+        h.mesh = fileBytes(dir / "cube.cmesh");
+        h.texture = cookedTexture(dir, 255, 0, 0);
+        assetlib::MaterialAsset ma;   // the standard shader's interface, blue
+        ma.name = "blue";
+        ma.uniforms.push_back({Material::kStdColorBlock, {0, 0, 1, 1}});
+        ma.uniforms.push_back({Material::kStdParamsBlock, {0, 0.7f, 0, 0}});
+        assetlib::MaterialTexture tb;
+        tb.name = "baseColor";
+        tb.uniform = "s_baseColor";
+        tb.stage = 0;
+        tb.fallback = "white";
+        ma.textures.push_back(tb);
+        assetlib::saveMaterial(ma, dir / "blue.cmat");
+        h.material = fileBytes(dir / "blue.cmat");
+    }
+    check(!h.mesh.empty() && !h.texture.empty() && !h.material.empty(), "cooked a mesh, a texture and a material");
+
+    EngWorld* world = nullptr;
+    if (engCreateWorld(engine, nullptr, &world) != ENG_OK) { check(false, "a world"); return; }
+    const EngComponent cT = engFindComponent(world, "core.Transform");
+    const EngComponent cM = engFindComponent(world, "core.MeshRenderer");
+    const EngComponent cL = engFindComponent(world, "core.Light");
+    EngTransform at{};
+    at.rotation.w = 1;
+    at.scale = {0.5f, 0.5f, 0.5f};
+    EngEntity cube = 0, sun = 0;
+    engCreateEntity(world, "cube", &cube);
+    engAddComponent(world, cube, cT, &at, sizeof at);
+    EngMeshRenderer mr{kCubeMesh, 0};
+    check(engAddComponent(world, cube, cM, &mr, sizeof mr) == ENG_OK, "a MeshRenderer naming the cooked mesh");
+    EngTransform sunAt{};
+    sunAt.rotation.w = 1;
+    sunAt.scale = {1, 1, 1};
+    engCreateEntity(world, "sun", &sun);
+    engAddComponent(world, sun, cT, &sunAt, sizeof sunAt);
+    engAddComponent(world, sun, cL, nullptr, 0);
+
+    EngRendererHost host{};
+    host.struct_size = sizeof host;
+    host.user = &h;
+    host.acquire_asset = cookedAcquire;
+    host.release_asset = cookedRelease;
+    host.find_asset = cookedFind;
+    EngRendererCreateDesc d{};
+    d.struct_size = sizeof d;
+    d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
+    d.world = world;
+    d.host = &host;
+    void* self = nullptr;
+    char reason[256];
+    if (P->create(&d, &self, reason, sizeof reason) != ENG_OK) { check(false, reason); engDestroyWorld(world); return; }
+    auto* cap = static_cast<const EngRendererCapture*>(P->query_interface(self, ENG_RENDERER_CAPTURE, 1));
+    EngSurfaceDesc sd{};
+    sd.struct_size = sizeof sd;
+    sd.kind = ENG_SURFACE_OFFSCREEN;
+    sd.width = sd.height = 32;
+    EngSurface s = 0;
+    P->create_surface(self, &sd, &s);
+    EngRenderView v{};
+    v.surface = s;
+    v.flags = ENG_VIEW_F_CLEAR;
+    v.projection = ENG_PROJECTION_PERSPECTIVE;
+    v.fov_y_degrees = 60;
+    v.near_plane = 0.1f;
+    v.far_plane = 100;
+    v.exposure = 0.1f;
+    v.clear_color[3] = 1;
+    bx::mtxLookAt(v.view, {0, 0, 4}, {0, 0, 0}, {0, 1, 0}, bx::Handedness::Right);
+
+    std::vector<unsigned char> px(32 * 32 * 4);
+    uint64_t frame = 0;
+    bool released = true;   // every acquire released before the next frame
+    auto picture = [&](const EngAsset* reloaded = nullptr, uint32_t count = 0) {
+        bool got = false;
+        for (int n = 0; n < 20 && !got; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = 1;
+            f.views = &v;
+            f.frame_index = ++frame;
+            if (n == 0 && count) { f.reloaded_assets = reloaded; f.reloaded_asset_count = count; }
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) return;
+            released = released && h.outstanding == 0;
+            uint64_t size = px.size();
+            got = n >= 6 && cap->read_pixels(self, s, px.data(), &size) == ENG_OK;
+        }
+    };
+    const unsigned char* c = &px[(16 * 32 + 16) * 4];
+    auto sum = [&] { return c[0] + c[1] + c[2]; };
+
+    h.textureNotReady = 1000;
+    picture();
+    check(sum() == 0, "its texture still loading: the mesh waits, not drawn");
+    h.textureNotReady = 0;
+    picture();
+    check(c[0] > 60 && c[0] > c[1] + 20 && c[0] > c[2] + 20, "loaded: the cube is drawn with its red texture");
+    check(h.finds > 0, "the texture found by its path beside the mesh");
+    mr.material_override = kBlueMaterial;
+    engSetComponent(world, cube, cM, &mr, sizeof mr);
+    picture();
+    check(c[2] > c[0] + 20 && c[2] > c[1] + 20, "a .material override from its bytes: blue");
+    mr.material_override = 0;
+    engSetComponent(world, cube, cM, &mr, sizeof mr);
+    h.texture = cookedTexture(dir, 0, 255, 0);
+    picture(&kRedTexture, 1);
+    check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "its texture reloaded: the cube made again, green");
+    h.meshAsTexture = true;
+    const EngAsset meshAsset = ENG_ASSET(ENG_ASSET_KIND_MESH, kCubeMesh);
+    picture(&meshAsset, 1);
+    check(sum() == 0, "reloaded as another kind: refused, not drawn");
+    h.meshAsTexture = false;
+    picture(&meshAsset, 1);
+    check(c[1] > c[0] + 20, "and back: drawn again");
+    check(released, "every acquire released within its frame");
+    P->destroy(self);
+    check(h.outstanding == 0 && h.acquires > 0, "destroyed: nothing held");
+    engDestroyWorld(world);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -303,6 +524,7 @@ int main() {
         host.struct_size = sizeof host;
         host.acquire_asset = acquireNothing;
         host.release_asset = releaseNothing;
+    host.find_asset = findNothing;
         EngRendererCreateDesc d{};
         d.struct_size = sizeof d;
         d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -328,6 +550,7 @@ int main() {
     checkPictures(P, world);
     engDestroyWorld(world);   // one world at a time: the scene's own, empty, next
     checkScene(P, engine);
+    checkCookedAssets(P, engine);
     engDestroyEngine(engine);
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;

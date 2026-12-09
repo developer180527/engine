@@ -172,8 +172,9 @@ template <class T> struct Table {
             copyReason(buf, reason, cap);
             return ENG_ERROR_ABI_MISMATCH;
         }
-        if (!d->world || !d->host || d->host->struct_size < sizeof(EngRendererHost)) {
-            copyReason("create: no world, or no host (or its struct_size is too small)", reason, cap);
+        if (!d->world || !d->host || d->host->struct_size < sizeof(EngRendererHost) || !d->host->acquire_asset ||
+            !d->host->release_asset || !d->host->find_asset) {
+            copyReason("create: no world, or no host (its struct_size too small, or a function NULL)", reason, cap);
             return ENG_ERROR_INVALID_ARGUMENT;
         }
         T* r = new (std::nothrow) T();

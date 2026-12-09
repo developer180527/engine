@@ -79,7 +79,11 @@ bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) 
 bool loadMaterial(MaterialAsset& out, const std::filesystem::path& inPath) {
     std::vector<uint8_t> bytes;
     if (!readFile(inPath, bytes)) return false;
-    MemReader f{bytes};
+    return parseMaterial(out, bytes.data(), bytes.size());
+}
+
+bool parseMaterial(MaterialAsset& out, const void* data, size_t size) {
+    MemReader f(static_cast<const uint8_t*>(data), size);
     auto fail = [&] { out = {}; return false; };
 
     uint32_t magic = 0, version = 0, flag = 0, n = 0;
