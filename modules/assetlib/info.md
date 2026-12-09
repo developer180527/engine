@@ -45,6 +45,9 @@ assets/x.png: Permission denied"), once (WO-117).
 - A worker's result file is accepted only as `cookresult::write` writes it.
 - Manifest member names refuse device names (`assetlib/file_names.h`, shared
   with script paths) and names Windows would shorten.
+- A Ready output whose files are not what was cooked (a member missing, or not
+  its DDC blob's size: `ddcRecordDamaged`) is stale, so a truncated mesh or a
+  deleted .ctex is restored, not trusted (WO-107). A stat per member.
 
 ## Where the readers get their bytes (WO-128)
 Every cooked-format reader reads its whole file through `assetlib::readFile`

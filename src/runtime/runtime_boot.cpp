@@ -104,6 +104,14 @@ bool EngineRuntime::init(const EngineConfig& cfg,
         m_project = ProjectContext::load(cfg.projectRoot);
     else if (cfg.autoDetectProject)
         m_project = ProjectContext::autoDetect();
+    // A project.json that is not what it should be is refused by name
+    // (WO-107): one wrong key would otherwise run a project that is not the
+    // one written.
+    if (!m_project.errors.empty()) {
+        m_bootError = "the project cannot start: " + m_project.errorText();
+        LOG_ERROR("Project", "%s", m_bootError.c_str());
+        return false;
+    }
     // (openProject below does the logging + asset DB once systems exist)
 
     // Providers (WO-076, WO-086): the runtime registers its own renderers here;

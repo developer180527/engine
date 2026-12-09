@@ -42,15 +42,41 @@ void texture(Hash& h, const TextureRef& t) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 3) { std::fprintf(stderr, "usage: import_digest <assimp|cgltf> <file>...\n"); return 2; }
+    // The CLI contract (cli_args.h, WO-107): --help to stdout with exit 0, an
+    // unknown option or front end exit 2. "cgltf" was checked and anything else
+    // was assimp, a typo included; a file that would not import still exited 0.
+    static const char* kUsage =
+        "usage: import_digest <assimp|cgltf> <file>...\n"
+        "\n"
+        "One line per file: what the front end makes of it, as hashes.\n"
+        "exit: 0 every file imported, 1 one did not (its line says ERROR), 2 usage error\n";
+    for (int i = 1; i < argc; ++i)
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            std::fputs(kUsage, stdout);
+            return 0;
+        }
+    for (int i = 1; i < argc; ++i)
+        if (argv[i][0] == '-') {
+            std::fprintf(stderr, "import_digest: unknown option '%s'\n%s", argv[i], kUsage);
+            return 2;
+        }
+    if (argc < 3) { std::fputs(kUsage, stderr); return 2; }
+    const bool useCgltf = std::strcmp(argv[1], "cgltf") == 0;
+    if (!useCgltf && std::strcmp(argv[1], "assimp") != 0) {
+        std::fprintf(stderr, "import_digest: the front end is '%s', and it is assimp or cgltf\n%s", argv[1], kUsage);
+        return 2;
+    }
     AssimpFrontend assimp;
     CgltfFrontend cgltf;
-    const IImportFrontend& fe = std::strcmp(argv[1], "cgltf") == 0 ? static_cast<const IImportFrontend&>(cgltf)
-                                                                    : static_cast<const IImportFrontend&>(assimp);
+    const IImportFrontend& fe = useCgltf ? static_cast<const IImportFrontend&>(cgltf)
+                                         : static_cast<const IImportFrontend&>(assimp);
+    int failed = 0;
     for (int a = 2; a < argc; ++a) {
         const ImportResult r = fe.importScene(argv[a], {});
         if (!r) {
             std::printf("ERROR %s | %s\n", toString(r.error().kind), argv[a]);
+            std::fprintf(stderr, "import_digest: %s did not import (%s)\n", argv[a], toString(r.error().kind));
+            ++failed;
             continue;
         }
         const ImportedScene& s = r.scene();
@@ -82,5 +108,5 @@ int main(int argc, char** argv) {
                     s.nodes.size(), s.meshes.size(), verts, tris, s.materials.size(),
                     s.skeleton ? s.skeleton->bones.size() : (size_t)0, s.clips.size(), s.dropped.size(), argv[a]);
     }
-    return 0;
+    return failed ? 1 : 0;
 }

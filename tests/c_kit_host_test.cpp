@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -130,6 +131,30 @@ int main() {
     CHECK(countOf(w).starts == 1, "on_world_start ran once, in the world the test sees");
     steps(rt, 5);
     CHECK(countOf(w).steps == 5, "the module's system ran once a step: %u for 5", countOf(w).steps);
+
+    {
+        // A kit's system that throws is blamed on the kit, not on whatever
+        // flecs names first (WO-107: "eng.world (first edge) threw").
+        static int probe;
+        const void* was = engInternalSetOwner(w, &probe);
+        engInternalNameOwner(w, &probe, "kit 'probe'");
+        EngSystemDesc d{};
+        d.struct_size = sizeof d;
+        d.phase = ENG_PHASE_UPDATE;
+        d.name = "probe.throws";
+        d.fn = [](const EngSystemContext*, const EngQueryBatch*) { throw std::runtime_error("the probe's bug"); };
+        EngSystem sys = 0;
+        CHECK(engCreateSystem(w, &d, &sys) == ENG_OK, "a system made as a kit's");
+        engInternalSetOwner(w, was);
+        const uint64_t from = elog::written();
+        steps(rt, 2);
+        bool named = false;
+        elog::Entry le;
+        for (uint64_t q = from; q < elog::written(); ++q)
+            if (elog::read(q, le) && std::strstr(le.msg, "'probe.throws' of kit 'probe' threw")) named = true;
+        CHECK(named, "when it throws, the log names the system and its kit");
+        engInternalDropOwned(w, &probe);
+    }
 
     const EngComponent health = engFindComponent(w, COMBAT_HEALTH);
     EngEntity target = 0;
@@ -350,6 +375,41 @@ int main() {
         });
         CHECK(saved == 2, "the edited scene saves both Healths (%d)", saved);
         ed.shutdown();
+    }
+
+    std::printf("\n-- two kits whose modules call themselves one name (WO-107) --\n");
+    {
+        // A second copy of the counter, under another kit name: the module
+        // inside it says "counter" too, and names are unique (eng_module.h).
+        const fs::path twin = fs::temp_directory_path() / ("c_module_counter_twin" + counter.extension().string());
+        fs::copy_file(C_KIT_COUNTER, twin, fs::copy_options::overwrite_existing);
+        const fs::path dup = fs::temp_directory_path() / "engine_c_kit_host_dup";
+        fs::remove_all(dup);
+        fs::create_directories(dup / "assets");
+        {
+            std::ofstream f(dup / "project.json");
+            f << "{\"name\":\"dup\",\"kits\":[{\"name\":\"one\",\"module\":\"" << counter.generic_string()
+              << "\"},{\"name\":\"two\",\"module\":\"" << twin.generic_string() << "\"}]}";
+        }
+        EngineRuntime d;
+        CHECK(boot(d, dup), "the project opens");
+        engInternalHostCModules(&d);
+        d.startSimulation();
+        const KitHost::KitStatus* two = statusOf(d, "two");
+        CHECK(d.kits().isLoaded("one") && !d.kits().isLoaded("two") && two &&
+                  two->state == KitHost::KitStatus::State::LoadFailed &&
+                  two->message.find("'one'") != std::string::npos,
+              "the second is refused by name, naming the first (%s)", two ? two->message.c_str() : "no status");
+        CHECK(d.kits().anyFailed(), "and the start says a kit failed");
+        d.stopSimulation();
+        d.shutdown();
+        {
+            std::ofstream f(dup / "project.json");
+            f << "{\"name\":\"dup\",\"kits\":[{\"name\":\"one\",\"module\":\"a\"},{\"name\":\"one\",\"module\":\"b\"}]}";
+        }
+        EngineRuntime same;
+        CHECK(!boot(same, dup) && same.bootError().find("kits[1].name") != std::string::npos,
+              "two manifest kits of one name refuse the project, naming the key (%s)", same.bootError().c_str());
     }
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;

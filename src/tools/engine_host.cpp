@@ -104,7 +104,9 @@ static int toolMain(int argc, char** argv) {
             "       [--frames N]            exit after N frames\n"
             "       [--hdr]                 extended-range output (colour stage C)\n"
             "       [--frame-csv <file>]    per-frame timings for plotting\n"
-            "       [-h, --help]            this text\n";
+            "       [-h, --help]            this text\n"
+            "exit: 0 ran, 1 it could not start or an output file could not be\n"
+            "written, 2 usage error or no project\n";
     // Every argument is checked before the window opens. `--help` used to be
     // taken as the project directory — the host opened a window and scaffolded
     // a project called "--help" — and unknown options were ignored (WO-063).
@@ -227,8 +229,13 @@ static int toolMain(int argc, char** argv) {
         ctx.primitives, engine.project().projectRoot, &engine.assetLib(),
         &engine.clipLibrary());
 
-    if (!recordPath.empty())
-        engine.inputManager().startRecording(recordPath);
+    // An output asked for and not written is a failed run, not a quiet one
+    // (WO-107): exit 1, naming the file.
+    if (!recordPath.empty() && !engine.inputManager().startRecording(recordPath)) {
+        std::fprintf(stderr, "engine_host: --record-input: cannot write %s\n", recordPath.string().c_str());
+        engine.shutdown();
+        return 1;
+    }
     engine.startSimulation(); // in-place: boot = play
 
     // Explicit loop rather than engine.run() so --frames can stop it: a
@@ -299,12 +306,20 @@ static int toolMain(int argc, char** argv) {
     renderStats.report("engine_host final");
     prof::Profiler::get().removeChannel(&renderStats);
     // Written before shutdown, which is where the distribution report prints.
+    int exitCode = 0;
     if (!frameCsv.empty() && engine.frameStats()) {
         if (engine.frameStats()->writeCsv(frameCsv.string()))
             std::printf("[FrameStats] wrote %s\n", frameCsv.string().c_str());
-        else
-            std::fprintf(stderr, "engine_host: cannot write %s\n",
+        else {
+            std::fprintf(stderr, "engine_host: --frame-csv: cannot write %s\n",
                          frameCsv.string().c_str());
+            exitCode = 1;
+        }
+    }
+    if (!recordPath.empty() && !engine.inputManager().stopRecording()) {
+        std::fprintf(stderr, "engine_host: --record-input: %s is incomplete (a write failed)\n",
+                     recordPath.string().c_str());
+        exitCode = 1;
     }
 
     // Order matters: the dev plugin must be fully released (its deleter lives
@@ -314,7 +329,7 @@ static int toolMain(int argc, char** argv) {
     engine.stopSimulation();  // broadcasts onSimulationStop to ALL plugins
     if (hasDevModule) game.shutdown(engine);  // detach + release + dlclose
     engine.shutdown();        // stock plugins detach, world/devices die
-    return 0;
+    return exitCode;
 }
 
 int main(int argc, char** argv) {

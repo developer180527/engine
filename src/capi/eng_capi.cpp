@@ -520,6 +520,8 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
                 return fail(ENG_ERROR_INVALID_ARGUMENT, "the game's content is damaged: " + mountWhy);
             content::installAssetlibReader();
             const ProjectContext p = ProjectContext::load(d.project_path);
+            if (!p.errors.empty())   // WO-107: by name, not run as some other project
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "the project cannot start: " + p.errorText());
             const std::string stem = fs::path(p.lastScene).stem().string();
             const fs::path cooked = fs::path(d.project_path) / ".cache" / "scenes" / (stem + ".cooked");
             if (!content::mount().exists(cooked))

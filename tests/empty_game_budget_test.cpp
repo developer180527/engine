@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <vector>
 
@@ -44,7 +45,8 @@ int main() {
     // scripts/autorun, say) is picked up as content.
     cfg.projectRoot = std::filesystem::temp_directory_path() / "engine_empty_game_budget";
     std::filesystem::remove_all(cfg.projectRoot);
-    std::filesystem::create_directories(cfg.projectRoot);
+    std::filesystem::create_directories(cfg.projectRoot / "assets");
+    std::ofstream(cfg.projectRoot / "project.json") << "{}\n";   // the runtime makes no project (WO-107)
     EngineRuntime engine;
     CHECK(engine.init(cfg, std::make_unique<HeadlessPlatform>()), "a headless runtime");
     CHECK(addProviders(engine), "the stock providers are added");

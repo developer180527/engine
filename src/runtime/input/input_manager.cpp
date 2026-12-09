@@ -118,9 +118,14 @@ bool InputManager::startRecording(const std::filesystem::path& path) {
     return true;
 }
 
-void InputManager::stopRecording() {
-    if (m_record) LOG_INFO("Input", "input recording closed");
+bool InputManager::stopRecording() {
+    if (!m_record) return true;
+    m_record->flush();
+    const bool whole = m_record->good();
+    if (whole) LOG_INFO("Input", "input recording closed");
+    else       LOG_ERROR("Input", "input recording is incomplete: a write failed");
     m_record.reset();
+    return whole;
 }
 
 void InputManager::shutdown() {
@@ -581,6 +586,11 @@ bool InputManager::loadConfigText(const std::string& jsonText) {
                 const std::string t = ja.value("type", "digital");
                 a.type = t == "axis2" ? ActionType::Axis2
                        : t == "axis1" ? ActionType::Axis1 : ActionType::Digital;
+                // A type it does not know is read as digital, and said (WO-107):
+                // "axis 2" or "quantum" used to be a button without a word.
+                if (t != "digital" && t != "axis1" && t != "axis2")
+                    LOG_WARN("Input", "input.json: action '%s': \"type\" is '%s', and it is digital, axis1 or "
+                             "axis2 — read as digital", a.name.c_str(), t.c_str());
                 for (const auto& jb : ja.value("bindings", nlohmann::json::array())) {
                     if (!jb.is_string()) {
                         LOG_WARN("Input", "non-string binding on action '%s' — skipped",

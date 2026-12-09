@@ -91,17 +91,24 @@ static bool isStaleImpl(const AssetRecord& rec, ICooker* cooker,
                        cacheRoot);
 }
 
+// A Ready output whose files are not what was cooked (WO-107): truncated,
+// or a sibling .ctex deleted. Existence alone used to be "up to date".
+bool CookPipeline::outputDamaged(const AssetRecord& rec) const {
+    if (rec.state != AssetState::Ready || rec.cookedPath.empty() || rec.ddcKey.empty()) return false;
+    return ddcRecordDamaged(m_ddc, rec.ddcKey, m_cacheRoot / rec.cookedPath);
+}
+
 bool CookPipeline::isStale(const AssetRecord& rec) const {
     ICooker* cooker = findCooker(lowerExtOf(rec.sourcePath));
     return isStaleImpl(rec, cooker, m_projectRoot, m_cacheRoot,
-                       depHashesFor(rec, nullptr));
+                       depHashesFor(rec, nullptr)) || (cooker && outputDamaged(rec));
 }
 
 bool CookPipeline::isStaleWith(const AssetRecord& rec,
                                const DepHashIndexPublic& idx) const {
     ICooker* cooker = findCooker(lowerExtOf(rec.sourcePath));
     return isStaleImpl(rec, cooker, m_projectRoot, m_cacheRoot,
-                       depHashesFor(rec, &idx));
+                       depHashesFor(rec, &idx)) || (cooker && outputDamaged(rec));
 }
 
 // ── Per-record resolution + output placement ─────────────────────────────────

@@ -74,7 +74,8 @@ public:
     // Content-addressed staleness: an asset is stale iff the DDC key computed
     // from its CURRENT inputs (source hash ⊕ cooker id/version ⊕ settings ⊕ the
     // source hashes of its DEPENDENCIES) differs from the key of the last
-    // attempt, or its materialized output vanished. No mtime comparison, no
+    // attempt, or its materialized output vanished or is damaged (a member
+    // missing, or not its blob's size: WO-107). No mtime comparison, no
     // global cook version — a cooker bump re-keys (and thus re-cooks) only that
     // cooker's assets, and a dependency edit re-keys only its dependents.
     bool         isStale(const AssetRecord& rec) const;
@@ -91,6 +92,7 @@ public:
     DepHashIndexPublic dependencyHashIndex() const;
     bool  isStaleWith(const AssetRecord& rec,
                       const DepHashIndexPublic& idx) const;
+    bool  outputDamaged(const AssetRecord& rec) const;
 
     // Ingest an already-materialized, up-to-date output into the DDC when the
     // store has no record for its key. Closes the gap where a warm .cache sits

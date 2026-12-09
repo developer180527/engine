@@ -72,7 +72,9 @@ static int toolMain(int argc, char** argv) {
         "  --conformance <kind> [--mutate]  (test players only) run a kind's suite\n"
         "  -h, --help                 this text\n"
         "\n"
-        "exit: 0 ran, 2 no project or usage error, 3 the project could not start\n";
+        "exit: 0 ran, 1 it stopped with an error while running, 2 no project or usage\n"
+        "error, 3 the project could not start (a provider, an extension or a kit\n"
+        "refused, or no cooked scene), 4 --budget judged it over\n";
     // Every argument is checked BEFORE the engine starts. --help used to be
     // ignored and the game ran; an unknown option was ignored too (WO-063).
     // macOS may hand an app launched from Finder a -psn_<serial> argument; that
@@ -217,9 +219,10 @@ static int toolMain(int argc, char** argv) {
             if (stepped != ENG_OK) {
                 std::fprintf(stderr, "engine_player: %s\n", engGetLastErrorMessage());
                 engDestroyEngine(engine);
-                // The first step starts the engine: what it lacks (a kit,
-                // BUG-0177) is the project not starting, as with the window.
-                return frame == 0 && stepped == ENG_ERROR_NOT_FOUND ? 3 : 1;
+                // The first step starts the engine: whatever refuses it (a kit,
+                // BUG-0177; a provider or an extension, WO-107) is the project
+                // not starting, as with the window, and the usage says 3.
+                return frame == 0 ? 3 : 1;
             }
             ++frame;
         }

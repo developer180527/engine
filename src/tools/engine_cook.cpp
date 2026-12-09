@@ -58,6 +58,10 @@ static int toolMain(int argc, char** argv) {
             std::fprintf(stderr, "engine_cook: unknown option '%s'\n%s", a.c_str(), kUsage);
             return 2;
         }
+        else if (a.empty()) {
+            std::fprintf(stderr, "engine_cook: an empty project-dir\n%s", kUsage);
+            return 2;
+        }
         else if (projectArg.empty()) projectArg = a;
         else {
             std::fprintf(stderr, "engine_cook: unexpected argument '%s'\n%s", a.c_str(), kUsage);
@@ -78,15 +82,22 @@ static int toolMain(int argc, char** argv) {
                      projectArg.c_str(), kUsage);
         return 2;
     }
-    ProjectContext project = projectArg.empty() ? ProjectContext::autoDetect()
-                                                : ProjectContext::load(projectArg);
-
-    if (project.projectRoot.empty() ||
-        !std::filesystem::exists(project.projectRoot / "project.json")) {
-        std::fprintf(stderr,
-            "engine_cook: no project found%s%s\n%s",
-            projectArg.empty() ? " (searched up from cwd)" : " at ",
-            projectArg.empty() ? "" : projectArg.c_str(), kUsage);
+    // With none named, the nearest project.json up from the cwd, as the usage
+    // says: never the last project opened, nor a build tree's repository, and
+    // never a directory made into a project (WO-107).
+    if (projectArg.empty()) {
+        std::error_code ec;
+        const std::filesystem::path found = ProjectContext::findUp(std::filesystem::current_path(ec));
+        if (found.empty()) {
+            std::fprintf(stderr, "engine_cook: no project found (searched up from %s for project.json)\n%s",
+                         std::filesystem::current_path(ec).string().c_str(), kUsage);
+            return 2;
+        }
+        projectArg = found.string();
+    }
+    const ProjectContext project = ProjectContext::load(projectArg);
+    if (!project.errors.empty()) {
+        std::fprintf(stderr, "engine_cook: the project cannot be cooked: %s\n", project.errorText().c_str());
         return 2;
     }
 
@@ -111,8 +122,24 @@ static int toolMain(int argc, char** argv) {
     }
 
     const auto run = cook.cookOnce();   // cumulative, not the last pass
-    LOG_INFO("Cook", "Done — %d cooked, %d failed", run.cooked, run.failed);
-    return run.failed > 0 ? 1 : 0;
+    int failed = run.failed;
+    // The scene the game opens (WO-107): its source deleted is a failure, not
+    // "up to date" — a cooked copy left in .cache would run a scene that no
+    // longer exists. A project that names none and has none cooks as before.
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path src = project.projectRoot / project.lastScene;
+        const fs::path cooked = cacheRoot / "scenes" / (fs::path(project.lastScene).stem().string() + ".cooked");
+        const bool stale = fs::exists(cooked, ec);
+        if (!fs::exists(src, ec) && (stale || project.lastSceneNamed)) {
+            LOG_ERROR("Cook", "the project's scene %s does not exist%s", project.lastScene.c_str(),
+                      stale ? " (its cooked copy in .cache is stale: --gc-prune removes it)" : "");
+            ++failed;
+        }
+    }
+    LOG_INFO("Cook", "Done — %d cooked, %d failed", run.cooked, failed);
+    return failed > 0 ? 1 : 0;
 }
 
 int main(int argc, char** argv) {

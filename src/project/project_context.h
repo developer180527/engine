@@ -127,6 +127,7 @@ struct ProjectContext {
     std::filesystem::path assetsRoot;    // projectRoot/assets by default
     std::string           name          = "Untitled Project";
     std::string           lastScene     = "scenes/main.scene";
+    bool                  lastSceneNamed = false;   // project.json says "lastScene"
     int                   version       = 1;
     std::vector<Kit>      kits;          // plugged-in gameplay kits (see Kit)
     Providers             providers;     // engine service selection (see above)
@@ -139,6 +140,10 @@ struct ProjectContext {
     Graphics              graphics;      // quality knobs (see above)
     Extensions            extensions;    // required and used (see above)
     Window                window;        // the game's window (see above)
+    // What in project.json is not what it should be, each naming the file and
+    // the key (load()): not JSON, not an object, a key of the wrong type. The
+    // project does not start with any, and save() does not write over it.
+    std::vector<std::string> errors;
 
     bool valid() const {
         return !assetsRoot.empty()
@@ -162,10 +167,29 @@ struct ProjectContext {
 
         // Preserve keys we don't model (e.g. "engine", "template") by loading
         // the existing file first and overwriting only the fields we own.
-        nlohmann::json j;
+        // Never over a file it could not read (WO-107): what it holds would be
+        // replaced by defaults, and a hand-edited file lost.
+        if (!errors.empty()) {
+            std::fprintf(stderr, "[Project] not saved: %s\n", errorText().c_str());
+            return false;
+        }
+        nlohmann::json j = nlohmann::json::object();
         {
             std::ifstream in(projectRoot / "project.json");
-            if (in) { try { in >> j; } catch (...) { j = nlohmann::json::object(); } }
+            if (in) {
+                try {
+                    j = jsonread::parseBounded(in);
+                } catch (const std::exception& e) {
+                    std::fprintf(stderr, "[Project] not saved: %s is not JSON (%s)\n",
+                                 (projectRoot / "project.json").string().c_str(), e.what());
+                    return false;
+                }
+                if (!j.is_object()) {
+                    std::fprintf(stderr, "[Project] not saved: %s is not a JSON object\n",
+                                 (projectRoot / "project.json").string().c_str());
+                    return false;
+                }
+            }
         }
         j["name"]        = name;
         j["version"]     = version;
@@ -212,133 +236,188 @@ struct ProjectContext {
         return f.good();
     }
 
-    // Load from a project folder (must contain project.json).
+    // Load from a project folder (must contain project.json; one without is
+    // an error, and nothing is made).
+    //
+    // Each key is read on its own (WO-107): one of the wrong type is an error
+    // naming it (`errors`), and every other key is still read. A project with
+    // errors does not start (the runtime, the C API and engine_cook refuse it
+    // by name) and is never saved over. An unknown key, or a value clamped
+    // into range, is a warning on stderr.
     static ProjectContext load(const std::filesystem::path& root) {
         ProjectContext ctx;
         ctx.projectRoot = std::filesystem::weakly_canonical(root);
 
         auto pjPath = ctx.projectRoot / "project.json";
         if (std::filesystem::exists(pjPath)) {
+            Reader r{pjPath.string(), ctx.errors};
+            nlohmann::json j;
             try {
-                std::ifstream _pjf(pjPath);
-            nlohmann::json j = jsonread::parseBounded(_pjf);   // BUG-0122
-                ctx.name       = j.value("name",      "Untitled Project");
-                // Numbers are read as double and range-checked before they
-                // become integers: 1e300 converted straight to int is undefined
-                // (UBSan, BUG-0118).
-                auto bounded = [](const nlohmann::json& o, const char* key, double def, double lo, double hi) {
-                    auto it = o.find(key);
-                    if (it == o.end()) return def;
-                    const double v = it->get<double>();   // not a number: type_error, as before
-                    return v != v ? def : std::clamp(v, lo, hi);
-                };
-                ctx.version    = (int)bounded(j, "version", 1, -1e9, 1e9);
-                ctx.lastScene  = j.value("lastScene", "scenes/main.scene");
-                std::string ar = j.value("assetRoot", "assets");
-                ctx.assetsRoot = std::filesystem::weakly_canonical(ctx.projectRoot / ar);
-                if (auto p = j.find("providers"); p != j.end())
-                    ctx.providers.raw = *p;    // resolved, and checked, at startup
-                if (auto r = j.find("rhi"); r != j.end())
-                    ctx.rhi = *r;              // checked at startup (WO-089)
-                if (auto x = j.find("extensions"); x != j.end()) {
-                    ctx.extensions.raw = *x;
-                    // Names only. Anything else is recorded in `malformed`, and
-                    // the simulation refuses to start with it, by name; an
-                    // unknown name is what the check at simulation start reports.
-                    auto& bad = ctx.extensions.malformed;
-                    auto names = [&](const char* key, std::vector<std::string>& out) {
-                        auto it = x->find(key);
-                        if (it == x->end()) return;
-                        if (!it->is_array()) {
-                            bad.push_back(std::string("\"") + key + "\" is not a list of names");
-                            return;
-                        }
-                        for (const auto& n : *it) {
-                            if (n.is_string() && !n.get<std::string>().empty())
-                                out.push_back(n.get<std::string>());
-                            else
-                                bad.push_back(std::string("\"") + key + "\" holds " + n.dump() +
-                                              ", which is not an extension name");
-                        }
-                    };
-                    if (!x->is_object()) {
-                        bad.push_back("the block is not an object of \"required\" and \"used\"");
-                    } else {
-                        for (auto it = x->begin(); it != x->end(); ++it)
-                            if (it.key() != "required" && it.key() != "used")
-                                bad.push_back("\"" + it.key() + "\" is not a key it has "
-                                              "(\"required\", \"used\")");
-                        names("required", ctx.extensions.required);
-                        names("used",     ctx.extensions.used);
-                    }
-                }
-                if (auto g = j.find("graphics"); g != j.end() && g->is_object()) {
-                    // VALIDATED, because the cost is quadratic and the failure
-                    // is not a crash but a machine that quietly runs out of
-                    // VRAM: a stray 16384 here would ask for 1 GB of shadow
-                    // map. Clamped to a sane range and rounded DOWN to a power
-                    // of two (GPUs want POT depth targets; a typo like 2000
-                    // becomes 1024, never something the driver rejects).
-                    ctx.graphics.maxFps = std::max(0.0, g->value("maxFps", 0.0));
-                    ctx.graphics.unfocusedMaxFps = std::max(0.0, g->value("unfocusedMaxFps", 0.0));
-                    ctx.graphics.vsync = g->value("vsync", true);
-                    uint32_t r = (uint32_t)bounded(*g, "shadowResolution",
-                                                   ctx.graphics.shadowResolution, 256, 8192);
-                    if (r < 256)  r = 256;
-                    if (r > 8192) r = 8192;
-                    uint32_t pot = 256;
-                    while (pot * 2 <= r) pot *= 2;
-                    ctx.graphics.shadowResolution = pot;
-                }
-                if (auto wb = j.find("window"); wb != j.end()) {
-                    ctx.window.raw = *wb;
-                    if (!wb->is_object()) {
-                        std::fprintf(stderr, "[Project] \"window\" is not an object; the default window is used\n");
-                    } else {
-                        const std::string m = wb->value("mode", std::string("windowed"));
-                        if (m == "windowed") ctx.window.mode = Window::Mode::Windowed;
-                        else if (m == "borderless_fullscreen") ctx.window.mode = Window::Mode::BorderlessFullscreen;
-                        else if (m == "exclusive_fullscreen") ctx.window.mode = Window::Mode::ExclusiveFullscreen;
-                        else std::fprintf(stderr, "[Project] window mode \"%s\" is not one it has (windowed, "
-                                                  "borderless_fullscreen, exclusive_fullscreen); windowed is used\n",
-                                          m.c_str());
-                        ctx.window.width  = (uint32_t)bounded(*wb, "width", 0, 0, 16384);
-                        ctx.window.height = (uint32_t)bounded(*wb, "height", 0, 0, 16384);
-                        if (!ctx.window.width || !ctx.window.height) ctx.window.width = ctx.window.height = 0;
-                        ctx.window.resizable = wb->value("resizable", true);
-                        ctx.window.userModeChange = wb->value("userModeChange", true);
-                    }
-                }
-                if (auto s = j.find("scripting"); s != j.end() && s->is_object())
-                    ctx.scripting.timeLimitSeconds = bounded(*s, "timeLimitSeconds",
-                        ctx.scripting.timeLimitSeconds, 0.0, 86400.0);
-                if (auto it = j.find("kits"); it != j.end() && it->is_array()) {
-                    for (const auto& jk : *it) {
-                        Kit k;
-                        k.name    = jk.value("name",    std::string{});
-                        k.module  = jk.value("module",  std::string{});
-                        k.enabled = jk.value("enabled", true);
-                        if (auto r = jk.find("requires"); r != jk.end() && r->is_array())
-                            for (const auto& dep : *r)
-                                if (dep.is_string()) k.requiresKits.push_back(dep.get<std::string>());
-                        if (!k.module.empty()) ctx.kits.push_back(std::move(k));
-                    }
-                }
+                std::ifstream in(pjPath);
+                j = jsonread::parseBounded(in);   // BUG-0122
             } catch (const std::exception& e) {
-                // Still not refused (WO-107), but no longer silent: what was
-                // read before the error is kept, the rest is defaults.
-                std::fprintf(stderr, "[Project] %s: %s; the rest of it is ignored\n",
-                             pjPath.string().c_str(), e.what());
+                r.error(std::string("is not JSON: ") + e.what());
+            }
+            if (ctx.errors.empty() && !j.is_object()) r.error("is not a JSON object");
+            if (!ctx.errors.empty()) {
                 ctx.assetsRoot = ctx.projectRoot / "assets";
+                return ctx;
+            }
+            r.known(j, "", {"name", "version", "engine", "template", "assetRoot", "lastScene", "kits",
+                            "providers", "rhi", "extensions", "graphics", "window", "scripting", "build"});
+            ctx.name      = r.str(j, "", "name", "Untitled Project");
+            ctx.version   = (int)r.num(j, "", "version", 1, -1e9, 1e9);
+            ctx.lastScene = r.str(j, "", "lastScene", "scenes/main.scene");
+            ctx.lastSceneNamed = j.contains("lastScene");
+            const std::string ar = r.str(j, "", "assetRoot", "assets");
+            ctx.assetsRoot = std::filesystem::weakly_canonical(ctx.projectRoot / ar);
+            {
+                std::error_code ec;
+                if (j.contains("assetRoot") && !std::filesystem::is_directory(ctx.assetsRoot, ec))
+                    r.warn("\"assetRoot\" names " + ctx.assetsRoot.string() + ", which is not a directory");
+            }
+            r.str(j, "", "engine", "");
+            r.str(j, "", "template", "");
+            if (auto p = j.find("providers"); p != j.end())
+                ctx.providers.raw = *p;    // resolved, and checked, at startup
+            if (auto x = j.find("rhi"); x != j.end())
+                ctx.rhi = *x;              // checked at startup (WO-089)
+            if (auto x = j.find("extensions"); x != j.end()) {
+                ctx.extensions.raw = *x;
+                // Names only. Anything else is recorded in `malformed`, and
+                // the simulation refuses to start with it, by name; an
+                // unknown name is what the check at simulation start reports.
+                auto& bad = ctx.extensions.malformed;
+                auto names = [&](const char* key, std::vector<std::string>& out) {
+                    auto it = x->find(key);
+                    if (it == x->end()) return;
+                    if (!it->is_array()) {
+                        bad.push_back(std::string("\"") + key + "\" is not a list of names");
+                        return;
+                    }
+                    for (const auto& n : *it) {
+                        if (n.is_string() && !n.get<std::string>().empty())
+                            out.push_back(n.get<std::string>());
+                        else
+                            bad.push_back(std::string("\"") + key + "\" holds " + n.dump() +
+                                          ", which is not an extension name");
+                    }
+                };
+                if (!x->is_object()) {
+                    bad.push_back("the block is not an object of \"required\" and \"used\"");
+                } else {
+                    for (auto it = x->begin(); it != x->end(); ++it)
+                        if (it.key() != "required" && it.key() != "used")
+                            bad.push_back("\"" + it.key() + "\" is not a key it has "
+                                          "(\"required\", \"used\")");
+                    names("required", ctx.extensions.required);
+                    names("used",     ctx.extensions.used);
+                }
+            }
+            if (const nlohmann::json* g = r.object(j, "", "graphics")) {
+                r.known(*g, "graphics.", {"shadowResolution", "maxFps", "unfocusedMaxFps", "vsync"});
+                // VALIDATED, because the cost is quadratic and the failure is
+                // not a crash but a machine that quietly runs out of VRAM: a
+                // stray 16384 here would ask for 1 GB of shadow map. Clamped to
+                // a sane range and rounded DOWN to a power of two (GPUs want
+                // POT depth targets; a typo like 2000 becomes 1024, never
+                // something the driver rejects), each said.
+                ctx.graphics.maxFps = r.num(*g, "graphics.", "maxFps", 0.0, 0.0, 1e6);
+                ctx.graphics.unfocusedMaxFps = r.num(*g, "graphics.", "unfocusedMaxFps", 0.0, 0.0, 1e6);
+                ctx.graphics.vsync = r.boolean(*g, "graphics.", "vsync", true);
+                const uint32_t want = (uint32_t)r.num(*g, "graphics.", "shadowResolution",
+                                                      ctx.graphics.shadowResolution, 256, 8192);
+                uint32_t pot = 256;
+                while (pot * 2 <= want) pot *= 2;
+                if (pot != want)
+                    r.warn("\"graphics.shadowResolution\" " + std::to_string(want) +
+                           " is not a power of two; " + std::to_string(pot) + " is used");
+                ctx.graphics.shadowResolution = pot;
+            }
+            if (auto wb = j.find("window"); wb != j.end()) {
+                ctx.window.raw = *wb;
+                if (const nlohmann::json* w = r.object(j, "", "window")) {
+                    r.known(*w, "window.", {"mode", "width", "height", "resizable", "userModeChange"});
+                    const std::string m = r.str(*w, "window.", "mode", "windowed");
+                    if (m == "windowed") ctx.window.mode = Window::Mode::Windowed;
+                    else if (m == "borderless_fullscreen") ctx.window.mode = Window::Mode::BorderlessFullscreen;
+                    else if (m == "exclusive_fullscreen") ctx.window.mode = Window::Mode::ExclusiveFullscreen;
+                    else r.warn("\"window.mode\" \"" + m + "\" is not one it has (windowed, "
+                                "borderless_fullscreen, exclusive_fullscreen); windowed is used");
+                    ctx.window.width  = (uint32_t)r.num(*w, "window.", "width", 0, 0, 16384);
+                    ctx.window.height = (uint32_t)r.num(*w, "window.", "height", 0, 0, 16384);
+                    if (!ctx.window.width || !ctx.window.height) ctx.window.width = ctx.window.height = 0;
+                    ctx.window.resizable = r.boolean(*w, "window.", "resizable", true);
+                    ctx.window.userModeChange = r.boolean(*w, "window.", "userModeChange", true);
+                }
+            }
+            if (const nlohmann::json* sc = r.object(j, "", "scripting")) {
+                r.known(*sc, "scripting.", {"timeLimitSeconds"});
+                ctx.scripting.timeLimitSeconds =
+                    r.num(*sc, "scripting.", "timeLimitSeconds", ctx.scripting.timeLimitSeconds, 0.0, 86400.0);
+            }
+            if (auto it = j.find("kits"); it != j.end()) {
+                if (!it->is_array()) {
+                    r.error("\"kits\" is " + Reader::kind(*it) + ", and it is a list of kits");
+                } else {
+                    for (size_t i = 0; i < it->size(); ++i) {
+                        const nlohmann::json& jk = (*it)[i];
+                        const std::string where = "kits[" + std::to_string(i) + "].";
+                        if (!jk.is_object()) {
+                            r.error("\"kits[" + std::to_string(i) + "]\" is " + Reader::kind(jk) +
+                                    ", and it is a kit's object");
+                            continue;
+                        }
+                        r.known(jk, where, {"name", "module", "enabled", "requires"});
+                        Kit k;
+                        const size_t before = ctx.errors.size();
+                        k.name    = r.str(jk, where, "name", "");
+                        k.module  = r.str(jk, where, "module", "");
+                        k.enabled = r.boolean(jk, where, "enabled", true);
+                        if (auto q = jk.find("requires"); q != jk.end()) {
+                            if (!q->is_array()) {
+                                r.error("\"" + where + "requires\" is " + Reader::kind(*q) +
+                                        ", and it is a list of kit names");
+                            } else {
+                                for (const auto& dep : *q) {
+                                    if (dep.is_string()) k.requiresKits.push_back(dep.get<std::string>());
+                                    else r.error("\"" + where + "requires\" holds " + dep.dump() +
+                                                 ", which is not a kit name");
+                                }
+                            }
+                        }
+                        if (ctx.errors.size() != before) continue;
+                        // Names are unique (eng_module.h): the kit host keys by them.
+                        if (!k.name.empty() &&
+                            std::any_of(ctx.kits.begin(), ctx.kits.end(),
+                                        [&](const Kit& o) { return o.name == k.name; })) {
+                            r.error("\"" + where + "name\" \"" + k.name + "\" is an earlier kit's too: a "
+                                    "kit's name is its own");
+                            continue;
+                        }
+                        if (k.module.empty()) {
+                            r.warn("\"" + where + "module\" is missing or empty; the kit is not loaded");
+                            continue;
+                        }
+                        ctx.kits.push_back(std::move(k));
+                    }
+                }
             }
         } else {
-            // New project — create default layout
+            // Not a project, and not made into one (WO-107): only `engine_project
+            // create` (project_scaffold.h) makes a project, and only when asked.
             ctx.assetsRoot = ctx.projectRoot / "assets";
-            std::filesystem::create_directories(ctx.assetsRoot);
-            std::filesystem::create_directories(ctx.projectRoot / "scenes");
-            ctx.save();
+            ctx.errors.push_back(ctx.projectRoot.string() + ": no project.json here (a project is made with "
+                                 "`engine_project create`)");
         }
         return ctx;
+    }
+
+    // What `errors` says, as one line: "<file>: <error>; <error>".
+    std::string errorText() const {
+        std::string out;
+        for (const auto& e : errors) out += (out.empty() ? "" : "; ") + e;
+        return out;
     }
 
     // Cross-platform user home directory (HOME on Unix/macOS, USERPROFILE or
@@ -377,23 +456,103 @@ struct ProjectContext {
         return path.empty() ? std::filesystem::path{} : std::filesystem::path{path};
     }
 
-    // Legacy fallback — used when no project is specified.
-    static ProjectContext autoDetect() {
-        auto last = loadLastProjectPath();
-        if (!last.empty() && std::filesystem::is_directory(last))
-            return load(last);
-
-        // Dev layout: exe is in build/, project root is one level up
+    // The nearest directory holding a project.json, from `start` up to the
+    // file system's root; empty when there is none.
+    static std::filesystem::path findUp(const std::filesystem::path& start) {
         namespace fs = std::filesystem;
-        const fs::path exeDir = getExeDir();
-        const fs::path dev    = exeDir / "..";
-        if (fs::is_directory(dev / "assets"))
-            return load(dev);
+        std::error_code ec;
+        fs::path dir = fs::absolute(start, ec).lexically_normal();
+        if (ec) return {};
+        while (true) {
+            if (fs::is_regular_file(dir / "project.json", ec)) return dir;
+            if (!dir.has_parent_path() || dir.parent_path() == dir) return {};
+            dir = dir.parent_path();
+        }
+    }
 
-        return load(fs::current_path());
+    // When no project is named: the last one opened, while it is still one;
+    // then a dev layout's (the executable's parent); then the nearest found up
+    // from the current directory. A directory without a project.json is never
+    // made into a project here (WO-107): none found is an empty context, and
+    // the caller says so.
+    static ProjectContext autoDetect() {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        auto last = loadLastProjectPath();
+        if (!last.empty() && fs::is_regular_file(last / "project.json", ec))
+            return load(last);
+        const fs::path dev = getExeDir() / "..";
+        if (fs::is_regular_file(dev / "project.json", ec) && fs::is_directory(dev / "assets", ec))
+            return load(dev);
+        const fs::path found = findUp(fs::current_path(ec));
+        return found.empty() ? ProjectContext{} : load(found);
     }
 
 private:
+    // load()'s reads: each key checked for its type, the error or warning
+    // naming the file and the key (`where` is its parent's path, "graphics.").
+    struct Reader {
+        std::string file;
+        std::vector<std::string>& errors;
+        static std::string kind(const nlohmann::json& v) {
+            switch (v.type()) {
+                case nlohmann::json::value_t::null: return "null";
+                case nlohmann::json::value_t::object: return "an object";
+                case nlohmann::json::value_t::array: return "a list";
+                case nlohmann::json::value_t::string: return "a string (" + v.dump() + ")";
+                case nlohmann::json::value_t::boolean: return "a boolean (" + v.dump() + ")";
+                default: return v.is_number() ? "a number (" + v.dump() + ")" : "not a value";
+            }
+        }
+        void error(const std::string& what) { errors.push_back(file + ": " + what); }
+        void warn(const std::string& what) const {
+            std::fprintf(stderr, "[Project] warning: %s: %s\n", file.c_str(), what.c_str());
+        }
+        void wrong(const std::string& where, const char* key, const nlohmann::json& v, const char* wanted) {
+            error("\"" + where + key + "\" is " + kind(v) + ", and it is " + wanted);
+        }
+        void known(const nlohmann::json& o, const std::string& where, std::initializer_list<const char*> keys) const {
+            for (auto it = o.begin(); it != o.end(); ++it)
+                if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return it.key() == k; }))
+                    warn("\"" + where + it.key() + "\" is not a key it reads; it is ignored");
+        }
+        std::string str(const nlohmann::json& o, const std::string& where, const char* key, const char* def) {
+            auto it = o.find(key);
+            if (it == o.end()) return def;
+            if (!it->is_string()) { wrong(where, key, *it, "a string"); return def; }
+            return it->get<std::string>();
+        }
+        bool boolean(const nlohmann::json& o, const std::string& where, const char* key, bool def) {
+            auto it = o.find(key);
+            if (it == o.end()) return def;
+            if (!it->is_boolean()) { wrong(where, key, *it, "true or false"); return def; }
+            return it->get<bool>();
+        }
+        // Read as a double and range-checked before it becomes an integer:
+        // 1e300 converted straight to int is undefined (UBSan, BUG-0118).
+        double num(const nlohmann::json& o, const std::string& where, const char* key, double def, double lo,
+                   double hi) {
+            auto it = o.find(key);
+            if (it == o.end()) return def;
+            if (!it->is_number()) { wrong(where, key, *it, "a number"); return def; }
+            const double v = it->get<double>();
+            if (v != v) return def;
+            const double c = std::clamp(v, lo, hi);
+            if (c != v)
+                warn("\"" + where + key + "\" " + it->dump() + " is outside " + jsonNum(lo) + " to " + jsonNum(hi) +
+                     "; " + jsonNum(c) + " is used");
+            return c;
+        }
+        static std::string jsonNum(double d) { return nlohmann::json(d).dump(); }
+        // An object, or null with the error said when it is not one.
+        const nlohmann::json* object(const nlohmann::json& o, const std::string& where, const char* key) {
+            auto it = o.find(key);
+            if (it == o.end()) return nullptr;
+            if (!it->is_object()) { wrong(where, key, *it, "an object"); return nullptr; }
+            return &*it;
+        }
+    };
+
     // Never throws, unlike the fs::canonical it used to call itself.
     static std::filesystem::path getExeDir() {
         namespace fs = std::filesystem;

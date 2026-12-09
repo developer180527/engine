@@ -27,4 +27,12 @@ bool ddcStoreRecord(DdcStore& ddc, const std::string& key,
 bool ddcFetchRecord(DdcStore& ddc, const std::string& key,
                     const std::filesystem::path& outPath);
 
+// Is what was materialized for `key` at `outPath` damaged (WO-107)? True when
+// the record is known and a member is missing, or its size is not its blob's:
+// a truncated mesh, a deleted .ctex beside it. A stat per member, no hashing.
+// False when the DDC has no record to compare with (evicted): existence is
+// then all that is known.
+bool ddcRecordDamaged(const DdcStore& ddc, const std::string& key,
+                      const std::filesystem::path& outPath);
+
 } // namespace assetlib

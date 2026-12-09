@@ -187,9 +187,23 @@ bool cookSceneFile(const std::filesystem::path& jsonPath,
     // NOTHING at runtime. AssetRef's contract is uuid-first, path-fallback
     // precisely so identity survives this; the resolver honours it, so ask it
     // first and keep the JSON value only as a last resort.
+    // A reference to a mesh whose file does not exist is the scene's error
+    // (WO-107): cooked, it would load with the mesh silently gone.
+    std::vector<std::string> missing;
     auto heal = [&](nlohmann::json& ref) {
         if (!ref.is_object()) return;
         auto rec = resolveMeshRecord(ref, assetLib, projectRoot);
+        if (assetLib && !projectRoot.empty()) {
+            // The record's file when there is a record (it may be Missing:
+            // deleted since the scan), else the path the scene names.
+            std::string path = rec ? rec->sourcePath : jsonread::readString(ref, "path");
+            if (path.empty()) path = jsonread::readString(ref, "sourcePath");
+            std::error_code ec;
+            if (!path.empty() && path.rfind("engine://", 0) != 0) {
+                const std::filesystem::path p(path);
+                if (!std::filesystem::exists(p.is_absolute() ? p : projectRoot / p, ec)) missing.push_back(path);
+            }
+        }
         if (!rec || rec->state != assetlib::AssetState::Ready || rec->cookedPath.empty())
             return;
         const std::string was = jsonread::readString(ref, "cookedPath");
@@ -207,6 +221,13 @@ bool cookSceneFile(const std::filesystem::path& jsonPath,
             if (auto lm = je.find("lodMesh"); lm != je.end() && lm->is_object())
                 if (auto lv = lm->find("levels"); lv != lm->end() && lv->is_array())
                     for (auto& level : *lv) heal(level);
+        }
+        if (!missing.empty()) {
+            std::string list;
+            for (const auto& m : missing) list += (list.empty() ? "" : ", ") + m;
+            LOG_ERROR("SceneCook", "%s references %zu mesh file(s) that do not exist: %s",
+                      jsonPath.filename().string().c_str(), missing.size(), list.c_str());
+            return false;
         }
     } else {
         // Not a scene with entities: cooked as an empty one, which is the honest

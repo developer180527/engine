@@ -82,6 +82,9 @@ void engInternalForgetKitWorld(EngWorld* world);
 bool engInternalWorldBusy(EngWorld* world);
 // What is created from now on is owner's; returns the owner before.
 const void* engInternalSetOwner(EngWorld* world, const void* owner);
+// What owner is called where what it made is named (a system that threw):
+// "kit 'combat'". Forgotten with its things (engInternalDropOwned).
+void engInternalNameOwner(EngWorld* world, const void* owner, const std::string& name);
 // Destroys owner's systems and queries (a C kit stopping, or reloading);
 // returns how many.
 uint32_t engInternalDropOwned(EngWorld* world, const void* owner);

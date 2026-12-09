@@ -114,6 +114,8 @@ int main(int argc, char** argv) {
     const fs::path root = fs::temp_directory_path() / "engine_sim_profile";
     fs::remove_all(root);
     fs::create_directories(root / "scripts");
+    fs::create_directories(root / "assets");
+    std::ofstream(root / "project.json") << "{}\n";   // the runtime makes no project (WO-107)
     { std::ofstream(root / "scripts" / "mover.lua") <<
         "local M = {}\n"
         "function M:onStart() self.t = 0 end\n"

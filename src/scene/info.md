@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-07
+verified: 2026-12-10
 parses-external-input: true
 covers:
   - src/scene/
@@ -74,6 +74,13 @@ which is undefined for such values (UBSan reported it from the cooker and from
 scene_resave). The two readers still agree. A scene nested more than 256 levels
 deep is a parse error (`jsonread::parseBounded`), not a stack overflow. The
 loader's existence check no longer throws on a symlink loop.
+
+What the loader cannot keep it drops without a word, so `scene_resave` says
+each one on stderr (WO-107): an entity that is not saved (one with no
+components), a `parentId` naming no entity, a transform field that is not a
+list of numbers, an `entities` that is not a list. `extensions::available`
+lists only namespaces a project can name (identifiers: `isExtensionName`), so
+an anonymous namespace's components never show in a refusal.
 
 ## Purpose
 World (de)serialization — the single component serde path that scene save/

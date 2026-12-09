@@ -142,6 +142,12 @@ static int toolMain(int argc, char** argv) {
         } else if (std::strcmp(a, "--reload=allowed") == 0) {
             reload = ModuleLibrary::Reload::Allowed;
         } else if (std::strcmp(a, "--addon-manifest") == 0) {
+            // Alone, as the usage says: "--addon-manifest --bogus" printed the
+            // manifest and exited 0 with the typo unread (WO-107).
+            if (argc != 2) {
+                std::fprintf(stderr, "engine_module_probe: --addon-manifest takes no other argument\n");
+                return usage();
+            }
             emitManifest();
             return addon::exitCode(addon::Exit::Ran);
         } else if (std::strncmp(a, "--addon-result=", 15) == 0) {

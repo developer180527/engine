@@ -184,6 +184,32 @@ bool DdcStore::storeBytes(const std::string& key, const std::string& bytes) {
     return ok;
 }
 
+bool DdcStore::peekBytes(const std::string& key, std::string& out) const {
+    if (key.empty()) return false;
+    for (const fs::path* root : {&m_local, &m_shared}) {
+        if (root->empty()) continue;
+        std::ifstream f(blobPath(*root, key), std::ios::binary);
+        if (!f) continue;
+        std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (f.bad()) continue;
+        out = std::move(s);
+        return true;
+    }
+    return false;
+}
+
+int64_t DdcStore::blobSize(const std::string& key) const {
+    if (key.empty()) return -1;
+    std::error_code ec;
+    for (const fs::path* root : {&m_local, &m_shared}) {
+        if (root->empty()) continue;
+        const auto n = fs::file_size(blobPath(*root, key), ec);
+        if (!ec) return (int64_t)n;
+        ec.clear();
+    }
+    return -1;
+}
+
 bool DdcStore::fetchBytes(const std::string& key, std::string& out) {
     if (key.empty()) return false;
     auto read = [&](const fs::path& blob) -> bool {

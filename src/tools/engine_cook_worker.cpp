@@ -55,11 +55,13 @@
 #include "assets/cookers/material/material_cooker.h"
 #include "assets/cookers/cook_service.h"   // defaultEngineAssetsRoot: the shaders a material may name
 #include "core/assetlib_log.h"
+#include "tools/cli_args.h"        // cliParseCount: the memory cap
 
 #include <assetlib/cook_result_file.h>   // the framing, shared with the parent
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -133,7 +135,14 @@ int main(int argc, char** argv) {
     const std::filesystem::path sourcePath = argv[1];
     const std::filesystem::path outputPath = argv[2];
     const std::filesystem::path resultPath = argv[3];
-    const long                  memCapMb   = std::atol(argv[4]);
+    // The cap, strictly: atol read "abc" as 0, no cap at all (WO-107). 0 is
+    // "no cap", as the pipeline passes it; anything but digits is refused.
+    long memCapMb = 0;
+    if (std::strcmp(argv[4], "0") != 0 && !cliParseCount(argv[4], 1L << 24, &memCapMb)) {
+        std::fprintf(stderr, "engine_cook_worker: <memCapMB> is '%s', and it is a whole number of "
+                             "megabytes, 0 for no cap\n%s", argv[4], kUsage);
+        return 2;
+    }
 
     // Hard memory cap — the pipeline's MemGovernor schedules by ESTIMATE;
     // this is the enforcement. On Windows the parent has already put this
@@ -235,12 +244,23 @@ int main(int argc, char** argv) {
     out.deps    = deps;
     const std::string framed = assetlib::cookresult::write(out);
 
+    // 65: the parent reports "no result". Said here too, naming the file: it
+    // used to exit 65 with nothing on stderr (WO-107).
     std::ofstream f(resultPath, std::ios::binary | std::ios::trunc);
-    if (!f) return 65;                               // parent reports "no result"
+    if (!f) {
+        std::fprintf(stderr, "engine_cook_worker: cannot write the result file %s: %s\n",
+                     resultPath.string().c_str(), std::strerror(errno));
+        return 65;
+    }
     f.write(framed.data(), (std::streamsize)framed.size());
     f.flush();
     // Close before reporting success: a buffered write that only fails at close
     // would otherwise be reported as a complete result.
     f.close();
-    return f.good() ? 0 : 65;
+    if (!f.good()) {
+        std::fprintf(stderr, "engine_cook_worker: the result file %s is incomplete: a write failed\n",
+                     resultPath.string().c_str());
+        return 65;
+    }
+    return 0;
 }

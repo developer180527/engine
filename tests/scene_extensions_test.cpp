@@ -15,6 +15,7 @@
 #include <string>
 
 #include "runtime/runtime.h"
+#include "scene/extensions.h"
 #include "runtime/platform/headless_platform.h"
 #include "plugins/stock_plugins.h"
 
@@ -61,9 +62,26 @@ static Play play(const fs::path& root) {
 
 static bool has(const std::string& s, const char* needle) { return s.find(needle) != std::string::npos; }
 
+namespace { struct Anonymous { int x; }; }   // registered as "(anonymous namespace)::Anonymous"
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("scene_extensions_test: required extensions refuse Play by name (WO-071)\n");
+
+    std::printf("\n-- what is available is what a project can name (WO-107) --\n");
+    {
+        flecs::world w;
+        w.component<Anonymous>();
+        const EntitySerde::SchemaRegistry none;
+        const std::set<std::string> have = extensions::available(w, none);
+        std::string all;
+        for (const auto& n : have) all += n + " ";
+        CHECK(!have.count("(anonymous namespace)") && !has(all, "("),
+              "a component in an anonymous namespace is no extension (%s)", all.c_str());
+        CHECK(extensions::isExtensionName("combat") && !extensions::isExtensionName("(anonymous namespace)") &&
+                  !extensions::isExtensionName("") && !extensions::isExtensionName("9lives"),
+              "an extension's name is an identifier");
+    }
 
     std::printf("\n-- a required extension nothing provides --\n");
     {

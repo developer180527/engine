@@ -468,6 +468,56 @@ int main() {
               MeshCooker{}.settingsFingerprint(ctx).value.c_str());
     }
 
+    // ── 2b. A glTF's external files are inputs of its cook (WO-107) ───────
+    // Editing a texture beside a .gltf in place left the cooked one stale, and
+    // a fresh .cache was restored from the DDC with the old texture.
+    {
+        const fs::path g = dir / "ext_proj";
+        fs::remove_all(g);
+        fs::create_directories(g / "assets");
+        auto write = [](const fs::path& p, const std::string& s) { std::ofstream(p, std::ios::binary) << s; };
+        write(g / "assets" / "tri data.bin", std::string(168, '\1'));
+        write(g / "assets" / "skin.png", "pixels, one");
+        write(g / "assets" / "tri.gltf",
+              R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":168,"uri":"tri%20data.bin"}],)"
+              R"("images":[{"uri":"skin.png"},{"uri":"data:image/png;base64,AAAA"}]})");
+        // The same, as a .glb: the JSON chunk names an external image.
+        {
+            const std::string json = R"({"asset":{"version":"2.0"},"images":[{"uri":"skin.png"}]} )";
+            std::string glb = "glTF";
+            auto u32 = [&](uint32_t v) { glb.append(reinterpret_cast<const char*>(&v), 4); };
+            u32(2); u32(12 + 8 + (uint32_t)json.size()); u32((uint32_t)json.size()); u32(0x4E4F534Au);
+            glb += json;
+            write(g / "assets" / "tri.glb", glb);
+        }
+        assetlib::CookContext c;
+        c.sourcePath = g / "assets" / "tri.gltf";
+        const auto in = MeshCooker{}.declaredInputs(c);
+        auto has = [&](const std::vector<fs::path>& v, const char* n) {
+            return std::find(v.begin(), v.end(), g / "assets" / n) != v.end();
+        };
+        CHECK(in.size() == 2 && has(in, "tri data.bin") && has(in, "skin.png"),
+              "a .gltf declares its .bin (URI-decoded) and its image, not the data: one (%zu)", in.size());
+        c.sourcePath = g / "assets" / "tri.glb";
+        const auto inGlb = MeshCooker{}.declaredInputs(c);
+        CHECK(inGlb.size() == 1 && has(inGlb, "skin.png"), "a .glb declares the image its JSON names (%zu)",
+              inGlb.size());
+
+        testenv::set("ENGINE_DDC", (g / "ddc").string().c_str());
+        assetlib::AssetRegistry reg;
+        reg.open(g / ".cache" / "registry.db");
+        reg.scan(g / "assets", g);
+        assetlib::CookPipeline pipe(reg, g, g / ".cache");
+        pipe.registerCooker(std::make_unique<MeshCooker>());
+        const auto rec = reg.findBySourcePath("assets/tri.gltf");
+        MeshCooker mc;
+        const std::string before = rec ? pipe.currentKey(*rec, &mc) : "";
+        write(g / "assets" / "skin.png", "pixels, two");
+        const std::string after = rec ? pipe.currentKey(*rec, &mc) : "";
+        CHECK(!before.empty() && before != after, "editing the image in place changes the glTF's cook key");
+        reg.close();
+    }
+
     // ── 3. Garbage in, failure out — never a crash ────────────────────────
     {
         fs::path garbage = dir / "corrupt.fbx";

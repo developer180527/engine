@@ -21,6 +21,7 @@
 // editor opens a project whatever it lacks, because authoring around a missing
 // extension is how it gets fixed.
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <string>
 #include <vector>
@@ -46,6 +47,16 @@ inline bool isEngineInternal(const std::string& ns) {
     return ns == "flecs" || ns == "bx" || ns == "reflected" || ns == "simhash";
 }
 
+// A name an extension can have: an identifier. A C++ component declared in an
+// anonymous namespace is registered under "(anonymous namespace)", which no
+// project.json can name, and is no extension (WO-107).
+inline bool isExtensionName(const std::string& ns) {
+    if (ns.empty() || !(std::isalpha((unsigned char)ns[0]) || ns[0] == '_')) return false;
+    for (char ch : ns)
+        if (!(std::isalnum((unsigned char)ch) || ch == '_')) return false;
+    return true;
+}
+
 // Every namespace a component is registered under: the schema registry's, and
 // the world's own components (a kit's, registered through flecs meta).
 inline std::set<std::string> available(flecs::world& w,
@@ -56,7 +67,7 @@ inline std::set<std::string> available(flecs::world& w,
     w.each([&](flecs::entity e, flecs::Component&) {
         const std::string path = e.path("::", "").c_str();
         std::string ns = namespaceOf(path);
-        if (!ns.empty() && !isEngineInternal(ns)) out.insert(ns);
+        if (isExtensionName(ns) && !isEngineInternal(ns)) out.insert(ns);
     });
     return out;
 }

@@ -185,7 +185,9 @@ public:
     // order and must produce bit-identical snapshots — the determinism
     // regression harness, and the seed of netcode input replay.
     bool startRecording(const std::filesystem::path& path);
-    void stopRecording();
+    // False when the recording did not all reach the file (a full disk): the
+    // .irec is short, and a host that asked for it says so (WO-107).
+    bool stopRecording();
     bool recording() const { return m_record != nullptr; }
 
     // ── Latency stats (LatencyTracker channel reads + resets per frame) ────

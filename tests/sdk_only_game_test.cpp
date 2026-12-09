@@ -425,6 +425,50 @@ int main() {
     CHECK(again.ok && again.entities.size() == scene.entities.size(),
           "...and the cooked scene is still loadable with the same entity count");
 
+    // ── 7. What the cook must not call success (WO-107) ─────────────────────
+    testwd::phase("engine_cook refusals");
+    std::printf("\n-- what the cook does not call success (WO-107) --\n");
+    const std::string arg = "\"" + project.string() + "\"";
+    auto writeScene = [&](const std::string& text) {
+        std::ofstream f(scenePath, std::ios::binary | std::ios::trunc);
+        f << text;
+    };
+    {
+        // A cooked scene cut short (a copy that stopped part way) is recooked.
+        const auto whole = fs::file_size(cooked, ec);
+        fs::remove(cooked, ec);
+        { std::ofstream f(cooked, std::ios::binary); f << std::string(40, '\0'); }
+        std::ifstream src(scenePath, std::ios::binary);
+        CHECK(runTool(cookTool, arg) == 0 && fs::file_size(cooked, ec) == whole && loadCooked(project).ok,
+              "a truncated cooked scene is cooked again, whole (%llu bytes)",
+              (unsigned long long)fs::file_size(cooked, ec));
+    }
+    writeScene(R"({"version": 1, "entities": [{"name": "ghost", "transform": {}, )"
+               R"("meshRenderer": {"path": "assets/models/not_there.glb"}}]})");
+    CHECK(runTool(cookTool, arg) == 1, "a mesh reference to a file that does not exist exits 1");
+    writeScene("{\"version\": 1, \"entities\": [");
+    CHECK(runTool(cookTool, arg) == 1, "a scene that is not JSON exits 1");
+    fs::remove(scenePath, ec);
+    CHECK(runTool(cookTool, arg) == 1, "the project's scene deleted, with its cooked copy left, exits 1");
+    writeScene(kHandWrittenScene);
+    CHECK(runTool(cookTool, arg) == 0, "the scene put back, it exits 0 again");
+#if !defined(_WIN32)
+    {
+        // A project the cook cannot write: its registry cannot be opened.
+        const fs::path cache = project / ".cache";
+        fs::remove_all(cache, ec);
+        fs::create_directories(cache, ec);
+        fs::permissions(cache, fs::perms::owner_read | fs::perms::owner_exec, ec);
+        if (std::ofstream(cache / "probe")) {
+            std::printf("  SKIP  permissions are not enforced here (root?)\n");
+            fs::remove(cache / "probe", ec);
+        } else {
+            CHECK(runTool(cookTool, arg) != 0, "a read-only project exits non-zero");
+        }
+        fs::permissions(cache, fs::perms::owner_all, ec);
+    }
+#endif
+
     fs::remove_all(root, ec);
     testwd::end();
     if (g_failures) {

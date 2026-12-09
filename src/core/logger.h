@@ -63,6 +63,7 @@
 #include <cstdio>
 #include <cstring>
 #include <chrono>
+#include <string>
 
 namespace elog {
 
@@ -568,18 +569,44 @@ inline double now() {
 inline void setStdout(bool on) { g_toStdout.store(on, std::memory_order_relaxed); }
 inline void setFrame(uint64_t f) { g_frame.store(f, std::memory_order_relaxed); }
 
+// `line`, longer than a slot, into `out` (kMsgMax with its NUL): its start,
+// " ... ", and its end, each cut on a UTF-8 character's boundary.
+inline void cutMiddle(const std::string& line, char (&out)[kMsgMax]) {
+    constexpr size_t kSep = 5, kHead = 80, kTail = kMsgMax - 1 - kHead - kSep;
+    auto cont = [](char ch) { return (static_cast<unsigned char>(ch) & 0xC0) == 0x80; };
+    size_t head = kHead;
+    while (head > 0 && cont(line[head])) --head;                 // not inside a character
+    size_t tail = line.size() - kTail;
+    while (tail < line.size() && cont(line[tail])) ++tail;
+    std::memcpy(out, line.data(), head);
+    std::memcpy(out + head, " ... ", kSep);
+    std::memcpy(out + head + kSep, line.data() + tail, line.size() - tail);
+    out[head + kSep + (line.size() - tail)] = '\0';
+}
+
 inline void writeV(Category* c, Level level, const char* fmt, va_list args) {
     // Built on the STACK first, then published a word at a time. Formatting
     // straight into the slot would be one copy cheaper and would put a plain,
     // racy write where the reader is looking — see the note on Rec.
     Rec r;
+    va_list again;
+    va_copy(again, args);
     const int n = std::vsnprintf(r.msg, kMsgMax, fmt, args);
+    // A line past the slot (WO-107): the reason often comes last, after a long
+    // path ("... incompatible architecture"), so the slot keeps its start and
+    // its END, and stdout gets all of it. Only this rare path allocates.
+    std::string whole;
     if (n < 0) { r.msg[0] = '\0'; r.len = 0; r.truncated = 0; }
     else if ((uint32_t)n >= kMsgMax) {
-        r.len = (uint16_t)(kMsgMax - 1);
+        whole.resize(size_t(n) + 1);
+        std::vsnprintf(whole.data(), whole.size(), fmt, again);
+        whole.resize(size_t(n));
+        cutMiddle(whole, r.msg);
+        r.len = (uint16_t)std::strlen(r.msg);
         r.truncated = 1;
         g_truncated.fetch_add(1, std::memory_order_relaxed);
     } else { r.len = (uint16_t)n; r.truncated = 0; }
+    va_end(again);
     r.t     = now();
     r.frame = g_frame.load(std::memory_order_relaxed);
     r.cat   = c ? c->name.load(std::memory_order_relaxed) : "?";
@@ -619,7 +646,7 @@ inline void writeV(Category* c, Level level, const char* fmt, va_list args) {
 
     if (c) c->written.fetch_add(1, std::memory_order_relaxed);
     if (g_toStdout.load(std::memory_order_relaxed))
-        std::printf("[%s] %s\n", r.cat, r.msg);
+        std::printf("[%s] %s\n", r.cat, whole.empty() ? r.msg : whole.c_str());
 }
 
 inline void write(Category* c, Level level, const char* fmt, ...) {

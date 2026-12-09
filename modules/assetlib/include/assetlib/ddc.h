@@ -62,6 +62,11 @@ public:
     // key, same tiering and atomicity as file blobs.
     bool storeBytes(const std::string& key, const std::string& bytes);
     bool fetchBytes(const std::string& key, std::string& out);
+    // Read-only looks, for checking what is materialized (WO-107): no LRU
+    // touch, no promotion, no hit or miss counted. peekBytes is fetchBytes'
+    // bytes; blobSize is -1 when neither tier holds the key.
+    bool    peekBytes(const std::string& key, std::string& out) const;
+    int64_t blobSize(const std::string& key) const;
 
     // Drop the LOCAL blob for `key` (force-recook path: suspicion of a bad
     // blob must bypass the cache, or the "re-cook" just re-fetches it).

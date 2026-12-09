@@ -41,9 +41,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## Next up
 
-1. [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) **Bad input is refused by name, not tolerated in silence** · P1 · size M — The 2026-12-03 pass fed the engine about a thousand bad inputs. The crashes, hangs and undefined behaviour were fixed under BUG-0116..0118. What is left does not crash: the engine accepts bad input and carries on as if it were fine. A program that does that is harder to debug than one that stops, because the failure shows up later and somewhere else. Each item below was reproduced; the repro scripts were in the session scratchpad, and each item here carries enough to rebuild its repro.
-2. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
-3. [WO-122](WO-122-api-stability-tags.md) **Each eng function is beta or stable, by a tag beside its name, never by renaming it** · P1 · size M — Real systems must not depend on an API before it has earned trust, but a `_beta` suffix makes promotion a rename that breaks every caller the day the API becomes stable (Vulkan's KHR/EXT aliases are that cost). The stability goes beside the name instead.
+1. [WO-110](WO-110-the-api-grows-where-games-need-it.md) **The API grows where games need it** · P1 · size L — Ten small tasks written in six engines: ours could not do some everyday ones, and Lua and C could do different things.
+2. [WO-122](WO-122-api-stability-tags.md) **Each eng function is beta or stable, by a tag beside its name, never by renaming it** · P1 · size M — Real systems must not depend on an API before it has earned trust, but a `_beta` suffix makes promotion a rename that breaks every caller the day the API becomes stable (Vulkan's KHR/EXT aliases are that cost). The stability goes beside the name instead.
+3. [WO-141](WO-141-eng-api-promises-checked.md) **The eng API's promise, written and checked — one generated description, compatibility from what a module uses, thread rules as data, a recorded baseline, behaviour tied to tests** · P1 · size M — `eng` is the surface games, Lua and plugins (WO-136/137) are built against, so it is the hardest thing to change later. Much is right already: lookup by name (`engGetProc`, its table generated as `eng_procs.inc`); `eng_client.h` generated, with `ENG_CLIENT_ABSENT` for a missing function; Lua generated, every function placed or the build fails (`lua_eng_current`); growable structs (`struct_size`, `ENG_INIT`, read up to the caller's size); one `EngResult` whose values are only appended and a thread-local `engGetLastErrorMessage`; ownership written in `eng_base.h`; engine and world thread checks in every build (`checkEngine`, `checkWorld`); the version gate (`versionMismatch`: exact minor before 1.0).
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
@@ -51,7 +51,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 |---|---|---|---|---|---|---|
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **active** 0/5 | claude |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
-| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | capi, public API (eng), scene, tests | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | public API (eng), tooling | M | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
@@ -102,6 +101,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-150](WO-150-editor-ui-on-wgpu.md) | The editor's UI drawn on wgpu through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, tests | S | blocked by WO-100 | — |
 | [WO-151](WO-151-editor-ui-on-librhi.md) | The editor's UI drawn on librhi through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, shaders, tests | S | blocked by WO-100 | — |
 | [WO-152](WO-152-librhi-behind-renderer-contract.md) | The librhi renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx and wgpu | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
+| [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -129,3 +129,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 88 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | 2026-12-10 | data_bad_input_test, c_kit_host_test, cook_hardening_test, sdk_only_game_test, cooker_test, cli_bad_input_test, cli_contract_test, scene_extensions_test, input_test, logger_test; full ctest 336/336 bar the docs lane |

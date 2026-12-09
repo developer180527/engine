@@ -79,6 +79,8 @@ static void joltAndLua() {
     const fs::path root = fs::temp_directory_path() / "engine_collision_events";
     fs::remove_all(root);
     fs::create_directories(root / "scripts");
+    fs::create_directories(root / "assets");
+    std::ofstream(root / "project.json") << "{}\n";   // the runtime makes no project (WO-107)
     { std::ofstream(root / "scripts" / "bounce.lua") <<
         "local M = {}\n"
         "function M:onStart() self.enters = 0 end\n"

@@ -23,9 +23,14 @@
 
 #include <assetlib/texture_asset.h>
 
+#include <cgltf.h>
+
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
 #include <string>
 
 using namespace assetlib;
@@ -71,6 +76,48 @@ void MeshCooker::enumerateOutputs(const std::filesystem::path& primary,
         add(m.baseColorPath, assetlib::kMatFlag_HasBaseColor, m.flags);
         add(m.normalMapPath, assetlib::kMatFlag_HasNormalMap, m.flags);
     }
+}
+
+std::vector<std::filesystem::path> MeshCooker::declaredInputs(const CookContext& ctx) const {
+    std::vector<std::filesystem::path> out;
+    std::string ext = ctx.sourcePath.extension().string();
+    for (auto& c : ext) c = (char)std::tolower((unsigned char)c);
+    if (ext != ".gltf" && ext != ".glb") return out;
+
+    std::ifstream f(ctx.sourcePath, std::ios::binary);
+    if (!f) return out;
+    std::string json;
+    char head[20] = {};
+    f.read(head, sizeof head);
+    if (f.gcount() >= 20 && std::memcmp(head, "glTF", 4) == 0) {
+        // GLB: 12-byte header, then the JSON chunk's length and type.
+        uint32_t len = 0, type = 0;
+        std::memcpy(&len, head + 12, 4);
+        std::memcpy(&type, head + 16, 4);
+        if (type != 0x4E4F534Au || len > (64u << 20)) return out;   // "JSON"; no sane one is 64 MB
+        json.resize(len);
+        f.read(json.data(), len);
+        if ((uint32_t)f.gcount() != len) return out;
+    } else {
+        json.assign(head, (size_t)f.gcount());
+        json.append(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    cgltf_options opts{};
+    opts.type = cgltf_file_type_gltf;
+    cgltf_data* data = nullptr;
+    if (cgltf_parse(&opts, json.data(), json.size(), &data) != cgltf_result_success) return out;
+    const std::filesystem::path dir = ctx.sourcePath.parent_path();
+    auto add = [&](const char* uri) {
+        if (!uri || !*uri || std::strncmp(uri, "data:", 5) == 0 || std::strstr(uri, "://")) return;
+        std::string u = uri;
+        u.resize(cgltf_decode_uri(u.data()));
+        std::filesystem::path p = dir / u;
+        if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
+    };
+    for (cgltf_size i = 0; i < data->buffers_count; ++i) add(data->buffers[i].uri);
+    for (cgltf_size i = 0; i < data->images_count; ++i) add(data->images[i].uri);
+    cgltf_free(data);
+    return out;
 }
 
 CookResult MeshCooker::cook(const CookContext& ctx) {

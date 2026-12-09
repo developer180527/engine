@@ -29,6 +29,7 @@
 #include "project/project_context.h"
 #include "core/logger.h"
 
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -77,6 +78,12 @@ public:
             if (s.state == KitStatus::State::FileNotFound ||
                 s.state == KitStatus::State::LoadFailed) return true;
         return false;
+    }
+    // A loaded kit that refused to start (a C module's on_world_start failed):
+    // failed, as one that did not load (WO-107), so a host's start says so.
+    void startFailed(const IEnginePlugin* plugin, const std::string& why) {
+        for (const auto& e : m_loaded)
+            if (e->plugin.get() == plugin) setStatus(e->name, e->path, KitStatus::State::LoadFailed, why);
     }
     bool isLoaded(const std::string& name) const {
         for (const auto& e : m_loaded) if (e->name == name) return true;
@@ -239,6 +246,18 @@ private:
             return false;
         }
         e->plugin = e->lib.plugin();
+        // Two images that call themselves one name (eng_module.h: names are
+        // unique) are refused by it, not run side by side (WO-107).
+        for (const auto& o : m_loaded) {
+            if (!o->plugin || std::strcmp(o->plugin->name(), e->plugin->name()) != 0) continue;
+            const std::string why = std::string("its module is named '") + e->plugin->name() + "', as kit '" +
+                                    o->name + "''s is: a module's name is its own";
+            LOG_ERROR("Kit", "'%s' refused: %s", k.name.c_str(), why.c_str());
+            setStatus(k.name, path, KitStatus::State::LoadFailed, why);
+            e->plugin.reset();
+            e->lib.unload();
+            return false;
+        }
         reg.add(e->plugin);
         e->plugin->onAttach(ctx);
         if (simWorld) e->plugin->onSimulationStart(*simWorld);

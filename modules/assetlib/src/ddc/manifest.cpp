@@ -94,4 +94,30 @@ bool ddcFetchRecord(DdcStore& ddc, const std::string& key,
     return sawPrimary;
 }
 
+bool ddcRecordDamaged(const DdcStore& ddc, const std::string& key,
+                      const std::filesystem::path& outPath) {
+    std::string manifest;
+    if (!ddc.peekBytes(key, manifest)) return false;
+    size_t pos = manifest.find('\n');
+    if (pos == std::string::npos || manifest.compare(0, pos, kMagic) != 0) return false;
+    ++pos;
+    while (pos < manifest.size()) {
+        size_t eol = manifest.find('\n', pos);
+        if (eol == std::string::npos) eol = manifest.size();
+        const std::string line = manifest.substr(pos, eol - pos);
+        pos = eol + 1;
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        const std::string mk = line.substr(0, tab), name = line.substr(tab + 1);
+        if (name != kPrimaryName && !isPlainFilename(name)) return false;   // not ours to judge
+        const std::filesystem::path have = name == kPrimaryName ? outPath : outPath.parent_path() / name;
+        const int64_t want = ddc.blobSize(mk);
+        if (want < 0) continue;   // member evicted: nothing to compare with
+        std::error_code ec;
+        const auto n = std::filesystem::file_size(have, ec);
+        if (ec || (int64_t)n != want) return true;
+    }
+    return false;
+}
+
 } // namespace assetlib

@@ -171,6 +171,10 @@ void CookService::runOneCookPass() {
     if (!registry.open(m_dbPath)) {
         LOG_ERROR("CookService", "Failed to open registry at %s",
                   m_dbPath.string().c_str());
+        // Nothing cooked, and that is a failure, not "up to date" (WO-107).
+        m_stats.cooked = 0;
+        m_stats.deferred = 0;
+        m_stats.failed = 1;
         return;
     }
 
@@ -377,6 +381,8 @@ void CookService::runOneCookPass() {
         std::lock_guard<std::mutex> lk(m_stats.nameMtx);
         m_stats.currentAsset.clear();
     }
+    // A scene that failed is a failure of the pass, as an asset's is (WO-107).
+    if (scenesFailed > 0) m_stats.failed = m_stats.failed + scenesFailed;
     if (total > 0)
         LOG_INFO("CookService", "Done — %d cooked, %d failed", cooked, failed);
     if (scenesCooked > 0)
@@ -637,6 +643,11 @@ std::vector<assetlib::CookPipeline::ExtraTask> CookService::buildSceneTasks(
             f.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
             if (!f || hdr.magic != assetlib::kSceneMagic
                    || hdr.version != assetlib::kSceneVersion)
+                stale = true;
+            // The file is exactly header + payload (scene_asset.h): a
+            // truncated one is not up to date (WO-107).
+            std::error_code szEc;
+            if (!stale && fs::file_size(outPath, szEc) != sizeof(hdr) + hdr.payloadSize)
                 stale = true;
         }
         // Per-scene dependency check (replaces the global assetsChanged

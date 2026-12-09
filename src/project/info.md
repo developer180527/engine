@@ -1,11 +1,12 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-09
+verified: 2026-12-10
 parses-external-input: true
 covers:
   - src/project/
 tests:
+  - tests/data_bad_input_test.cpp
   - tests/providers_test.cpp
   - tests/provider_resolve_test.cpp
   - tests/stress_physics.cpp
@@ -30,7 +31,8 @@ itself) keep working — loaders fall back, nothing migrates in place.
 
 ## Contents
 - **`project_context.h`** — loads/saves `project.json`; `autoDetect()`
-  prefers the last-opened project; `load(root)` is the explicit form. Opened
+  tries the last-opened project, the dev layout beside the executable, then
+  `findUp(cwd)`, and never creates one; `load(root)` is the explicit form. Opened
   at `EngineRuntime::init` or later via `openProject` (editor hub flow).
   Its `"providers"` block names one provider per kind (`physics`, `scripting`,
   `audio`, `renderer`), as a name or per target (WO-086). It is kept as written
@@ -50,10 +52,15 @@ itself) keep working — loaders fall back, nothing migrates in place.
 - **`known_projects.h`** — the hub's project list at `~/.engine/projects.json`
   (name, path, lastOpened). Merges the legacy `last_project.txt` on load.
 
-## Hostile project.json (BUG-0118)
-`version` and `graphics.shadowResolution` are read as doubles and range-checked
-before they become integers: `1e30` and `1e20` were undefined conversions, and
-`shadowResolution: -1` wrapped to 8192. It is now clamped to 256..8192 as the
-comment there always said. A parse error, or a key of the wrong type, is now
-logged with the file and the reason. The rest of the file is still ignored
-rather than refused; refusing it is WO-107.
+## Hostile project.json (BUG-0118, WO-107)
+Every key is read on its own, by type (`Reader`). A file that is not JSON or
+not an object, a key of the wrong type, a malformed kit or two kits of one
+name go into `errors`, each naming the file and the key ("\"graphics.maxFps\"
+is a string, and it is a number"); the keys after it are still read, so every
+error is said at once. Any error refuses the start (`EngineRuntime::init`,
+`openProject`, `engCreateEngine`, engine_cook), and `save()` refuses too, as it
+does over a file it cannot parse: it never writes defaults over a hand-edited
+one. An unknown key, a clamped value (`maxFps`, `shadowResolution` to a power
+of two in 256..8192) and an `assetRoot` that is no directory are warnings. A
+directory with no project.json is an error: nothing scaffolds but
+`engine_project create`.

@@ -81,6 +81,56 @@ int main() {
         v.save();
         CHECK(!ProjectContext::load(p).graphics.vsync, "and survives a save");
     }
+    {   // 1c. project.json not what it should be: refused by name, the rest still
+        //     read, and never saved over (WO-107).
+        const fs::path p = work / "refuse";
+        auto loaded = [&](const std::string& text) {
+            write(p / "project.json", text);
+            return ProjectContext::load(p);
+        };
+        auto names = [](const ProjectContext& c, const char* what) {
+            return c.errorText().find(what) != std::string::npos &&
+                   c.errorText().find("project.json") != std::string::npos;
+        };
+        CHECK(names(loaded(""), "not JSON"), "an empty project.json is refused, naming the file: %s",
+              loaded("").errorText().c_str());
+        CHECK(names(loaded("{ nope"), "not JSON"), "one that is not JSON is refused");
+        CHECK(names(loaded("[1, 2]"), "not a JSON object"), "one that is not an object is refused");
+        const ProjectContext v = loaded(R"({"version": "2", "graphics": {"shadowResolution": 1024},
+            "kits": [{"name": "a", "module": "a.so"}], "extensions": {"required": ["x"]}})");
+        CHECK(names(v, "\"version\" is a string") && v.errors.size() == 1,
+              "\"version\": \"2\" is refused by its key: %s", v.errorText().c_str());
+        CHECK(v.graphics.shadowResolution == 1024 && v.kits.size() == 1 && v.extensions.required.size() == 1,
+              "and every key after it is still read: graphics, kits, extensions");
+        const ProjectContext fps = loaded(R"({"graphics": {"maxFps": "60"}})");
+        CHECK(names(fps, "\"graphics.maxFps\" is a string"), "\"maxFps\": \"60\" is refused by its key: %s",
+              fps.errorText().c_str());
+        const ProjectContext k = loaded(R"({"kits": [{"name": "a", "module": 42}, {"name": "b", "module": "b.so"}]})");
+        CHECK(names(k, "\"kits[0].module\" is a number"), "a kit's \"module\": 42 is refused by its key: %s",
+              k.errorText().c_str());
+        CHECK(k.kits.size() == 1 && k.kits[0].name == "b", "and the kits after it are still read");
+        CHECK(names(loaded(R"({"graphics": 7})"), "\"graphics\" is a number"), "a block that is not an object is refused");
+        const ProjectContext fine = loaded(R"({"maxFPS": 60, "graphics": {"maxFps": -5, "shadowResolution": 3000}})");
+        CHECK(fine.errors.empty() && fine.graphics.maxFps == 0 && fine.graphics.shadowResolution == 2048,
+              "an unknown key and clamped values are warnings, not refusals (%s)", fine.errorText().c_str());
+        const std::string bad = R"({"name": "mine", "version": "2", "custom": {"kept": true}})";
+        ProjectContext s = loaded(bad);
+        s.name = "other";
+        CHECK(!s.save(), "a project.json with errors is not saved over");
+        std::ifstream in(p / "project.json");
+        const std::string after((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(after == bad, "and the file is as it was written");
+        ProjectContext ok = loaded(R"({"name": "mine"})");
+        write(p / "project.json", "{ hand-edited, broken");
+        CHECK(!ok.save(), "nor is one that became unreadable since it was loaded");
+        const fs::path none = work / "not_a_project";
+        fs::create_directories(none);
+        const ProjectContext n = ProjectContext::load(none);
+        CHECK(!n.errors.empty() && !fs::exists(none / "project.json") && !fs::exists(none / "assets"),
+              "a directory without project.json is refused, and not made into a project");
+        CHECK(ProjectContext::findUp(p / "a" / "b") == fs::weakly_canonical(p) || ProjectContext::findUp(p / "a" / "b") == p,
+              "findUp finds the nearest project.json above");
+    }
     {   // 2. Nesting.
         std::string deep(100000, '['); deep += std::string(100000, ']');
         bool threw = false;

@@ -399,6 +399,11 @@ foreach(_t engine_cook engine_cook_worker engine_project engine_build engine_hos
         list(APPEND _cli_tools $<TARGET_FILE:${_t}>)
     endif()
 endforeach()
+# import_digest is made further down (with the source importers): named by
+# the condition that makes it, since it is no TARGET yet here (WO-107).
+if(ENGINE_WITH_SOURCE_IMPORTERS)
+    list(APPEND _cli_tools $<TARGET_FILE:import_digest>)
+endif()
 string(JOIN "|" _cli_tools ${_cli_tools})
 add_test(NAME cli_contract_test
          COMMAND ${CMAKE_COMMAND} "-DTOOLS=${_cli_tools}"
@@ -2140,7 +2145,7 @@ endif()
 # so every tool target exists by now (the fuzzers are defined late).
 set(_bad_input_tools)
 foreach(_t engine_cook engine_build engine_project engine_module_probe scene_resave profiler_frames
-           engine_player fuzz_take_decode fuzz_cube_lut sim_profile)
+           engine_player fuzz_take_decode fuzz_cube_lut sim_profile engine_cook_worker import_digest)
     if(TARGET ${_t})
         list(APPEND _bad_input_tools $<TARGET_FILE:${_t}>)
     endif()
@@ -2149,6 +2154,7 @@ string(JOIN "|" _bad_input_tools ${_bad_input_tools})
 add_test(NAME cli_bad_input_test
          COMMAND ${CMAKE_COMMAND} "-DTOOLS=${_bad_input_tools}"
                  -DWORK=${CMAKE_BINARY_DIR}/cli_bad_input_work
+                 -DABI_GATE_DIR=${CMAKE_BINARY_DIR}/abi_gate
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_bad_input_test.cmake)
 set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)
 

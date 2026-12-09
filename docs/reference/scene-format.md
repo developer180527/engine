@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-07
+verified: 2026-12-10
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -327,11 +327,11 @@ That ordering exists because `cookedPath` is a snapshot of a *previous registry
 generation*. Clone the repo, regenerate `registry.db`, or cook on another machine,
 and UUIDs are minted afresh — the remembered `meshs/<old-uuid>.cooked` then points
 at a file that does not exist. Trusting it produced scenes that cooked
-"successfully" and loaded **nothing**: every mesh reported `Cannot stat` and the
-level came up empty.
+"successfully" and loaded **nothing** (every mesh `Cannot stat`).
 
 So when hand-authoring: give `path` (and `asset` if you know the UUID), and leave
-`cookedPath` out entirely.
+`cookedPath` out entirely. A `path` whose file does not exist fails the cook by
+name, and engine_cook exits 1 (WO-107): the scene would load with it gone.
 
 **Built-in primitives** need no asset at all. Set `sourceType` to `"primitive"`
 and give the shape's name as the `path`, in the canonical form the engine writes:

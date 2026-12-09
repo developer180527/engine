@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "runtime/input/input_manager.h"
+#include "core/logger.h"
 #include "test_watchdog.h"
 
 static int g_failures = 0;
@@ -89,6 +90,19 @@ int main() {
     // the timeout kill discards the buffer. The phase markers name the last
     // section that started.
     testwd::begin("input_test: InputManager gauntlet", 60);
+
+    testwd::phase("an action type it does not know is said (WO-107)");
+    {
+        InputManager m;
+        const uint64_t from = elog::written();
+        m.loadConfigText(R"({"contexts":[{"name":"G","actions":[
+            {"name":"Warp","type":"quantum","bindings":["key:Space"]}]}]})");
+        bool said = false;
+        elog::Entry e;
+        for (uint64_t q = from; q < elog::written(); ++q)
+            if (elog::read(q, e) && std::strstr(e.msg, "'Warp'") && std::strstr(e.msg, "'quantum'")) said = true;
+        CHECK(said, "\"type\": \"quantum\" is a warning naming the action and the type");
+    }
 
     testwd::phase("election + snapshot semantics");
     // ── Election + snapshot semantics ───────────────────────────────────────

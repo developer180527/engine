@@ -299,6 +299,12 @@ bool EngineRuntime::openProject(const std::filesystem::path& root) {
         LOG_WARN("Project", "No project.json at: %s", root.string().c_str());
         return false;
     }
+    // Read, and refused by name, before anything of the open project is let go.
+    ProjectContext next = ProjectContext::load(root);
+    if (!next.errors.empty()) {
+        LOG_ERROR("Project", "%s cannot open: %s", root.string().c_str(), next.errorText().c_str());
+        return false;
+    }
     // Every read from here on goes through the mount (WO-128): the project's
     // packs when it is a shipped game, its loose files otherwise. Mounted
     // again only for another folder, so the C API's early mount is kept.
@@ -314,7 +320,7 @@ bool EngineRuntime::openProject(const std::filesystem::path& root) {
         }
         content::installAssetlibReader();
     }
-    m_project = ProjectContext::load(root);
+    m_project = std::move(next);
     if (m_scriptHost) m_scriptHost->setTimeLimit(m_project.scripting.timeLimitSeconds);
     // The provider choice again, for this project; the host's overrides
     // outlive a reload (WO-076). A refusal is kept for addProviders() to report.

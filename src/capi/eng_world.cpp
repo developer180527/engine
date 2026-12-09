@@ -478,6 +478,7 @@ struct EngWorld : englive::Quarantined {
     // The C kit whose code runs right now (its callback, or a system it made):
     // what is created is its, and goes when it stops (engInternalDropOwned).
     const void* owner = nullptr;
+    std::unordered_map<const void*, std::string> ownerNames;   // engInternalNameOwner
 };
 
 namespace {
@@ -1001,7 +1002,10 @@ void runSystem(EngWorld* w, uint32_t idx, EngSystemFn fn, const EngSystemContext
     const bool same = w->systems[idx].live && w->systems[idx].gen == gen;
     const std::string& name = w->systems[idx].name;
     if (!threw.empty()) {
-        LOG_ERROR("EngWorld", "system '%s' threw %s: it is stopped", name.c_str(), threw.c_str());
+        // Blamed on what made it (WO-107): the kit, not the phase it ran in.
+        const auto by = w->ownerNames.find(w->systems[idx].owner);
+        const std::string of = by == w->ownerNames.end() ? std::string() : " of " + by->second;
+        LOG_ERROR("EngWorld", "system '%s'%s threw %s: it is stopped", name.c_str(), of.c_str(), threw.c_str());
         if (same) stopSystem(w, idx);
     }
     if (engInternalCloseIterations(w, open) && threw.empty())
@@ -1217,6 +1221,10 @@ const void* engInternalSetOwner(EngWorld* w, const void* owner) {
     return was;
 }
 
+void engInternalNameOwner(EngWorld* w, const void* owner, const std::string& name) {
+    if (w && owner) w->ownerNames[owner] = name;
+}
+
 uint32_t engInternalDropOwned(EngWorld* w, const void* owner) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < w->systems.size(); ++i) {
@@ -1226,6 +1234,7 @@ uint32_t engInternalDropOwned(EngWorld* w, const void* owner) {
     }
     for (QueryEntry& q : w->queries)
         if (q.q && q.owner == owner && !q.open) { ecs_query_fini(q.q); q.q = nullptr; ++n; }
+    w->ownerNames.erase(owner);
     return n;
 }
 

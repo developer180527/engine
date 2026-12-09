@@ -64,4 +64,10 @@ public:
     // ICooker::enumerateOutputs.
     void enumerateOutputs(const std::filesystem::path& primary,
                           std::vector<std::filesystem::path>& out) const override;
+
+    // A glTF's external files, its .bin buffers and images, read beside it:
+    // inputs of the cook, so editing one re-keys it (WO-107). Only the JSON is
+    // read (a .glb's JSON chunk, never its buffers).
+    std::vector<std::filesystem::path>
+    declaredInputs(const assetlib::CookContext& ctx) const override;
 };

@@ -548,6 +548,68 @@ static void testUnreadableSettings() {
     fs::remove_all(root, ec);
 }
 
+// A damaged output is not up to date (WO-107). The check used to be that the
+// cooked file exists: a truncated mesh stayed truncated, and a deleted .ctex
+// beside it was never made again.
+namespace {
+struct SiblingCooker final : ICooker {
+    std::vector<std::string> extensions() const override { return {".png"}; }
+    const char* id() const override { return "test.sibling"; }
+    uint32_t version() const override { return 1; }
+    CookResult cook(const CookContext& ctx) override {
+        std::ofstream(ctx.outputPath, std::ios::binary) << "a cooked mesh, of some length";
+        const fs::path t = ctx.outputPath.parent_path() / (ctx.uuid.toString() + "_t0.ctex");
+        std::ofstream(t, std::ios::binary) << "a cooked texture";
+        ctx.addOutput(t);
+        return { .success = true };
+    }
+};
+}  // namespace
+
+static void testDamagedOutput() {
+    std::printf("\n-- a damaged cooked file is not up to date (WO-107) --\n");
+    const fs::path root = fs::temp_directory_path() / "engine_damaged_output_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "assets", ec);
+    std::ofstream(root / "assets" / "m.png", std::ios::binary) << "m";
+    testenv::set("ENGINE_DDC", (root / "ddc").string().c_str());
+    testenv::set("ENGINE_DDC_SHARED", "");
+    AssetRegistry reg;
+    CHECK(reg.open(root / ".cache" / "registry.db"), "registry opens");
+    reg.scan(root / "assets", root);
+    CookPipeline pipe(reg, root, root / ".cache");
+    pipe.registerCooker(std::make_unique<SiblingCooker>());
+    auto rec = reg.findBySourcePath("assets/m.png");
+    CHECK(rec && pipe.cookOne(rec->uuid).success, "it cooks");
+    if (!rec) { reg.close(); fs::remove_all(root, ec); return; }
+    rec = reg.findBySourcePath("assets/m.png");
+    const fs::path out = root / ".cache" / rec->cookedPath;
+    const fs::path tex = out.parent_path() / (rec->uuid.toString() + "_t0.ctex");
+    const auto whole = fs::file_size(out, ec);
+    CHECK(fs::exists(tex) && !pipe.isStale(*rec), "with its texture beside it, and up to date");
+
+    // Truncated: a copy cut short, written over the hard link (a new file).
+    fs::permissions(out, fs::perms::owner_all, ec);
+    fs::remove(out, ec);
+    std::ofstream(out, std::ios::binary) << "a cooked";
+    CHECK(pipe.isStale(*rec), "a truncated output is stale");
+    CHECK(pipe.cookOne(rec->uuid).success && fs::file_size(out, ec) == whole && !pipe.isStale(*rec),
+          "and the cook makes it whole again (%llu bytes)", (unsigned long long)fs::file_size(out, ec));
+
+    fs::permissions(tex, fs::perms::owner_all, ec);
+    fs::remove(tex, ec);
+    CHECK(pipe.isStale(*rec), "a deleted .ctex beside it is stale");
+    CHECK(pipe.cookOne(rec->uuid).success && fs::exists(tex) && !pipe.isStale(*rec),
+          "and the cook puts it back");
+
+    // With no record in the DDC to compare with, existence is all that is known.
+    fs::remove_all(root / "ddc", ec);
+    CHECK(!pipe.isStale(*rec), "evicted from the DDC, an output that exists stays up to date");
+    reg.close();
+    fs::remove_all(root, ec);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("cook_hardening_test: DDC/cook audit reliability fixes\n");
@@ -556,6 +618,7 @@ int main() {
     testSchemaVersion();
     testMoveDetection();
     testMultiRootScan();
+    testDamagedOutput();
 #if !defined(_WIN32)
     testUnreadableSources();
 #endif

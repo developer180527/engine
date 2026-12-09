@@ -134,6 +134,24 @@ int main() {
               "clamped to the slot (%zu)", std::strlen(e.msg));
         CHECK(e.truncated, "and flagged as truncated");
         CHECK(elog::truncated() == t0 + 1, "and counted");
+        // The reason after a long path is kept (WO-107): the start and the end.
+        const std::string path(300, 'p');
+        LOG_ERROR("TestAlpha", "dlopen(/%s/kit.dylib): incompatible architecture (have 'x86_64')", path.c_str());
+        CHECK(elog::read(elog::written() - 1, e), "a long path and its reason are recorded");
+        const std::string kept = e.msg;
+        CHECK(kept.rfind("dlopen(/ppp", 0) == 0 && kept.find(" ... ") != std::string::npos &&
+                  kept.find("incompatible architecture (have 'x86_64')") != std::string::npos &&
+                  kept.size() <= elog::kMsgMax - 1,
+              "cut in the middle: its start and its reason (%s)", e.msg);
+        std::string mixed;
+        for (int i = 0; i < 120; ++i) mixed += "\xC3\xA9";   // é, two bytes each
+        LOG_INFO("TestAlpha", "%s", mixed.c_str());
+        CHECK(elog::read(elog::written() - 1, e), "a long UTF-8 line is recorded");
+        bool whole = true;
+        for (const char* q = e.msg; *q; ++q)
+            if (static_cast<unsigned char>(*q) == 0xC3 && static_cast<unsigned char>(q[1]) != 0xA9) whole = false;
+        CHECK(whole && (static_cast<unsigned char>(e.msg[std::strlen(e.msg) - 1]) == 0xA9),
+              "cut on characters' boundaries");
     }
 
     // ── The ring wraps, and the loss is EXACT ───────────────────────────────

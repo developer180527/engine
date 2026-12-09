@@ -169,12 +169,20 @@ public:
             return false;
         }
 
+        // A refused image's copy is deleted (WO-107): it is never loaded again.
+        // POSIX unlinks a mapped file and keeps the mapping; Windows refuses
+        // while the DLL is mapped, and the OS temp cleaner has it then.
+        const fs::path copy = m_tempPath;
         m_handle = libOpen(m_tempPath);
         if (!m_handle) {
             LOG_ERROR("Module", "load failed: %s", libError().c_str());
+            m_tempPath.clear();
+            fs::remove(copy, ec);
             return false;
         }
-        return finishLoad(sourcePath);
+        if (finishLoad(sourcePath)) return true;
+        fs::remove(copy, ec);
+        return false;
     }
 
     // The half that is identical whether the image came from a temp copy or from

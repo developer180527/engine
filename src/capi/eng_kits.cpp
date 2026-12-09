@@ -60,6 +60,7 @@ public:
         m_worldState = nullptr;
         engInternalRetainKitWorld(m_world);
         m_seen.push_back(m_world);
+        engInternalNameOwner(m_world, this, "kit '" + m_name + "'");   // a system of its that throws names it
         if (!m_d.on_world_start) return;
         engInternalSetError("");
         const void* was = engInternalSetOwner(m_world, this);
@@ -82,6 +83,8 @@ public:
         const char* why = engGetLastErrorMessage();
         LOG_ERROR("Kit", "module '%s': on_world_start failed (%d): %s", m_name.c_str(), (int)r,
                   why && *why ? why : "the kit gave no reason through the C API");
+        m_rt->kits().startFailed(this, std::string("on_world_start failed (") + std::to_string((int)r) + "): " +
+                                           (why && *why ? why : "the kit gave no reason through the C API"));
         release();
     }
     void onSimulationStop() override {

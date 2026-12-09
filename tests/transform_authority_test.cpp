@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -102,7 +103,8 @@ static const std::filesystem::path& hermeticRoot() {
                                 / "engine_transform_authority_root";
         std::error_code ec;
         std::filesystem::remove_all(d, ec);
-        std::filesystem::create_directories(d, ec);
+        std::filesystem::create_directories(d / "assets", ec);
+        std::ofstream(d / "project.json") << "{}\n";   // a project: the runtime makes none (WO-107)
         return d;
     }();
     return p;

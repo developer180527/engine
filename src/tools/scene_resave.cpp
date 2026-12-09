@@ -15,8 +15,85 @@
 #include "runtime/services/scene_assets_host.h"
 
 #include "cli_args.h"
+#include "core/json_read.h"
 
 #include <cstdio>
+#include <fstream>
+#include <set>
+#include <string>
+
+// What a resave drops, said (WO-107): an entity that is not saved, a parent
+// that is not in the scene, a transform field that is not numbers, an
+// "entities" that is not a list. The serializer loads each of these as best
+// it can, without a word; a migration should not lose data unannounced.
+// Returns how many were said.
+static int reportLosses(const std::filesystem::path& in, const std::filesystem::path& out) {
+    nlohmann::json src, dst;
+    try {
+        std::ifstream f(in, std::ios::binary);
+        src = jsonread::parseBounded(f);
+        std::ifstream g(out, std::ios::binary);
+        dst = jsonread::parseBounded(g);
+    } catch (const std::exception&) {
+        return 0;   // the load or the save said so already
+    }
+    int said = 0;
+    auto warn = [&](const std::string& what) {
+        std::fprintf(stderr, "scene_resave: warning: %s: %s\n", in.filename().string().c_str(), what.c_str());
+        ++said;
+    };
+    if (!src.is_object()) return 0;
+    const auto ents = src.find("entities");
+    if (ents == src.end()) return 0;
+    if (!ents->is_array()) {
+        warn("\"entities\" is not a list: the scene is saved with none");
+        return said;
+    }
+    std::set<uint64_t> ids, saved;
+    for (const auto& je : *ents)
+        if (je.is_object()) if (const uint64_t id = jsonread::readU64(je, "id", 0)) ids.insert(id);
+    if (const auto d = dst.is_object() ? dst.find("entities") : dst.end(); d != dst.end() && d->is_array())
+        for (const auto& je : *d)
+            if (je.is_object()) if (const uint64_t id = jsonread::readU64(je, "id", 0)) saved.insert(id);
+
+    for (size_t i = 0; i < ents->size(); ++i) {
+        const auto& je = (*ents)[i];
+        const std::string at = "entities[" + std::to_string(i) + "]";
+        if (!je.is_object()) { warn(at + " is not an object: dropped"); continue; }
+        const std::string name = jsonread::readString(je, "name", "");
+        const std::string who = at + (name.empty() ? "" : " '" + name + "'");
+        if (const auto p = je.find("parentId"); p != je.end()) {
+            const uint64_t pid = jsonread::readU64(je, "parentId", 0);
+            if (!p->is_number_unsigned() && !p->is_number_integer())
+                warn(who + ": \"parentId\" is not a number: saved without a parent");
+            else if (pid && !ids.count(pid))
+                warn(who + ": \"parentId\" " + std::to_string(pid) +
+                     " is no entity in the scene: saved without a parent");
+        }
+        if (const auto t = je.find("transform"); t != je.end()) {
+            if (!t->is_object()) warn(who + ": \"transform\" is not an object: saved as the default");
+            else
+                for (const char* k : {"position", "rotation", "scale"}) {
+                    const auto v = t->find(k);
+                    if (v == t->end()) continue;
+                    bool numbers = v->is_array();
+                    if (numbers) for (const auto& x : *v) numbers = numbers && x.is_number();
+                    if (!numbers)
+                        warn(who + ": \"transform." + k + "\" is not a list of numbers: saved as the default");
+                }
+        }
+        const uint64_t id = jsonread::readU64(je, "id", 0);
+        if (id && !saved.empty() && !saved.count(id)) {
+            bool components = false;
+            for (auto it = je.begin(); it != je.end(); ++it)
+                if (it.key() != "id" && it.key() != "name" && it.key() != "parentId") components = true;
+            warn(who + " is not in the saved scene" + (components ? "" : " (it has no components)"));
+        }
+    }
+    if (saved.empty() && !ids.empty())
+        warn(std::to_string(ids.size()) + " entities in, none in the saved scene");
+    return said;
+}
 
 static int toolMain(int argc, char** argv) {
     if (const int rc = cliCheckPositionalOnly(argc, argv, "scene_resave",
@@ -81,9 +158,11 @@ static int toolMain(int argc, char** argv) {
     bool ok = SceneSerializer::save(out, ctx.ecs, ctx.assets,
                                     &engine.assetLib(),
                                     engine.project().projectRoot, &sceneAssets);
-    std::printf("scene_resave: %s -> %s (%s)\n",
+    const int lost = ok ? reportLosses(scenePath, out) : 0;
+    std::printf("scene_resave: %s -> %s (%s%s)\n",
                 scenePath.string().c_str(), out.string().c_str(),
-                ok ? "ok" : "FAILED");
+                ok ? "ok" : "FAILED",
+                lost ? (", " + std::to_string(lost) + " warning(s) of what was dropped").c_str() : "");
     engine.shutdown();
     return ok ? 0 : 1;
 }
