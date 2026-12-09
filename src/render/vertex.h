@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/gpu.h"
+#include <assetlib/mesh_asset.h>
 
 // Standard vertex format for engine-loaded meshes.
 //
@@ -21,13 +21,9 @@ struct Vertex {
     float tangent[4];   // xyz + handedness  16 bytes
     float uv[2];        // u, v in [0, 1]    8 bytes
 
-    // Which GPU layout describes this struct. The layout DESCRIPTOR itself
-    // lives in render/gpu.cpp: it is the backend's vocabulary, and keeping it
-    // here put <bgfx/bgfx.h> into every file that names a Vertex — including
-    // three asset importers that have no business knowing a graphics API
-    // (docs/contracts/gpu-seam.md).
-    //
-    // The struct layout above and the descriptor there must agree; gpu.cpp
-    // static_asserts the stride, which is the half a compiler can check.
-    static constexpr gpu::VertexFormat kGpuFormat = gpu::VertexFormat::Standard;
+    // The cooked vertex format this struct is (WO-146): the flags a mesh of
+    // these vertices carries, from which each renderer lays out its buffer.
+    // gpu.cpp static_asserts that their stride is this struct's size.
+    static constexpr uint32_t kVertexFlags = assetlib::VF_POSITION | assetlib::VF_NORMAL
+                                           | assetlib::VF_TANGENT | assetlib::VF_UV0;
 };

@@ -23,6 +23,7 @@
 #include <string>
 
 #include <assetlib/ddc.h>
+#include <assetlib/mesh_asset.h>
 #include <assetlib/shader_asset.h>
 
 #include "assets/cookers/shader/shader_cooker.h"
@@ -229,6 +230,82 @@ int main() {
         const assetlib::CookResult r = cooker.cook(ctx);
         CHECK(!r.success && r.error.find("different resources") != std::string::npos,
               "a feature that adds a texture fails the cook: %s", r.error.c_str());
+    }
+
+    // ── vertex inputs (WO-146): which cooked attribute at which location ────
+    {
+        // A struct input beside a loose one. slangc 2026.19's reflection gives
+        // position 0, uv1 1, colour 2, normal 3, while the WGSL it writes puts
+        // normal at 0 and position at 2: the cook takes the WGSL's.
+        write(dir / "mixed.slang",
+              "struct VsIn { float3 position : POSITION; float2 uv1 : TEXCOORD1; float4 c : COLOR; };\n"
+              "[shader(\"vertex\")] float4 vsMain(VsIn i, float3 n : NORMAL) : SV_Position {\n"
+              "    return float4(i.position + n + float3(i.uv1, 0) + i.c.xyz, 1.0); }\n"
+              "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
+        write(dir / "mixed.shader", R"({ "name": "mixed", "slang": "mixed.slang" })");
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "mixed.shader";
+        ctx.outputPath = dir / "mixed.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(r.success, "a shader with struct and loose vertex inputs cooks (%s)", r.error.c_str());
+        assetlib::ShaderAsset sh;
+        const bool loaded = r.success && assetlib::loadShader(sh, ctx.outputPath);
+        CHECK(loaded && sh.vertexInputs.size() == 4, "four vertex inputs recorded");
+        std::string wgsl;
+        if (loaded) wgsl = slice(sh, sh.variants[0].vsOffset, sh.variants[0].vsSize);
+        bool allMatch = loaded && sh.vertexInputs.size() == 4;
+        const struct { uint32_t flag; const char* ident; } want[] = {
+            {assetlib::VF_POSITION, "position_"}, {assetlib::VF_UV1, "uv1_"},
+            {assetlib::VF_COLOR, "c_"}, {assetlib::VF_NORMAL, "n_"}};
+        for (const auto& w : want) {
+            const assetlib::ShaderVertexInput* in = nullptr;
+            for (const auto& v : sh.vertexInputs) if (v.attribute == w.flag) in = &v;
+            const std::string decl = "@location(" + (in ? std::to_string(in->location) : "?") + ") "
+                                   + w.ident;
+            if (!in || wgsl.find(decl) == std::string::npos) {
+                std::printf("        %s not at its WGSL location\n", w.ident);
+                allMatch = false;
+            }
+        }
+        CHECK(allMatch, "each attribute is at the @location the WGSL gives it");
+        if (loaded) {
+            // The loader takes no input it cannot lay out: one attribute bit,
+            // a location WebGPU has.
+            assetlib::ShaderAsset bad = sh, back;
+            bad.vertexInputs[0].attribute = assetlib::VF_POSITION | assetlib::VF_NORMAL;
+            CHECK(assetlib::saveShader(bad, dir / "bad_in.cshader")
+                  && !assetlib::loadShader(back, dir / "bad_in.cshader"),
+                  "an input naming two attributes does not load");
+            bad = sh;
+            bad.vertexInputs[0].location = 16;
+            CHECK(assetlib::saveShader(bad, dir / "bad_loc.cshader")
+                  && !assetlib::loadShader(back, dir / "bad_loc.cshader"),
+                  "an input at location 16 does not load");
+        }
+
+        write(dir / "odd.slang",
+              "[shader(\"vertex\")] float4 vsMain(float3 p : POSITION, float4 x : FANCY) : SV_Position {\n"
+              "    return float4(p + x.xyz, 1.0); }\n"
+              "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
+        write(dir / "odd.shader", R"({ "name": "odd", "slang": "odd.slang" })");
+        ctx.sourcePath = dir / "odd.shader";
+        ctx.outputPath = dir / "odd.cshader";
+        const assetlib::CookResult r2 = cooker.cook(ctx);
+        CHECK(!r2.success && r2.error.find("FANCY") != std::string::npos,
+              "a vertex input no cooked attribute is refused by its semantic: %s", r2.error.c_str());
+
+        write(dir / "grow.slang",
+              "struct VsIn { float3 p : POSITION;\n#ifdef EXTRA\n float3 n : NORMAL;\n#endif\n };\n"
+              "[shader(\"vertex\")] float4 vsMain(VsIn i) : SV_Position {\n"
+              "#ifdef EXTRA\n return float4(i.p + i.n, 1.0);\n#else\n return float4(i.p, 1.0);\n#endif\n }\n"
+              "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
+        write(dir / "grow.shader", R"({ "name": "grow", "slang": "grow.slang",
+                                       "features": [ { "name": "EXTRA" } ] })");
+        ctx.sourcePath = dir / "grow.shader";
+        ctx.outputPath = dir / "grow.cshader";
+        const assetlib::CookResult r3 = cooker.cook(ctx);
+        CHECK(!r3.success && r3.error.find("vertex inputs") != std::string::npos,
+              "a feature that adds a vertex input is refused: %s", r3.error.c_str());
     }
 
     // ── failures, by name ───────────────────────────────────────────────────

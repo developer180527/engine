@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/gpu.h"
+#include <assetlib/mesh_asset.h>
 #include <cstdint>
 
 // Extended vertex format for skinned meshes.
@@ -14,6 +14,8 @@ struct SkinnedVertex {
     uint8_t joints[4];    //  4 bytes  (bone indices, max 256 bones)
     float   weights[4];   // 16 bytes  (blend weights, sum to 1.0)
 
-    // See Vertex::kGpuFormat — the descriptor lives in render/gpu.cpp.
-    static constexpr gpu::VertexFormat kGpuFormat = gpu::VertexFormat::Skinned;
+    // See Vertex::kVertexFlags.
+    static constexpr uint32_t kVertexFlags = assetlib::VF_POSITION | assetlib::VF_NORMAL
+                                           | assetlib::VF_TANGENT | assetlib::VF_UV0
+                                           | assetlib::VF_JOINTS | assetlib::VF_WEIGHTS;
 };

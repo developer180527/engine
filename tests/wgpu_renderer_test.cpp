@@ -7,6 +7,9 @@
 // builds). Where the cook stack is built it also draws with shaders cooked by
 // the shader cooker: the same triangle, then a full-screen one whose colour
 // proves the cooked shader drew; and it refuses a shader cooked for bgfx.
+// Then meshes (WO-146): a mesh cooked by the mesh cooker, drawn from its
+// cooked file in the layout its flags describe; a mesh of another layout;
+// and the refusals when shader and mesh disagree on an attribute.
 //
 // No GPU adapter (a CI virtual machine with no GPU): it says so by name
 // and exits 77, which ctest reports as skipped, never as passed.
@@ -31,7 +34,10 @@
 #include <wgpu.h>
 
 #if WGPU_TEST_COOKS
+#include "assets/cookers/mesh/mesh_cooker.h"
 #include "assets/cookers/shader/shader_cooker.h"
+#include <assetlib/mesh_asset.h>
+#include <cstring>
 #endif
 
 namespace {
@@ -268,6 +274,117 @@ int main() {
         odd.textureBinds[0].fallback = "magenta";
         check(!r.useMaterial(odd, &why) && why.find("magenta") != std::string::npos,
               "an unknown fallback is refused by name");
+
+        // ── Meshes: the cook defines the vertex format (WO-146) ─────────────
+        // A triangle the mesh cooker cooks from an .obj, read back from its
+        // cooked file, the one bgfx's loader reads. The shader draws it flat
+        // and colours it with its normal, so the picture says the normal was
+        // read from where the flags put it, not from the position or the uv.
+        std::ofstream(dir / "tri.obj")
+            << "v -0.9 -0.9 0\nv 0.9 -0.9 0\nv 0 0.9 0\n"
+               "vt 0 0\nvt 1 0\nvt 0.5 1\nvn 0 0 1\n"
+               "f 1/1/1 2/2/1 3/3/1\n";
+        assetlib::CookContext mctx;
+        mctx.sourcePath = dir / "tri.obj";
+        mctx.outputPath = dir / "tri.cmesh";
+        const assetlib::CookResult mres = MeshCooker{}.cook(mctx);
+        if (!mres.success) std::printf("        cook tri.obj: %s\n", mres.error.c_str());
+        assetlib::MeshAsset tri3;
+        const bool meshCooked = mres.success && assetlib::loadMesh(tri3, mctx.outputPath);
+        check(meshCooked && tri3.header.vertexFlags == (assetlib::VF_POSITION | assetlib::VF_NORMAL
+                                                        | assetlib::VF_TANGENT | assetlib::VF_UV0),
+              "the mesh cooker writes the format as flags: position, normal, tangent, uv0");
+        std::ofstream(dir / "lit.slang")
+            << "struct VsIn { float3 position : POSITION; float3 normal : NORMAL; };\n"
+               "struct VsOut { float4 position : SV_Position; float3 normal : NORMAL; };\n"
+               "[shader(\"vertex\")] VsOut vsMain(VsIn i) {\n"
+               "    VsOut o; o.position = float4(i.position.xy, 0.5, 1.0); o.normal = i.normal; return o;\n}\n"
+               "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+               "    return float4(abs(v.normal), 1.0);\n}\n";
+        assetlib::ShaderAsset lit;
+        const bool litCooked = cook("lit", R"({ "name": "lit", "slang": "lit.slang" })", lit);
+        check(litCooked && lit.vertexInputs.size() == 2,
+              "a shader's cook records the vertex attributes it reads");
+        const bool drawsMesh = meshCooked && litCooked && r.useShader(lit, &why)
+                               && r.useMesh(tri3, &why);
+        if (!drawsMesh) std::printf("        %s\n", why.c_str());
+        check(drawsMesh, "the cooked mesh is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (drawsMesh && capture(r, px)) {
+            float n[3];
+            std::memcpy(n, tri3.vertexData.data()
+                           + assetlib::vertexAttributeOffset(tri3.header.vertexFlags, assetlib::VF_NORMAL),
+                        sizeof n);
+            const unsigned char* c = at(px, kSize / 2, kSize / 2);
+            std::printf("        centre: %d %d %d (normal %.2f %.2f %.2f)\n", c[0], c[1], c[2],
+                        n[0], n[1], n[2]);
+            check(near(c, int(std::abs(n[0]) * 255 + 0.5f), int(std::abs(n[1]) * 255 + 0.5f),
+                       int(std::abs(n[2]) * 255 + 0.5f)),
+                  "it draws, coloured by the normal its cooked file carries");
+            check(near(at(px, 1, 1), 64, 128, 191), "and only the triangle: a corner is the clear colour");
+        }
+
+        // Another layout: position, normal, colour (no tangent, no uv). The
+        // colour sits at byte 24, where the engine's own vertex has its
+        // tangent: a renderer assuming that vertex would read floats as it.
+        assetlib::MeshAsset pc;
+        pc.header.vertexFlags = assetlib::VF_POSITION | assetlib::VF_NORMAL | assetlib::VF_COLOR;
+        pc.header.vertexStride = assetlib::vertexStride(pc.header.vertexFlags);
+        pc.header.vertexCount = 3;
+        pc.header.indexCount = 3;
+        pc.header.indexStride = 2;
+        pc.header.submeshCount = 1;
+        const float pcPos[3][2] = {{-1.0f, -1.0f}, {3.0f, -1.0f}, {-1.0f, 3.0f}};
+        for (int v = 0; v < 3; ++v) {
+            uint8_t vert[28] = {};
+            const float p[3] = {pcPos[v][0], pcPos[v][1], 0.0f}, nn[3] = {0, 0, 1};
+            std::memcpy(vert, p, 12);
+            std::memcpy(vert + 12, nn, 12);
+            const uint8_t rgba[4] = {255, 0, 255, 255};
+            std::memcpy(vert + 24, rgba, 4);
+            pc.vertexData.insert(pc.vertexData.end(), vert, vert + 28);
+        }
+        const uint16_t pcIdx[3] = {0, 1, 2};
+        pc.indexData.assign(reinterpret_cast<const uint8_t*>(pcIdx),
+                            reinterpret_cast<const uint8_t*>(pcIdx) + sizeof pcIdx);
+        pc.submeshes.emplace_back().indexCount = 3;
+        assetlib::MeshAsset pcRead;
+        const bool pcFile = assetlib::saveMesh(pc, dir / "pc.cmesh")
+                            && assetlib::loadMesh(pcRead, dir / "pc.cmesh");
+        check(pcFile && pcRead.header.vertexStride == 28, "a 28-byte position-normal-colour mesh round-trips");
+        std::ofstream(dir / "tint.slang")
+            << "struct VsOut { float4 position : SV_Position; float4 colour : COLOR; };\n"
+               "[shader(\"vertex\")] VsOut vsMain(float3 position : POSITION, float4 colour : COLOR) {\n"
+               "    VsOut o; o.position = float4(position.xy, 0.5, 1.0); o.colour = colour; return o;\n}\n"
+               "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target { return v.colour; }\n";
+        assetlib::ShaderAsset tint;
+        const bool tintCooked = cook("tint", R"({ "name": "tint", "slang": "tint.slang" })", tint);
+        // The lit shader reads no colour: this mesh is fine for it too, so
+        // take the mesh first, then the shader (the other order of the two).
+        const bool drawsPc = pcFile && tintCooked && r.useMesh(pcRead, &why) && r.useShader(tint, &why);
+        if (!drawsPc) std::printf("        %s\n", why.c_str());
+        check(drawsPc, "a mesh of another layout, then a shader reading its colour, are taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (drawsPc && capture(r, px))
+            check(near(at(px, kSize / 2, kSize / 2), 255, 0, 255) && near(at(px, 0, 0), 255, 0, 255),
+                  "the colour is read from where the flags put it (byte 24), as unorm8");
+
+        // Disagreements, refused by the attribute's semantic.
+        std::ofstream(dir / "tan.slang")
+            << "[shader(\"vertex\")] float4 vsMain(float3 position : POSITION, float4 tangent : TANGENT)"
+               " : SV_Position { return float4(position.xy + tangent.xy * 0.0, 0.5, 1.0); }\n"
+               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1.0; }\n";
+        assetlib::ShaderAsset tan;
+        const bool tanCooked = cook("tan", R"({ "name": "tan", "slang": "tan.slang" })", tan);
+        check(tanCooked && !r.useShader(tan, &why) && why.find("TANGENT") != std::string::npos,
+              "a shader reading a tangent the current mesh lacks is refused by its semantic");
+        check(meshCooked && !r.useMesh(tri3, &why) && why.find("COLOR") != std::string::npos,
+              "a mesh without the colour the current shader reads is refused, naming COLOR");
+        check(meshCooked && r.useShader(lit, &why) && r.useMesh(tri3, &why) && tanCooked
+                  && r.useShader(tan, &why),
+              "the tangent shader is taken once the mesh carries a tangent");
+        check(pcFile && !r.useMesh(pcRead, &why) && why.find("TANGENT") != std::string::npos,
+              "and a mesh without one is then refused, by the same name");
         fs::remove_all(dir, ec);
     }
 #endif

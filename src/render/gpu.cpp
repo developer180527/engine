@@ -2,12 +2,15 @@
 // The ONE translation unit outside src/render/renderer/ that turns engine bytes
 // into GPU handles. A second backend adds a sibling .cpp; nothing else moves.
 #include "render/gpu.h"
+#include "render/gpu_bgfx.h"
 
 #include <atomic>
 #include <cstdio>
+#include <map>
 #include <mutex>
 #include <set>
 
+#include <assetlib/mesh_asset.h>
 #include <bgfx/bgfx.h>
 
 #include "render/cooked_texture.h"   // cookedTexBgfxFormat
@@ -27,49 +30,48 @@ Blob* blob(const bgfx::Memory* m) {
     return reinterpret_cast<Blob*>(const_cast<bgfx::Memory*>(m));
 }
 
-// ── The two vertex layouts, in the one file allowed to name a backend ───────
-// These used to be static methods on Vertex and SkinnedVertex, which forced
-// <bgfx/bgfx.h> into every header that named either — and from there into the
-// glTF and Assimp importers, which is half of how G1's five files got that way.
-const bgfx::VertexLayout& standardLayout() {
-    static const bgfx::VertexLayout l = [] {
-        bgfx::VertexLayout v;
-        v.begin()
-            .add(bgfx::Attrib::Position,  3, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Normal,    3, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Tangent,   4, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-            .end();
-        return v;
-    }();
-    return l;
+// ── Vertex layouts, from the cooked flags, in the one file allowed to name a
+// backend (WO-146). Built once per flag set: the engine has a handful.
+const bgfx::VertexLayout& layoutForFlags(VertexFlags flags) {
+    static std::mutex mu;
+    static std::map<VertexFlags, bgfx::VertexLayout> made;
+    std::lock_guard<std::mutex> lk(mu);
+    if (const auto it = made.find(flags); it != made.end()) return it->second;
+    bgfx::VertexLayout v;
+    v.begin();
+    for (const auto& a : assetlib::kVertexAttributes) {
+        if (!(flags & a.flag)) continue;
+        bgfx::Attrib::Enum attr = bgfx::Attrib::Count;
+        switch (a.flag) {
+            case assetlib::VF_POSITION: attr = bgfx::Attrib::Position;  break;
+            case assetlib::VF_NORMAL:   attr = bgfx::Attrib::Normal;    break;
+            case assetlib::VF_TANGENT:  attr = bgfx::Attrib::Tangent;   break;
+            case assetlib::VF_UV0:      attr = bgfx::Attrib::TexCoord0; break;
+            case assetlib::VF_UV1:      attr = bgfx::Attrib::TexCoord1; break;
+            case assetlib::VF_COLOR:    attr = bgfx::Attrib::Color0;    break;
+            case assetlib::VF_JOINTS:   attr = bgfx::Attrib::Indices;   break;
+            case assetlib::VF_WEIGHTS:  attr = bgfx::Attrib::Weight;    break;
+        }
+        const bgfx::AttribType::Enum type = a.type == assetlib::kAttrFloat32
+                                                ? bgfx::AttribType::Float : bgfx::AttribType::Uint8;
+        // Every 8-bit attribute is read normalized, the joint indices too:
+        // bgfx's skinning shaders scale them back by 255, as they always have.
+        v.add(attr, uint8_t(a.components), type, a.type != assetlib::kAttrFloat32);
+    }
+    v.end();
+    return made.emplace(flags, v).first->second;
 }
 
-const bgfx::VertexLayout& skinnedLayout() {
-    static const bgfx::VertexLayout l = [] {
-        bgfx::VertexLayout v;
-        v.begin()
-            .add(bgfx::Attrib::Position,  3, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Normal,    3, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Tangent,   4, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Indices,   4, bgfx::AttribType::Uint8, true)
-            .add(bgfx::Attrib::Weight,    4, bgfx::AttribType::Float)
-            .end();
-        return v;
-    }();
-    return l;
-}
-
-// The struct and its descriptor now live in different files, so the agreement
-// between them is no longer visible in one place. This is the half of it a
-// compiler can check: a field added to either struct without a matching
-// attribute here — or the reverse — changes the stride and fails the build,
-// rather than reading garbage off the end of every vertex at draw time.
-static_assert(sizeof(Vertex)        == 48, "Vertex layout in gpu.cpp is out of sync");
-static_assert(sizeof(SkinnedVertex) == 68, "SkinnedVertex layout in gpu.cpp is out of sync");
+// The engine's own vertex structs are two flag sets; their bytes and the
+// flags' stride must agree, and the compiler checks it.
+static_assert(assetlib::vertexStride(Vertex::kVertexFlags) == sizeof(Vertex),
+              "Vertex and its flags disagree");
+static_assert(assetlib::vertexStride(SkinnedVertex::kVertexFlags) == sizeof(SkinnedVertex),
+              "SkinnedVertex and its flags disagree");
 
 } // namespace
+
+const bgfx::VertexLayout& bgfxLayoutFor(VertexFlags flags) { return layoutForFlags(flags); }
 
 void setDeviceAvailable(bool available) { g_device.store(available); }
 bool deviceAvailable()                  { return g_device.load(); }
@@ -102,12 +104,12 @@ uint32_t blobSize(const Blob* b) {
 }
 
 // ── Creation ────────────────────────────────────────────────────────────────
-VertexBufferHandle createVertexBuffer(Blob* data, VertexFormat fmt) {
+VertexBufferHandle createVertexBuffer(Blob* data, VertexFlags flags) {
     if (!g_device.load() || !data) return {};
-    const bgfx::VertexLayout& layout = (fmt == VertexFormat::Skinned)
-        ? skinnedLayout()
-        : standardLayout();
-    const bgfx::VertexBufferHandle h = bgfx::createVertexBuffer(mem(data), layout);
+    // The flags were checked where the bytes were read (assetlib::loadMesh
+    // refuses a stride they do not describe); refusing here would strand the
+    // blob (see Blob in gpu.h).
+    const bgfx::VertexBufferHandle h = bgfx::createVertexBuffer(mem(data), layoutForFlags(flags));
     return { bgfx::isValid(h) ? h.idx : kInvalidIdx };
 }
 

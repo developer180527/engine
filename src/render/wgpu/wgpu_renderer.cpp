@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include <assetlib/mesh_asset.h>
 #include <assetlib/shader_asset.h>
 #include <webgpu.h>
 #include <wgpu.h>
@@ -30,6 +31,25 @@ std::string str(WGPUStringView v) {
     return v.length == WGPU_STRLEN ? std::string(v.data) : std::string(v.data, v.length);
 }
 
+// A cooked vertex attribute (one VF_* bit) as wgpu's vertex format.
+WGPUVertexFormat vertexFormat(uint32_t attribute) {
+    for (const auto& a : assetlib::kVertexAttributes) {
+        if (a.flag != attribute) continue;
+        if (a.type == assetlib::kAttrUnorm8) return WGPUVertexFormat_Unorm8x4;
+        if (a.type == assetlib::kAttrUint8)  return WGPUVertexFormat_Uint8x4;
+        return a.components == 2 ? WGPUVertexFormat_Float32x2
+             : a.components == 3 ? WGPUVertexFormat_Float32x3 : WGPUVertexFormat_Float32x4;
+    }
+    return WGPUVertexFormat_Float32x4;
+}
+
+// The semantic a cooked attribute is read by: how a refusal names it.
+const char* semanticOf(uint32_t attribute) {
+    for (const auto& a : assetlib::kVertexAttributes)
+        if (a.flag == attribute) return a.semantic;
+    return "?";
+}
+
 // Copied rows start 256 bytes apart: WebGPU's rule for texture-to-buffer copies.
 uint32_t rowPitch(uint32_t width) { return (width * 4u + 255u) & ~255u; }
 
@@ -51,6 +71,10 @@ struct WgpuRenderer::Gpu {
         WGPUBindGroup group = nullptr;
         std::vector<assetlib::ShaderBinding> bindings;
         std::vector<assetlib::ShaderSampler> samplers;   // its declared textures
+        // Kept to remake the pipeline for another mesh's vertex layout.
+        std::string vsWgsl, fsWgsl, vsEntry, fsEntry;
+        std::vector<assetlib::ShaderVertexInput> inputs;  // empty: reads no vertex buffer
+        uint32_t layoutFlags = 0;                         // the layout the pipeline has
         void release() {
             if (group) wgpuBindGroupRelease(group);
             if (layout) wgpuBindGroupLayoutRelease(layout);
@@ -59,6 +83,19 @@ struct WgpuRenderer::Gpu {
         }
     };
     Program program;
+    // The one mesh it draws, a cooked mesh (useMesh), in the layout its
+    // flags describe. None: the program draws three vertices from nothing.
+    struct MeshBuffers {
+        WGPUBuffer vertices = nullptr, indices = nullptr;
+        uint32_t flags = 0, indexCount = 0;
+        bool use32 = true;
+        void release() {
+            if (vertices) wgpuBufferRelease(vertices);
+            if (indices) wgpuBufferRelease(indices);
+            *this = {};
+        }
+    };
+    MeshBuffers mesh;
     // What a texture binding gets when no texture is named for it, by the
     // fallback's name; and the one sampler every sampler binding gets.
     WGPUTexture white = nullptr, flatNormal = nullptr;
@@ -98,11 +135,13 @@ struct WgpuRenderer::Gpu {
     }
 
     // A pipeline drawing into this renderer's target from WGSL, one module per
-    // stage. Null with `why`.
+    // stage, reading `inputs` from a vertex buffer laid out as `flags`
+    // describes (the cooked format: mesh_asset.h). Null with `why`.
     WGPURenderPipeline makePipeline(std::string_view vsWgsl, const std::string& vsEntry,
                                     std::string_view fsWgsl, const std::string& fsEntry,
                                     const std::string& name, WGPUBindGroupLayout groupLayout,
-                                    std::string& why) {
+                                    const std::vector<assetlib::ShaderVertexInput>& inputs,
+                                    uint32_t flags, std::string& why) {
         const std::string label = "forward-wgpu " + name;
         const uint32_t errorsBefore = errors.load();
         WGPUShaderModule vs = module(vsWgsl.data(), vsWgsl.size(), label.c_str());
@@ -131,6 +170,23 @@ struct WgpuRenderer::Gpu {
         pd.layout = layout;
         pd.vertex.module = vs;
         pd.vertex.entryPoint = WGPUStringView{vsEntry.data(), vsEntry.size()};
+        std::vector<WGPUVertexAttribute> attrs;
+        for (const auto& in : inputs) {
+            WGPUVertexAttribute a = WGPU_VERTEX_ATTRIBUTE_INIT;
+            a.format = vertexFormat(in.attribute);
+            a.offset = assetlib::vertexAttributeOffset(flags, assetlib::VertexFlags(in.attribute));
+            a.shaderLocation = in.location;
+            attrs.push_back(a);
+        }
+        WGPUVertexBufferLayout vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+        vbl.stepMode = WGPUVertexStepMode_Vertex;
+        vbl.arrayStride = assetlib::vertexStride(flags);
+        vbl.attributeCount = attrs.size();
+        vbl.attributes = attrs.data();
+        if (!inputs.empty()) {
+            pd.vertex.bufferCount = 1;
+            pd.vertex.buffers = &vbl;
+        }
         pd.fragment = &fs;
         WGPURenderPipeline p = wgpuDeviceCreateRenderPipeline(device, &pd);
         if (layout) wgpuPipelineLayoutRelease(layout);
@@ -358,7 +414,7 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     std::string why;
     g.program.name = "triangle";
     g.program.pipeline = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle",
-                                        nullptr, why);
+                                        nullptr, {}, 0, why);
     if (!g.program.pipeline) return fail(why);
 
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
@@ -379,6 +435,7 @@ void WgpuRenderer::shutdown() {
         wgpuBufferRelease(g.readback);
     }
     g.program.release();
+    g.mesh.release();
     if (g.linear) wgpuSamplerRelease(g.linear);
     if (g.whiteView) wgpuTextureViewRelease(g.whiteView);
     if (g.white) wgpuTextureRelease(g.white);
@@ -456,7 +513,15 @@ void WgpuRenderer::frame() {
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
     wgpuRenderPassEncoderSetPipeline(pass, g.program.pipeline);
     if (g.program.group) wgpuRenderPassEncoderSetBindGroup(pass, 0, g.program.group, 0, nullptr);
-    wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+    if (g.program.inputs.empty()) {
+        wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+    } else if (g.mesh.vertices) {
+        // useShader and useMesh made the pipeline for this mesh's layout.
+        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, g.mesh.vertices, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderSetIndexBuffer(pass, g.mesh.indices,
+            g.mesh.use32 ? WGPUIndexFormat_Uint32 : WGPUIndexFormat_Uint16, 0, WGPU_WHOLE_SIZE);
+        wgpuRenderPassEncoderDrawIndexed(pass, g.mesh.indexCount, 1, 0, 0, 0);
+    }   // a shader that reads vertices, and no mesh: nothing to draw
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
 
@@ -622,10 +687,26 @@ bool WgpuRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why) 
         prog.layout = wgpuDeviceCreateBindGroupLayout(g.device, &ld);
     }
     const char* blob = reinterpret_cast<const char*>(sh.blob.data());
+    prog.vsWgsl.assign(blob + v->vsOffset, v->vsSize);
+    prog.fsWgsl.assign(blob + v->fsOffset, v->fsSize);
+    prog.vsEntry = sh.vsEntry;
+    prog.fsEntry = sh.fsEntry;
+    prog.inputs = sh.vertexInputs;
+    // Laid out for the mesh it will draw; with none yet, for its inputs alone
+    // (packed, as a mesh of exactly those attributes would be), so a shader
+    // that does not compile is refused now, not at the first mesh.
+    uint32_t wants = 0;
+    for (const auto& in : prog.inputs) wants |= in.attribute;
+    if (g.mesh.vertices && (g.mesh.flags & wants) != wants) {
+        for (const auto& in : prog.inputs)
+            if (!(g.mesh.flags & in.attribute))
+                return refuse("shader \"" + sh.name + "\" reads " + semanticOf(in.attribute)
+                              + ", which the mesh it would draw does not carry");
+    }
+    prog.layoutFlags = g.mesh.vertices ? g.mesh.flags : wants;
     std::string w;
-    prog.pipeline = g.makePipeline({blob + v->vsOffset, v->vsSize}, sh.vsEntry,
-                                   {blob + v->fsOffset, v->fsSize}, sh.fsEntry, sh.name,
-                                   prog.layout, w);
+    prog.pipeline = g.makePipeline(prog.vsWgsl, prog.vsEntry, prog.fsWgsl, prog.fsEntry, sh.name,
+                                   prog.layout, prog.inputs, prog.layoutFlags, w);
     if (prog.pipeline && prog.layout) prog.group = g.makeGroup(prog, nullptr, w);
     if (!prog.pipeline || (prog.layout && !prog.group)) {
         prog.release();
@@ -652,5 +733,76 @@ bool WgpuRenderer::useMaterial(const Material& material, std::string* why) {
     }
     wgpuBindGroupRelease(g.program.group);
     g.program.group = group;
+    return true;
+}
+
+bool WgpuRenderer::useMesh(const assetlib::MeshAsset& m, std::string* why) {
+    auto refuse = [&](std::string w) {
+        LOG_ERROR("Renderer", "forward-wgpu: %s", w.c_str());
+        if (why) *why = std::move(w);
+        return false;
+    };
+    if (!m_gpu || !m_gpu->device) return refuse("useMesh before init");
+    Gpu& g = *m_gpu;
+    const auto& h = m.header;
+    // What loadMesh checks, checked again: a MeshAsset may be built by other
+    // means, and these numbers become a vertex layout and a draw range.
+    if (!(h.vertexFlags & assetlib::VF_POSITION) || (h.vertexFlags & ~assetlib::kAllVertexFlags)
+        || h.vertexStride != assetlib::vertexStride(h.vertexFlags))
+        return refuse("a mesh whose vertex flags (0x" + [&] { char b[16]; std::snprintf(b, sizeof b, "%x", h.vertexFlags); return std::string(b); }()
+                      + ") do not describe its " + std::to_string(h.vertexStride) + "-byte vertex");
+    if ((h.indexStride != 2 && h.indexStride != 4) || h.indexCount == 0 || h.vertexCount == 0
+        || m.vertexData.size() != size_t(h.vertexCount) * h.vertexStride
+        || m.indexData.size() != size_t(h.indexCount) * h.indexStride)
+        return refuse("a mesh whose counts and bytes disagree");
+    for (const auto& in : g.program.inputs)
+        if (!(h.vertexFlags & in.attribute))
+            return refuse("shader \"" + g.program.name + "\" reads "
+                          + semanticOf(in.attribute) + ", which this mesh does not carry");
+
+    // Buffers are made mapped and filled in place: their size a multiple of 4,
+    // as WebGPU asks (three 16-bit indices are 6 bytes).
+    auto buffer = [&](const std::vector<uint8_t>& bytes, WGPUBufferUsage usage, const char* label) {
+        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        bd.label = sv(label);
+        bd.usage = usage;
+        bd.size = (bytes.size() + 3) & ~size_t(3);
+        bd.mappedAtCreation = true;
+        WGPUBuffer b = wgpuDeviceCreateBuffer(g.device, &bd);
+        if (!b) return b;
+        void* dst = wgpuBufferGetMappedRange(b, 0, bd.size);
+        if (dst) {
+            std::memset(dst, 0, bd.size);
+            std::memcpy(dst, bytes.data(), bytes.size());
+        }
+        wgpuBufferUnmap(b);
+        return b;
+    };
+    Gpu::MeshBuffers mb;
+    mb.vertices = buffer(m.vertexData, WGPUBufferUsage_Vertex, "forward-wgpu mesh vertices");
+    mb.indices = buffer(m.indexData, WGPUBufferUsage_Index, "forward-wgpu mesh indices");
+    mb.flags = h.vertexFlags;
+    mb.indexCount = h.indexCount;
+    mb.use32 = h.indexStride == 4;
+    if (!mb.vertices || !mb.indices) {
+        mb.release();
+        return refuse("the mesh's buffers could not be made");
+    }
+    // The pipeline reads vertices as this mesh lays them out.
+    if (!g.program.inputs.empty() && g.program.layoutFlags != mb.flags) {
+        std::string w;
+        WGPURenderPipeline p = g.makePipeline(g.program.vsWgsl, g.program.vsEntry, g.program.fsWgsl,
+                                              g.program.fsEntry, g.program.name, g.program.layout,
+                                              g.program.inputs, mb.flags, w);
+        if (!p) {
+            mb.release();
+            return refuse("shader \"" + g.program.name + "\": " + w);
+        }
+        wgpuRenderPipelineRelease(g.program.pipeline);
+        g.program.pipeline = p;
+        g.program.layoutFlags = mb.flags;
+    }
+    g.mesh.release();
+    g.mesh = mb;
     return true;
 }

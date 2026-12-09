@@ -29,8 +29,9 @@
 
 class ShaderCooker : public assetlib::ICooker {
 public:
-    // 2: the cooked shader names its renderer; 3: its bindings (WO-146).
-    static constexpr uint32_t kVersion = 3;
+    // 2: the cooked shader names its renderer; 3: its bindings; 4: its vertex
+    // inputs (WO-146).
+    static constexpr uint32_t kVersion = 4;
 
     std::vector<std::string> extensions() const override { return { ".shader" }; }
     assetlib::CookResult     cook(const assetlib::CookContext& ctx) override;

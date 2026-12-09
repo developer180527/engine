@@ -19,4 +19,15 @@ namespace shadercook {
 bool readSlangBindings(const std::string& reflectionJson,
                        std::vector<assetlib::ShaderBinding>& out, std::string& error);
 
+// The vertex entry's inputs as cooked attributes at WGSL locations. The
+// semantic of each input comes from the reflection; its location from the
+// WGSL slangc wrote, because Slang's reflected varying indices do not always
+// match the @location it emits (2026.19: a struct input beside a loose one).
+// An input with no cooked attribute (a semantic the mesh format has no bit
+// for), two inputs of one name or one attribute, or an input the WGSL does not
+// place fails by name. A non-vertex entry has none.
+bool readSlangVertexInputs(const std::string& reflectionJson, const std::string& wgsl,
+                           const std::string& entry,
+                           std::vector<assetlib::ShaderVertexInput>& out, std::string& error);
+
 } // namespace shadercook

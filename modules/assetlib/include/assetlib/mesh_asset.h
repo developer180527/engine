@@ -17,6 +17,51 @@ enum VertexFlags : uint32_t {
     VF_WEIGHTS  = 1 << 7,  // float4  16 bytes
 };
 
+// The cooked vertex format IS these flags (WO-146): attributes in this order,
+// each present one packed after the last, nothing between. A renderer builds
+// its vertex layout from them (bgfx in render/gpu.cpp, wgpu in its renderer),
+// and loadMesh refuses a stride that disagrees.
+enum VertexAttribType : uint32_t { kAttrFloat32, kAttrUnorm8, kAttrUint8 };
+struct VertexAttribute {
+    uint32_t flag;        // VF_*
+    uint32_t size;        // bytes
+    uint32_t components;
+    uint32_t type;        // VertexAttribType
+    const char* semantic; // the shader's name for it: Slang/HLSL semantic
+};
+inline constexpr VertexAttribute kVertexAttributes[] = {
+    {VF_POSITION, 12, 3, kAttrFloat32, "POSITION"},
+    {VF_NORMAL,   12, 3, kAttrFloat32, "NORMAL"},
+    {VF_TANGENT,  16, 4, kAttrFloat32, "TANGENT"},
+    {VF_UV0,       8, 2, kAttrFloat32, "TEXCOORD0"},
+    {VF_UV1,       8, 2, kAttrFloat32, "TEXCOORD1"},
+    {VF_COLOR,     4, 4, kAttrUnorm8,  "COLOR"},
+    {VF_JOINTS,    4, 4, kAttrUint8,   "BLENDINDICES"},
+    {VF_WEIGHTS,  16, 4, kAttrFloat32, "BLENDWEIGHT"},
+};
+inline constexpr uint32_t kAllVertexFlags = 0xFFu;
+constexpr uint32_t vertexStride(uint32_t flags) {
+    uint32_t s = 0;
+    for (const auto& a : kVertexAttributes) if (flags & a.flag) s += a.size;
+    return s;
+}
+constexpr uint32_t vertexAttributeOffset(uint32_t flags, VertexFlags attr) {
+    uint32_t off = 0;
+    for (const auto& a : kVertexAttributes) {
+        if (a.flag == static_cast<uint32_t>(attr)) break;
+        if (flags & a.flag) off += a.size;
+    }
+    return off;
+}
+// The attribute a shader input semantic names ("TEXCOORD0", "NORMAL"); 0 when
+// it names none. A bare "TEXCOORD" is TEXCOORD0, as HLSL reads it.
+inline uint32_t vertexFlagForSemantic(const std::string& semantic) {
+    const std::string s = semantic == "TEXCOORD" ? "TEXCOORD0"
+                        : semantic == "COLOR0" ? "COLOR" : semantic;
+    for (const auto& a : kVertexAttributes) if (s == a.semantic) return a.flag;
+    return 0;
+}
+
 struct MeshHeader {
     uint32_t magic         = 0x4D455348;
     uint32_t version       = 2;            // bumped: added material section
@@ -204,7 +249,5 @@ struct MeshAsset {
 
 bool     saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath);
 bool     loadMesh(MeshAsset& out,        const std::filesystem::path& inPath);
-uint32_t vertexStride(uint32_t flags);
-uint32_t vertexAttributeOffset(uint32_t flags, VertexFlags attr);
 
 } // namespace assetlib

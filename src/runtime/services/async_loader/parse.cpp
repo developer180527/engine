@@ -111,8 +111,8 @@ LoadedAsset AsyncLoader::processFile(const std::string& path, const std::string&
     }
     const auto& h = asset.header;
     const bool cookedSkinned = h.version >= 3 && h.boneCount > 0
-                            && h.vertexStride == sizeof(SkinnedVertex);
-    if (h.vertexStride != sizeof(Vertex) && !cookedSkinned) {
+                            && h.vertexFlags == SkinnedVertex::kVertexFlags;
+    if (h.vertexFlags != Vertex::kVertexFlags && !cookedSkinned) {
         // A stale cook (an older vertex layout). It used to fall through to
         // Assimp; a stale cook is the cooker's to redo, so it is a failure
         // here, and the message says which.
@@ -170,6 +170,7 @@ LoadedAsset AsyncLoader::processFile(const std::string& path, const std::string&
     gd.use32       = (h.indexStride == 4);
     gd.doubleSided = false;
     gd.skinned     = cookedSkinned;
+    gd.vertexFlags = h.vertexFlags;
     gd.hasBounds   = true;
     std::memcpy(gd.boundsMin, h.boundsMin, sizeof(gd.boundsMin));
     std::memcpy(gd.boundsMax, h.boundsMax, sizeof(gd.boundsMax));

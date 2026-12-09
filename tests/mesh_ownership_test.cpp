@@ -131,6 +131,7 @@ static bool writeCtex(const fs::path& out) {
 // not drawn.
 static bool writeCookedMesh(const fs::path& out, const char* texRel) {
     assetlib::MeshAsset m;
+    m.header.vertexFlags  = Vertex::kVertexFlags;
     m.header.vertexStride  = sizeof(Vertex);
     m.header.vertexCount   = 3;
     m.header.indexCount    = 3;

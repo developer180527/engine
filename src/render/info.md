@@ -38,7 +38,13 @@ shader's bindings; `useMaterial` fills it by name, each texture binding getting
 the material's texture of that name or its fallback (white, flat normal, from
 the renderer's own 1×1 textures). The engine's loaded textures are bgfx
 objects, so a material naming one is refused until meshes and textures come
-over, as is a shader binding anything but its declared textures and samplers. So far it clears and draws one triangle;
+over, as is a shader binding anything but its declared textures and samplers.
+`useMesh` takes a cooked mesh and draws it indexed: the vertex layout is the
+mesh's own cooked flags (`assetlib::kVertexAttributes`), read at the locations
+the shader's cook recorded for each attribute, and a shader and mesh that
+disagree on one are refused by its semantic. bgfx builds its layouts from the
+same flags (`gpu::createVertexBuffer` takes them; `gpu.cpp` makes one layout
+per flag set). So far it draws one program and one mesh;
 the forward pipeline's passes come over one at a time (WO-146's log).
 
 ## Texture ownership: the cache is the authority

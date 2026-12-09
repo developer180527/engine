@@ -8,7 +8,6 @@
 #include "core/logger.h"
 #include "render/mesh.h"
 #include "render/vertex.h"
-#include "render/skinned_vertex.h"
 #include "render/texture.h"
 #include "render/material.h"
 
@@ -111,8 +110,7 @@ bool AsyncLoader::drainOne(AssetStorage& storage) {
         }
         // Select vertex layout based on whether this mesh has bone data
         gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
-            mg.vertexMem, mg.skinned ? SkinnedVertex::kGpuFormat
-                                     : Vertex::kGpuFormat);
+            mg.vertexMem, mg.vertexFlags);
 
         gpu::IndexBufferHandle ibh = gpu::createIndexBuffer(
             mg.indexMem, mg.use32 ? gpu::IndexFormat::U32

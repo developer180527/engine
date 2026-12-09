@@ -122,6 +122,7 @@ struct ReadyAsset {
     gpu::Blob* indexMem   = nullptr;
     uint32_t            indexCount  = 0;
     uint32_t            indexStride = 4;
+    uint32_t            vertexFlags = 0;   // the cooked vertex format
     float               boundsMin[3]{};
     float               boundsMax[3]{};
     std::string         sourcePath;
@@ -388,9 +389,10 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     const auto& hdr = asset.header;
     // Static (48B Vertex) or v3 skinned (68B SkinnedVertex + bones + ozz
     // archives). Anything else is a stale cook.
+    // The engine's shaders read two vertex formats; the flags say which.
     const bool skinned = hdr.version >= 3 && hdr.boneCount > 0
-                      && hdr.vertexStride == sizeof(SkinnedVertex);
-    if (hdr.vertexStride != sizeof(Vertex) && !skinned) {
+                      && hdr.vertexFlags == SkinnedVertex::kVertexFlags;
+    if (hdr.vertexFlags != Vertex::kVertexFlags && !skinned) {
         LOG_ERROR("AssetService",
             "Stride mismatch: cooked=%u runtime=%zu — re-cook needed: %s",
             hdr.vertexStride, sizeof(Vertex), cookedPath);
@@ -407,8 +409,7 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     auto* indexMem  = gpu::copy(asset.indexData.data(),
                                   static_cast<uint32_t>(asset.indexData.size()));
 
-    gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(vertexMem,
-        skinned ? SkinnedVertex::kGpuFormat : Vertex::kGpuFormat);
+    gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(vertexMem, hdr.vertexFlags);
     gpu::IndexBufferHandle  ibh = (hdr.indexStride == 4)
         ? gpu::createIndexBuffer(indexMem, gpu::IndexFormat::U32)
         : gpu::createIndexBuffer(indexMem, gpu::IndexFormat::U16);
@@ -522,7 +523,7 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
             auto* li = gpu::copy(lvl.indexData.data(),
                                   (uint32_t)lvl.indexData.size());
             gpu::VertexBufferHandle lvb =
-                gpu::createVertexBuffer(lv, Vertex::kGpuFormat);
+                gpu::createVertexBuffer(lv, hdr.vertexFlags);
             gpu::IndexBufferHandle lib = (hdr.indexStride == 4)
                 ? gpu::createIndexBuffer(li, gpu::IndexFormat::U32)
                 : gpu::createIndexBuffer(li, gpu::IndexFormat::U16);
@@ -1110,7 +1111,7 @@ void AssetService::workerLoop() {
             assetlib::MeshAsset asset;
             if (!assetlib::loadMesh(asset, req.absPath)) {
                 result.error = "Failed to load cooked mesh";
-            } else if (asset.header.vertexStride != sizeof(Vertex)) {
+            } else if (asset.header.vertexFlags != Vertex::kVertexFlags) {
                 result.error = "Stride mismatch — re-cook needed";
             } else {
                 const auto& hdr = asset.header;
@@ -1120,6 +1121,7 @@ void AssetService::workerLoop() {
                                     static_cast<uint32_t>(asset.indexData.size()));
                 result.indexCount  = hdr.indexCount;
                 result.indexStride = hdr.indexStride;
+                result.vertexFlags = hdr.vertexFlags;
                 std::memcpy(result.boundsMin, hdr.boundsMin, sizeof(result.boundsMin));
                 std::memcpy(result.boundsMax, hdr.boundsMax, sizeof(result.boundsMax));
                 result.sourcePath = req.absPath;
@@ -1455,7 +1457,7 @@ bool AssetService::drainUploads() {
     if (item.type == ReadyAsset::kMesh) {
         // ── Finalize mesh ───────────────────────────────────────────
         gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
-            item.vertexMem, Vertex::kGpuFormat);
+            item.vertexMem, item.vertexFlags);
         gpu::IndexBufferHandle  ibh = (item.indexStride == 4)
             ? gpu::createIndexBuffer(item.indexMem, gpu::IndexFormat::U32)
             : gpu::createIndexBuffer(item.indexMem, gpu::IndexFormat::U16);

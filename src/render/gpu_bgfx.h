@@ -22,6 +22,10 @@
 // WHEN THE RHI LANDS this file is deleted rather than ported: the passes will
 // take rhi:: handles and there will be nothing to convert.
 namespace gpu {
+// The bgfx layout a vertex buffer of these cooked flags is created with
+// (WO-146): defined in gpu.cpp, named here so a test can hold it against the
+// layouts the engine wrote by hand before the flags described them.
+const bgfx::VertexLayout& bgfxLayoutFor(VertexFlags flags);
 
 inline bgfx::VertexBufferHandle toBgfx(VertexBufferHandle h) {
     return bgfx::VertexBufferHandle{h.idx};

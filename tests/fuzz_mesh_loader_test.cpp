@@ -159,7 +159,11 @@ enum class Corruption {
     // v7 BONE MAPS, which the generic corruptions reach about never: an entry
     // past the skeleton, a map past the table or over 128, and a submesh with
     // no map on a skeleton one draw cannot upload whole (WO-053).
-    BadBoneMapEntry, BadBoneMapRange, MissingBoneMap, COUNT
+    BadBoneMapEntry, BadBoneMapRange, MissingBoneMap,
+    // The vertex FLAGS are the format a renderer lays its buffer out from
+    // (WO-146), so flags that disagree with the stride, name no position, or
+    // set bits no attribute has, must not load.
+    BadVertexFlags, COUNT
 };
 
 void writeCorrupted(const fs::path& p, const assetlib::MeshAsset& src,
@@ -178,6 +182,10 @@ void writeCorrupted(const fs::path& p, const assetlib::MeshAsset& src,
         case Corruption::BadVertexStride:
             m.header.vertexStride = rng.chance(60) ? rng.below(8)
                                                    : rng.interestingU32(); break;
+        case Corruption::BadVertexFlags:
+            m.header.vertexFlags = rng.chance(50) ? (m.header.vertexFlags ^ (1u << rng.below(9)))
+                                                  : rng.interestingU32();
+            break;
         case Corruption::InflateSubmeshCount:
             m.header.submeshCount = rng.interestingU32(); break;
         case Corruption::InflateMaterialCount:
@@ -308,6 +316,13 @@ void oneCase(uint64_t masterSeed, fuzz::Report& rep) {
         rep.fail(key, "accepted indexStride=" + std::to_string(loaded.header.indexStride)
                  + " — only 2 or 4 are meaningful; anything else is silently "
                    "reinterpreted and scrambles geometry");
+    else if (loaded.header.vertexCount > 0
+             && (!(loaded.header.vertexFlags & assetlib::VF_POSITION)
+                 || (loaded.header.vertexFlags & ~assetlib::kAllVertexFlags)
+                 || loaded.header.vertexStride != assetlib::vertexStride(loaded.header.vertexFlags)))
+        rep.fail(key, "accepted vertex flags 0x" + std::to_string(loaded.header.vertexFlags)
+                 + " that do not describe a " + std::to_string(loaded.header.vertexStride)
+                 + "-byte vertex with a position — a renderer lays its buffer out from them");
     else if (loaded.submeshes.size() != loaded.header.submeshCount)
         rep.fail(key, "submesh vector/count disagree");
     else if (loaded.materials.size() != loaded.header.materialCount)

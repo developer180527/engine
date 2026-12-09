@@ -18,7 +18,7 @@
 
 #include "render/renderer_interface.h"
 
-namespace assetlib { struct ShaderAsset; }
+namespace assetlib { struct MeshAsset; struct ShaderAsset; }
 struct Material;
 
 struct WgpuRenderer final : IRenderer {
@@ -98,6 +98,14 @@ struct WgpuRenderer final : IRenderer {
     // engine's loaded textures are bgfx's until the meshes item: a material
     // naming one is refused, not drawn with a fallback.
     bool useMaterial(const Material& material, std::string* why = nullptr);
+
+    // Draws a cooked mesh (indexed) with the current shader, in place of the
+    // three vertices a shader reading none draws. The vertex layout is the
+    // mesh's own, from its cooked flags (mesh_asset.h), the format bgfx reads
+    // the same file in; each vertex input the shader's cook recorded is found
+    // in it by attribute. A mesh missing one is refused by its semantic, and
+    // so is a shader whose input the current mesh lacks (WO-146).
+    bool useMesh(const assetlib::MeshAsset& mesh, std::string* why = nullptr);
 
     void setVsync(bool on) override { m_vsync = on; }
     bool vsync() const override { return m_vsync; }

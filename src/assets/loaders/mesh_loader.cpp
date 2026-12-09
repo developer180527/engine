@@ -22,7 +22,7 @@ MeshHandle load(const std::filesystem::path& cookedPath,
 
     // Sanity check: cooked stride must match the runtime Vertex layout.
     // If they differ, the cook format and vertex.h are out of sync.
-    if (h.vertexStride != sizeof(Vertex)) {
+    if (h.vertexFlags != Vertex::kVertexFlags) {
         std::fprintf(stderr,
             "[MeshLoader] Stride mismatch: cooked=%u runtime=%zu in %s\n",
             h.vertexStride, sizeof(Vertex), cookedPath.string().c_str());
@@ -58,7 +58,7 @@ MeshHandle load(const std::filesystem::path& cookedPath,
     gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
         gpu::copy(asset.vertexData.data(),
                   static_cast<uint32_t>(asset.vertexData.size())),
-        gpu::VertexFormat::Standard);
+        h.vertexFlags);
 
     // Index buffer — always uint32 from cook pipeline
     const bool use32 = (h.indexStride == 4);

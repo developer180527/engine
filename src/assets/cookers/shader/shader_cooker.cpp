@@ -514,6 +514,31 @@ assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
                     res.error = man.name + " " + req.entry + ": " + why;
                     return res;
                 }
+                std::vector<assetlib::ShaderVertexInput> vin;
+                const std::string wgsl(stage[s].bytecode.begin(), stage[s].bytecode.end());
+                if (!readSlangVertexInputs(stage[s].reflection, wgsl, req.entry, vin, why)) {
+                    res.error = man.name + " [mask " + std::to_string(mask) + "] " + req.entry
+                              + ": " + why;
+                    return res;
+                }
+                if (s == 0) {
+                    // One vertex layout per shader, as one bind group: a
+                    // feature may not change what a mesh must carry.
+                    auto same = [](const auto& a, const auto& b) {
+                        if (a.size() != b.size()) return false;
+                        for (size_t k = 0; k < a.size(); ++k)
+                            if (a[k].attribute != b[k].attribute || a[k].location != b[k].location)
+                                return false;
+                        return true;
+                    };
+                    if (mask == 0 && profile == profiles.front()) out.vertexInputs = vin;
+                    else if (!same(out.vertexInputs, vin)) {
+                        res.error = man.name + " [mask " + std::to_string(mask) + "] " + req.entry
+                                  + " reads different vertex inputs from the first variant: a "
+                                    "feature may not add, remove or move one";
+                        return res;
+                    }
+                }
                 if (!haveBindings) {
                     out.bindings = std::move(b);
                     haveBindings = true;

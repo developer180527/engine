@@ -51,7 +51,8 @@ struct MeshGPUData {
     uint32_t  matIndex    = 0;
     std::vector<SubRange> subRanges; // non-empty → multi-submesh, or a skinned mesh with bone maps
     std::vector<uint16_t> boneMap;   // WO-053: the ranges' bones, end to end
-    bool      skinned     = false;  // use SkinnedVertex layout in drainOne
+    bool      skinned     = false;  // a SkinnedVertex mesh: bones and clips follow
+    uint32_t  vertexFlags = 0;      // the cooked vertex format (WO-146)
 };
 
 struct TextureGPUData {

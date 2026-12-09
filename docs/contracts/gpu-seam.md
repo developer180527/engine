@@ -12,7 +12,7 @@ tests:
   - tests/gpu_seam_test.cpp
 covers:
   - src/render/gpu.h
-verified: 2026-12-08
+verified: 2026-12-09
 ---
 
 # gpu-seam — the renderer's own GPU vocabulary
@@ -40,3 +40,8 @@ A cooked texture's payload must be exactly what `createTexture2D` will read:
 to `textureFormatSupported()`, before staging. bgfx computes the size of the mip
 chain itself, so a truncated .ctex trapped a debug bgfx and was read past by a
 release one (BUG-0118).
+
+A vertex buffer's format is the cooked mesh's vertex flags
+(`createVertexBuffer(blob, flags)`, WO-146), checked where the bytes were read
+(`assetlib::loadMesh` refuses flags that do not describe the stride), not
+here: refusing at create would strand the blob.

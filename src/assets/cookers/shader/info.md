@@ -89,6 +89,15 @@ when a feature would add, remove or move a binding (one layout serves every
 variant), or when a resource is outside space 0. A declared texture's `stage`
 is its WGSL `@binding`.
 
+**Vertex inputs.** The cooked shader (version 4) records each vertex input as
+the cooked mesh attribute it reads (`assetlib::VF_*`, by its semantic:
+`POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD0`/`TEXCOORD`, `TEXCOORD1`, `COLOR`,
+`BLENDINDICES`, `BLENDWEIGHT`) and the WGSL `@location` it is at. The
+semantic comes from Slang's reflection, the location from the WGSL itself:
+slangc 2026.19 reflects other indices than it writes when a struct input sits
+beside a loose one. An input of another semantic, two of one, or one a feature
+adds, removes or moves fails the cook by name.
+
 A Slang `.shader` may not declare `parameters` yet: they pack into bgfx
 uniforms by offset, and the wgpu renderer's per-draw data is a storage buffer
 (G4) whose layout comes with its opaque pass.

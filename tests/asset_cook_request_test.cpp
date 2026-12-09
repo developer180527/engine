@@ -100,6 +100,7 @@ struct Project {
 // the source path (relative to the model) a cooked material stores.
 static bool writeMesh(const fs::path& out, const char* tex = nullptr) {
     assetlib::MeshAsset m;
+    m.header.vertexFlags  = Vertex::kVertexFlags;
     m.header.vertexStride  = sizeof(Vertex);
     m.header.vertexCount   = 3;
     m.header.indexCount    = 3;

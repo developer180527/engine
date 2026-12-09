@@ -9,25 +9,6 @@
 
 namespace assetlib {
 
-static const struct { uint32_t flag; uint32_t size; } kAttribs[] = {
-    {VF_POSITION,12},{VF_NORMAL,12},{VF_TANGENT,16},
-    {VF_UV0,8},{VF_UV1,8},{VF_COLOR,4},{VF_JOINTS,4},{VF_WEIGHTS,16},
-};
-
-uint32_t vertexStride(uint32_t flags) {
-    uint32_t s = 0;
-    for (auto& a : kAttribs) if (flags & a.flag) s += a.size;
-    return s;
-}
-
-uint32_t vertexAttributeOffset(uint32_t flags, VertexFlags attr) {
-    uint32_t off = 0;
-    for (auto& a : kAttribs) {
-        if (a.flag == static_cast<uint32_t>(attr)) break;
-        if (flags & a.flag) off += a.size;
-    }
-    return off;
-}
 
 bool saveMesh(const MeshAsset& mesh, const std::filesystem::path& outPath) {
     std::filesystem::create_directories(outPath.parent_path());
@@ -209,6 +190,18 @@ bool loadMesh(MeshAsset& out, const std::filesystem::path& inPath) {
     if (out.header.vertexCount > 0 && out.header.vertexStride == 0) {
         log(LogLevel::Warning, "MeshAsset", "vertexStride is 0 with %u vertices: "
                      "%s", out.header.vertexCount, inPath.string().c_str());
+        return false;
+    }
+    // The flags are the vertex format (WO-146): a renderer lays its vertex
+    // buffer out from them, so a stride that disagrees would read every
+    // attribute from the wrong bytes.
+    if (out.header.vertexCount > 0
+        && ((out.header.vertexFlags & ~kAllVertexFlags) != 0
+            || (out.header.vertexFlags & VF_POSITION) == 0
+            || out.header.vertexStride != vertexStride(out.header.vertexFlags))) {
+        log(LogLevel::Warning, "MeshAsset", "vertex flags 0x%x do not describe a %u-byte "
+                     "vertex with a position: %s", out.header.vertexFlags,
+                     out.header.vertexStride, inPath.string().c_str());
         return false;
     }
 

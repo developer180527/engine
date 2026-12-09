@@ -111,7 +111,7 @@ private:
                               const char* name) {
         auto* vm = gpu::copy(verts.data(), (uint32_t)(verts.size() * sizeof(Vertex)));
         auto* im = gpu::copy(idx.data(),   (uint32_t)(idx.size()   * sizeof(uint32_t)));
-        gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(vm, Vertex::kGpuFormat);
+        gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(vm, Vertex::kVertexFlags);
         gpu::IndexBufferHandle  ibh = gpu::createIndexBuffer(im, gpu::IndexFormat::U32);
         Mesh mesh(vbh, ibh, (uint32_t)idx.size());
         mesh.sourcePath  = std::string("engine://primitive/") + name;

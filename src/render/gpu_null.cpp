@@ -52,7 +52,7 @@ uint32_t blobSize(const Blob*)    { return 0; }
 // Invalid handles, which every caller already checks — the asset path was
 // written to tolerate exactly this when G1a made the loaders device-free, so
 // nothing above needs a server-specific branch.
-VertexBufferHandle createVertexBuffer(Blob*, VertexFormat) { return {}; }
+VertexBufferHandle createVertexBuffer(Blob*, VertexFlags) { return {}; }
 IndexBufferHandle  createIndexBuffer(Blob*, IndexFormat)   { return {}; }
 
 // FALSE for every format, including RGBA8. Not "unknown format" — there is no

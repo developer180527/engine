@@ -24,9 +24,10 @@ const ProfileInfo kProfiles[kProfileCount] = {
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'
-// 2: the renderer and the entry points (WO-146). 3: the bindings. An older
-// file is refused; the cooker's version moved with it, so it is cooked again.
-constexpr uint32_t kVersion = 3;
+// 2: the renderer and the entry points (WO-146). 3: the bindings. 4: the
+// vertex inputs. An older file is refused; the cooker's version moved with it,
+// so it is cooked again.
+constexpr uint32_t kVersion = 4;
 
 // ── binary helpers ──────────────────────────────────────────────────────────
 void wr(FILE* f, const void* p, size_t n)   { std::fwrite(p, 1, n, f); }
@@ -216,6 +217,9 @@ bool saveShader(const ShaderAsset& sh, const std::filesystem::path& outPath) {
         wrU32(f, b.group); wrU32(f, b.binding); wrU32(f, b.kind);
     }
 
+    wrU32(f, (uint32_t)sh.vertexInputs.size());
+    for (const auto& v : sh.vertexInputs) { wrU32(f, v.attribute); wrU32(f, v.location); }
+
     wrU32(f, (uint32_t)sh.variants.size());
     for (const auto& v : sh.variants) {
         wrU32(f, v.featureMask); wrU32(f, v.profile);
@@ -269,6 +273,16 @@ bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
     for (auto& b : out.bindings) {
         if (!rdStr(f, b.name) || !rdU32(f, b.group) || !rdU32(f, b.binding)
             || !rdU32(f, b.kind) || b.kind > kBindOther)
+            return fail();
+    }
+
+    // One per vertex attribute at most: a single bit each, and WebGPU has 16
+    // locations.
+    if (!rdU32(f, n) || n > 16) return fail();
+    out.vertexInputs.resize(n);
+    for (auto& v : out.vertexInputs) {
+        if (!rdU32(f, v.attribute) || !rdU32(f, v.location) || v.location >= 16
+            || v.attribute == 0 || (v.attribute & (v.attribute - 1)) != 0 || v.attribute > 0x80)
             return fail();
     }
 

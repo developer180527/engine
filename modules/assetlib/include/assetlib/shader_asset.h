@@ -122,6 +122,15 @@ struct ShaderBinding {
     uint32_t    kind    = kBindOther;
 };
 
+// A vertex input a wgpu shader reads (WO-146): which cooked attribute
+// (assetlib::VF_* in mesh_asset.h, named by its semantic) at which WGSL
+// @location. The renderer builds its vertex buffer layout from these and the
+// mesh's flags; a mesh missing one is refused by name. Empty for bgfx.
+struct ShaderVertexInput {
+    uint32_t attribute = 0;           // VF_* bit
+    uint32_t location  = 0;
+};
+
 // One compiled (features × profile) combination. Offsets index ShaderAsset::blob.
 struct ShaderVariant {
     uint32_t featureMask = 0;         // bit i = features[i] enabled
@@ -148,6 +157,7 @@ struct ShaderAsset {
     std::vector<ShaderParam>   params;
     std::vector<ShaderSampler> samplers;
     std::vector<ShaderBinding> bindings;   // wgpu's; every variant's are these
+    std::vector<ShaderVertexInput> vertexInputs; // wgpu's; likewise
     std::vector<ShaderVariant> variants;
     std::vector<uint8_t>       blob;       // all bytecode, concatenated
 

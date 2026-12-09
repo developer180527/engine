@@ -27,6 +27,9 @@
 
 #include "gpu_test_device.h"
 #include "render/gpu.h"
+#include "render/gpu_bgfx.h"
+#include "render/skinned_vertex.h"
+#include "render/vertex.h"
 
 static int g_failures = 0;
 #define CHECK(cond, ...) do {                                          \
@@ -53,7 +56,7 @@ int main() {
 
         // The create calls must tolerate the null blob a headless stage
         // produced, because that is exactly what the loaders will hand them.
-        gpu::VertexBufferHandle vb = gpu::createVertexBuffer(b, gpu::VertexFormat::Standard);
+        gpu::VertexBufferHandle vb = gpu::createVertexBuffer(b, Vertex::kVertexFlags);
         gpu::IndexBufferHandle  ib = gpu::createIndexBuffer(b, gpu::IndexFormat::U32);
         gpu::TextureHandle      tx = gpu::createTexture2D(1, 1, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear, b);
         CHECK(!vb.valid() && !ib.valid() && !tx.valid(),
@@ -183,6 +186,41 @@ int main() {
         CHECK(!gpu::textureSizeMatches(0, 4, 1, kTexRGBA8, 0), "width 0 is refused");
         CHECK(!gpu::textureSizeMatches(70000, 1, 1, kTexRGBA8, 280000), "a width past 65535 is refused");
         CHECK(!gpu::textureSizeMatches(4, 4, 1, 0xDEADBEEFu, 64), "an unknown format is refused");
+    }
+
+    // ── 7. The cooked flags lay out what the hand-written layouts did ──────
+    // The vertex layout is the mesh's flags now (WO-146); the engine's two
+    // flag sets must give bgfx exactly the layouts it had, the 8-bit joint
+    // indices read normalized included (the skinning shaders scale them by
+    // 255). bgfx's hash covers every attribute's offset, type and both flags.
+    {
+        std::printf("\n-- 7. vertex layouts from flags --\n");
+        bgfx::VertexLayout standard, skinned;
+        standard.begin()
+            .add(bgfx::Attrib::Position,  3, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Normal,    3, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Tangent,   4, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+            .end();
+        skinned.begin()
+            .add(bgfx::Attrib::Position,  3, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Normal,    3, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Tangent,   4, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Indices,   4, bgfx::AttribType::Uint8, true)
+            .add(bgfx::Attrib::Weight,    4, bgfx::AttribType::Float)
+            .end();
+        const bgfx::VertexLayout& a = gpu::bgfxLayoutFor(Vertex::kVertexFlags);
+        const bgfx::VertexLayout& b = gpu::bgfxLayoutFor(SkinnedVertex::kVertexFlags);
+        CHECK(a.m_hash == standard.m_hash && a.getStride() == sizeof(Vertex),
+              "Vertex's flags give the standard layout, 48 bytes");
+        CHECK(b.m_hash == skinned.m_hash && b.getStride() == sizeof(SkinnedVertex),
+              "SkinnedVertex's flags give the skinned layout, joints normalized");
+        const uint32_t pnc = assetlib::VF_POSITION | assetlib::VF_NORMAL | assetlib::VF_COLOR;
+        const bgfx::VertexLayout& c = gpu::bgfxLayoutFor(pnc);
+        CHECK(c.getStride() == 28 && c.getOffset(bgfx::Attrib::Color0) == 24 && c.has(bgfx::Attrib::Color0)
+              && !c.has(bgfx::Attrib::Tangent),
+              "another flag set: position, normal, colour at byte 24, 28 bytes");
     }
 
     if (g_failures) {

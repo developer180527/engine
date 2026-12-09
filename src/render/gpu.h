@@ -83,12 +83,12 @@ enum ClearFlags : uint16_t {
     kClearStencil = 1u << 2,
 };
 
-// The engine has exactly two vertex layouts, so this is an enum rather than a
-// layout object. That is deliberate: passing a backend's layout descriptor
-// through the asset path would put the backend back in the headers this file
-// exists to clear, and "Standard or Skinned" is the vocabulary the engine
-// actually thinks in.
-enum class VertexFormat : uint8_t { Standard, Skinned };
+// A vertex buffer's format is the cooked mesh's vertex flags (assetlib's
+// VF_* bits, WO-146): the cook defines it, and each backend lays its buffer out
+// from the flags (attributes in a fixed order, packed). A plain integer rather
+// than a backend's layout object, so no backend reaches the headers this file
+// exists to clear.
+using VertexFlags = uint32_t;
 enum class IndexFormat  : uint8_t { U16, U32 };
 
 // An opaque staging allocation. Backed by the backend's own pool, which is why
@@ -133,7 +133,7 @@ uint32_t blobSize(const Blob* b);
 // full or the format is unsupported; the caller must check, because the
 // engine's resource pools are finite and have been exhausted by real scenes
 // (BGFX_CONFIG_MAX_INDEX_BUFFERS = 4096 once dropped 92% of a scene).
-VertexBufferHandle createVertexBuffer(Blob* data, VertexFormat fmt);
+VertexBufferHandle createVertexBuffer(Blob* data, VertexFlags flags);
 IndexBufferHandle  createIndexBuffer(Blob* data, IndexFormat fmt);
 
 // ── How the GPU should interpret a texture's bytes ──────────────────────────

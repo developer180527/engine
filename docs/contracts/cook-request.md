@@ -14,7 +14,7 @@ tests:
 covers:
   - src/assets/cook_requests.h
   - src/runtime/services/async_loader.h
-verified: 2026-12-03
+verified: 2026-12-09
 ---
 
 # cook-request — a missing cooked asset is a job
@@ -65,6 +65,7 @@ never finished").
 ## Errors
 Failed carries the reason in `AsyncLoadResult::error`: "not cooked" (null
 provider), "cook failed: <path> — <cook's message>" (the registry record is
-Failed), an unreadable or stale cooked file (stride mismatch: re-cook), or
+Failed), an unreadable or stale cooked file (a vertex format the runtime does not
+draw: re-cook), or
 the timeout above. Each is logged once per path. A texture whose cook failed
 does not fail the mesh: the mesh loads without it, with a warning.
