@@ -13,6 +13,9 @@
 // side by side, averaged over kTimedFrames (bgfx's timer queries, wgpu's
 // timestamp queries); recorded in WO-146's log.
 //
+// Built with game UI, a game's screen UI, UI over a scene and a UI panel in
+// the world are compared the same way (WO-148).
+//
 // No GPU, or no wgpu adapter: exit 77, reported as skipped.
 #include <algorithm>
 #include <cmath>
@@ -44,6 +47,13 @@
 #include "render_scenes.h"
 
 #include <assetlib/mesh_asset.h>
+
+#if ENGINE_WITH_GAME_UI
+#include <fstream>
+#include <iterator>
+#include <type_traits>
+#include <libgui.h>
+#endif
 
 namespace {
 
@@ -162,6 +172,34 @@ bool readBack(const std::function<void()>& frame, const std::function<EngResult(
     return false;
 }
 
+// The share of pixels whose worst channel differs past kChannel, and that
+// worst; both images written as PPMs when asked or when they fail.
+double compareImages(const char* name, const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
+                     bool writeImages, int& worst) {
+    size_t wrong = 0;
+    worst = 0;
+    for (size_t p = 0; p + 3 < a.size() && p + 3 < b.size(); p += 4) {
+        int m = 0;
+        for (int c = 0; c < 3; ++c) m = std::max(m, std::abs(int(a[p + c]) - int(b[p + c])));
+        worst = std::max(worst, m);
+        if (m > kChannel) ++wrong;
+    }
+    if (a.size() != b.size() || a.empty()) wrong = size_t(kSize) * kSize;
+    const double share = double(wrong) / (double(kSize) * kSize);
+    if (writeImages || share > kWrongShare) {
+        for (int k = 0; k < 2; ++k) {
+            const std::string path = std::string(name) + (k ? ".wgpu.ppm" : ".bgfx.ppm");
+            if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fprintf(f, "P6 %d %d 255\n", kSize, kSize);
+                const auto& img = k ? b : a;
+                for (size_t p = 0; p + 3 < img.size(); p += 4) std::fwrite(&img[p], 1, 3, f);
+                std::fclose(f);
+            }
+        }
+    }
+    return share;
+}
+
 bool runBgfx(std::vector<Result>& results) {
     flecs::world world;
     AssetRegistry assets;
@@ -263,6 +301,211 @@ bool runWgpu(std::vector<Result>& results) {
     return true;
 }
 
+#if ENGINE_WITH_GAME_UI
+// ── A game's UI on both (WO-148) ──────────────────────────────────────────────
+// The screen UI over a view of an empty world, over a lit scene, and a UI
+// panel on a surface in the world, lit. bgfx
+// draws the screen UI over its Game View with setScreenUiOnGameView, offscreen,
+// and reads that view; wgpu over its offscreen target the same way. The UI is
+// libgui's conformance scenes plus a straight-alpha image (createUiImage), so
+// shapes, text, lines and images all cross the comparison.
+
+std::vector<uint8_t> g_font;
+
+uint32_t sceneIndex(const char* name) {
+    for (uint32_t s = 0; s < libgui_conformance_scene_count(); ++s)
+        if (std::strcmp(libgui_conformance_scene_name(s), name) == 0) return s;
+    return 0;
+}
+
+// A 16x16 disc, white to orange, alpha falling to 0 at the rim: straight alpha.
+std::vector<uint8_t> discImage() {
+    std::vector<uint8_t> px(16 * 16 * 4);
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const float dx = (x + 0.5f) / 8.0f - 1.0f, dy = (y + 0.5f) / 8.0f - 1.0f;
+            const float r = std::sqrt(dx * dx + dy * dy);
+            uint8_t* p = &px[size_t(y * 16 + x) * 4];
+            p[0] = 255;
+            p[1] = uint8_t(255 - 120 * std::min(r, 1.0f));
+            p[2] = uint8_t(255 - 230 * std::min(r, 1.0f));
+            p[3] = uint8_t(255 * std::max(0.0f, 1.0f - r));
+        }
+    return px;
+}
+
+struct ImagePaint { uint64_t image; };
+void paintImage(LibguiPainter* p, LibguiRect r, void* user) {
+    const LibguiColor white{1, 1, 1, 1};
+    libgui_painter_image_alpha(p, r, static_cast<ImagePaint*>(user)->image, 0, 0, 1, 1, 6.0f, white,
+                               LIBGUI_IMAGE_STRAIGHT);
+}
+
+// One frame of a Ui: a conformance scene, and the image after it.
+void buildUi(LibguiUi* ui, float w, float h, uint32_t scene, ImagePaint* img) {
+    libgui_begin_frame(ui, w, h, 1.0f, 1.0f);
+    libgui_conformance_build(ui, scene);
+    if (img && img->image) {
+        LibguiLayout l{};
+        l.width = {LIBGUI_SIZE_FIXED, 48.0f};
+        l.height = {LIBGUI_SIZE_FIXED, 48.0f};
+        LibguiPaintFn fn{paintImage, nullptr, img};
+        libgui_add_leaf(ui, libgui_id_from_name("compare image"), l, 0, fn);
+    }
+    libgui_end_frame(ui);
+}
+
+struct UiCase { const char* name; bool world; bool panel; const char* scene; };
+const UiCase kUiCases[] = {
+    {"ui_empty_world", true, false, "widgets"},
+    {"ui_over_scene", true, false, "shapes"},
+    {"ui_panel", true, true, "text"},
+};
+
+// A plane stood up to face the camera, the panel on it the right way up (as
+// ui_panel_render_test places one): the scene for ui_panel.
+void panelPlane(flecs::world& w, const PrimitiveLibrary& p, MaterialHandle panel) {
+    renderscenes::place(w, p.plane(), {0, 0, 0}, {6, 1, 6});
+    w.entity()
+        .set<Transform>({{0, 1.0f, 0}, bx::fromAxisAngle({1, 0, 0}, 1.5707963f), {1.6f, 1.0f, 1.6f}})
+        .set<MeshRenderer>({p.plane(), panel});
+    renderscenes::sun(w, 3.0f, false);
+}
+
+struct UiResult { std::vector<uint8_t> image; uint32_t passes = 0, draws = 0; };
+
+// Runs every UI case on `r`, a renderer just made offscreen at kSize. `draw`
+// renders the world (or nothing, given no view) for one frame; `read` reads
+// the view the screen UI is drawn over.
+template <class R>
+void runUi(R& r, flecs::world& world, PrimitiveLibrary& prims, const char* who, std::vector<UiResult>& out,
+           const std::function<void(R&, const float*, const float*, flecs::world*)>& draw,
+           const std::function<EngResult(R&, uint8_t*, uint64_t*)>& read) {
+    r.setScreenUiOnGameView(true);
+    const std::vector<uint8_t> disc = discImage();
+    ImagePaint img{r.createUiImage(16, 16, disc.data())};
+    CHECK(img.image != 0, "%s: a UI image is made", who);
+    for (const UiCase& c : kUiCases) {
+        world.delete_with<Transform>();
+        LibguiUi* ui = libgui_ui_new(g_font.data(), g_font.size());
+        LibguiUi* panelUi = nullptr;
+        bool prepared = true;
+        if (c.panel) {
+            panelUi = libgui_ui_new(g_font.data(), g_font.size());
+            MaterialHandle panelMat;
+            panelMat.id = r.prepareUiPanel(panelUi, 128, 128);
+            prepared = panelMat.id != 0;
+            panelPlane(world, prims, panelMat);
+        } else {
+            prepared = r.prepareUi(ui);
+            if (c.world && std::strcmp(c.scene, "widgets") != 0) renderscenes::litCube(world, prims, false);
+        }
+        CHECK(prepared, "%s %s: the renderer takes the Ui", who, c.name);
+        const renderscenes::Scene& at = renderscenes::kScenes[0];   // lit_cube's view
+        float view[16], proj[16];
+        if (c.panel) viewmath::lookAt(view, {0, 1.0f, 2.6f}, {0, 1.0f, 0}, {0, 1, 0});
+        else viewmath::lookAt(view, at.eye, at.at, {0, 1, 0});
+        viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, r.homogeneousDepth());
+        const uint32_t scene = sceneIndex(c.scene);
+        auto frame = [&] {
+            if (c.panel) {
+                buildUi(panelUi, 128, 128, scene, nullptr);
+                r.submitUi(panelUi);
+            } else {
+                buildUi(ui, float(kSize), float(kSize), scene, &img);
+                r.submitUi(ui);
+            }
+            draw(r, c.world ? view : nullptr, proj, &world);
+            r.frame();
+        };
+        for (int i = 0; i < 4; ++i) frame();   // layout settles; a panel shows a frame late on bgfx
+        UiResult res;
+        res.image.assign(size_t(kSize) * kSize * 4, 0);
+        bool got = false;
+        for (int i = 0; i < 16 && !got; ++i) {
+            uint64_t size = res.image.size();
+            const EngResult e = read(r, res.image.data(), &size);
+            if (e == ENG_OK) got = true;
+            else if (e != ENG_NOT_READY) break;
+            else frame();
+        }
+        if (!got) std::printf("  FAIL  %s: %s did not read back\n", who, c.name), ++g_failures;
+        if constexpr (std::is_same_v<R, WgpuRenderer>) {
+            res.passes = r.uiPassesDrawn();
+            res.draws = r.uiDrawsDrawn();
+        }
+        out.push_back(std::move(res));
+        r.releaseUi(ui);
+        libgui_ui_free(ui);
+        if (panelUi) {
+            r.releaseUi(panelUi);
+            libgui_ui_free(panelUi);
+        }
+    }
+    world.delete_with<Transform>();
+    r.destroyUiImage(img.image);
+}
+
+void compareUi(bool writeImages) {
+    std::ifstream f(LIBGUI_FONT_PATH, std::ios::binary);
+    g_font.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK(!g_font.empty(), "libgui's font reads");
+    if (g_font.empty()) return;
+    std::vector<UiResult> a, b;
+    {
+        flecs::world world;
+        AssetRegistry assets;
+        TextureRegistry textures;
+        MaterialRegistry materials;
+        SkeletonRegistry skeletons;
+        Renderer r;
+        r.setOffscreen(true);
+        r.setShadowResolution(1024);
+        if (!r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) return;
+        r.createSceneFB(kSize, kSize);
+        PrimitiveLibrary prims;
+        prims.init(assets);
+        runUi<Renderer>(r, world, prims, "bgfx", a,
+            [](Renderer& rr, const float* v, const float* p, flecs::world* w) {
+                if (v) rr.renderGameView(v, p, kClear, w);
+            },
+            [](Renderer& rr, uint8_t* px, uint64_t* n) { return rr.readPixels(DisplayView::Game, px, n); });
+        r.shutdown();
+    }
+    {
+        flecs::world world;
+        AssetRegistry assets;
+        TextureRegistry textures;
+        MaterialRegistry materials;
+        SkeletonRegistry skeletons;
+        WgpuRenderer r;
+        r.setShadowResolution(1024);
+        if (!r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) return;
+        PrimitiveLibrary prims;
+        prims.init(assets);
+        runUi<WgpuRenderer>(r, world, prims, "wgpu", b,
+            [](WgpuRenderer& rr, const float* v, const float* p, flecs::world* w) {
+                if (v) rr.renderToBackbuffer(v, p, kClear, w);
+            },
+            [](WgpuRenderer& rr, uint8_t* px, uint64_t* n) { return rr.readPixels(DisplayView::Scene, px, n); });
+        const bool clean = r.gpuErrors() == 0;
+        r.shutdown();
+        CHECK(clean, "wgpu reported no validation error through the UI cases");
+    }
+    std::printf("\n  %-13s %8s %8s   %s\n", "UI", "wrong%", "worst", "wgpu passes / draws");
+    for (size_t i = 0; i < std::size(kUiCases) && i < a.size() && i < b.size(); ++i) {
+        int worst = 0;
+        const double share = compareImages(kUiCases[i].name, a[i].image, b[i].image, writeImages, worst);
+        std::printf("  %-13s %7.3f%% %8d   %u / %u\n", kUiCases[i].name, share * 100.0, worst, b[i].passes,
+                    b[i].draws);
+        CHECK(share <= kWrongShare, "%s: %.3f%% of pixels differ by more than %d (limit %.1f%%)", kUiCases[i].name,
+              share * 100.0, kChannel, kWrongShare * 100.0);
+        CHECK(b[i].passes == 1 && b[i].draws > 0, "%s: wgpu drew it in one UI pass (%u draws)", kUiCases[i].name,
+              b[i].draws);
+    }
+}
+#endif  // ENGINE_WITH_GAME_UI
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -279,17 +522,8 @@ int main(int argc, char** argv) {
     std::printf("  %-13s %8s %8s   %6s %6s   %6s %6s   %6s %6s   %9s %9s\n", "", "", "", "bgfx", "wgpu", "bgfx",
                 "wgpu", "bgfx", "wgpu", "bgfx", "wgpu");
     for (size_t i = 0; i < scenes.size() && i < bgfxR.size() && i < wgpuR.size(); ++i) {
-        const auto& a = bgfxR[i].image;
-        const auto& b = wgpuR[i].image;
-        size_t wrong = 0;
         int worst = 0;
-        for (size_t p = 0; p + 3 < a.size() && p + 3 < b.size(); p += 4) {
-            int m = 0;
-            for (int c = 0; c < 3; ++c) m = std::max(m, std::abs(int(a[p + c]) - int(b[p + c])));
-            worst = std::max(worst, m);
-            if (m > kChannel) ++wrong;
-        }
-        const double share = double(wrong) / (double(kSize) * kSize);
+        const double share = compareImages(scenes[i].name, bgfxR[i].image, wgpuR[i].image, writeImages, worst);
         std::printf("  %-13s %7.3f%% %8d   %6u %6u   %6u %6u   %6u %6u   %9.3f %9.3f\n", scenes[i].name,
                     share * 100.0, worst, bgfxR[i].draws, wgpuR[i].draws, bgfxR[i].shadowDraws,
                     wgpuR[i].shadowDraws, bgfxR[i].items, wgpuR[i].items, bgfxR[i].gpuMs, wgpuR[i].gpuMs);
@@ -297,18 +531,10 @@ int main(int argc, char** argv) {
               share * 100.0, kChannel, kWrongShare * 100.0);
         CHECK(bgfxR[i].items == wgpuR[i].items, "%s: both drew the same items (%u)", scenes[i].name,
               bgfxR[i].items);
-        if (writeImages || share > kWrongShare) {
-            for (int k = 0; k < 2; ++k) {
-                const std::string path = std::string(scenes[i].name) + (k ? ".wgpu.ppm" : ".bgfx.ppm");
-                if (FILE* f = std::fopen(path.c_str(), "wb")) {
-                    std::fprintf(f, "P6 %d %d 255\n", kSize, kSize);
-                    const auto& img = k ? b : a;
-                    for (size_t p = 0; p < img.size(); p += 4) std::fwrite(&img[p], 1, 3, f);
-                    std::fclose(f);
-                }
-            }
-        }
     }
+#if ENGINE_WITH_GAME_UI
+    compareUi(writeImages);
+#endif
     for (uint32_t slot : g_palette)
         if (slot != SkinnedMesh::kNoSlot) anim::skinPalettes().release(slot);
     if (g_failures) { std::printf("%d FAILURE(S)\n", g_failures); return 1; }

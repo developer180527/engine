@@ -40,8 +40,12 @@ instance index, one instanced draw per run, no per-draw uniform and no draw
 ceiling; `shaders/standard.slang`), debug lines (`shaders/lines.slang`) and
 output with the grade LUT and an HDR surface (`shaders/output.slang`), Slang
 compiled to WGSL as the engine builds. A still frame does no GPU work.
-`renderer_compare_test` draws the same scenes on both and compares. Not yet: a
-material's own shader, the editor's views, UI. `useTriangle`/`useShader`/`useMesh` draw one
+A game's UI (`wgpu/wgpu_ui.cpp`, `ui/shaders/libgui.slang`, WO-148): libgui's
+mesh in one indexed pass per Ui, the screen UI after the output pass and
+panels into sRGB textures before the scene; `ui/libgui_check.h` is the vertex
+contract both ports check. `renderer_compare_test` draws the same scenes, and
+the same UI, on both and compares. Not yet: a material's own shader, the
+editor's views and UI. `useTriangle`/`useShader`/`useMesh` draw one
 program in place of the scene (tests): a cooked shader's bind group is its
 bindings, filled by texture name, and one cooked for bgfx is refused by name
 (G3), as `shader/shader_select.cpp` refuses bgfx one cooked for wgpu. Vertex

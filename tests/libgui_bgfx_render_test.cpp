@@ -30,13 +30,13 @@ int main() {
     std::printf("libgui_bgfx_render_test: libgui's bgfx renderer matches the linked libgui\n");
 
     std::string error;
-    const bool ok = LibguiBgfx::checkLibrary(error);
+    const bool ok = libguicheck::checkLibrary(error);
     CHECK(ok, "linked libgui (ABI %u, contract %u) passes the renderer's checks%s%s",
           libgui_abi_version(), libgui_contract_version(), ok ? "" : ": ", error.c_str());
 
     error.clear();
-    const uint32_t other = LibguiBgfx::kShaderContract + 1;
-    CHECK(!LibguiBgfx::checkContract(other, error) &&
+    const uint32_t other = libguicheck::kShaderContract + 1;
+    CHECK(!libguicheck::checkContract(other, error) &&
           error.find("contract " + std::to_string(other)) != std::string::npos &&
           error.find("src/render/ui/shaders") != std::string::npos,
           "contract %u is refused by name: %s", other, error.c_str());

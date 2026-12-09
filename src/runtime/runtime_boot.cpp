@@ -186,7 +186,7 @@ void EngineRuntime::registerRenderers(providers::Registry& r) {
                       return std::unique_ptr<IRenderer>(std::move(r)); });
 #endif
 #if ENGINE_PROVIDER_RENDERER_FORWARD_WGPU
-    r.addRenderer("forward-wgpu", "the wgpu renderer (WO-146: clears and draws a triangle so far)",
+    r.addRenderer("forward-wgpu", "the wgpu renderer (WO-146, WO-148: the forward passes and a game's UI)",
                   [](const providers::ProviderContext&) {
                       return std::unique_ptr<IRenderer>(std::make_unique<WgpuRenderer>()); });
 #endif

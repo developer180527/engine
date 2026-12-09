@@ -606,6 +606,10 @@ endif()
 if(TARGET engine_provider_renderer_forward_wgpu)
     engine_test(wgpu_renderer_test TIMEOUT 60)
     target_link_libraries(wgpu_renderer_test PRIVATE engine::wgpu)
+    if(ENGINE_GAME_UI)   # a game's UI on wgpu (WO-148)
+        target_compile_definitions(wgpu_renderer_test PRIVATE ENGINE_WITH_GAME_UI=1
+                                   LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    endif()
     # Where the cook stack is built, it also draws with shaders/triangle.slang
     # cooked by the shader cooker, and is refused a bgfx one.
     if(TARGET engine_cooking)
@@ -619,6 +623,10 @@ if(TARGET engine_provider_renderer_forward_wgpu)
     engine_test(renderer_compare_test TIMEOUT 180)
     target_link_libraries(renderer_compare_test PRIVATE engine::wgpu)
     set_tests_properties(renderer_compare_test PROPERTIES SKIP_RETURN_CODE 77)
+    if(ENGINE_GAME_UI)
+        target_compile_definitions(renderer_compare_test PRIVATE ENGINE_WITH_GAME_UI=1
+                                   LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    endif()
     # 20 000 unbatched draws on wgpu (render_submit_bench's method): numbers
     # when run alone, and under ctest the check that every one is drawn.
     add_executable(wgpu_submit_bench wgpu_submit_bench.cpp)
@@ -626,6 +634,14 @@ if(TARGET engine_provider_renderer_forward_wgpu)
     set_target_properties(wgpu_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     add_test(NAME wgpu_20k_draws COMMAND wgpu_submit_bench --check)
     set_tests_properties(wgpu_20k_draws PROPERTIES LABELS unit TIMEOUT 180 SKIP_RETURN_CODE 77)
+    # A game's UI on wgpu (WO-148): libgui's conformance scenes through the
+    # wgpu renderer's UI pass, against libgui's CPU reference.
+    if(ENGINE_GAME_UI)
+        engine_test(wgpu_ui_conformance_test TIMEOUT 180)
+        target_link_libraries(wgpu_ui_conformance_test PRIVATE engine::wgpu)
+        target_compile_definitions(wgpu_ui_conformance_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+        set_tests_properties(wgpu_ui_conformance_test PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).

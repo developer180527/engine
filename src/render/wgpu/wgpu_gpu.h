@@ -46,6 +46,11 @@ VertexBuffer vertexBuffer(WGPUDevice device, gpu::VertexBufferHandle h);
 IndexBuffer indexBuffer(WGPUDevice device, gpu::IndexBufferHandle h);
 WGPUTextureView textureView(WGPUDevice device, gpu::TextureHandle h);
 
+// A texture the renderer made (a UI panel's target) handed to the seam, which
+// owns it from here: gpu::destroy releases it, as any uploaded texture. An
+// invalid handle, and nothing taken, when the seam is not open on `device` or
+// its pool is full: the caller still owns both then.
+gpu::TextureHandle adoptTexture(WGPUDevice device, WGPUTexture texture, WGPUTextureView view);
 // Resources alive in the pools, and how many the last close() released: a
 // test's leak check (each release is wgpu's, counted where it is made).
 // A cooked vertex attribute (one VF_* bit, mesh_asset.h) as wgpu's vertex format.

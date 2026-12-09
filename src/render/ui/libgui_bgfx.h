@@ -7,12 +7,11 @@
 // case.
 //
 // The shaders (shaders/*.sc) are a port of libgui's ui.wgsl at one contract
-// version, kShaderContract. init() refuses a library whose
-// libgui_contract_version() differs, or whose vertex layout is not the one the
-// shaders read: a pre-1.0 change stops there, by name, instead of drawing a
-// nearly-right frame.
+// version; init() refuses a library they were not ported for
+// (libgui_check.h, which the wgpu renderer's port checks too).
 #include <bgfx/bgfx.h>
 #include <libgui.h>
+#include "render/ui/libgui_check.h"
 
 #include <cstdint>
 #include <string>
@@ -21,16 +20,6 @@
 
 class LibguiBgfx {
 public:
-    // The libgui render contract the shaders were ported from.
-    static constexpr uint32_t kShaderContract = 5;
-
-    // The checks init() makes before touching bgfx: ABI, contract version and
-    // vertex layout, against the linked library. Static, so a test can run
-    // them without a GPU. False with `error` naming what disagrees.
-    static bool checkLibrary(std::string& error);
-    // Contract version alone, for a given number (the test feeds a wrong one).
-    static bool checkContract(uint32_t libraryContract, std::string& error);
-
     bool init(std::string& error);
     void shutdown();
 

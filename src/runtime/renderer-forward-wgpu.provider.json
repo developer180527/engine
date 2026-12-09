@@ -13,5 +13,6 @@
              "../render/gpu_backend.h", "../render/texture.h", "../render/texture_registry.h",
              "../render/material_registry.h", "../render/mesh.h", "../render/display_settings.h",
              "../render/render_pipeline.h", "../render/scene_extractor.h", "../render/submesh_expand.h",
-             "../render/world/light_packing.h", "../render/world/visibility.h", "../render/world/shadow_setup.h", "../render/pipeline/debug_lines.h", "../render/pipeline/skin_gather.h"]
+             "../render/world/light_packing.h", "../render/world/visibility.h", "../render/world/shadow_setup.h", "../render/pipeline/debug_lines.h", "../render/pipeline/skin_gather.h",
+             "../render/ui/libgui_check.h"]
 }

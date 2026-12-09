@@ -6,9 +6,9 @@
 // real. It opens a wgpu device and presents into the engine's window (or,
 // with no window, into a texture of its own). It draws the world's scene
 // through the opaque and output passes (wgpu_forward.h), from the same
-// RenderView bgfx's pipeline draws (SceneExtractor), shadows included.
-// Skinning, the editor's views and UI are not ported yet; each bgfx
-// assumption goes where the port meets it.
+// RenderView bgfx's pipeline draws (SceneExtractor), shadows and skinning
+// included, and a game's UI (wgpu_ui.h). The editor's views and UI are not
+// ported (WO-100, WO-148). Each bgfx assumption goes where the port meets it.
 //
 // wgpu appears in its .cpp only, through wgpu-native's C API. Every method the
 // runtime may call is implemented; what this renderer cannot do yet answers as
@@ -79,13 +79,27 @@ struct WgpuRenderer final : IRenderer {
     EngResult readPixels(DisplayView view, void* rgba8, uint64_t* size) override;
 
     void resetWorldCaches() override { m_extract.resetWorldCaches(); }
-    // No UI on this renderer yet: prepareUi says so.
-    bool prepareUi(LibguiUi*) override { return false; }
-    uint32_t prepareUiPanel(LibguiUi*, uint16_t, uint16_t) override { return 0; }
-    void releaseUi(LibguiUi*) override {}
-    void submitUi(LibguiUi*) override {}
-    uint64_t createUiImage(uint16_t, uint16_t, const void*) override { return 0; }
-    void destroyUiImage(uint64_t) override {}
+    // A game's UI (WO-148, docs/contracts/game-ui.md), as bgfx's renderer
+    // draws it (wgpu_ui.h): the screen UI over the frame, after the output
+    // pass; panels into sRGB textures the scene samples, drawn before the
+    // scene, so a panel shows this frame's picture. With no window the screen
+    // UI is drawn only with setScreenUiOnGameView (the offscreen target is
+    // then the game's screen), as bgfx's. Built without game UI, or refused
+    // a libgui its shader was not ported for: no UI, prepareUi says so.
+    bool prepareUi(LibguiUi* ui) override;
+    uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) override;
+    void releaseUi(LibguiUi* ui) override;
+    void submitUi(LibguiUi* ui) override;
+    uint64_t createUiImage(uint16_t width, uint16_t height, const void* rgba) override;
+    void destroyUiImage(uint64_t image) override;
+    void setScreenUiOnGameView(bool on) override { m_screenUiOnGameView = on; }
+    // As bgfx's renderer allows (renderer.h), so a game behaves the same on both.
+    static constexpr uint32_t kMaxUiPanels = 4;
+    static constexpr size_t kMaxUiImages = 64;
+    // UI passes the last frame drew (the screen's and each panel's), and the
+    // draws in them: a test's counters.
+    uint32_t uiPassesDrawn() const { return m_uiPasses; }
+    uint32_t uiDrawsDrawn() const { return m_uiDraws; }
 
     // Read when the window's surface is configured (init, resize).
     // wgpu's validation errors and device losses since init (each also
@@ -157,7 +171,12 @@ private:
     uint32_t m_errorsAtShutdown = 0;
     SceneExtractor m_extract;           // the world -> RenderView, as bgfx's
     flecs::world* m_editorWorld = nullptr;
-    const MaterialRegistry* m_materials = nullptr;
+    MaterialRegistry* m_materials = nullptr;
+    TextureRegistry* m_textures = nullptr;   // a UI panel's texture goes in it
+    bool makeUi();                           // the UI pass, made on first use; false: no UI here
+    bool m_screenUiOnGameView = false;
+    LibguiUi* m_uiFrame = nullptr;           // the screen's Ui, submitted this frame
+    uint32_t m_uiPasses = 0, m_uiDraws = 0;
     DisplayTransform m_display;         // the backbuffer's
     bool m_programOnly = false;         // useTriangle/useShader/useMesh: no scene
     uint32_t m_shadowResolution = 2048;

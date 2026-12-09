@@ -52,6 +52,10 @@
 #include "render/texture_registry.h"
 
 #include <wgpu.h>
+#if ENGINE_WITH_GAME_UI
+#include <iterator>
+#include <libgui.h>
+#endif
 
 #if WGPU_TEST_COOKS
 #include "assets/asset_storage.h"
@@ -860,6 +864,95 @@ int main() {
         }
         light.destruct();
     }
+
+#if ENGINE_WITH_GAME_UI
+    // ── A game's UI (WO-148) ───────────────────────────────────────────────
+    // What the comparison with bgfx cannot show: offscreen there is no screen
+    // UI unless the target is the game's screen; alone it clears black; a Ui
+    // never prepared draws nothing; a panel's texture and an image are freed.
+    {
+        std::ifstream ff(LIBGUI_FONT_PATH, std::ios::binary);
+        const std::vector<uint8_t> font((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
+        check(!font.empty(), "libgui's font reads");
+        world.delete_with<Transform>();
+        float view[16], proj[16];
+        viewmath::lookAt(view, {0, 0, 5}, {0, 0, 0}, {0, 1, 0});
+        viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, r.homogeneousDepth());
+        LibguiUi* ui = libgui_ui_new(font.data(), font.size());
+        check(!r.prepareUi(ui), "offscreen, a screen UI is refused: there is no screen");
+        r.setScreenUiOnGameView(true);
+        check(r.prepareUi(ui), "with the offscreen target as the game's screen, it is taken");
+        // A red square, 16 to 32 px.
+        struct Red { static void paint(LibguiPainter* p, LibguiRect, void*) {
+            libgui_painter_rect(p, LibguiRect{16, 16, 16, 16}, LibguiColor{1, 0, 0, 1}, 0.0f);
+        } };
+        auto build = [&](LibguiUi* u) {
+            libgui_begin_frame(u, float(kSize), float(kSize), 1.0f, 1.0f);
+            LibguiLayout l{};
+            l.width = {LIBGUI_SIZE_FIXED, float(kSize)};
+            l.height = {LIBGUI_SIZE_FIXED, float(kSize)};
+            libgui_add_leaf(u, libgui_id_from_name("red"), l, 0, LibguiPaintFn{Red::paint, nullptr, nullptr});
+            libgui_end_frame(u);
+        };
+        // A frame of UI each time, as a game submits one every frame.
+        auto uiCapture = [&](LibguiUi* u, bool scene) {
+            uint64_t size = px.size();
+            for (int i = 0; i < 16; ++i) {
+                build(u);
+                r.submitUi(u);
+                if (scene) r.renderToBackbuffer(view, proj, clearA, nullptr);
+                const EngResult res = r.readPixels(DisplayView::Scene, px.data(), &size);
+                if (res == ENG_OK) return true;
+                if (res != ENG_NOT_READY) break;
+                r.frame();
+            }
+            check(false, "the UI frame read back");
+            return false;
+        };
+        if (uiCapture(ui, false))
+            check(near(at(px, 24, 24), 255, 0, 0) && near(at(px, 2, 2), 0, 0, 0),
+                  "alone, the UI is drawn on black (%d,%d,%d at the square)", at(px, 24, 24)[0], at(px, 24, 24)[1],
+                  at(px, 24, 24)[2]);
+        check(r.uiPassesDrawn() == 1 && r.uiDrawsDrawn() == 1, "in one UI pass of one draw (%u, %u)",
+              r.uiPassesDrawn(), r.uiDrawsDrawn());
+        if (uiCapture(ui, true))
+            check(near(at(px, 24, 24), 255, 0, 0) && !near(at(px, 2, 2), 0, 0, 0),
+                  "over a scene, the square on it and the scene around it");
+        LibguiUi* stray = libgui_ui_new(font.data(), font.size());
+        libgui_enable_mesh(stray, 1);
+        build(stray);
+        r.submitUi(stray);
+        r.renderToBackbuffer(view, proj, clearA, nullptr);
+        r.frame();
+        check(r.uiPassesDrawn() == 0, "a Ui never prepared draws nothing");
+        libgui_ui_free(stray);
+
+        const uint32_t before = wgpugpu::liveResources();
+        LibguiUi* panelUi = libgui_ui_new(font.data(), font.size());
+        const uint32_t mat = r.prepareUiPanel(panelUi, 32, 32);
+        check(mat != 0 && materials.getMaterial(MaterialHandle{mat}) && wgpugpu::liveResources() == before + 1,
+              "a panel: a material, and its texture in the seam");
+        check(r.prepareUiPanel(panelUi, 32, 32) == mat, "prepared twice, the same material");
+        build(panelUi);
+        r.submitUi(panelUi);
+        r.renderToBackbuffer(view, proj, clearA, nullptr);
+        r.frame();
+        check(r.uiPassesDrawn() == 1, "a submitted panel is drawn into its texture");
+        r.releaseUi(panelUi);
+        check(wgpugpu::liveResources() == before && !materials.getMaterial(MaterialHandle{mat}),
+              "released: its texture and material go");
+        libgui_ui_free(panelUi);
+
+        const uint8_t rgba[16] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+        const uint64_t image = r.createUiImage(2, 2, rgba);
+        check(image != 0 && r.createUiImage(0, 2, rgba) == 0, "a UI image is made; an empty one refused");
+        r.destroyUiImage(image);
+        r.destroyUiImage(image);   // twice: nothing
+        r.releaseUi(ui);
+        libgui_ui_free(ui);
+        r.setScreenUiOnGameView(false);
+    }
+#endif
 
     // The registries still hold the cooked triangle's buffers (and whatever
     // else the test left): shutdown releases each, and closes the seam.

@@ -23,6 +23,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
+- [WO-148](WO-148-ui-drawn-on-wgpu.md) **The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part** — claude, since 2026-12-09; 2/3 done; systems: render, runtime, src, tests. Still open:
+  - the editor's UI drawn through the `ui` part on wgpu once WO-100 has it on bgfx (the editor's screenshot compared)
 
 ## Next up
 
@@ -85,7 +87,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | **ready** | — |
 | [WO-147](WO-147-bgfx-draws-from-slang.md) | bgfx draws from Slang's output — one shader source for both renderers, `.sc` retired, slangc on every machine that builds bgfx | Renderer & RHI | .github, assets/cookers/shader, cmake, render/shader, shaders, src | L | **ready** | — |
-| [WO-148](WO-148-ui-drawn-on-wgpu.md) | The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part | Renderer & RHI | render, shaders, tests | M | **ready** | — |
+| [WO-148](WO-148-ui-drawn-on-wgpu.md) | The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part | Renderer & RHI | render, runtime, src, tests | M | **active** 2/3 | claude |
 | [WO-149](WO-149-wgpu-behind-renderer-contract.md) | The wgpu renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.

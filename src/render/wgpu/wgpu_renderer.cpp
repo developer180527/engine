@@ -18,6 +18,15 @@
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_gpu.h"
 #include "render/wgpu/wgpu_surface.h"
+#include "render/wgpu/wgpu_ui.h"
+#if ENGINE_WITH_GAME_UI
+#include <libgui.h>
+#endif
+#include "render/material_registry.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
 
 namespace {
 
@@ -118,6 +127,27 @@ struct WgpuRenderer::Gpu {
     // test fails on one instead of reading a log.
     std::atomic<uint32_t> errors{0};
     uint32_t captureW = 0, captureH = 0;
+
+    // A game's UI (wgpu_ui.h): made on the first prepareUi, so a game that
+    // shows none makes no UI pipeline and uploads no atlas.
+    std::unique_ptr<wgpuui::UiPass> ui;
+    bool uiRefused = false;              // its init failed once: said once
+    struct UiPanel {
+        LibguiUi* ui = nullptr;
+        WGPUTextureView view = nullptr;  // the seam's (adopted), freed with the registry's texture
+        TextureHandle texture;           // in the texture registry
+        MaterialHandle material;         // in the material registry
+        uint16_t width = 0, height = 0;
+        bool pending = false;            // submitted, not yet drawn
+    };
+    std::vector<UiPanel> panels;
+    struct UiImage { WGPUTexture texture = nullptr; WGPUTextureView view = nullptr; };
+    std::unordered_map<uint64_t, UiImage> images;   // libgui's index -> the texture, owned here
+    UiPanel* panel(LibguiUi* u) {
+        for (UiPanel& p : panels)
+            if (p.ui == u) return &p;
+        return nullptr;
+    }
 
     WGPUShaderModule module(const char* wgsl, size_t len, const char* label) {
         WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
@@ -386,6 +416,7 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world& editorWo
     g.device = static_cast<WGPUDevice>(d.out);
     g.queue = wgpuDeviceGetQueue(g.device);
     g.textures = &textures;
+    m_textures = &textures;
     m_materials = &materials;
     m_editorWorld = &editorWorld;
     m_extract.attach(editorWorld, assets, &skeletons);
@@ -471,6 +502,19 @@ void WgpuRenderer::shutdown() {
         if (g.mapStatus.load() == 1) wgpuBufferUnmap(g.readback);
         wgpuBufferRelease(g.readback);
     }
+    // The UI: a panel still live outlived its owner's releaseUi; its texture
+    // goes with the seam below, its material with the registry.
+    m_uiFrame = nullptr;
+    g.panels.clear();
+    for (auto& [id, im] : g.images) {
+        if (im.view) wgpuTextureViewRelease(im.view);
+        if (im.texture) wgpuTextureRelease(im.texture);
+    }
+    g.images.clear();
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->shutdown();
+#endif
+    g.ui.reset();
     g.program.release();
     g.mesh.release();
     g.forward.release();
@@ -546,7 +590,14 @@ void WgpuRenderer::frame() {
     // A still frame (the runtime drew nothing new: draw-on-change, WO-061)
     // costs nothing and leaves the last picture where it is, as bgfx's back
     // buffer is left. Offscreen, a capture asked for still copies it.
-    const bool drawing = g.forward.prepared() || m_programOnly;
+    // The UI this frame: the screen's Ui (where there is a screen) and the
+    // panels submitted since they were last drawn.
+    LibguiUi* const screenUi = (g.ui && m_uiFrame && g.ui->knows(m_uiFrame) && (g.surface || m_screenUiOnGameView))
+                                   ? m_uiFrame : nullptr;
+    m_uiFrame = nullptr;   // drawn once; the next frame submits again
+    const bool panelsDue = std::any_of(g.panels.begin(), g.panels.end(), [](const Gpu::UiPanel& p) { return p.pending; });
+    const bool scene = g.forward.prepared();
+    const bool drawing = scene || m_programOnly || screenUi || panelsDue;
     if (!drawing && (g.surface || !g.captureWanted)) {
         // A read-back in flight is waited for here, as a drawn frame waits
         // for its predecessor: its map answers by the next readPixels.
@@ -582,7 +633,28 @@ void WgpuRenderer::frame() {
     const uint32_t w = wgpuTextureGetWidth(targetTex), h = wgpuTextureGetHeight(targetTex);
 
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g.device, nullptr);
-    if (g.forward.prepared()) {
+    m_uiPasses = m_uiDraws = 0;
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->beginFrame();
+    // Panels first, each into its texture, so the scene below samples this
+    // frame's picture. The background is libgui's clear colour, opaque: a
+    // surface in the world, not a window onto what is behind it; given linear,
+    // as the sRGB target stores it.
+    for (Gpu::UiPanel& p : g.panels) {
+        if (!p.pending || !g.ui) continue;
+        p.pending = false;
+        LibguiColor c{};
+        libgui_frame_clear_color(p.ui, &c);
+        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        const float clear[4] = {lin(c.r), lin(c.g), lin(c.b), 1.0f};
+        if (g.ui->encode(enc, p.ui, p.view, WGPUTextureFormat_RGBA8UnormSrgb, p.width, p.height, clear,
+                         wgpuui::UiPass::Output::Linear)) {
+            ++m_uiPasses;
+            m_uiDraws += g.ui->lastDraws();
+        }
+    }
+#endif
+    if (scene) {
         g.forward.encode(enc, view, w, h, m_clear, m_display);
     } else if (m_programOnly) {
         // The one program alone, on the target cleared to the camera's
@@ -612,6 +684,23 @@ void WgpuRenderer::frame() {
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
     }
+
+#if ENGINE_WITH_GAME_UI
+    // The screen's UI over everything the frame drew, blended. Alone (a
+    // title screen, a game with no camera yet) it clears first, as bgfx's,
+    // since a window's texture holds nothing of the last frame. An
+    // extended-range surface takes linear colour, as the output pass writes.
+    if (screenUi) {
+        const float black[4] = {0, 0, 0, 1};
+        const bool over = scene || m_programOnly;
+        if (g.ui->encode(enc, screenUi, view, g.format, w, h, over ? nullptr : black,
+                         g.format == WGPUTextureFormat_RGBA16Float ? wgpuui::UiPass::Output::Linear
+                                                                   : wgpuui::UiPass::Output::Screen)) {
+            ++m_uiPasses;
+            m_uiDraws += g.ui->lastDraws();
+        }
+    }
+#endif
 
     // A capture asked for, and the read-back buffer free: the copy goes in
     // this frame.
@@ -725,6 +814,171 @@ EngResult WgpuRenderer::readPixels(DisplayView view, void* rgba8, uint64_t* size
     // Not yet: the next frame() copies what it draws.
     g.captureWanted = true;
     return ENG_NOT_READY;
+}
+
+// ── A game's UI (WO-148) ────────────────────────────────────────────────────
+
+bool WgpuRenderer::makeUi() {
+#if ENGINE_WITH_GAME_UI
+    if (!m_gpu || !m_gpu->device) return false;
+    Gpu& g = *m_gpu;
+    if (g.ui) return true;
+    if (g.uiRefused) return false;
+    auto pass = std::make_unique<wgpuui::UiPass>();
+    std::string error;
+    if (!pass->init(g.device, g.queue, error)) {
+        // A libgui whose contract or vertex the shader was not ported for:
+        // drawn nearly right is worse than not drawn.
+        LOG_ERROR("Renderer", "forward-wgpu: game UI is not drawn: %s", error.c_str());
+        g.uiRefused = true;
+        return false;
+    }
+    g.ui = std::move(pass);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool WgpuRenderer::prepareUi(LibguiUi* ui) {
+    // No screen to draw over offscreen, unless the offscreen target is the
+    // game's screen (setScreenUiOnGameView); a panel needs none.
+    if (!ui || !m_gpu || (!m_gpu->surface && !m_screenUiOnGameView) || !makeUi()) return false;
+#if ENGINE_WITH_GAME_UI
+    m_gpu->ui->prepareUi(ui);
+#endif
+    return true;
+}
+
+uint32_t WgpuRenderer::prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) {
+    if (!ui || !width || !height || !m_textures || !m_materials || !m_gpu) return 0;
+    Gpu& g = *m_gpu;
+    if (Gpu::UiPanel* p = g.panel(ui)) return p->material.id;   // prepared already
+    if (g.panels.size() >= kMaxUiPanels) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI panel is refused: %u are live, the most this renderer draws",
+                  kMaxUiPanels);
+        return 0;
+    }
+    if (!makeUi()) return 0;
+    // sRGB, because the scene samples base colour as sRGB; the UI shader
+    // writes linear colour into it.
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.label = sv("forward-wgpu UI panel");
+    td.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    td.size = {width, height, 1};
+    td.format = WGPUTextureFormat_RGBA8UnormSrgb;
+    WGPUTexture tex = wgpuDeviceCreateTexture(g.device, &td);
+    WGPUTextureView view = tex ? wgpuTextureCreateView(tex, nullptr) : nullptr;
+    // The seam owns it from here, so the texture registry frees it as any.
+    const gpu::TextureHandle h = view ? wgpugpu::adoptTexture(g.device, tex, view) : gpu::TextureHandle{};
+    if (!h.valid()) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI panel is refused: no %ux%u render texture in the upload seam",
+                  width, height);
+        if (view) wgpuTextureViewRelease(view);
+        if (tex) wgpuTextureRelease(tex);
+        return 0;
+    }
+    Gpu::UiPanel p;
+    p.ui = ui;
+    p.view = view;
+    p.width = width;
+    p.height = height;
+    p.texture = m_textures->addTexture(Texture(h, width, height));
+    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    // Fully rough and not metal: a screen in the world, lit like the surfaces
+    // around it, with no highlight across its text.
+    p.material = m_materials->addMaterial(Material::standard(white, 1.0f, 0.0f, p.texture), "a UI panel");
+    if (!p.material.valid()) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI panel is refused: its material could not be made");
+        m_textures->removeTexture(p.texture);
+        return 0;
+    }
+#if ENGINE_WITH_GAME_UI
+    g.ui->prepareUi(ui);
+#endif
+    g.panels.push_back(p);
+    return p.material.id;
+}
+
+void WgpuRenderer::submitUi(LibguiUi* ui) {
+    if (m_gpu)
+        if (Gpu::UiPanel* p = m_gpu->panel(ui)) { p->pending = true; return; }   // drawn into its texture at frame()
+    m_uiFrame = ui;
+}
+
+void WgpuRenderer::releaseUi(LibguiUi* ui) {
+    if (m_uiFrame == ui) m_uiFrame = nullptr;
+    if (!m_gpu || !ui) return;
+    Gpu& g = *m_gpu;
+    for (auto it = g.panels.begin(); it != g.panels.end(); ++it) {
+        if (it->ui != ui) continue;
+        if (m_materials) m_materials->removeMaterial(it->material);
+        if (m_textures) m_textures->removeTexture(it->texture);   // the seam releases the GPU texture
+        g.panels.erase(it);
+        break;
+    }
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->releaseUi(ui);
+#endif
+}
+
+uint64_t WgpuRenderer::createUiImage(uint16_t width, uint16_t height, const void* rgba) {
+    if (!width || !height || !rgba || !makeUi()) return 0;
+#if ENGINE_WITH_GAME_UI
+    Gpu& g = *m_gpu;
+    if (g.images.size() >= kMaxUiImages) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI image is refused: %zu are live, the most this renderer holds",
+                  kMaxUiImages);
+        return 0;
+    }
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (wgpuDeviceGetLimits(g.device, &limits) == WGPUStatus_Success &&
+        (width > limits.maxTextureDimension2D || height > limits.maxTextureDimension2D)) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI image is refused: %ux%u is past this GPU's %u a side", width,
+                  height, limits.maxTextureDimension2D);
+        return 0;
+    }
+    // UNORM, not sRGB: libgui's colours are sRGB-encoded and stay so to the
+    // screen (its render contract), as bgfx's RGBA8 image.
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.label = sv("forward-wgpu UI image");
+    td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    td.size = {width, height, 1};
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    Gpu::UiImage im;
+    im.texture = wgpuDeviceCreateTexture(g.device, &td);
+    if (!im.texture) {
+        LOG_ERROR("Renderer", "forward-wgpu: a UI image is refused: no %ux%u texture", width, height);
+        return 0;
+    }
+    WGPUTexelCopyTextureInfo to = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    to.texture = im.texture;
+    WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    layout.bytesPerRow = uint32_t(width) * 4;
+    layout.rowsPerImage = height;
+    const WGPUExtent3D extent{width, height, 1};
+    wgpuQueueWriteTexture(g.queue, &to, rgba, size_t(width) * height * 4, &layout, &extent);
+    im.view = wgpuTextureCreateView(im.texture, nullptr);
+    const uint64_t id = g.ui->registerTexture(im.view);
+    g.images[id] = im;
+    return id;
+#else
+    return 0;
+#endif
+}
+
+void WgpuRenderer::destroyUiImage(uint64_t image) {
+    if (!m_gpu) return;
+    Gpu& g = *m_gpu;
+    auto it = g.images.find(image);
+    if (it == g.images.end()) return;
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->releaseTexture(image);
+#endif
+    // wgpu keeps it alive for a frame already recorded with it.
+    if (it->second.view) wgpuTextureViewRelease(it->second.view);
+    if (it->second.texture) wgpuTextureRelease(it->second.texture);
+    g.images.erase(it);
 }
 
 void WgpuRenderer::useTriangle() {

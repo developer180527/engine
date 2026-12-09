@@ -5,20 +5,14 @@
 
 namespace {
 
-// libgui::mesh::Vertex, attribute by attribute, and where each one goes.
-struct Expected { const char* name; uint32_t floats; bgfx::Attrib::Enum attrib; };
-const Expected kVertex[] = {
-    {"pos",          2, bgfx::Attrib::Position},
-    {"local",        2, bgfx::Attrib::TexCoord0},
-    {"uv",           2, bgfx::Attrib::TexCoord1},
-    {"color",        4, bgfx::Attrib::Color0},
-    {"border_color", 4, bgfx::Attrib::Color1},
-    {"clip",         4, bgfx::Attrib::TexCoord2},
-    {"params",       4, bgfx::Attrib::TexCoord3},
-    {"half_size",    2, bgfx::Attrib::TexCoord4},
-    {"seg",          4, bgfx::Attrib::TexCoord5},
+// Where each of libgui's vertex attributes (libgui_check.h's table, in order)
+// goes in bgfx's layout.
+constexpr bgfx::Attrib::Enum kAttrib[] = {
+    bgfx::Attrib::Position, bgfx::Attrib::TexCoord0, bgfx::Attrib::TexCoord1, bgfx::Attrib::Color0,
+    bgfx::Attrib::Color1, bgfx::Attrib::TexCoord2, bgfx::Attrib::TexCoord3, bgfx::Attrib::TexCoord4,
+    bgfx::Attrib::TexCoord5,
 };
-constexpr uint32_t kAttribs = sizeof(kVertex) / sizeof(kVertex[0]);
+static_assert(sizeof(kAttrib) / sizeof(kAttrib[0]) == libguicheck::kAttributes);
 
 constexpr uint64_t kPremultipliedBlend =
     BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
@@ -29,50 +23,6 @@ constexpr uint32_t kSampler = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 
 }  // namespace
 
-bool LibguiBgfx::checkContract(uint32_t libraryContract, std::string& error) {
-    if (libraryContract == kShaderContract) return true;
-    error = "libgui render contract " + std::to_string(libraryContract) +
-            ", but the bgfx shaders (src/render/ui/shaders) are a port of contract " +
-            std::to_string(kShaderContract) +
-            ": port ui.wgsl's changes, then raise LibguiBgfx::kShaderContract";
-    return false;
-}
-
-bool LibguiBgfx::checkLibrary(std::string& error) {
-    if (libgui_abi_version() != LIBGUI_ABI_VERSION) {
-        error = "libgui ABI " + std::to_string(libgui_abi_version()) +
-                " does not match its header's " + std::to_string(LIBGUI_ABI_VERSION);
-        return false;
-    }
-    if (!checkContract(libgui_contract_version(), error)) return false;
-    if (libgui_vertex_attribute_count() != kAttribs) {
-        error = "libgui's vertex has " + std::to_string(libgui_vertex_attribute_count()) +
-                " attributes; the bgfx shaders read " + std::to_string(kAttribs);
-        return false;
-    }
-    uint32_t offset = 0;
-    for (uint32_t i = 0; i < kAttribs; ++i) {
-        uint32_t floats = 0, at = 0;
-        const char* name = libgui_vertex_attribute_name(i);
-        if (!libgui_vertex_attribute(i, &floats, &at) || !name ||
-            std::strcmp(name, kVertex[i].name) != 0 || floats != kVertex[i].floats ||
-            at != offset) {
-            error = std::string("libgui vertex attribute ") + std::to_string(i) + " is '" +
-                    (name ? name : "?") + "' (" + std::to_string(floats) + " floats at " +
-                    std::to_string(at) + "); the bgfx shaders expect '" + kVertex[i].name +
-                    "' (" + std::to_string(kVertex[i].floats) + " at " + std::to_string(offset) + ")";
-            return false;
-        }
-        offset += floats * 4;
-    }
-    if (offset != libgui_vertex_stride()) {
-        error = "libgui vertex stride " + std::to_string(libgui_vertex_stride()) +
-                " != " + std::to_string(offset) + " from its attributes";
-        return false;
-    }
-    return true;
-}
-
 void LibguiBgfx::prepareUi(LibguiUi* ui) {
     destroyAtlas(m_atlases[ui]);   // a fresh, empty atlas for this Ui
     libgui_enable_mesh(ui, 1);
@@ -82,10 +32,10 @@ void LibguiBgfx::prepareUi(LibguiUi* ui) {
 }
 
 bool LibguiBgfx::init(std::string& error) {
-    if (!checkLibrary(error)) return false;
+    if (!libguicheck::checkLibrary(error)) return false;
     m_layout.begin();
-    for (const Expected& e : kVertex)
-        m_layout.add(e.attrib, (uint8_t)e.floats, bgfx::AttribType::Float);
+    for (uint32_t i = 0; i < libguicheck::kAttributes; ++i)
+        m_layout.add(kAttrib[i], (uint8_t)libguicheck::kVertex[i].floats, bgfx::AttribType::Float);
     m_layout.end();
 
     const bgfx::RendererType::Enum type = bgfx::getRendererType();

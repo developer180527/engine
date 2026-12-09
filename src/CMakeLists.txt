@@ -741,14 +741,18 @@ if(ENGINE_SLANGC)
         ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h kOutputWgsl)
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/lines.slang
         ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h kLinesWgsl)
+    # libgui's shader for a game's UI (WO-148), beside bgfx's port of it.
+    engine_slang_wgsl_header(${CMAKE_CURRENT_SOURCE_DIR}/render/ui/shaders/libgui.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/libgui_wgsl.h kLibguiWgsl)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
     SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_forward.cpp
-            render/wgpu/wgpu_surface_macos.mm
+            render/wgpu/wgpu_ui.cpp render/wgpu/wgpu_surface_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/libgui_wgsl.h
     LINKS engine::wgpu assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json

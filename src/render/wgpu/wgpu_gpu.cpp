@@ -353,6 +353,13 @@ IndexBuffer indexBuffer(WGPUDevice device, gpu::IndexBufferHandle h) {
     const IndexBuffer* v = g.indices.get(h.idx);
     return v ? *v : IndexBuffer{};
 }
+gpu::TextureHandle adoptTexture(WGPUDevice device, WGPUTexture texture, WGPUTextureView view) {
+    if (!texture || !view || gpu::installedBackend() != kWgpu.name) return {};
+    std::lock_guard<std::mutex> lk(g.mu);
+    if (!device || device != g.device) return {};
+    const uint16_t i = g.textures.add(Texture2D{texture, view});
+    return {i};
+}
 WGPUTextureView textureView(WGPUDevice device, gpu::TextureHandle h) {
     if (!h.valid() || gpu::installedBackend() != kWgpu.name) return nullptr;
     std::lock_guard<std::mutex> lk(g.mu);
