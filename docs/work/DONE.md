@@ -96,3 +96,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-148 | The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part | 2026-12-09 |
 | WO-147 | bgfx draws from Slang's output — one shader source for both renderers, `.sc` retired, slangc on every machine that builds bgfx | 2026-12-09 |
 | WO-090 | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | 2026-12-09 |
+| WO-153 | A game's UI drawn by the librhi renderer — the screen UI and UI panels, compared with bgfx and wgpu | 2026-12-09 |
