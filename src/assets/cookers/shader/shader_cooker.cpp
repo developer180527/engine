@@ -139,11 +139,24 @@ fs::path librhiShaderDir() {
 #endif
 }
 
+// The engine's own shaders/ (librhi.material lives there), as built.
+fs::path engineShaderDir() {
+#ifdef ENGINE_DEFAULT_ASSETS_DIR
+    return fs::path(ENGINE_DEFAULT_ASSETS_DIR);
+#else
+    return {};
+#endif
+}
+
 std::vector<fs::path> includeDirsFor(const ShaderManifest& man, const fs::path& manifestDir) {
     std::vector<fs::path> out;
     for (const fs::path& d : { man.vertexPath.parent_path(), man.fragmentPath.parent_path(), manifestDir })
         if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
-    if (man.renderer == "librhi" && !librhiShaderDir().empty()) out.push_back(librhiShaderDir());
+    if (man.renderer == "librhi" && !librhiShaderDir().empty()) {
+        out.push_back(librhiShaderDir());
+        // The engine's shaders/, for librhi.material (the material's textures).
+        if (!engineShaderDir().empty()) out.push_back(engineShaderDir());
+    }
     return out;
 }
 
@@ -617,6 +630,7 @@ assetlib::CookResult ShaderCooker::cookLibrhi(const assetlib::CookContext& ctx,
     out.renderer = "librhi";
     out.vsEntry  = man.vsEntry;
     out.fsEntry  = man.fsEntry;
+    out.samplers = man.samplers;   // each one's stage is its slot (shader_manifest.h)
     for (const auto& f : man.features) out.features.push_back(f.name);
 
     const uint32_t variants = man.variantCount();

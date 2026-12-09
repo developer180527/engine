@@ -102,18 +102,15 @@ offset, samplers with their `uniform` and `stage`. A wgpu `.shader` may not
 declare `parameters` yet: and the wgpu renderer's per-draw data is a storage buffer
 (G4) whose layout comes with its opaque pass.
 
-**librhi (WO-090).** `metallib`, the librhi renderer's profile, cooks on a Mac
-only (Apple's Metal compiler; `profileCookableOn`); its SPIR-V and DXIL come
-with librhi's Vulkan and D3D12 ports. Each stage is its own metallib holding
-that entry alone, with librhi's `shaders/` on the include path
-(`ENGINE_LIBRHI_SHADER_DIR`, so `import rhi.bindless` resolves and those
-modules are declared inputs) and warning 39029 off, as librhi's manual says.
-librhi is bindless and has no vertex buffers, so the cook refuses, by name, a
-global that is not librhi's own (`rhi_*`: its root constants and heaps) and
-any vertex input (`readSlangVertexInputNames`): a shader reaches a resource
-by index and pulls its vertices through `rhi_vertexIndex`. A librhi `.shader`
-declares no `parameters` or `samplers` yet. `LibrhiRenderer::useShader`
-refuses another renderer's by name. Cooker version 6.
+**librhi (WO-090).** `metallib` cooks on a Mac only (Apple's Metal
+compiler); SPIR-V and DXIL come with librhi's other ports. One metallib per
+stage, librhi's `shaders/` and the engine's on the include path (declared
+inputs), warning 39029 off as librhi's manual says. Refused by name: a global
+not librhi's own (`rhi_*`) and any vertex input (bindless, no vertex
+buffers). No `parameters` yet; `samplers` are a name and a fallback, at most
+8, each a slot in order: the cook defines `MATERIAL_<name>=<slot>` and the
+shader reads `materialTexture(MATERIAL_<name>)` (`shaders/librhi/
+material.slang`), so an undeclared name fails the cook naming it. Cooker v6.
 
 ## Known limitations
 - **Consumed for the standard forward program only.** `ForwardPipeline` loads it

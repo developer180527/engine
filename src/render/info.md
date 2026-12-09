@@ -52,20 +52,17 @@ bindings, filled by texture name, and one cooked for bgfx is refused by name
 (G3), as `shader/shader_select.cpp` refuses bgfx one cooked for wgpu. Vertex
 layouts on both are the mesh's cooked flags (`assetlib::kVertexAttributes`).
 
-`librhi/` is the third renderer, `forward-librhi` on librhi (WO-090), for what
-WebGPU lacks (bindless tables, ray tracing, mesh shaders). librhi's C API only:
-its C++ wrapper needs C++23. Today it opens a device, presents through
-librhi_present into the window's CAMetalLayer (or draws into a target of its
-own with none, two frames in flight), clears to the camera's colour and draws
-`shaders/triangle.slang` compiled to a metallib as the engine builds
-(`engine_slang_metallib_header`), and reads its frame back in the `capture`
-shape. Validation errors are counted and logged, not librhi's print-and-abort.
-`useShader` draws a shader the cooker cooked for librhi (a metallib) in its
-place and refuses another renderer's by name (G3).
-`librhi_renderer_test` holds its triangle to wgpu's pixel for pixel. Not yet:
-the upload seam, the scene's passes, UI. Built only where librhi has a GPU
-backend (`ENGINE_LIBRHI_GPU_DIR`): a Mac without the Metal compiler lists it
-as not built.
+`librhi/` is the third renderer, `forward-librhi` (WO-090), for what WebGPU
+lacks (bindless, ray tracing, mesh shaders); librhi's C API (its C++ wrapper
+needs C++23). It presents through librhi_present into the CAMetalLayer, or
+offscreen with two frames in flight; validation errors are counted, not
+librhi's abort. `useShader` draws a shader cooked for librhi, refusing
+another's (G3); `useMaterial` hands it the material's textures by name as
+bindless indices in root constants (`shaders/librhi/material.slang`). Its seam
+backend (`librhi_gpu.cpp`): vertices a storage buffer (no vertex buffers),
+uploads through staging, RGBA8 and BC (no ASTC/ETC2); it never takes a seam
+another renderer holds. `librhi_renderer_test` matches wgpu's triangle
+exactly. Not yet: passes, meshes, UI. Not built without the Metal compiler.
 
 ## Texture ownership: the cache is the authority
 

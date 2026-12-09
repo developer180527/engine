@@ -37,7 +37,11 @@
 // shader's (Slang's reflection), and it declares no parameters yet. A librhi
 // source is cooked to a metallib (WO-090), librhi's shaders/ on its include
 // path; it binds nothing of its own (a resource is reached by bindless index
-// through rhi.bindless) and declares no parameters or samplers yet.
+// through rhi.bindless) and declares no parameters yet. Its samplers are a
+// name and a fallback, as wgpu's; each is a slot among the material's
+// bindless texture indices, in declaration order (its `stage`), which the
+// shader reads as `materialTexture(MATERIAL_<name>)` (shaders/librhi/
+// material.slang; the cook defines MATERIAL_<name> to the slot).
 //
 // `features` is a CLOSED list of preprocessor defines. That is the whole
 // anti-bloat policy: a material selects a combination, it cannot invent one.
@@ -54,6 +58,11 @@
 #include <vector>
 
 namespace shadercook {
+
+// A librhi shader's textures, at most: the material's bindless indices are
+// root constants (user words 0..7, the sampler's index word 8;
+// shaders/librhi/material.slang reads them).
+constexpr uint32_t kLibrhiMaterialTextures = 8;
 
 struct ManifestFeature {
     std::string name;      // the identity a material selects by
@@ -72,7 +81,8 @@ struct ShaderManifest {
 
     // 1 << features.size() — every feature combination.
     uint32_t variantCount() const { return 1u << features.size(); }
-    // The defines active for one mask, in declaration order.
+    // The defines active for one mask, in declaration order; for librhi,
+    // each sampler's MATERIAL_<name>=<slot> too.
     std::vector<std::string> definesFor(uint32_t featureMask) const;
 };
 

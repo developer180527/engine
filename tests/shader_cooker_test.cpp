@@ -165,11 +165,34 @@ int main() {
             "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\"}", base, m);
         CHECK(rhi.ok && m.renderer == "librhi" && m.vsEntry == "vsMain",
               "a librhi manifest parses (%s)", rhi.error.c_str());
+        // Its textures: a name and a fallback, each a slot in declaration
+        // order, reached in the shader as MATERIAL_<name>.
         auto rhiSmp = parseShaderManifest(
             "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
-            " \"samplers\":[{\"name\":\"baseColor\"}]}", base, m);
-        CHECK(!rhiSmp.ok && rhiSmp.error.find("bindless") != std::string::npos,
-              "samplers on a librhi shader are refused: %s", rhiSmp.error.c_str());
+            " \"samplers\":[{\"name\":\"normalMap\",\"fallback\":\"flatNormal\"},"
+            "               {\"name\":\"baseColor\"}]}", base, m);
+        const auto defs = m.definesFor(0);
+        CHECK(rhiSmp.ok && m.samplers.size() == 2 && m.samplers[0].stage == 0 && m.samplers[1].stage == 1
+                  && defs.size() == 2 && defs[0] == "MATERIAL_normalMap=0" && defs[1] == "MATERIAL_baseColor=1",
+              "a librhi shader's textures are slots in declaration order, defined as MATERIAL_<name> (%s)",
+              rhiSmp.error.c_str());
+        auto rhiBadName = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"samplers\":[{\"name\":\"base-color\"}]}", base, m);
+        CHECK(!rhiBadName.ok && rhiBadName.error.find("identifier") != std::string::npos,
+              "a librhi texture name that is no identifier is refused: %s", rhiBadName.error.c_str());
+        auto rhiStage = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"samplers\":[{\"name\":\"baseColor\",\"stage\":3}]}", base, m);
+        CHECK(!rhiStage.ok && rhiStage.error.find("bgfx") != std::string::npos,
+              "bgfx's stage on a librhi texture is refused: %s", rhiStage.error.c_str());
+        std::string nine;
+        for (int i = 0; i < 9; ++i) nine += std::string(i ? "," : "") + "{\"name\":\"t" + std::to_string(i) + "\"}";
+        auto rhiNine = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\",\"samplers\":[" + nine + "]}",
+            base, m);
+        CHECK(!rhiNine.ok && rhiNine.error.find("at most 8") != std::string::npos,
+              "a ninth librhi texture is refused: %s", rhiNine.error.c_str());
         auto rhiPar = parseShaderManifest(
             "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
             " \"parameters\":[{\"name\":\"p\",\"type\":\"float\",\"uniform\":\"u\"}]}", base, m);

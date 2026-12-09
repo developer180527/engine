@@ -729,7 +729,7 @@ if(ENGINE_SLANGC AND ENGINE_LIBRHI_GPU_DIR)
         ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h kTriangleMetallib)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-librhi.provider.json
-    SOURCES render/librhi/librhi_renderer.cpp render/metal_layer_macos.mm
+    SOURCES render/librhi/librhi_renderer.cpp render/librhi/librhi_gpu.cpp render/metal_layer_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h
     LINKS rhi::rhi rhi::present assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)

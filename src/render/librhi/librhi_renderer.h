@@ -13,7 +13,9 @@
 // colour and draws one triangle (shaders/triangle.slang, the one wgpu's first
 // slice drew, compiled to a metallib as the engine builds); reads its frame
 // back in the `capture` shape. A shader the shader cooker cooked for librhi (a
-// metallib) can draw in place of the triangle (useShader). It draws no scene
+// metallib) can draw in place of the triangle (useShader), its textures a
+// material's, reached by bindless index (useMaterial). While it is up the
+// asset path's uploads are librhi's (librhi_gpu.h, the upload seam). It draws no scene
 // and no UI yet: those methods answer as the null renderer does.
 //
 // librhi appears in its .cpp only, through librhi's C API (rhi.h).
@@ -23,6 +25,7 @@
 #include "render/renderer_interface.h"
 
 namespace assetlib { struct ShaderAsset; }
+struct Material;
 
 struct LibrhiRenderer final : IRenderer {
     LibrhiRenderer();
@@ -101,6 +104,15 @@ struct LibrhiRenderer final : IRenderer {
     // renderer's bytes never reach librhi. A pipeline librhi refuses leaves
     // the current one drawing, and is counted in gpuErrors().
     bool useShader(const assetlib::ShaderAsset& shader, std::string* why = nullptr);
+
+    // Hands the shader its material's textures by NAME: each texture the
+    // shader declared gets the material's texture of the same name (a loaded
+    // one, from the texture registry, uploaded through the upload seam while
+    // this renderer held it: librhi_gpu.h), else its fallback ("white",
+    // "flatNormal"). What the shader receives is each one's bindless index,
+    // in root constants (shaders/librhi/material.slang). A texture that is not
+    // this renderer's is refused, not drawn with a fallback.
+    bool useMaterial(const Material& material, std::string* why = nullptr);
 
 private:
     struct Gpu;                    // librhi's objects, in the .cpp

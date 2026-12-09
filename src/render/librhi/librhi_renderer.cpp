@@ -7,14 +7,21 @@
 
 #include <atomic>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include <rhi/rhi.h>
 #include <rhi/rhi_present.h>
 
 #include <assetlib/shader_asset.h>
+#include <assetlib/texture_asset.h>
 
 #include "core/logger.h"
+#include "render/librhi/librhi_gpu.h"
+#include "render/material.h"
 #include "render/metal_layer.h"
+#include "render/texture.h"
+#include "render/texture_registry.h"
 
 namespace {
 
@@ -39,6 +46,7 @@ template <class T> T desc() {
 bool valid(RhiTexture t) { return t.generation != 0; }
 bool valid(RhiBuffer b) { return b.generation != 0; }
 bool valid(RhiPipeline p) { return p.generation != 0; }
+bool valid(RhiSampler p) { return p.generation != 0; }
 
 // The one pipeline shape this slice draws: three vertices, no bindings, the
 // frame's format, no culling. Zero when librhi refuses it.
@@ -72,6 +80,23 @@ struct LibrhiRenderer::Gpu {
     RhiSwapchain* swapchain = nullptr;    // a window's; null when drawing offscreen
     RhiPipeline triangle{};
     RhiTexture offscreen{};               // the target when there is no window
+    bool seam = false;                    // the upload seam is open on this device
+
+    // The material's textures, as the shader reaches them (librhi.material,
+    // shaders/librhi/material.slang): user words 0..7 the bindless index of
+    // each texture the shader declared, in its order, word 8 the sampler's.
+    // Root constants, set with the pipeline every frame.
+    std::vector<assetlib::ShaderSampler> samplers;   // the current shader's
+    uint32_t materialWords[9] = {};
+    RhiTexture white{}, flatNormal{};     // fallbacks: the renderer's own
+    RhiSampler linear{};
+    TextureRegistry* textures = nullptr;
+
+    RhiTexture fallback(const std::string& name) const {
+        if (name.empty() || name == "white") return white;
+        if (name == "flatNormal") return flatNormal;
+        return RhiTexture{};
+    }
 
     // Offscreen, nothing paces the frames as a swapchain's acquire does: the
     // last two submissions, the older waited for before a third is recorded.
@@ -108,7 +133,7 @@ const char* LibrhiRenderer::backendName() const {
 }
 
 bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRegistry&,
-                          TextureRegistry&, MaterialRegistry&, SkeletonRegistry&) {
+                          TextureRegistry& textures, MaterialRegistry&, SkeletonRegistry&) {
     auto fail = [&](std::string why) {
         m_initError = "forward-librhi: " + why;
         LOG_ERROR("Renderer", "%s", m_initError.c_str());
@@ -165,9 +190,30 @@ bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world&, Asset
     if (!valid(g.triangle))
         return fail(std::string("the triangle pipeline could not be made: ") + rhiGetLastErrorMessage());
 
-    LOG_INFO("Renderer", "forward-librhi: librhi ABI %u.%u, %s, %ux%u, %s", rhiGetAbiVersion() >> 16,
+    // The fallbacks a texture the material does not name draws with, and the
+    // one sampler (linear, repeat) every texture is read through for now.
+    const unsigned char whitePx[4] = {255, 255, 255, 255}, flatPx[4] = {128, 128, 255, 255};
+    g.white = librhigpu::uploadTexture(g.device, 1, 1, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear,
+                                       whitePx, 4, "forward-librhi white");
+    g.flatNormal = librhigpu::uploadTexture(g.device, 1, 1, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear,
+                                            flatPx, 4, "forward-librhi flat normal");
+    RhiSamplerDesc smp = desc<RhiSamplerDesc>();
+    smp.min_mag = RHI_FILTER_LINEAR;
+    smp.mip = RHI_FILTER_LINEAR;
+    smp.address = RHI_ADDRESS_REPEAT;
+    if (!valid(g.white) || !valid(g.flatNormal) || rhiCreateSampler(g.device, &smp, &g.linear) != RHI_SUCCESS)
+        return fail(std::string("the fallback textures or the sampler could not be made: ")
+                    + rhiGetLastErrorMessage());
+    g.materialWords[8] = g.linear.index;
+    g.textures = &textures;
+    // The asset path's uploads land on this device while it is up: unless
+    // another renderer (a test's first) holds the seam, which stays its.
+    g.seam = librhigpu::open(g.device);
+
+    LOG_INFO("Renderer", "forward-librhi: librhi ABI %u.%u, %s, %ux%u, %s%s", rhiGetAbiVersion() >> 16,
              rhiGetAbiVersion() & 0xffff, backendName(), m_width, m_height,
-             g.swapchain ? "presenting to the window" : "offscreen");
+             g.swapchain ? "presenting to the window" : "offscreen",
+             g.seam ? "" : ", the upload seam held by another renderer");
     return true;
 }
 
@@ -201,6 +247,51 @@ bool LibrhiRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why
     rhiWaitIdle(g.device);
     rhiDestroyPipeline(g.device, g.triangle);
     g.triangle = p;
+    // Its textures, each its fallback until a material names it.
+    g.samplers = sh.samplers;
+    for (uint32_t i = 0; i < 8; ++i) g.materialWords[i] = g.white.index;
+    for (const auto& smp : g.samplers)
+        if (smp.stage < 8) {
+            const RhiTexture f = g.fallback(smp.fallback);
+            g.materialWords[smp.stage] = (valid(f) ? f : g.white).index;
+        }
+    return true;
+}
+
+bool LibrhiRenderer::useMaterial(const Material& material, std::string* why) {
+    auto refuse = [&](std::string w) {
+        LOG_ERROR("Renderer", "forward-librhi: %s", w.c_str());
+        if (why) *why = std::move(w);
+        return false;
+    };
+    if (!m_gpu || !m_gpu->device) return refuse("useMaterial before init");
+    Gpu& g = *m_gpu;
+    // Each texture the shader declared gets the material's texture of the
+    // same name (a loaded one: the registry's, uploaded through the seam
+    // while this renderer held it), else the fallback. One that is not
+    // librhi's is refused, not drawn with the fallback.
+    uint32_t words[8];
+    std::memcpy(words, g.materialWords, sizeof words);
+    for (const auto& smp : g.samplers) {
+        if (smp.stage >= 8) return refuse("texture \"" + smp.name + "\" has no slot");
+        std::string fb = smp.fallback;
+        RhiTexture loaded{};
+        for (const auto& tb : material.textureBinds) {
+            if (tb.name != smp.name) continue;
+            fb = tb.fallback;
+            if (tb.texture.valid()) {
+                const Texture* t = g.textures ? g.textures->getTexture(tb.texture) : nullptr;
+                loaded = t ? librhigpu::texture(g.device, t->handle) : RhiTexture{};
+                if (!valid(loaded))
+                    return refuse("material texture \"" + smp.name + "\" is not a texture this renderer "
+                                  "uploaded (none in the registry, or another renderer's)");
+            }
+        }
+        const RhiTexture use = valid(loaded) ? loaded : g.fallback(fb);
+        if (!valid(use)) return refuse("texture \"" + smp.name + "\": no fallback called \"" + fb + "\"");
+        words[smp.stage] = use.index;   // its bindless index
+    }
+    std::memcpy(g.materialWords, words, sizeof words);
     return true;
 }
 
@@ -212,6 +303,11 @@ void LibrhiRenderer::shutdown() {
         if (valid(g.readback)) rhiDestroyBuffer(g.device, g.readback);
         if (valid(g.triangle)) rhiDestroyPipeline(g.device, g.triangle);
         if (valid(g.offscreen)) rhiDestroyTexture(g.device, g.offscreen);
+        if (valid(g.white)) rhiDestroyTexture(g.device, g.white);
+        if (valid(g.flatNormal)) rhiDestroyTexture(g.device, g.flatNormal);
+        if (valid(g.linear)) rhiDestroySampler(g.device, g.linear);
+        // The asset path's uploads die with the device: the seam closes first.
+        if (g.seam) librhigpu::close(g.device);
         if (g.swapchain) rhiDestroySwapchain(g.swapchain);   // before the device
         rhiDestroyDevice(g.device);
     }
@@ -274,6 +370,8 @@ void LibrhiRenderer::frame() {
     rd.height = h;
     rhiCmdBeginRendering(cl, &rd);
     rhiCmdSetPipeline(cl, g.triangle);
+    // Word 0 is librhi's (the draw ID); the user words from 1.
+    rhiCmdSetRootConstants(cl, 1, g.materialWords, 9);
     rhiCmdDraw(cl, 3, 1, 0, 0, 0);
     rhiCmdEndRendering(cl);
 

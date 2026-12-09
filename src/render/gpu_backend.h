@@ -6,7 +6,7 @@
 // includes it; they call gpu.h and never know which backend answered.
 //
 // The engine has more than one renderer, chosen per project at run time
-// (forward-bgfx, forward-wgpu: WO-146), and all of them are linked into one
+// (forward-bgfx, forward-wgpu: WO-146; forward-librhi: WO-090), all linked into one
 // client. The asset path uploads through gpu.h without knowing which is in
 // use, so gpu.h dispatches through the table the running renderer installed
 // at init and removed at shutdown. With none installed (a dedicated server, a
@@ -26,7 +26,7 @@
 namespace gpu {
 
 struct Backend {
-    const char* name;   // "bgfx", "wgpu": for logs
+    const char* name;   // "bgfx", "wgpu", "librhi": for logs
 
     // Staging. Thread-safe: loader workers call these.
     Blob* (*copy)(const void* data, uint32_t bytes);

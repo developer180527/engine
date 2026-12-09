@@ -98,7 +98,7 @@ struct ShaderParam {
 struct ShaderSampler {
     std::string name;                 // material-facing: "baseColor"
     std::string uniform;              // bgfx's "s_baseColor"; empty for wgpu
-    uint32_t    stage    = 0;         // bgfx's texture stage; wgpu's @binding
+    uint32_t    stage    = 0;         // bgfx's texture stage; wgpu's @binding; librhi's slot
     std::string fallback;             // "white" | "flatNormal" | "" when unset
 };
 

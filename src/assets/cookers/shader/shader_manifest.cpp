@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cctype>
 #include <set>
 
 using nlohmann::json;
@@ -12,6 +13,8 @@ std::vector<std::string> ShaderManifest::definesFor(uint32_t mask) const {
     std::vector<std::string> out;
     for (uint32_t i = 0; i < (uint32_t)features.size(); ++i)
         if (mask & (1u << i)) out.push_back(features[i].define);
+    if (renderer == "librhi")
+        for (const auto& smp : samplers) out.push_back("MATERIAL_" + smp.name + "=" + std::to_string(smp.stage));
     return out;
 }
 
@@ -103,13 +106,7 @@ ManifestParseResult parseShaderManifest(const std::string& text,
                   "check them against the " + out.renderer + " renderer's per-draw data";
         return r;
     }
-    // librhi reaches a texture by bindless index, which the renderer chooses
-    // (WO-090's materials item); nothing binds one by name yet.
-    if (out.renderer == "librhi" && j.contains("samplers")) {
-        r.error = "a librhi shader declares no \"samplers\" yet: it reaches textures by "
-                  "bindless index (rhi.bindless), which materials do not hand it yet";
-        return r;
-    }
+
 
     // ── features ────────────────────────────────────────────────────────────
     if (j.contains("features")) {
@@ -234,11 +231,30 @@ ManifestParseResult parseShaderManifest(const std::string& text,
             }
             if (sj.contains("uniform") || sj.contains("stage")) {
                 r.error = "sampler \"" + s.name + "\": \"uniform\" and \"stage\" are bgfx's; "
-                          "a wgpu shader's texture binds where the shader puts it";
+                          "a " + out.renderer + " shader's texture binds where the "
+                          + (out.renderer == "wgpu" ? "shader" : "renderer") + " puts it";
                 return r;
             }
             s.fallback = sj.value("fallback", std::string{});
+            // librhi (WO-090): the name becomes the shader's MATERIAL_<name>,
+            // its slot among the material's bindless indices: an identifier.
+            if (out.renderer == "librhi") {
+                bool ident = !std::isdigit(static_cast<unsigned char>(s.name[0]));
+                for (char c : s.name) ident = ident && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+                if (!ident) {
+                    r.error = "sampler \"" + s.name + "\": a librhi shader's texture names "
+                              "MATERIAL_" + s.name + ", so its name must be an identifier";
+                    return r;
+                }
+                s.stage = uint32_t(out.samplers.size());   // its slot
+            }
             out.samplers.push_back(std::move(s));
+        }
+        if (out.renderer == "librhi" && out.samplers.size() > kLibrhiMaterialTextures) {
+            r.error = "a librhi shader declares at most " + std::to_string(kLibrhiMaterialTextures)
+                    + " textures (the material's indices are root constants), not "
+                    + std::to_string(out.samplers.size());
+            return r;
         }
     } else if (j.contains("samplers")) {
         if (!j["samplers"].is_array()) { r.error = "\"samplers\" must be an array"; return r; }

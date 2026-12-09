@@ -197,7 +197,7 @@ void destroy(TextureHandle& h);
 void destroy(FrameBufferHandle& h);
 
 // True when a device exists and creation can succeed: the running renderer
-// installed its backend (render/gpu_backend.h; bgfx's or wgpu's, WO-146).
+// installed its backend (render/gpu_backend.h; bgfx's, wgpu's or librhi's).
 // False in a headless process — a dedicated server, a cook worker, most
 // tests — where every create*() returns an invalid handle and every destroy()
 // is a no-op, so the asset path runs to completion and simply produces no

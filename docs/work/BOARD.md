@@ -12,8 +12,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-090](WO-090-first-librhi-renderer.md) **The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-09; 3/10 done; systems: .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, src, tests, third_party/librhi, tooling. Still open:
-  - materials: their named textures (WO-146) reach a librhi shader as bindless indices the renderer chooses; no bind groups, no slots
+- [WO-090](WO-090-first-librhi-renderer.md) **The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it** — claude, since 2026-12-09; 4/10 done; systems: .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling. Still open:
   - meshes: librhi pulls the cooked vertex format (the mesh's flags, WO-146) by index in the shader, from the upload seam's buffers (a librhi backend in `gpu_backend.h`), the vertex and instance indices read through librhi's `rhi_vertexIndex`/`rhi_instanceIndex`; all three renderers draw the same mesh from the same cooked file
   - the forward pipeline ported pass by pass (shadow, opaque, output): per-draw data in a buffer indexed by the draw ID, no per-draw uniforms (G4)
   - the two renderers compared on the same scene: the images match within a stated tolerance (a readback test), and the submit counters and GPU time are recorded side by side
@@ -42,7 +41,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, src, tests, third_party/librhi, tooling | L | **active** 3/10 | claude |
+| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | Renderer & RHI | .gitmodules, CMakeLists.txt, assets/cookers/material, assets/cookers/shader, cmake, editor, modules/assetlib, project, render, runtime, shaders, src, tests, third_party/librhi, tooling | L | **active** 4/10 | claude |
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
 | [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | Process & context | assets, core, modules/assetlib, project, runtime, tests, tools | M | **ready** | — |

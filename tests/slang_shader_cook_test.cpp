@@ -461,6 +461,39 @@ int main() {
             CHECK(cooker.settingsFingerprint(ctx).value.find("metallib") != std::string::npos,
                   "the key names the metallib profile");
         }
+        // A material's textures through librhi.material: declared ones cook,
+        // an undeclared one fails, naming it.
+        {
+            const std::string body =
+                "import librhi.material;\n"
+                "struct VsOut { float4 position : SV_Position; float2 uv : TEXCOORD0; };\n"
+                "[shader(\"vertex\")] VsOut vsMain(uint i : SV_VertexID) {\n"
+                "    VsOut o; o.position = float4(float(i), 0.0, 0.0, 1.0); o.uv = float2(0.5); return o;\n}\n"
+                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+                "    return materialTexture(MATERIAL_baseColor).Sample(materialSampler(), v.uv);\n}\n";
+            write(dir / "mat.slang", body);
+            write(dir / "mat.shader", R"({ "renderer": "librhi", "name": "mat", "slang": "mat.slang",
+                "samplers": [ { "name": "normalMap" }, { "name": "baseColor", "fallback": "white" } ] })");
+            assetlib::CookContext ctx;
+            ctx.sourcePath = dir / "mat.shader";
+            ctx.outputPath = dir / "mat.cshader";
+            assetlib::CookResult r = cooker.cook(ctx);
+            assetlib::ShaderAsset sh;
+            CHECK(r.success && assetlib::loadShader(sh, ctx.outputPath) && sh.samplers.size() == 2
+                      && sh.samplers[1].name == "baseColor" && sh.samplers[1].stage == 1
+                      && sh.samplers[1].fallback == "white",
+                  "a librhi shader's declared textures cook, each keeping its slot and fallback (%s)",
+                  r.error.c_str());
+            bool moduleDeclared = false;
+            for (const auto& p : cooker.declaredInputs(ctx))
+                if (p.filename() == "material.slang" && p.parent_path().filename() == "librhi") moduleDeclared = true;
+            CHECK(moduleDeclared, "shaders/librhi/material.slang is a declared input");
+            write(dir / "mat.shader", R"({ "renderer": "librhi", "name": "mat", "slang": "mat.slang",
+                "samplers": [ { "name": "normalMap" } ] })");
+            r = cooker.cook(ctx);
+            CHECK(!r.success && r.error.find("MATERIAL_baseColor") != std::string::npos,
+                  "a texture the .shader does not declare fails the cook, naming it");
+        }
         {
             assetlib::ShaderAsset sh;
             const assetlib::CookResult r = cookRhi("ownbinding",
