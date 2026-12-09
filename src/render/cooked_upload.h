@@ -43,13 +43,21 @@ using ResolveTexture = std::function<TextureHandle(const char* name)>;
 // engine does not draw, buffers refused, the registry full. `allowSkinned`
 // false refuses a skinned mesh too. A LOD level that cannot be made ends the
 // chain there, as a warning, never the mesh.
-bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSkinned, AssetRegistry& meshes,
-               MaterialRegistry& materials, const ResolveTexture& resolve, MeshBuild& out, std::string& why);
+// `upload` false: no GPU buffers and no LODs, the rest as it is (bounds,
+// ranges, materials, its file): the engine's mesh when a renderer behind the
+// contract draws it from its bytes, or when there is no device (WO-099).
+bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSkinned, bool upload,
+               AssetRegistry& meshes, MaterialRegistry& materials, const ResolveTexture& resolve, MeshBuild& out,
+               std::string& why);
 // A cooked .material as the renderer's Material: its shader by name, its
 // blocks verbatim (the cooker resolved and checked them), each texture from
 // `resolve` (invalid: its fallback).
 using ResolveBind = std::function<TextureHandle(const assetlib::MaterialTexture&)>;
 Material materialFrom(const assetlib::MaterialAsset& ma, const ResolveBind& resolve);
+// The other way: a Material as a .material's contents, so one made in code
+// reaches a renderer as cooked bytes (WO-099). A bound texture has no path to
+// name here, so it goes as its fallback.
+assetlib::MaterialAsset materialAsset(const Material& m, const char* name);
 
 // What buildMesh added, removed again: the LODs, the mesh, its materials.
 void removeMesh(const MeshBuild& b, AssetRegistry& meshes, MaterialRegistry& materials);

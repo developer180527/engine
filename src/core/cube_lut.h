@@ -156,6 +156,27 @@ inline bool parseCubeLut(std::string_view text, CubeLut& out,
     return true;
 }
 
+// ── The engine grades DISPLAY-REFERRED, sRGB-ENCODED [0,1] ──────────────────
+// A .cube declares the input range it was built for. One reaching outside
+// [0,1] — LUT_3D_INPUT_RANGE -0.05 4, a DOMAIN_MAX of 16 — was built for
+// scene-linear or log input. Applied here it would receive values it was never
+// designed for (at most 1.0, and encoded), and render "cursed" with no error.
+// False, naming what the LUT appears to expect. Every reader of a grading LUT
+// asks this: LutLibrary from a file, a renderer from acquired bytes (WO-099).
+inline bool cubeLutGradesDisplay(const CubeLut& lut, std::string* err = nullptr) {
+    for (int c = 0; c < 3; ++c) {
+        if (lut.domainMin[c] < 0.0f || lut.domainMax[c] > 1.0f) {
+            if (err)
+                *err = "its domain [" + std::to_string(lut.domainMin[c]) + ", " + std::to_string(lut.domainMax[c]) +
+                       "] reaches outside [0, 1], so it was built for scene-linear or log input. This engine grades "
+                       "display-referred, sRGB-encoded values in [0, 1] (after tone mapping) — export the grade "
+                       "for a Rec.709 / sRGB display";
+            return false;
+        }
+    }
+    return true;
+}
+
 // Trilinear lookup — what the GPU's linear 3D sample does, and the reference the
 // shader's texel-centre mapping is written against. Inputs are clamped to the
 // domain, as a clamped 3D texture clamps them.

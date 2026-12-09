@@ -304,8 +304,15 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
 constexpr uint32_t kCubeMesh = 1000;   // past the built-in meshes' ids
 constexpr uint32_t kBlueMaterial = 7;
 constexpr EngAsset kRedTexture = ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 5);
+constexpr EngAsset kLut = ENG_ASSET(ENG_ASSET_KIND_OTHER, 9);
+std::string cubeText(const char* rgb, const char* domainMin) {
+    std::string t = std::string("LUT_3D_SIZE 2\nDOMAIN_MIN ") + domainMin + "\n";
+    for (int i = 0; i < 8; ++i) t += std::string(rgb) + "\n";
+    return t;
+}
 struct CookedHost {
     std::vector<uint8_t> mesh, texture, material;
+    std::string lut;                  // a .cube's text, ENG_ASSET_KIND_OTHER
     int textureNotReady = 0;          // frames the texture still answers NOT_READY
     bool meshAsTexture = false;       // the mesh's bytes claim another kind
     int acquires = 0, outstanding = 0, finds = 0;
@@ -326,6 +333,15 @@ EngResult cookedAcquire(void* user, EngAsset a, EngAssetBytes* out) {
         bytes = &h->material;
         out->kind = ENG_ASSET_KIND_MATERIAL;
         out->name = "test/blue.cmat";
+    } else if (a == kLut) {
+        out->kind = ENG_ASSET_KIND_OTHER;
+        out->name = "test/grade.cube";
+        out->bytes = h->lut.data();
+        out->size = h->lut.size();
+        out->profile = "engine-cooked";
+        ++h->acquires;
+        ++h->outstanding;
+        return ENG_OK;
     } else {
         return ENG_ERROR_NOT_FOUND;
     }
@@ -499,6 +515,15 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
     h.meshAsTexture = false;
     picture(&meshAsset, 1);
     check(c[1] > c[0] + 20, "and back: drawn again");
+    // A view's grade_lut, read from its bytes: a .cube sending all to blue.
+    h.lut = cubeText("0 0 1", "0 0 0");
+    v.grade_lut = kLut;
+    picture();
+    check(c[0] < 10 && c[1] < 10 && c[2] > 40, "a view's grade_lut from its bytes: graded blue");
+    h.lut = cubeText("0 0 1", "-0.05 -0.05 -0.05");
+    picture(&kLut, 1);
+    check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "reloaded as a scene-linear LUT: refused, ungraded");
+    v.grade_lut = 0;
     check(released, "every acquire released within its frame");
     P->destroy(self);
     check(h.outstanding == 0 && h.acquires > 0, "destroyed: nothing held");

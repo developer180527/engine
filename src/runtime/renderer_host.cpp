@@ -3,8 +3,34 @@
 
 #include <algorithm>
 
+#include <assetlib/material_asset.h>
+
 #include "core/content/content_mount.h"
 #include "core/logger.h"
+#include "render/asset_registry.h"
+#include "render/cooked_upload.h"
+#include "render/material.h"
+#include "render/material_registry.h"
+#include "render/mesh.h"
+#include "runtime/runtime.h"
+#include "runtime/runtime_context.h"
+#include "runtime/services/asset_service.h"
+
+RendererHost::Sources RendererHost::sourcesOf(EngineRuntime& rt) {
+    Sources s;
+    s.meshPath = [&rt](uint32_t id) {
+        const Mesh* m = rt.ctx().assets.meshRecord(MeshHandle{id});   // buffers or not
+        return m ? std::filesystem::path(m->sourcePath) : std::filesystem::path{};
+    };
+    s.materialPath = [&rt](uint32_t id) { return rt.assetService().cookedMaterialPath(MaterialHandle{id}); };
+    s.materialBytes = [&rt](uint32_t id, std::vector<uint8_t>& out) {
+        const Material* m = rt.ctx().materials.getMaterial(MaterialHandle{id});
+        if (!m) return false;
+        out = assetlib::serializeMaterial(cooked::materialAsset(*m, ("material " + std::to_string(id)).c_str()));
+        return true;
+    };
+    return s;
+}
 
 RendererHost::RendererHost(Sources sources) : m_sources(std::move(sources)) {
     m_table.struct_size = sizeof m_table;
@@ -33,13 +59,18 @@ EngResult RendererHost::acquire(EngAsset a, EngAssetBytes* out) {
     auto it = m_entries.find(a);
     if (it == m_entries.end() || (it->second.holds == 0 && it->second.stale)) {
         const std::filesystem::path path = pathOf(a);
-        // A built-in mesh's "engine://primitive/cube" is no file.
-        if (path.empty() || path.string().rfind("engine://", 0) == 0) return ENG_ERROR_NOT_FOUND;
         std::vector<uint8_t> bytes;
-        if (!content::mount().read(path, bytes)) return ENG_ERROR_NOT_FOUND;
+        std::string name = path.generic_string();
+        if (path.empty() && ENG_ASSET_KIND_OF(a) == ENG_ASSET_KIND_MATERIAL && m_sources.materialBytes &&
+            m_sources.materialBytes(ENG_ASSET_ID_OF(a), bytes)) {
+            name = "material " + std::to_string(ENG_ASSET_ID_OF(a)) + " (made in code)";
+        } else if (path.empty() || path.string().rfind("engine://", 0) == 0 ||   // a built-in mesh is no file
+                   !content::mount().read(path, bytes)) {
+            return ENG_ERROR_NOT_FOUND;
+        }
         Entry& e = m_entries[a];
         e.path = path;
-        e.name = path.generic_string();
+        e.name = std::move(name);
         e.bytes = std::move(bytes);
         e.stale = false;
         ++e.revision;

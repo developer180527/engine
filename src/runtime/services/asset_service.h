@@ -135,6 +135,12 @@ public:
     // The cooked .material a material was loaded from, or empty: one made in
     // code, or not this service's (the renderer host, WO-099).
     std::filesystem::path cookedMaterialPath(MaterialHandle h) const;
+    // False: a mesh loaded from now on keeps no GPU buffers of the engine's
+    // (bounds, ranges, materials and its file only), because a renderer behind
+    // the contract draws it from its bytes (WO-099). With no device it never
+    // uploads, whatever this says.
+    void setUploads(bool on) { m_uploads = on; }
+    bool uploads() const { return m_uploads; }
     uint32_t queryMesh(const char* cookedPath)    const;
     uint32_t queryTexture(const char* cookedPath) const;
     bool     isLoading(const char* cookedPath)    const;
@@ -373,6 +379,7 @@ private:
     // ShaderLibrary's index; see loadMaterialAsset for why it is by name.
     void buildMaterialIndex();
     std::unordered_map<std::string, std::filesystem::path> m_materialByName;
+    bool m_uploads = true;
     std::unordered_map<std::string, MaterialHandle>        m_materialLoaded;
     // Reverse of m_materialLoaded, so unloadMaterial can drop the name entry
     // for a handle. Kept as a map rather than searched linearly because unload

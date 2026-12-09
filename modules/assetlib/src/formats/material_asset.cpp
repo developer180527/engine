@@ -11,11 +11,14 @@ namespace {
 constexpr uint32_t kMagic   = 0x54414D43;   // 'CMAT'
 constexpr uint32_t kVersion = 4;   // v3: MaterialTexture::cooked; v4: ::name
 
-void wr(FILE* f, const void* p, size_t n) { std::fwrite(p, 1, n, f); }
-void wrU32(FILE* f, uint32_t v)           { wr(f, &v, 4); }
-void wrStr(FILE* f, const std::string& s) {
-    wrU32(f, (uint32_t)s.size());
-    if (!s.empty()) wr(f, s.data(), s.size());
+void wr(std::vector<uint8_t>& o, const void* p, size_t n) {
+    const auto* b = static_cast<const uint8_t*>(p);
+    o.insert(o.end(), b, b + n);
+}
+void wrU32(std::vector<uint8_t>& o, uint32_t v)           { wr(o, &v, 4); }
+void wrStr(std::vector<uint8_t>& o, const std::string& s) {
+    wrU32(o, (uint32_t)s.size());
+    if (!s.empty()) wr(o, s.data(), s.size());
 }
 
 bool rd(MemReader& f, void* p, size_t n) { return f.read(p, n); }
@@ -41,10 +44,8 @@ const MaterialTexture* MaterialAsset::findTexture(const std::string& uniform) co
     return nullptr;
 }
 
-bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) {
-    FILE* f = std::fopen(outPath.string().c_str(), "wb");
-    if (!f) return false;
-
+std::vector<uint8_t> serializeMaterial(const MaterialAsset& m) {
+    std::vector<uint8_t> f;
     wrU32(f, kMagic);
     wrU32(f, kVersion);
     wrStr(f, m.name);
@@ -70,9 +71,15 @@ bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) 
         wrStr(f, t.fallback);
         wrStr(f, t.cooked);
     }
+    return f;
+}
 
-    const bool ok = std::ferror(f) == 0;
-    std::fclose(f);
+bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) {
+    const std::vector<uint8_t> bytes = serializeMaterial(m);
+    FILE* f = std::fopen(outPath.string().c_str(), "wb");
+    if (!f) return false;
+    bool ok = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    ok = (std::fclose(f) == 0) && ok;
     return ok;
 }
 

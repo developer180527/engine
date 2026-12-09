@@ -76,6 +76,9 @@ struct MaterialAsset {
 };
 
 bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath);
+// The bytes saveMaterial writes, in memory (a renderer host serving a
+// material made in code, WO-099).
+std::vector<uint8_t> serializeMaterial(const MaterialAsset& m);
 bool loadMaterial(MaterialAsset& out,     const std::filesystem::path& inPath);
 // The same from bytes held elsewhere (WO-099).
 bool parseMaterial(MaterialAsset& out, const void* data, size_t size);

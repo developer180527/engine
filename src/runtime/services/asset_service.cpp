@@ -379,9 +379,13 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
 
     // Every resolveTexture below is an ACQUIRE on m_texCache. Record the key of
     // each so unloadMesh can release exactly them — see MeshResidency::textureKeys.
+    // Uploads only with a device and a renderer that draws from them: one
+    // behind the contract draws from the bytes itself (setUploads).
+    const bool upload = m_uploads && gpu::deviceAvailable();
     const auto sourceDir = absPath.parent_path();
     std::vector<std::string> texKeys;
     const cooked::ResolveTexture resolve = [&](const char* texName) {
+        if (!upload) return TextureHandle{};
         TextureHandle t = resolveTexture(texName, sourceDir);
         if (t.valid())
             if (std::string k = m_texCache.keyFor(t); !k.empty()) texKeys.push_back(std::move(k));
@@ -391,8 +395,8 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     cooked::MeshBuild built;
     std::string why;
     const std::string sourcePath = absPath.string();
-    if (!cooked::buildMesh(asset, sourcePath.c_str(), /*allowSkinned*/ true, m_meshes, m_materials, resolve, built,
-                           why)) {
+    if (!cooked::buildMesh(asset, sourcePath.c_str(), /*allowSkinned*/ true, upload, m_meshes, m_materials, resolve,
+                           built, why)) {
         LOG_ERROR("AssetService", "%s: %s", why.c_str(), cookedPath);
         return {};
     }

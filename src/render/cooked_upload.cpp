@@ -87,8 +87,9 @@ MaterialHandle firstMaterial(const std::vector<assetlib::MeshSubmesh>& subs, con
 
 }  // namespace
 
-bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSkinned, AssetRegistry& meshes,
-               MaterialRegistry& materials, const ResolveTexture& resolve, MeshBuild& out, std::string& why) {
+bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSkinned, bool upload,
+               AssetRegistry& meshes, MaterialRegistry& materials, const ResolveTexture& resolve, MeshBuild& out,
+               std::string& why) {
     out = MeshBuild{};
     const auto& hdr = asset.header;
     // The engine's shaders read two vertex formats; the flags say which.
@@ -105,7 +106,7 @@ bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSki
     }
     gpu::VertexBufferHandle vb;
     gpu::IndexBufferHandle ib;
-    if (!makeBuffers(asset.vertexData, asset.indexData, hdr.vertexFlags, hdr.indexStride, vb, ib)) {
+    if (upload && !makeBuffers(asset.vertexData, asset.indexData, hdr.vertexFlags, hdr.indexStride, vb, ib)) {
         why = "GPU buffer creation failed";
         return false;
     }
@@ -160,6 +161,7 @@ bool buildMesh(const assetlib::MeshAsset& asset, const char* name, bool allowSki
         return false;
     }
     out.skinned = skinned;
+    if (!upload) return true;   // nothing on the GPU, so no LOD chain either
     out.bytes = uint64_t(asset.vertexData.size()) + asset.indexData.size();
 
     // ── The cooked LOD chain ──
@@ -220,6 +222,24 @@ Material materialFrom(const assetlib::MaterialAsset& ma, const ResolveBind& reso
         mat.textureBinds.push_back(std::move(bind));
     }
     return mat;
+}
+
+assetlib::MaterialAsset materialAsset(const Material& m, const char* name) {
+    assetlib::MaterialAsset ma;
+    ma.name = name ? name : "";
+    ma.shaderName = m.shaderName;
+    ma.featureMask = m.featureMask;
+    ma.doubleSided = m.doubleSided;
+    for (const auto& b : m.blocks) ma.uniforms.push_back({b.name, b.values});
+    for (const auto& t : m.textureBinds) {
+        assetlib::MaterialTexture mt;
+        mt.name = t.name;
+        mt.uniform = t.uniform;
+        mt.stage = t.stage;
+        mt.fallback = t.fallback;
+        ma.textures.push_back(std::move(mt));
+    }
+    return ma;
 }
 
 void removeMesh(const MeshBuild& b, AssetRegistry& meshes, MaterialRegistry& materials) {

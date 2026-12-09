@@ -91,7 +91,7 @@ const void* RendererDriver::part(const char* name, uint32_t version) const {
 }
 
 bool RendererDriver::primaryView(flecs::world& world, EngSurface surface, LutLibrary& luts,
-                                 const std::filesystem::path& projectRoot, EngRenderView& out) {
+                                 const std::filesystem::path& projectRoot, RendererHost* host, EngRenderView& out) {
     PrimaryCameraFinder finder;
     PrimaryCameraFinder::View v;
     if (!finder.findView(world, v)) return false;
@@ -108,9 +108,16 @@ bool RendererDriver::primaryView(flecs::world& world, EngSurface surface, LutLib
     out.near_plane = c.nearPlane;
     out.far_plane = c.farPlane;
     std::memcpy(out.clear_color, c.clearColor, sizeof out.clear_color);
-    // Colour stage B, as the IRenderer path resolves it. Its LUT is not handed
-    // on yet: a renderer behind the contract grades with none (WO-099's log).
+    // Colour stage B, as the IRenderer path resolves it. A LUT that resolved
+    // (inside the project, readable, display-referred) is handed on by path.
     const DisplayTransform d = resolveDisplayTransform(v.grading, luts, projectRoot);
+    if (d.lut && host && v.grading) {
+        const std::string path = (projectRoot / std::filesystem::path(v.grading->lutPath).lexically_normal())
+                                     .generic_string();
+        const EngRendererHost* t = host->table();
+        EngAsset lut = 0;
+        if (t->find_asset(t->user, ENG_ASSET_KIND_OTHER, path.c_str(), &lut) == ENG_OK) out.grade_lut = lut;
+    }
     out.exposure = d.exposure;
     out.tone_mapper = d.toneMapper == display::ToneMapper::None ? ENG_TONE_MAPPER_NONE : ENG_TONE_MAPPER_PBR_NEUTRAL;
     return true;

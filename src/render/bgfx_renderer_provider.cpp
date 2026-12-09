@@ -19,8 +19,9 @@
 // (mirror()) into its own: Transforms with their parents, Lights, and
 // MeshRenderers whose mesh it has. It has the built-in meshes, its own,
 // matched to the engine's by engGetPrimitiveMesh. A loaded mesh, a material
-// override and a view's grade_lut are assets drawn only from bytes it
-// acquires (slice 3); until then they are drawn without, as a missing asset is.
+// override and a view's grade_lut it makes from the bytes it acquires
+// (engine-cooked); one still loading is drawn without, as a missing one is.
+// Not yet: skinned meshes (poses, WO-145) and cooked LOD levels.
 //
 // bgfx is one device per process: one forward-bgfx renderer at a time, and
 // none while the runtime's own bgfx renderer runs. A second create is refused
@@ -44,6 +45,7 @@
 #include "eng/eng_components.h"
 #include "eng/eng_world.h"
 #include "render/asset_registry.h"
+#include "core/cube_lut.h"
 #include "core/logger.h"
 #include "render/cooked_upload.h"
 #include "render/material.h"
@@ -134,6 +136,8 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::unordered_map<uint32_t, MeshEntry> loadedMeshes;   // the engine's mesh id
     struct MaterialEntry { Got got = Got::Loading; MaterialHandle h; std::vector<EngAsset> textures; };
     std::unordered_map<uint32_t, MaterialEntry> loadedMaterials;   // the engine's material id
+    struct LutEntry { Got got = Got::Loading; std::shared_ptr<const CubeLut> lut; };
+    std::unordered_map<EngAsset, LutEntry> loadedLuts;   // a view's grade_lut
     struct Mirrored { flecs::entity e; EngEntity parent = 0; uint64_t seen = 0; bool mesh = false, light = false; };
     std::unordered_map<EngEntity, Mirrored> mirrored;
     uint64_t pass = 0;
@@ -299,7 +303,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (!ok) why = "not a cooked mesh";
         release(a);
         // Skinned meshes wait for a skeleton read through the C API (slice 4).
-        ok = ok && cooked::buildMesh(parsed, name.c_str(), /*allowSkinned*/ false, assets, materials,
+        ok = ok && cooked::buildMesh(parsed, name.c_str(), /*allowSkinned*/ false, /*upload*/ true, assets, materials,
                                      [&](const char* tex) { return texture(dir + tex, m.textures, pending); },
                                      m.build, why);
         if (ok && pending) {   // a texture still loading: the whole mesh again next frame
@@ -352,6 +356,33 @@ struct BgfxProvider final : rendererkit::Renderer {
         return m.h;
     }
 
+    // A view's grade_lut: a .cube's text (kind OTHER), parsed and checked as
+    // LutLibrary checks a file. Null while loading or when refused: ungraded.
+    std::shared_ptr<const CubeLut> lutFor(EngAsset a) {
+        LutEntry& e = loadedLuts[a];
+        if (e.got != Got::Loading) return e.lut;
+        EngAssetBytes b;
+        const EngResult r = acquire(a, ENG_ASSET_KIND_OTHER, b);
+        if (r != ENG_OK) {
+            if (r != ENG_NOT_READY) e.got = Got::Missing;
+            return nullptr;
+        }
+        auto lut = std::make_shared<CubeLut>();
+        std::string why;
+        const bool ok = parseCubeLut(std::string_view(static_cast<const char*>(b.bytes), size_t(b.size)), *lut, &why) &&
+                        cubeLutGradesDisplay(*lut, &why);
+        const std::string name = b.name ? b.name : "lut";
+        release(a);
+        if (!ok) {
+            LOG_WARN("forward-bgfx", "grading LUT %s refused: %s; drawn ungraded", name.c_str(), why.c_str());
+            e.got = Got::Missing;
+            return nullptr;
+        }
+        e.lut = std::move(lut);
+        e.got = Got::Ready;
+        return e.lut;
+    }
+
     // What the engine says changed: made again from its bytes when next drawn.
     // A texture's change remakes every mesh and material holding it.
     void reloaded(const EngFramePacket& f) {
@@ -371,6 +402,7 @@ struct BgfxProvider final : rendererkit::Renderer {
                         loadedMaterials.erase(m);
                     }
                     break;
+                case ENG_ASSET_KIND_OTHER: loadedLuts.erase(a); break;
                 case ENG_ASSET_KIND_TEXTURE: {
                     auto holds = [a](const std::vector<EngAsset>& v) {
                         return std::find(v.begin(), v.end(), a) != v.end();
@@ -474,6 +506,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         // with the registries below.
         loadedMeshes.clear();
         loadedMaterials.clear();
+        loadedLuts.clear();
         heldTextures.clear();
         for (auto& [id, t] : targets) release(t);
         targets.clear();
@@ -584,6 +617,7 @@ struct BgfxProvider final : rendererkit::Renderer {
             sv.display.exposure = v.exposure;
             sv.display.toneMapper = v.tone_mapper == ENG_TONE_MAPPER_NONE ? display::ToneMapper::None
                                                                            : display::ToneMapper::PbrNeutral;
+            if (v.grade_lut) sv.display.lut = lutFor(v.grade_lut);
             frame.push_back(out);
         }
         return ENG_OK;

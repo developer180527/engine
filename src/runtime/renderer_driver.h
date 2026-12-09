@@ -8,7 +8,8 @@
 //
 // Not yet the boot's: the runtime still draws through IRenderer, which has a
 // game's UI and skinned poses the contract does not (WO-145). This is what
-// the boot will call when it moves (WO-099's log).
+// the boot will call when it moves, with AssetService::setUploads(false) so
+// the engine keeps its meshes on the CPU (WO-099's log).
 #include <eng/eng_renderer.h>
 
 #include <cstdint>
@@ -41,9 +42,11 @@ public:
     void destroySurface(EngSurface s);
 
     // The primary camera of `world` as a view of `surface` (the whole of it),
-    // false when there is none. `luts` and `projectRoot` resolve its grading.
+    // false when there is none. `luts` and `projectRoot` resolve its grading;
+    // a LUT it grades with is found through `host` as grade_lut (kind OTHER,
+    // the .cube's text), and read by the renderer.
     static bool primaryView(flecs::world& world, EngSurface surface, LutLibrary& luts,
-                            const std::filesystem::path& projectRoot, EngRenderView& out);
+                            const std::filesystem::path& projectRoot, RendererHost* host, EngRenderView& out);
 
     struct Frame {
         uint64_t index = 0;

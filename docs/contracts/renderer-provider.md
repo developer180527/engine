@@ -67,11 +67,10 @@ A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
   even when it is reloaded or deleted. A missing asset never fails a frame.
 
 ## Assets
-An `EngAsset` is `ENG_ASSET(kind, id)`: a mesh's is its own id (DR-0039,
-contract 2). The host's `find_asset` resolves a path in cooked bytes without
-acquiring. Bytes of another kind or profile are refused as missing.
-`engine-cooked` is assetlib's formats; a mesh's textures sit beside it. The
-engine's host and frame are `runtime/renderer_host.h` and `renderer_driver.h`.
+An `EngAsset` is `ENG_ASSET(kind, id)` (DR-0039, contract 2); `find_asset`
+resolves a path without acquiring; another kind or profile is missing.
+`engine-cooked` is assetlib's formats; the engine's host and frame are
+`runtime/renderer_host.h` and `renderer_driver.h`.
 - A surface's value is never reused while the renderer lives.
 - `destroy` frees every surface still alive.
 

@@ -233,8 +233,11 @@ typedef struct EngRendererHost {
     EngResult (*acquire_asset)(void* user, EngAsset asset, EngAssetBytes* out);
     void (*release_asset)(void* user, EngAsset asset);   /* undoes one acquire */
     /* The asset a cooked asset's bytes name by path (a mesh's material's
-     * texture: its cooked path), of that kind, to acquire. Never blocks, and
-     * finding is not acquiring. ENG_ERROR_NOT_FOUND for no such asset. */
+     * texture: its cooked path), of that kind, to acquire. In engine-cooked a
+     * mesh names its textures by basename, beside it: the path is the
+     * directory of the mesh's EngAssetBytes.name joined to that basename.
+     * Never blocks, and finding is not acquiring. ENG_ERROR_NOT_FOUND for no
+     * such asset. */
     EngResult (*find_asset)(void* user, EngAssetKind kind, const char* path, EngAsset* out);
 } EngRendererHost;
 

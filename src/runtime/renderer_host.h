@@ -7,8 +7,8 @@
 //   - a mesh: the engine's mesh id, its bytes the cooked file it was loaded
 //     from (Mesh::sourcePath). The built-in meshes have none: NOT_FOUND, and
 //     a renderer draws its own.
-//   - a material: the cooked .material it was loaded from; one made in code
-//     has none.
+//   - a material: the cooked .material it was loaded from, or, for one made
+//     in code, its .material's bytes made from it (Sources::materialBytes).
 //   - a texture, or any other kind found by path (find_asset): ids this host
 //     gives, one per path, for the life of the host.
 //
@@ -25,6 +25,8 @@
 #include <unordered_map>
 #include <vector>
 
+class EngineRuntime;
+
 class RendererHost {
 public:
     // Where the engine's ids are: the cooked file a mesh or material came from,
@@ -32,8 +34,14 @@ public:
     struct Sources {
         std::function<std::filesystem::path(uint32_t mesh)> meshPath;
         std::function<std::filesystem::path(uint32_t material)> materialPath;
+        // A material with no cooked file (one made in code): its .material
+        // bytes, or false for none.
+        std::function<bool(uint32_t material, std::vector<uint8_t>& bytes)> materialBytes;
     };
     explicit RendererHost(Sources sources);
+    // The runtime's: its meshes' and materials' files, and a material made in
+    // code made into a .material's bytes.
+    static Sources sourcesOf(EngineRuntime& rt);
     RendererHost(const RendererHost&) = delete;
     RendererHost& operator=(const RendererHost&) = delete;
 

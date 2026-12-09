@@ -3,6 +3,7 @@
 // RendererHost, the primary camera made a view by RendererDriver, and
 // forward-bgfx drawing it, read back through `capture`. No GPU device: 77.
 #include "capi/eng_internal.h"
+#include "components/colour_grading.h"
 #include "render/asset_registry.h"
 #include "render/bgfx_renderer_provider.h"
 #include "render/mesh.h"
@@ -22,6 +23,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -66,6 +68,13 @@ void writeCube(const std::filesystem::path& p, const char* texture) {
     assetlib::saveMesh(m, p);
 }
 
+// A 2x2x2 .cube sending every colour to one.
+void writeLut(const std::filesystem::path& p, const char* rgb, const char* domain = "0 0 0") {
+    std::ofstream f(p);
+    f << "LUT_3D_SIZE 2\nDOMAIN_MIN " << domain << "\n";
+    for (int i = 0; i < 8; ++i) f << rgb << "\n";
+}
+
 }  // namespace
 
 int main() {
@@ -83,15 +92,21 @@ int main() {
     writeTexture(dir / "red.ctex", 255, 0, 0);
     writeCube(dir / "cube.cmesh", "red.ctex");
 
-    RendererHost host({[rt](uint32_t id) {
-                           const Mesh* m = rt->ctx().assets.getMesh(MeshHandle{id});
-                           return m ? std::filesystem::path(m->sourcePath) : std::filesystem::path{};
-                       },
-                       [rt](uint32_t id) { return rt->assetService().cookedMaterialPath(MaterialHandle{id}); }});
-    // The renderer first: the engine's AssetService still uploads what it loads,
-    // and a headless engine has no device until forward-bgfx makes one. Behind
-    // the contract the engine will keep meshes on the CPU (WO-099's log).
-        RendererDriver driver;
+    std::printf("the engine's meshes, on the CPU\n");
+    // No device yet: the engine keeps the mesh without buffers of its own,
+    // and the renderer made below draws it from its bytes.
+    uint32_t mesh = 0, cubePrimitive = 0;
+    check(engLoadMesh(world, (dir / "cube.cmesh").string().c_str(), &mesh) == ENG_OK && mesh,
+          "a cooked mesh loaded the engine's way, with no device");
+    auto cpuOnly = [&](uint32_t id) {
+        const Mesh* m = rt->ctx().assets.meshRecord(MeshHandle{id});
+        return m && !m->vbh.valid() && !m->ibh.valid() && m->indexCount == 36 && m->boundsMax.x == 1.0f &&
+               !m->sourcePath.empty();
+    };
+    check(cpuOnly(mesh), "no GPU buffers, its bounds, index count and file kept");
+
+    RendererHost host(RendererHost::sourcesOf(*rt));
+    RendererDriver driver;
     std::string why;
     if (!driver.create(engRendererForwardBgfxProvider(), world, host, why)) {
         std::printf("skip: %s\n", why.c_str());
@@ -99,10 +114,14 @@ int main() {
         engDestroyEngine(engine);
         return g_failures ? 1 : 77;
     }
+    {   // With a device, a renderer behind the contract turns the engine's uploads off.
+        rt->assetService().setUploads(false);
+        writeCube(dir / "cube2.cmesh", "red.ctex");
+        uint32_t second = 0;
+        check(engLoadMesh(world, (dir / "cube2.cmesh").string().c_str(), &second) == ENG_OK && cpuOnly(second),
+              "a device, and uploads off: the same, no buffers of the engine's");
+    }
     std::printf("the engine's host\n");
-    uint32_t mesh = 0, cubePrimitive = 0;
-    check(engLoadMesh(world, (dir / "cube.cmesh").string().c_str(), &mesh) == ENG_OK && mesh,
-          "a cooked mesh loaded the engine's way");
     engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cubePrimitive);
     const EngRendererHost* h = host.table();
     EngAssetBytes b{};
@@ -162,10 +181,11 @@ int main() {
     std::vector<unsigned char> px(32 * 32 * 4);
     uint64_t index = 0;
     bool released = true, framesOk = true;
+    std::filesystem::path projectRoot = rt->project().projectRoot;
     auto picture = [&]() {
         for (int n = 0; n < 20; ++n) {
             EngRenderView v;
-            if (!RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), rt->project().projectRoot, v)) {
+            if (!RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), projectRoot, &host, v)) {
                 framesOk = false;
                 return false;
             }
@@ -211,6 +231,40 @@ int main() {
     host.fileChanged(dir / "red.ctex");
     picture();
     check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "its texture's file changed: told in the packet, drawn green");
+    {   // A material made in code has no file: the host makes its .material bytes.
+        EngMaterialDesc md{};
+        md.struct_size = sizeof md;
+        md.base_color = {0, 0, 1};
+        md.roughness = 0.7f;
+        uint32_t blue = 0;
+        check(engCreateMaterial(world, &md, &blue) == ENG_OK && blue, "a material made in code");
+        mr.material_override = blue;
+        engSetComponent(world, cube, cM, &mr, sizeof mr);
+        picture();
+        check(c[2] > c[0] + 20 && c[2] > c[1] + 20, "as an override, through the host's bytes: blue");
+        mr.material_override = 0;
+        engSetComponent(world, cube, cM, &mr, sizeof mr);
+    }
+    {   // The camera's grade: a LUT inside the project (here the test's folder),
+        // found through the host and applied by the renderer.
+        projectRoot = dir;
+        writeLut(dir / "blue.cube", "0 0 1");
+        ColourGrading g;
+        g.lutPath = "blue.cube";
+        flecs::entity(rt->simWorld(), camera).set<ColourGrading>(g);
+        picture();
+        check(c[0] < 10 && c[1] < 10 && c[2] > 40, "the camera's grading LUT, handed on and applied: all blue");
+        writeLut(dir / "blue.cube", "1 0 0");
+        host.fileChanged(dir / "blue.cube");
+        picture();
+        check(c[0] > 40 && c[1] < 10 && c[2] < 10, "its file changed: graded red");
+        writeLut(dir / "linear.cube", "0 1 0", "-0.05 -0.05 -0.05");
+        g.lutPath = "linear.cube";
+        flecs::entity(rt->simWorld(), camera).set<ColourGrading>(g);
+        picture();
+        check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "a LUT built for scene-linear input: refused, drawn ungraded");
+        flecs::entity(rt->simWorld(), camera).remove<ColourGrading>();
+    }
     check(released, "every acquire released within its frame");
     driver.destroy();
     check(host.held() == 0, "the renderer destroyed: nothing held");
