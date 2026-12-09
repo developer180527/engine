@@ -92,3 +92,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-127 | The build pipeline's stages, with every platform's rules in data | 2026-12-07 |
 | WO-128 | Content read through one mount, writes only in the user folder, cooked content in packs | 2026-12-07 |
 | WO-131 | The editor's Build window runs engine_build as a separate tool process | 2026-12-07 |
+| WO-146 | The second renderer on wgpu — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | 2026-12-09 |
