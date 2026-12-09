@@ -76,14 +76,9 @@ bool Renderer::init(void* nwh, int width, int height,
                     SkeletonRegistry& skeletons) {
     m_editorWorld = &editorWorld;
     m_assets      = &assets;
-    // The retained scene (P3a, WO-019): opt-in until something reads it.
-    if (const char* e = std::getenv("ENGINE_RENDER_TABLE_DIFF"); e && *e && *e != '0')
-        setRetainedTable(true, true);
-    else if (const char* t = std::getenv("ENGINE_RENDER_TABLE"); t && *t && *t != '0')
-        setRetainedTable(true);
     m_textures    = &textures;
     m_materials   = &materials;
-    m_skeletons   = &skeletons;
+    m_extract.attach(editorWorld, assets, &skeletons);
 
     // ── Single-threaded bgfx, deliberately. MEASURED 2026-08-03. ────────────
     // (Decision record DR-0008.)
@@ -296,18 +291,6 @@ bool Renderer::init(void* nwh, int width, int height,
     m_whiteTex = gpu::fromBgfx(bgfx::createTexture2D(1, 1, false, 1,
         bgfx::TextureFormat::RGBA8, 0, bgfx::makeRef(&kWhite, 4)));
 
-    // Partitioned on ChildOf — see the declarations in renderer.h for why.
-    m_itemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
-                                            const PrevTransform*,
-                                            const SkinnedMesh*,
-                                            const LodMesh*>()
-                      .without(flecs::ChildOf, flecs::Wildcard).build();
-    m_childItemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
-                                                 const PrevTransform*,
-                                                 const SkinnedMesh*,
-                                                 const LodMesh*>()
-                      .with(flecs::ChildOf, flecs::Wildcard).build();
-    m_lightQuery = editorWorld.query_builder<const Transform, const Light>().build();
 
     // Before the pipeline attaches: onAttach() asks for programs.
     m_shaderLib = std::make_unique<ShaderLibrary>();
@@ -378,70 +361,6 @@ void Renderer::resize(int w, int h) {
     // notices the size mismatch and recreates it on the next frame.
 }
 
-void Renderer::submitDraw(MeshHandle mesh, MaterialHandle material,
-                          const float model[16]) {
-    if (!mesh.valid() || !model) return;
-    // LOCKED, because the caller may be a job. The same commit that added this
-    // also handed kits `engineJobsParallelFor`, and the documented use case is a
-    // kit's particle system — so submitting from worker threads is the expected
-    // pattern, not an abuse. An unlocked push_back there is a torn size plus a
-    // reallocation racing every other worker's write. The cost is one
-    // uncontended lock per SUBMITTED MESH, which is nothing beside the draw it
-    // becomes; this is not the per-item hot path that made SkinPalettePool go
-    // lock-free.
-    std::lock_guard<std::mutex> lk(m_externalMtx);
-    // A hard cap, because this list is filled by code the engine does not own.
-    // A kit with a runaway loop would otherwise grow it without bound inside a
-    // single frame. Latched, like every other renderer diagnostic.
-    if (m_externalDraws.size() >= kMaxExternalDraws) {
-        ++m_externalDropped;
-        if (!m_warnedExternalCeiling) {
-            m_warnedExternalCeiling = true;
-            LOG_ERROR("Renderer", "submitDraw ceiling reached (%u) — further "
-                      "submissions this frame are DROPPED and the frame is "
-                      "incomplete. A caller is submitting without bound.",
-                      (unsigned)kMaxExternalDraws);
-        }
-        return;
-    }
-    ExternalDraw ed;
-    ed.mesh     = mesh;
-    ed.material = material;
-    std::memcpy(&ed.model, model, sizeof(float) * 16);
-    m_externalDraws.push_back(ed);
-}
-
-// Per-frame reset that needs NO DEVICE, so the headless runtime can call it too.
-//
-// It used to live in frame(), beside bgfx::frame() — and the runtime calls that
-// only when it has a window (`if (!m_headless)`), while binding the draw-submit
-// API unconditionally. So on a dedicated server every submission accumulated for
-// the life of the process: nothing cleared the list and nothing ever drew it.
-// ~480 KB/s at 100 submissions a tick. The comment claiming "headless is a no-op"
-// was reasoning about the API binding, not about this list.
-void Renderer::endFrame() {
-    m_uiFrame = nullptr;   // a frame not presented drops its UI, as its draws
-    std::lock_guard<std::mutex> lk(m_externalMtx);
-    // Cleared at the END of the frame, not before extraction: every view built
-    // this frame must see the same submissions, and the caller submits before
-    // the frame is drawn. Clearing at extraction would give the game view an
-    // empty list whenever the scene view extracted first.
-    m_externalDraws.clear();
-    m_externalDropped = 0;
-    m_warnedExternalCeiling = false;   // one report per frame, not per process
-    ++m_frameNo;   // the retained scene's fence clock (render_scene.h)
-}
-
-uint32_t Renderer::submittedDrawCount() const {
-    std::lock_guard<std::mutex> lk(m_externalMtx);
-    return (uint32_t)m_externalDraws.size();
-}
-
-uint32_t Renderer::droppedExternalDraws() const {
-    std::lock_guard<std::mutex> lk(m_externalMtx);
-    return m_externalDropped;
-}
-
 void Renderer::frame() {
     drawUi();   // a game's UI, over this frame's views (it counts as one drawn)
     // When views stop rendering, the back buffer is cleared for a few frames
@@ -468,3 +387,18 @@ void Renderer::frame() {
 bool Renderer::homogeneousDepth() const {
     return bgfx::getCaps()->homogeneousDepth;
 }
+
+void Renderer::submitDraw(MeshHandle mesh, MaterialHandle material,
+                          const float model[16]) {
+    m_extract.submit(mesh, material, model);
+}
+
+// Needs no device, so the headless runtime calls it too (SceneExtractor::endFrame).
+void Renderer::endFrame() {
+    m_uiFrame = nullptr;   // a frame not presented drops its UI, as its draws
+    m_extract.endFrame();
+}
+
+uint32_t Renderer::submittedDrawCount() const { return m_extract.submittedCount(); }
+uint32_t Renderer::droppedExternalDraws() const { return m_extract.droppedCount(); }
+LodCensus Renderer::lodCensus() const { return m_extract.lodCensus(); }

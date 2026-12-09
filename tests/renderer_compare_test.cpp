@@ -1,0 +1,317 @@
+// renderer_compare_test — bgfx and wgpu draw the same scenes (WO-146).
+//
+// Each reference scene (render_scenes.h, the golden test's, and a rotated cube
+// and two skinned quads besides) is drawn by the bgfx renderer, then by the wgpu
+// one, both offscreen at kSize x kSize from the same view, and read back
+// through the `capture` shape. The images must match: a pixel is wrong when a
+// channel differs by more than kChannel, and a scene fails when more than
+// kWrongShare of its pixels are wrong. The renderers share extraction, culling,
+// the light and shadow set-up and the CPU colour reference, and their shaders
+// are the same arithmetic, so what differs is rasterisation at edges.
+//
+// Beside the images, each scene's submit counters and GPU time are printed
+// side by side, averaged over kTimedFrames (bgfx's timer queries, wgpu's
+// timestamp queries); recorded in WO-146's log.
+//
+// No GPU, or no wgpu adapter: exit 77, reported as skipped.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <bgfx/bgfx.h>
+#include <bx/math.h>
+#include <flecs.h>
+
+#include "animation/skeleton.h"
+#include "animation/skeleton_registry.h"
+#include "animation/skin_palette.h"
+#include "components/skinned_mesh.h"
+#include "render/asset_registry.h"
+#include "render/gpu.h"
+#include "render/material_registry.h"
+#include "render/mesh.h"
+#include "render/primitive_library.h"
+#include "render/renderer.h"
+#include "render/submit_stats.h"
+#include "render/texture_registry.h"
+#include "render/view_math.h"
+#include "render/wgpu/wgpu_forward.h"
+#include "render/wgpu/wgpu_renderer.h"
+#include "render_scenes.h"
+
+#include <assetlib/mesh_asset.h>
+
+namespace {
+
+constexpr int kSize = 256;
+constexpr int kChannel = 6;              // per channel, of 255: the golden test's
+constexpr double kWrongShare = 0.01;     // of a scene's pixels
+constexpr int kTimedFrames = 30;
+constexpr int kSkip = 77;
+// bgfx's scene view clears to this (renderer/targets.cpp); wgpu is given it.
+constexpr float kClear[4] = {0.102f, 0.102f, 0.102f, 1.0f};
+
+int g_failures = 0;
+#define CHECK(c, ...) do { if (!(c)) { std::printf("  FAIL  " __VA_ARGS__); std::printf("\n"); ++g_failures; } \
+                           else { std::printf("  ok    " __VA_ARGS__); std::printf("\n"); } } while (0)
+
+// A rotated cube on a plane under a shadow-casting sun: the case BUG-0276 hid.
+void rotatedCube(flecs::world& w, const PrimitiveLibrary& p, bool) {
+    renderscenes::place(w, p.plane(), {0, 0, 0}, {6, 1, 6});
+    w.entity()
+        .set<Transform>({{0, 0.6f, 0}, bx::fromAxisAngle(bx::normalize(bx::Vec3{0.3f, 1, 0.2f}), 0.9f), {0.6f, 0.6f, 0.6f}})
+        .set<MeshRenderer>({p.cube(), {}});
+    renderscenes::sun(w, 3.0f, true);
+}
+
+// Two quads of one mesh, each skinned by its own bone that lifts, moves and
+// turns it, on a plane: the skinned programs (vs_skinned.sc, vsSkinned),
+// shadow included. Two, so each draw must read its own bones in both passes.
+// The mesh is made per renderer (each its own buffers), by makeSkinned below.
+MeshHandle g_quad;
+SkeletonHandle g_skeleton;
+uint32_t g_palette[2] = {SkinnedMesh::kNoSlot, SkinnedMesh::kNoSlot};
+void skinnedQuad(flecs::world& w, const PrimitiveLibrary& p, bool) {
+    renderscenes::place(w, p.plane(), {0, 0, 0}, {6, 1, 6});
+    for (uint32_t slot : g_palette) {
+        SkinnedMesh sm;
+        sm.skeleton = g_skeleton;
+        sm.paletteSlot = slot;
+        sm.hasSkinMatrices = true;
+        w.entity().set<Transform>(Transform{}).set<MeshRenderer>({g_quad, {}}).set<SkinnedMesh>(sm);
+    }
+    renderscenes::sun(w, 3.0f, true);
+}
+
+const renderscenes::Scene kExtra[] = {
+    {"rotated_cube", rotatedCube, {3.0f, 2.5f, 4.0f}, {0, 0.4f, 0}},
+    {"skinned_quads", skinnedQuad, {1.5f, 2.5f, 4.5f}, {-0.5f, 0.5f, 0}},
+};
+
+// The skinned quad's mesh (position, normal, joints, weights; every vertex on
+// bone 0) and one bone, through gpu.h: the running renderer's buffers.
+void makeSkinned(AssetRegistry& assets, SkeletonRegistry& skeletons) {
+    namespace al = assetlib;
+    const uint32_t flags = al::VF_POSITION | al::VF_NORMAL | al::VF_JOINTS | al::VF_WEIGHTS;
+    const uint32_t stride = al::vertexStride(flags);
+    std::vector<uint8_t> bytes(size_t(stride) * 4);
+    const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    for (int k = 0; k < 4; ++k) {
+        uint8_t* v = bytes.data() + size_t(stride) * k;
+        const float pos[3] = {c[k][0], c[k][1], 0}, nrm[3] = {0, 0, 1}, wts[4] = {1, 0, 0, 0};
+        const uint8_t joints[4] = {0, 0, 0, 0};
+        std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_POSITION), pos, 12);
+        std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_NORMAL), nrm, 12);
+        std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_JOINTS), joints, 4);
+        std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_WEIGHTS), wts, 16);
+    }
+    const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
+    Mesh quad(gpu::createVertexBuffer(gpu::copy(bytes.data(), uint32_t(bytes.size())), flags),
+              gpu::createIndexBuffer(gpu::copy(idx, sizeof idx), gpu::IndexFormat::U16), 6);
+    quad.doubleSided = true;
+    quad.boundsMin = {-2, -2, -2};
+    quad.boundsMax = {2, 2, 2};
+    g_quad = assets.addMesh(std::move(quad));
+    Skeleton skel;
+    skel.bones.resize(1);
+    g_skeleton = skeletons.add(std::move(skel));
+    // The bones, not the vertices, place them: one up 0.8 and turned 35
+    // degrees about Y, the other up 0.5, 1.2 to the left, turned back 50.
+    const float turn[2] = {0.61f, -0.87f}, move[2][3] = {{0, 0.8f, 0}, {-1.2f, 0.5f, 0.3f}};
+    for (int k = 0; k < 2; ++k) {
+        if (g_palette[k] == SkinnedMesh::kNoSlot) g_palette[k] = anim::skinPalettes().acquire(1);
+        float rot[16], tr[16];
+        bx::mtxRotateY(rot, turn[k]);
+        bx::mtxTranslate(tr, move[k][0], move[k][1], move[k][2]);
+        bx::mtxMul(anim::skinPalettes().at(g_palette[k]), rot, tr);
+    }
+}
+
+struct Result {
+    std::vector<uint8_t> image;
+    uint32_t draws = 0, shadowDraws = 0, items = 0;
+    double gpuMs = -1.0;
+};
+
+std::vector<renderscenes::Scene> allScenes() {
+    std::vector<renderscenes::Scene> s(std::begin(renderscenes::kScenes), std::end(renderscenes::kScenes));
+    s.insert(s.end(), std::begin(kExtra), std::end(kExtra));
+    return s;
+}
+
+void viewOf(const renderscenes::Scene& sc, bool homogeneousDepth, float view[16], float proj[16]) {
+    viewmath::lookAt(view, sc.eye, sc.at, {0, 1, 0});
+    viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, homogeneousDepth);
+}
+
+// Frames until the read back hands one over (at most 16), after `warm` frames.
+bool readBack(const std::function<void()>& frame, const std::function<EngResult(uint8_t*, uint64_t*)>& read,
+              std::vector<uint8_t>& out) {
+    out.assign(size_t(kSize) * kSize * 4, 0);
+    for (int i = 0; i < 16; ++i) {
+        uint64_t size = out.size();
+        const EngResult res = read(out.data(), &size);
+        if (res == ENG_OK) return true;
+        if (res != ENG_NOT_READY) return false;
+        frame();
+    }
+    return false;
+}
+
+bool runBgfx(std::vector<Result>& results) {
+    flecs::world world;
+    AssetRegistry assets;
+    TextureRegistry textures;
+    MaterialRegistry materials;
+    SkeletonRegistry skeletons;
+    Renderer r;
+    r.setOffscreen(true);
+    r.setShadowResolution(1024);
+    if (!r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+        std::printf("  skip  bgfx: no GPU device here: %s\n", r.initError().c_str());
+        return false;
+    }
+    r.createSceneFB(kSize, kSize);
+    bgfx::setDebug(BGFX_DEBUG_PROFILER);   // the GPU timer
+    PrimitiveLibrary prims;
+    prims.init(assets);
+    makeSkinned(assets, skeletons);
+    const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
+    renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
+    for (const auto& sc : allScenes()) {
+        world.delete_with<Transform>();
+        sc.build(world, prims, false);
+        float view[16], proj[16];
+        viewOf(sc, r.homogeneousDepth(), view, proj);
+        Result res;
+        auto frame = [&] { r.renderScene(view, proj); r.frame(); };
+        double gpu = 0;
+        int timed = 0;
+        for (int i = 0; i < kTimedFrames; ++i) {
+            frame();
+            const bgfx::Stats* st = bgfx::getStats();
+            if (st && st->gpuTimerFreq > 0 && st->gpuTimeEnd > st->gpuTimeBegin) {
+                gpu += double(st->gpuTimeEnd - st->gpuTimeBegin) * 1000.0 / double(st->gpuTimerFreq);
+                ++timed;
+            }
+        }
+        if (timed) res.gpuMs = gpu / timed;
+        if (r.pipeline()) {
+            const rdiag::SubmitStats& s = r.pipeline()->submitStats();
+            res.draws = s.draws;
+            res.shadowDraws = s.shadowDraws;
+            res.items = s.itemsConsidered - s.itemsCulled;
+        }
+        if (!readBack(frame, [&](uint8_t* p, uint64_t* n) { return r.readPixels(DisplayView::Scene, p, n); },
+                      res.image))
+            std::printf("  FAIL  bgfx: %s did not read back\n", sc.name), ++g_failures;
+        results.push_back(std::move(res));
+    }
+    world.delete_with<Transform>();
+    r.shutdown();
+    return true;
+}
+
+bool runWgpu(std::vector<Result>& results) {
+    flecs::world world;
+    AssetRegistry assets;
+    TextureRegistry textures;
+    MaterialRegistry materials;
+    SkeletonRegistry skeletons;
+    WgpuRenderer r;
+    r.setShadowResolution(1024);
+    if (!r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+        std::printf("  skip  wgpu: no adapter here: %s\n", r.initError().c_str());
+        return false;
+    }
+    PrimitiveLibrary prims;
+    prims.init(assets);
+    makeSkinned(assets, skeletons);
+    const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
+    renderscenes::g_rowMaterial = materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
+    for (const auto& sc : allScenes()) {
+        world.delete_with<Transform>();
+        sc.build(world, prims, false);
+        float view[16], proj[16];
+        viewOf(sc, r.homogeneousDepth(), view, proj);
+        Result res;
+        auto frame = [&] { r.renderToBackbuffer(view, proj, kClear, nullptr); r.frame(); };
+        double gpu = 0;
+        int timed = 0;
+        for (int i = 0; i < kTimedFrames; ++i) {
+            frame();
+            if (i > 2 && r.gpuTimeMs() >= 0) { gpu += r.gpuTimeMs(); ++timed; }
+        }
+        if (timed) res.gpuMs = gpu / timed;
+        const wgpufwd::Stats& st = r.forwardStats();
+        res.draws = st.drawCalls;
+        res.shadowDraws = st.shadowDrawCalls;
+        res.items = st.instances;
+        if (!readBack(frame, [&](uint8_t* p, uint64_t* n) { return r.readPixels(DisplayView::Scene, p, n); },
+                      res.image))
+            std::printf("  FAIL  wgpu: %s did not read back\n", sc.name), ++g_failures;
+        results.push_back(std::move(res));
+    }
+    world.delete_with<Transform>();
+    const bool clean = r.gpuErrors() == 0;
+    r.shutdown();
+    CHECK(clean, "wgpu reported no validation error");
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const bool writeImages = argc > 1 && std::strcmp(argv[1], "--images") == 0;
+    std::printf("renderer_compare_test: bgfx and wgpu, the same scenes at %dx%d\n", kSize, kSize);
+    std::vector<Result> bgfxR, wgpuR;
+    if (!runBgfx(bgfxR)) return kSkip;
+    if (!runWgpu(wgpuR)) return kSkip;
+    const auto scenes = allScenes();
+
+    std::printf("\n  %-13s %8s %8s   %6s %6s   %6s %6s   %6s %6s   %9s %9s\n", "scene", "wrong%", "worst",
+                "draws", "", "shadow", "", "items", "", "gpu ms", "");
+    std::printf("  %-13s %8s %8s   %6s %6s   %6s %6s   %6s %6s   %9s %9s\n", "", "", "", "bgfx", "wgpu", "bgfx",
+                "wgpu", "bgfx", "wgpu", "bgfx", "wgpu");
+    for (size_t i = 0; i < scenes.size() && i < bgfxR.size() && i < wgpuR.size(); ++i) {
+        const auto& a = bgfxR[i].image;
+        const auto& b = wgpuR[i].image;
+        size_t wrong = 0;
+        int worst = 0;
+        for (size_t p = 0; p + 3 < a.size() && p + 3 < b.size(); p += 4) {
+            int m = 0;
+            for (int c = 0; c < 3; ++c) m = std::max(m, std::abs(int(a[p + c]) - int(b[p + c])));
+            worst = std::max(worst, m);
+            if (m > kChannel) ++wrong;
+        }
+        const double share = double(wrong) / (double(kSize) * kSize);
+        std::printf("  %-13s %7.3f%% %8d   %6u %6u   %6u %6u   %6u %6u   %9.3f %9.3f\n", scenes[i].name,
+                    share * 100.0, worst, bgfxR[i].draws, wgpuR[i].draws, bgfxR[i].shadowDraws,
+                    wgpuR[i].shadowDraws, bgfxR[i].items, wgpuR[i].items, bgfxR[i].gpuMs, wgpuR[i].gpuMs);
+        CHECK(share <= kWrongShare, "%s: %.3f%% of pixels differ by more than %d (limit %.1f%%)", scenes[i].name,
+              share * 100.0, kChannel, kWrongShare * 100.0);
+        CHECK(bgfxR[i].items == wgpuR[i].items, "%s: both drew the same items (%u)", scenes[i].name,
+              bgfxR[i].items);
+        if (writeImages || share > kWrongShare) {
+            for (int k = 0; k < 2; ++k) {
+                const std::string path = std::string(scenes[i].name) + (k ? ".wgpu.ppm" : ".bgfx.ppm");
+                if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                    std::fprintf(f, "P6 %d %d 255\n", kSize, kSize);
+                    const auto& img = k ? b : a;
+                    for (size_t p = 0; p < img.size(); p += 4) std::fwrite(&img[p], 1, 3, f);
+                    std::fclose(f);
+                }
+            }
+        }
+    }
+    for (uint32_t slot : g_palette)
+        if (slot != SkinnedMesh::kNoSlot) anim::skinPalettes().release(slot);
+    if (g_failures) { std::printf("%d FAILURE(S)\n", g_failures); return 1; }
+    std::printf("PASS\n");
+    return 0;
+}

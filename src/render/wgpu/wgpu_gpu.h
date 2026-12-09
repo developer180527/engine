@@ -48,6 +48,9 @@ WGPUTextureView textureView(WGPUDevice device, gpu::TextureHandle h);
 
 // Resources alive in the pools, and how many the last close() released: a
 // test's leak check (each release is wgpu's, counted where it is made).
+// A cooked vertex attribute (one VF_* bit, mesh_asset.h) as wgpu's vertex format.
+WGPUVertexFormat vertexFormat(uint32_t attribute);
+
 uint32_t liveResources();
 uint32_t releasedAtLastClose();
 

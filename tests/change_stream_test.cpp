@@ -261,7 +261,7 @@ static void physicsSleepers() {
 }
 
 // ── 7. The retained render scene, incremental, against its rebuild ─────────
-// What extraction does for parentless rows (renderer/extract.cpp), without a
+// What extraction does for parentless rows (scene_extractor.cpp), without a
 // GPU: the same RetainedInput and RenderScene, rows from the same production
 // localMatrixLerp. Each step returns the rebuild-and-diff result.
 struct Mirror {

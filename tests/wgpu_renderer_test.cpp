@@ -13,6 +13,7 @@
 //
 // No GPU adapter (a CI virtual machine with no GPU): it says so by name
 // and exits 77, which ctest reports as skipped, never as passed.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -26,11 +27,25 @@
 #include <flecs.h>
 
 #include "animation/skeleton_registry.h"
+#include "animation/skin_palette.h"
+#include "components/skinned_mesh.h"
 #include "render/asset_registry.h"
 #include "render/material.h"
 #include "render/material_registry.h"
 #include "render/gpu.h"
 #include "render/gpu_backend.h"
+#include "render/primitive_library.h"
+#include "render/vertex.h"
+#include "render/view_math.h"
+#include <cmath>
+#include "render/wgpu/wgpu_forward.h"
+#include "components/light.h"
+#include "components/mesh_renderer.h"
+#include "core/colour.h"
+#include "core/cube_lut.h"
+#include "core/debug_draw.h"
+#include "core/output_transform.h"
+#include "core/transform.h"
 #include "render/texture.h"
 #include "render/wgpu/wgpu_gpu.h"
 #include "render/wgpu/wgpu_renderer.h"
@@ -43,9 +58,9 @@
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "assets/loaders/mesh_loader.h"
 #include "assets/cookers/shader/shader_cooker.h"
+#endif
 #include <assetlib/mesh_asset.h>
 #include <cstring>
-#endif
 
 namespace {
 
@@ -53,8 +68,13 @@ constexpr int kSize = 64;
 constexpr int kSkip = 77;
 int g_failures = 0;
 
-void check(bool ok, const char* what) {
-    std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
+// `what` is a printf format; its arguments follow.
+template <class... A>
+void check(bool ok, const char* what, A... args) {
+    std::printf("  %s  ", ok ? "ok  " : "FAIL");
+    if constexpr (sizeof...(A) == 0) std::fputs(what, stdout);
+    else std::printf(what, args...);
+    std::printf("\n");
     if (!ok) ++g_failures;
 }
 
@@ -103,6 +123,9 @@ int main() {
     check(gpu::installedBackend() && std::string(gpu::installedBackend()) == "wgpu",
           "the upload seam is wgpu's while it is up (WO-146)");
     check(!r.homogeneousDepth(), "depth is [0, 1]");
+    // The program checks first: one program alone, no scene (the scene's are
+    // at the end, after useScene).
+    r.useTriangle();
 
     // The capture contract, before any frame.
     {
@@ -146,11 +169,10 @@ int main() {
     if (capture(r, px))
         check(near(at(px, 0, 0), 255, 0, 0), "a new clear colour is in the next capture");
 
-    // Draws handed to it are counted and the count resets with the frame.
+    // A draw of no mesh is dropped when submitted, as bgfx's renderer drops
+    // it (SceneExtractor::submit); a real one is counted with the scene, below.
     r.submitDraw({}, {}, identity);
-    check(r.submittedDrawCount() == 1, "a submitted draw is counted");
-    r.frame();
-    check(r.submittedDrawCount() == 0, "the frame resets the count");
+    check(r.submittedDrawCount() == 0, "a draw of no mesh is not taken");
 
     // A shader cooked for bgfx is refused by name, before wgpu sees it (G3).
     {
@@ -171,6 +193,7 @@ int main() {
     {
         WgpuRenderer r2;
         if (r2.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+            r2.useTriangle();
             assetlib::ShaderAsset bad;
             bad.name = "bad";
             bad.renderer = "wgpu";
@@ -480,6 +503,362 @@ int main() {
         std::string why;
         check(!r.useShader(eng, &why) && why.find("shadowMap") != std::string::npos,
               "a texture the shader did not declare for materials is refused by name");
+    }
+
+    // ── The scene: the opaque and output passes (WO-146) ────────────────────
+    // The world's entities, extracted as bgfx's renderer extracts them, culled
+    // and sorted by the same code, drawn with per-draw data in a storage
+    // buffer and the standard shader ported to Slang.
+    {
+        r.useScene();
+        PrimitiveLibrary prims;
+        prims.init(assets);   // through gpu.h: wgpu's buffers
+        float view[16], proj[16];
+        viewmath::lookAt(view, {0, 0, 5}, {0, 0, 0}, {0, 1, 0});
+        viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, r.homogeneousDepth());
+        auto frameOf = [&](std::vector<unsigned char>& out) {
+            r.renderToBackbuffer(view, proj, clearA, nullptr);
+            return capture(r, out);
+        };
+        auto cubeAt = [&](float x, float y, float z, float scale, MaterialHandle m) {
+            Transform t;
+            t.position = {x, y, z};
+            t.scale = {scale, scale, scale};
+            return world.entity().set<Transform>(t).set<MeshRenderer>({prims.cube(), m});
+        };
+        // The clear colour is decoded to linear for the HDR target (as bgfx's
+        // is) and goes through the output pass like everything else.
+        const display::Rgb clearOut = display::outputPixel(
+            {colour::srgbToLinear(clearA[0]), colour::srgbToLinear(clearA[1]), colour::srgbToLinear(clearA[2])},
+            1.0f, display::ToneMapper::PbrNeutral);
+        auto isClear = [&](const unsigned char* p) {
+            return near(p, int(clearOut.r * 255.0f + 0.5f), int(clearOut.g * 255.0f + 0.5f),
+                        int(clearOut.b * 255.0f + 0.5f));
+        };
+        const float white[4] = {1, 1, 1, 1}, red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
+        const MaterialHandle whiteMat = materials.addMaterial(Material::standard(white, 0.7f, 0.0f));
+        const MaterialHandle redMat = materials.addMaterial(Material::standard(red, 0.7f, 0.0f));
+        const MaterialHandle greenMat = materials.addMaterial(Material::standard(green, 0.7f, 0.0f));
+
+        // An empty world: the clear colour, decoded to linear for the HDR
+        // target and encoded back by the output pass.
+        if (frameOf(px))
+            check(isClear(at(px, 0, 0)) && isClear(at(px, kSize / 2, kSize / 2)),
+                  "an empty world is the clear colour, through the HDR target and output pass as the CPU reference");
+        check(r.forwardStats().drawCalls == 0, "and draws nothing");
+
+        // Ambient only (a light of no intensity): the cube's face is the white
+        // base colour times the ambient, exposed, tone mapped and encoded as
+        // the CPU reference does it (core/output_transform.h).
+        Light dark;
+        dark.intensity = 0.0f;
+        flecs::entity light = world.entity().set<Transform>(Transform{}).set<Light>(dark);
+        flecs::entity c0 = cubeAt(0, 0, 0, 1, whiteMat);
+        if (frameOf(px)) {
+            const display::Rgb want = display::outputPixel({0.25f, 0.25f, 0.25f}, 1.0f,
+                                                           display::ToneMapper::PbrNeutral);
+            const unsigned char* mid = at(px, kSize / 2, kSize / 2);
+            std::printf("        centre %d %d %d, reference %.1f\n", mid[0], mid[1], mid[2], want.r * 255.0f);
+            check(std::abs(mid[0] - want.r * 255.0f) <= 2.0f && mid[0] == mid[1] && mid[1] == mid[2],
+                  "an ambient-lit white cube is the CPU reference's grey, to 2/255");
+            check(isClear(at(px, 0, 0)), "and the corners stay the clear colour");
+        }
+        check(r.forwardStats().drawCalls == 1 && r.forwardStats().instances == 1,
+              "one cube is one draw of one instance");
+        // The rest of the output pass, against the same CPU reference: a
+        // grading LUT on the encoded image, then an extended-range output
+        // (tone mapped to the peak, linear, scaled), where a LUT is skipped.
+        {
+            auto lut = std::make_shared<CubeLut>();
+            lut->size = 5;
+            for (int b = 0; b < 5; ++b)
+                for (int g = 0; g < 5; ++g)
+                    for (int rr = 0; rr < 5; ++rr)
+                        lut->rgb.insert(lut->rgb.end(), {rr / 4.0f * 0.5f, g / 4.0f, 1.0f - b / 4.0f});
+            DisplayTransform graded;
+            graded.lut = lut;
+            r.setDisplayTransform(DisplayView::Backbuffer, graded);
+            if (frameOf(px)) {
+                const display::Rgb want = display::outputPixel({0.25f, 0.25f, 0.25f}, 1.0f,
+                                                               display::ToneMapper::PbrNeutral, lut.get());
+                const unsigned char* mid = at(px, kSize / 2, kSize / 2);
+                check(std::abs(mid[0] - want.r * 255.0f) <= 2.0f && std::abs(mid[1] - want.g * 255.0f) <= 2.0f &&
+                          std::abs(mid[2] - want.b * 255.0f) <= 2.0f,
+                      "a grading LUT is applied to the encoded image as the CPU reference (%d %d %d against %.0f %.0f %.0f)",
+                      mid[0], mid[1], mid[2], want.r * 255, want.g * 255, want.b * 255);
+            }
+            DisplayTransform hdrOut = graded;
+            hdrOut.output.encoding = display::OutputEncoding::ExtendedLinear;
+            hdrOut.output.headroom = 4.0f;
+            hdrOut.output.unitScale = 2.0f;
+            r.setDisplayTransform(DisplayView::Backbuffer, hdrOut);
+            if (frameOf(px)) {
+                const display::Rgb want = display::outputPixel({0.25f, 0.25f, 0.25f}, 1.0f,
+                                                               display::ToneMapper::PbrNeutral, lut.get(), hdrOut.output);
+                const unsigned char* mid = at(px, kSize / 2, kSize / 2);
+                check(std::abs(mid[0] - want.r * 255.0f) <= 2.0f && mid[0] == mid[2],
+                      "an extended-range output is tone mapped to its peak, linear and scaled, the LUT skipped "
+                      "(%d against %.0f)", mid[0], want.r * 255);
+            }
+            r.setDisplayTransform(DisplayView::Backbuffer, DisplayTransform{});
+        }
+        // Debug lines (lines.slang): a horizontal line above the cube is its
+        // picked colour through the output pass; one behind the cube is
+        // hidden where the cube is (depth-tested).
+        {
+            dbg::DebugDraw dd;
+            const dbg::Color green{0, 255, 0, 255};
+            dd.line({-3, 1.6f, 0}, {3, 1.6f, 0}, green);    // above the cube
+            dd.line({-3, 0.0f, -2}, {3, 0.0f, -2}, green);  // behind it
+            r.setDebugDraw(&dd);
+            if (frameOf(px)) {
+                float vp[16];
+                bx::mtxMul(vp, view, proj);
+                // The greenest pixel within a row of where the point lands: a
+                // line is one pixel thick, and which row rasterises it is the
+                // rasteriser's.
+                auto pix = [&](float x, float y, float z) {
+                    const bx::Vec3 c = bx::mulH({x, y, z}, vp);
+                    const int cx = int((c.x * 0.5f + 0.5f) * kSize), cy = int((0.5f - c.y * 0.5f) * kSize);
+                    const unsigned char* best = at(px, cx, cy);
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        const int yy = std::min(std::max(cy + dy, 0), kSize - 1);
+                        const unsigned char* p = at(px, cx, yy);
+                        if (p[1] - p[0] > best[1] - best[0]) best = p;
+                    }
+                    return best;
+                };
+                const unsigned char* above = pix(-2.5f, 1.6f, 0);
+                const unsigned char* behindVisible = pix(-2.5f, 0.0f, -2);
+                const unsigned char* behindHidden = pix(0.0f, 0.0f, -2);
+                check(above[1] > 150 && above[0] < 60, "a debug line is drawn in its colour (%d %d %d)",
+                      above[0], above[1], above[2]);
+                check(behindVisible[1] > 150 && behindHidden[1] < 150,
+                      "one behind the cube shows beside it, and is hidden by it (depth-tested)");
+            }
+            check(r.forwardStats().debugLineVertices == 4, "its vertices counted (%u)", r.forwardStats().debugLineVertices);
+            r.setDebugDraw(nullptr);
+        }
+        // A material naming a loaded texture: the cube is the texture's colour
+        // (times the white factor), through the material's own bind group.
+        {
+            const uint8_t blue[4] = {0, 0, 255, 255};
+            const gpu::TextureHandle bt = gpu::createTexture2D(1, 1, 1, assetlib::kTexRGBA8,
+                gpu::ColourSpace::Linear, gpu::copy(blue, 4));
+            Material textured = Material::standard(white, 0.7f, 0.0f, textures.addTexture(Texture(bt, 1, 1)));
+            const MaterialHandle texMat = materials.addMaterial(std::move(textured));
+            c0.set<MeshRenderer>({prims.cube(), texMat});
+            if (frameOf(px)) {
+                const unsigned char* mid = at(px, kSize / 2, kSize / 2);
+                check(mid[2] > mid[0] + 60 && mid[0] == mid[1], "a material's loaded texture colours its cube");
+            }
+        }
+        c0.destruct();
+
+        // Two materials, lit: each draw reads its own material entry.
+        Light sun;
+        sun.intensity = 3.0f;
+        light.set<Light>(sun);   // toward the light is +Z: the faces the camera sees
+        flecs::entity left = cubeAt(-1, 0, 0, 0.5f, redMat), right = cubeAt(1, 0, 0, 0.5f, greenMat);
+        if (frameOf(px)) {
+            const unsigned char* l = at(px, 17, kSize / 2);
+            const unsigned char* g = at(px, 47, kSize / 2);
+            check(l[0] > l[1] + 120 && l[1] == l[2] && g[1] > g[0] + 120 && g[0] == g[2],
+                  "the left cube is its red material, the right its green");
+            // Lit, not ambient alone (~126): the face the camera sees is the
+            // one the sun lights, so front faces drew and the light counted.
+            check(l[0] > 200 && g[1] > 200, "and both are lit by the sun, on the faces toward it");
+        }
+        check(r.forwardStats().drawCalls == 2 && r.forwardStats().materials == 2,
+              "two materials: two draws, two material entries");
+        left.destruct();
+        right.destruct();
+
+        // Depth: a near red cube in front of a far green one. Red's material
+        // sorts first, so the far cube is drawn after it and shows only
+        // where the depth test lets it.
+        {
+            flecs::entity nearE = cubeAt(0, 0, 1, 0.5f, redMat), farE = cubeAt(0, 0, -2, 1.0f, greenMat);
+            if (frameOf(px)) {
+                const unsigned char* mid = at(px, kSize / 2, kSize / 2);
+                check(mid[0] > mid[1] + 120, "the nearer cube hides the farther, drawn after it");
+            }
+            nearE.destruct();
+            farE.destruct();
+        }
+
+        // Nine cubes sharing mesh and material are ONE draw of nine instances,
+        // each placed by its own entry in the per-draw buffer; and one behind
+        // the camera is culled.
+        std::vector<flecs::entity> grid;
+        for (int gy = -1; gy <= 1; ++gy)
+            for (int gx = -1; gx <= 1; ++gx)
+                grid.push_back(cubeAt(gx * 1.2f, gy * 1.2f, 0, 0.25f, redMat));
+        flecs::entity behind = cubeAt(0, 0, 20, 1, redMat);
+        if (frameOf(px)) {
+            bool all = true;
+            for (int gy = -1; gy <= 1; ++gy)
+                for (int gx = -1; gx <= 1; ++gx) {
+                    // The cube spans +-1, so +-0.25 here: its face 4.75 away, where
+                    // 1.2 world units are 1.2 / (4.75 tan 25deg) of the half-frame.
+                    const int x = kSize / 2 + int(gx * 1.2f / (4.75f * 0.4663f) * (kSize / 2));
+                    const int y = kSize / 2 - int(gy * 1.2f / (4.75f * 0.4663f) * (kSize / 2));
+                    all = all && at(px, x, y)[0] > at(px, x, y)[1] + 120;
+                }
+            check(all, "each of the nine instances is drawn where its entity is");
+            check(isClear(at(px, kSize / 2 + 9, kSize / 2)), "and between them is the clear colour");
+        }
+        const wgpufwd::Stats st = r.forwardStats();
+        std::printf("        considered %u culled %u draws %u instances %u\n", st.considered, st.culled,
+                    st.drawCalls, st.instances);
+        check(st.drawCalls == 1 && st.instances == 9, "nine cubes of one mesh and material: one draw, nine instances");
+        check(st.culled == 1, "the cube behind the camera is culled");
+        behind.destruct();
+
+        // A submitted draw (IRenderer::submitDraw) is extracted with the
+        // world's, counted until the frame ends.
+        float model[16];
+        bx::mtxSRT(model, 0.5f, 0.5f, 0.5f, 0, 0, 0, 0, -1.9f, 0);
+        r.submitDraw(prims.cube(), greenMat, model);
+        check(r.submittedDrawCount() == 1, "a submitted draw is counted");
+        if (frameOf(px))
+            check(at(px, kSize / 2, 58)[1] > 100, "and drawn below the grid in its material");
+        check(r.forwardStats().drawCalls == 2 && r.forwardStats().instances == 10,
+              "a draw of its own beside the grid's");
+        check(r.submittedDrawCount() == 0, "the frame resets the count");
+        for (auto& e : grid) e.destruct();
+
+        // A mesh whose buffers were destroyed is not drawn, and wgpu is not
+        // handed a buffer that is gone.
+        const Vertex tri[3] = {};
+        const uint16_t idx[3] = {0, 1, 2};
+        gpu::VertexBufferHandle lostVb = gpu::createVertexBuffer(gpu::copy(tri, sizeof tri), Vertex::kVertexFlags);
+        gpu::IndexBufferHandle lostIb = gpu::createIndexBuffer(gpu::copy(idx, sizeof idx), gpu::IndexFormat::U16);
+        Mesh lost(lostVb, lostIb, 3);   // the handles kept, the buffers destroyed under them
+        gpu::destroy(lostVb);
+        gpu::destroy(lostIb);
+        lost.boundsMin = {-1, -1, -1};
+        lost.boundsMax = {1, 1, 1};
+        const MeshHandle lostHandle = assets.addMesh(std::move(lost));
+        flecs::entity lostE = world.entity().set<Transform>(Transform{}).set<MeshRenderer>({lostHandle, whiteMat});
+        frameOf(px);
+        check(r.forwardStats().skippedForeign == 1 && r.forwardStats().drawCalls == 0,
+              "a mesh without this renderer's buffers is skipped and counted");
+        lostE.destruct();
+
+        // ── Shadows: one directional light casts (world/shadow_setup.h) ─────
+        // A cube over a floor, the sun straight down: the floor under the
+        // cube is ambient alone, the floor beside it lit. No light has cast
+        // so far, so no shadow map has been made (WO-050).
+        check(r.shadowMapBytes() == 0 && !r.forwardStats().shadowed, "no shadow map until a light casts");
+        {
+            const float savedView[16] = {view[0], view[1], view[2], view[3], view[4], view[5], view[6], view[7],
+                                         view[8], view[9], view[10], view[11], view[12], view[13], view[14], view[15]};
+            viewmath::lookAt(view, {0, 3, 5}, {0, -1, 0}, {0, 1, 0});
+            Transform ft;
+            ft.position = {0, -1.1f, 0};
+            ft.scale = {3, 0.1f, 3};
+            flecs::entity floor = world.entity().set<Transform>(ft).set<MeshRenderer>({prims.cube(), whiteMat});
+            flecs::entity box = cubeAt(0, 0.5f, 0, 0.4f, whiteMat);
+            Transform lt;
+            lt.rotation = bx::fromAxisAngle({1, 0, 0}, -1.5707963f);   // shines straight down
+            Light down;
+            down.intensity = 3.0f;
+            down.castShadows = true;
+            light.set<Transform>(lt).set<Light>(down);
+            // A world point's pixel.
+            auto pixelOf = [&](float x, float y, float z, int& px_, int& py_) {
+                float vp[16];
+                bx::mtxMul(vp, view, proj);
+                const bx::Vec3 c = bx::mulH({x, y, z}, vp);
+                px_ = int((c.x * 0.5f + 0.5f) * kSize);
+                py_ = int((0.5f - c.y * 0.5f) * kSize);
+            };
+            int ux, uy, sx, sy;
+            pixelOf(0, -1, 0.25f, ux, uy);     // under the cube
+            pixelOf(1.8f, -1, 0.25f, sx, sy);  // beside it, in the sun
+            if (frameOf(px)) {
+                const int under = at(px, ux, uy)[0], beside = at(px, sx, sy)[0];
+                check(beside > under + 60, "the floor under the cube is in its shadow (%d), beside it lit (%d)",
+                      under, beside);
+            }
+            const wgpufwd::Stats st = r.forwardStats();
+            check(st.shadowed && st.shadowDrawCalls == 1 && st.shadowInstances == 2,
+                  "the two casters are one instanced shadow draw (%u draws, %u instances)", st.shadowDrawCalls,
+                  st.shadowInstances);
+            check(r.shadowMapBytes() == 2048ull * 2048 * 4, "the map was made at the project's size when a light cast");
+            down.castShadows = false;
+            light.set<Light>(down);
+            if (frameOf(px))
+                check(at(px, ux, uy)[0] > at(px, sx, sy)[0] - 20, "a light that does not cast leaves the floor lit");
+            check(!r.forwardStats().shadowed && r.forwardStats().shadowDrawCalls == 0, "and draws no casters");
+            floor.destruct();
+            box.destruct();
+            std::memcpy(view, savedView, sizeof savedView);
+        }
+
+        // ── A skinned mesh: its bones move it (vsSkinned) ───────────────────
+        // A quad bound wholly to joint 0, and joint 2 (past the skeleton's one
+        // bone) on one corner: bone 0 moves it 1.5 to the right, and a joint
+        // past the bones reads the last one, not another item's.
+        {
+            namespace al = assetlib;
+            const uint32_t flags = al::VF_POSITION | al::VF_NORMAL | al::VF_JOINTS | al::VF_WEIGHTS;
+            const uint32_t stride = al::vertexStride(flags);
+            std::vector<uint8_t> vbytes(size_t(stride) * 4);
+            const float corners[4][2] = {{-0.3f, -0.3f}, {0.3f, -0.3f}, {0.3f, 0.3f}, {-0.3f, 0.3f}};
+            for (int k = 0; k < 4; ++k) {
+                uint8_t* v = vbytes.data() + size_t(stride) * k;
+                const float pos[3] = {corners[k][0], corners[k][1], 0}, nrm[3] = {0, 0, 1}, w[4] = {1, 0, 0, 0};
+                const uint8_t joints[4] = {uint8_t(k == 2 ? 2 : 0), 0, 0, 0};
+                std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_POSITION), pos, 12);
+                std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_NORMAL), nrm, 12);
+                std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_JOINTS), joints, 4);
+                std::memcpy(v + al::vertexAttributeOffset(flags, al::VF_WEIGHTS), w, 16);
+            }
+            const uint16_t qidx[6] = {0, 1, 2, 0, 2, 3};
+            Mesh quad(gpu::createVertexBuffer(gpu::copy(vbytes.data(), uint32_t(vbytes.size())), flags),
+                      gpu::createIndexBuffer(gpu::copy(qidx, sizeof qidx), gpu::IndexFormat::U16), 6);
+            quad.boundsMin = {-3, -3, -3};
+            quad.boundsMax = {3, 3, 3};
+            const MeshHandle quadHandle = assets.addMesh(std::move(quad));
+            Skeleton skel;
+            skel.bones.resize(1);
+            const SkeletonHandle sh = skeletons.add(std::move(skel));
+            SkinnedMesh sm;
+            sm.skeleton = sh;
+            sm.paletteSlot = anim::skinPalettes().acquire(1);
+            sm.hasSkinMatrices = true;
+            float* palette = anim::skinPalettes().at(sm.paletteSlot);
+            bx::mtxTranslate(palette, 1.5f, 0, 0);
+            flecs::entity skinned = world.entity().set<Transform>(Transform{})
+                                        .set<MeshRenderer>({quadHandle, whiteMat}).set<SkinnedMesh>(sm);
+            int mx, my, ox, oy;
+            auto pixelAt = [&](float x, float y, int& px_, int& py_) {
+                float vp[16];
+                bx::mtxMul(vp, view, proj);
+                const bx::Vec3 c = bx::mulH({x, y, 0}, vp);
+                px_ = int((c.x * 0.5f + 0.5f) * kSize);
+                py_ = int((0.5f - c.y * 0.5f) * kSize);
+            };
+            pixelAt(1.5f, 0, mx, my);
+            pixelAt(0, 0, ox, oy);
+            if (frameOf(px))
+                check(!isClear(at(px, mx, my)) && isClear(at(px, ox, oy)),
+                      "a skinned quad is drawn where its bone moves it, not where its vertices are");
+            const wgpufwd::Stats st = r.forwardStats();
+            check(st.skinnedDraws == 1 && st.bonesUploaded == 1 && st.drawCalls == 1,
+                  "one skinned draw, its one bone uploaded");
+            Light caster;
+            caster.intensity = 3.0f;
+            caster.castShadows = true;
+            light.set<Light>(caster);
+            frameOf(px);
+            check(r.forwardStats().shadowDrawCalls == 1, "and it casts, through the skinned shadow pipeline");
+            skinned.destruct();
+            anim::skinPalettes().release(sm.paletteSlot);
+        }
+        light.destruct();
     }
 
     // The registries still hold the cooked triangle's buffers (and whatever

@@ -372,3 +372,15 @@ uint32_t liveResources() {
 }
 
 }  // namespace wgpugpu
+
+// A cooked vertex attribute (one VF_* bit) as wgpu's vertex format.
+WGPUVertexFormat wgpugpu::vertexFormat(uint32_t attribute) {
+    for (const auto& a : assetlib::kVertexAttributes) {
+        if (a.flag != attribute) continue;
+        if (a.type == assetlib::kAttrUnorm8) return WGPUVertexFormat_Unorm8x4;
+        if (a.type == assetlib::kAttrUint8)  return WGPUVertexFormat_Uint8x4;
+        return a.components == 2 ? WGPUVertexFormat_Float32x2
+             : a.components == 3 ? WGPUVertexFormat_Float32x3 : WGPUVertexFormat_Float32x4;
+    }
+    return WGPUVertexFormat_Float32x4;
+}

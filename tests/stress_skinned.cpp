@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     for (int p = 0; p < kPasses; ++p) {
         unsigned acc = 0;
         readQ.each([&](const Transform&, const MeshRenderer&, const SkinnedMesh& s) {
-            // Exactly what extract.cpp consumes: the skeleton handle, the
+            // Exactly what scene_extractor.cpp consumes: the skeleton handle, the
             // populated flag, and the ADDRESS of the palette (never its
             // contents — the GPU upload reads it later).
             acc += s.skeleton.id + (unsigned)s.hasSkinMatrices + s.paletteSlot;

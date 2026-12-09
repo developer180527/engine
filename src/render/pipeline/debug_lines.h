@@ -12,6 +12,10 @@
 
 namespace render {
 
+// The most debug vertices a frame draws, on every renderer: past it the rest
+// are dropped and counted (something is drawing without bound).
+inline constexpr uint32_t kMaxDebugLineVertices = 512u * 1024u;
+
 struct LineVertex { float x, y, z; uint8_t rgba[4]; };
 static_assert(sizeof(LineVertex) == 16, "m_lineLayout is 3 floats and 4 bytes");
 

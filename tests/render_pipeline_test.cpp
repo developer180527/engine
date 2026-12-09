@@ -35,6 +35,7 @@
 #include <bx/math.h>
 
 #include "render/forward_pipeline.h"
+#include "render/pipeline/debug_lines.h"
 #include "render/render_context.h"
 #include "render/asset_registry.h"
 #include "render/material_registry.h"
@@ -500,7 +501,7 @@ static int countWarnings(uint64_t from, const char* needle) {
 }
 static void testDebugLineCeiling(Fixture& fx, ForwardPipeline& pipe) {
     std::printf("\n-- debug lines past the ceiling are dropped and reported --\n");
-    const uint32_t kMax  = ForwardPipeline::kMaxDebugLineVertices;
+    const uint32_t kMax  = render::kMaxDebugLineVertices;
     const uint32_t extra = 2000;                       // 1000 lines too many
     dbg::DebugDraw dd;
     for (uint32_t i = 0; i < (kMax + extra) / 2; ++i)

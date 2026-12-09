@@ -614,6 +614,18 @@ if(TARGET engine_provider_renderer_forward_wgpu)
             ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     endif()   # wgpuGetVersion
     set_tests_properties(wgpu_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
+    # bgfx and wgpu draw the same scenes; the images match within a stated
+    # tolerance, counters and GPU time printed side by side (WO-146).
+    engine_test(renderer_compare_test TIMEOUT 180)
+    target_link_libraries(renderer_compare_test PRIVATE engine::wgpu)
+    set_tests_properties(renderer_compare_test PROPERTIES SKIP_RETURN_CODE 77)
+    # 20 000 unbatched draws on wgpu (render_submit_bench's method): numbers
+    # when run alone, and under ctest the check that every one is drawn.
+    add_executable(wgpu_submit_bench wgpu_submit_bench.cpp)
+    target_link_libraries(wgpu_submit_bench PRIVATE engine_runtime engine::wgpu)
+    set_target_properties(wgpu_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    add_test(NAME wgpu_20k_draws COMMAND wgpu_submit_bench --check)
+    set_tests_properties(wgpu_20k_draws PROPERTIES LABELS unit TIMEOUT 180 SKIP_RETURN_CODE 77)
 endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).

@@ -3,7 +3,7 @@
 // Renderer extraction stopped using one query over renderables. It uses TWO,
 // partitioned on whether the entity has a ChildOf parent, because asking each
 // entity "do you have a parent?" cost 2.2 ms of a 15.2 ms extraction pass over
-// 20 000 objects (see src/render/renderer/extract.cpp for the full breakdown).
+// 20 000 objects (see src/render/scene_extractor.cpp for the full breakdown).
 //
 // That optimisation has exactly one way to be wrong, and it is silent: if the two
 // queries do not partition the set EXACTLY, entities vanish from the frame or get

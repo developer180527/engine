@@ -10,7 +10,7 @@
 #include "render/pipeline/pass_states.h"
 #include "render/pipeline/skin_gather.h"   // per-range bones (WO-053)
 #include "render/view_math.h"
-#include "render/world/frustum.h"   // extractFrustumPlanes for the LIGHT frustum
+#include "render/world/shadow_setup.h"   // the light, shared with wgpu
 
 // The shadow map, created the first time a light casts (WO-050). Kept once
 // made: a light toggling its shadow should not re-allocate 16 MB each time.
@@ -34,65 +34,24 @@ bool ForwardPipeline::ensureShadowMap() {
 void ForwardPipeline::renderShadow(const RenderView& v, RenderContext& ctx,
                       const rworld::PackedLights& lights) {
         m_hasShadowCaster = false;
-        const LightItem* sun = nullptr;
-        for (uint32_t i = 0; i < (uint32_t)v.lights.size(); ++i) {
-            if (v.lights[i].type != LightType::Directional
-                || !v.lights[i].castShadows) continue;
-            // The shader indexes the PACKED array, not the source list. Packing
-            // is order-preserving, so the two agree — but only below the cap. A
-            // caster past kMaxLights was never uploaded, so shadowing it would
-            // point the shader at some other light's direction.
-            if (i >= (uint32_t)lights.count) break;
-            sun = &v.lights[i];
-            m_shadowLightIndex = (int)i;
-            break;
-        }
-        if (!sun) return;
+        // The light, its matrices and its frustum: shared with wgpu's shadow
+        // pass (world/shadow_setup.h), so both put a shadow in one place.
+        const bgfx::Caps* caps = bgfx::getCaps();
+        shadowsetup::Caster sl;
+        if (!shadowsetup::find(v.lights, lights, caps->homogeneousDepth, caps->originBottomLeft, sl)) return;
         if (!ensureShadowMap()) return;   // created on first need (WO-050)
         m_hasShadowCaster = true;
-
-        const bx::Vec3 toLight = bx::normalize(sun->direction);
-        const bx::Vec3 center  { 0.0f, 0.0f, 0.0f };
-        const bx::Vec3 eye     = bx::add(center, bx::mul(toLight, SHADOW_EYE_DIST));
-        const bx::Vec3 up      = (std::fabs(toLight.y) > 0.99f)
-                                   ? bx::Vec3{0.0f, 0.0f, 1.0f} : bx::Vec3{0.0f, 1.0f, 0.0f};
-        viewmath::lookAt(m_lightView, eye, center, up);
-        const float r = SHADOW_ORTHO_RADIUS;
-        viewmath::orthographic(m_lightProj, -r, r, -r, r, SHADOW_NEAR, SHADOW_FAR,
-                               bgfx::getCaps()->homogeneousDepth);
-
-        const bgfx::Caps* caps = bgfx::getCaps();
-        const float sy = caps->originBottomLeft ? 0.5f : -0.5f;
-        const float sz = caps->homogeneousDepth ? 0.5f :  1.0f;
-        const float tz = caps->homogeneousDepth ? 0.5f :  0.0f;
-        const float crop[16] = {
-            0.5f, 0.0f, 0.0f, 0.0f,
-            0.0f, sy,   0.0f, 0.0f,
-            0.0f, 0.0f, sz,   0.0f,
-            0.5f, 0.5f, tz,   1.0f,
-        };
-        float tmp[16];
-        bx::mtxMul(tmp, m_lightProj, crop);
-        bx::mtxMul(m_shadowMtx, m_lightView, tmp);
+        m_shadowLightIndex = sl.index;
+        std::memcpy(m_lightView, sl.view, sizeof m_lightView);
+        std::memcpy(m_lightProj, sl.proj, sizeof m_lightProj);
+        std::memcpy(m_shadowMtx, sl.shadowMtx, sizeof m_shadowMtx);
+        const ViewCamera& lightCam = sl.camera;
 
         // ── Cull against the LIGHT's frustum ────────────────────────────────
         // This pass used to walk EVERY item in the scene: `shadowDraws ==
         // itemsConsidered`, measured at 2 001 shadow draws for 2 001 items, which
         // roughly doubled total submits and doubled uniform-buffer pressure.
         //
-        // The light's frustum, NOT the camera's. An object behind the camera can
-        // still cast a shadow into view, so reusing the camera planes here would
-        // delete real shadows — the classic shadow-popping bug. These planes come
-        // from m_lightView * m_lightProj, and the ortho box is bounded by
-        // SHADOW_ORTHO_RADIUS, so anything outside it genuinely cannot contribute.
-        float lightVp[16];
-        bx::mtxMul(lightVp, m_lightView, m_lightProj);
-        ViewCamera lightCam;   // global scope, not rworld:: (render_world.h)
-        lightCam.view   = Mat4::from(m_lightView);
-        lightCam.proj   = Mat4::from(m_lightProj);
-        lightCam.camPos = { eye.x, eye.y, eye.z, 1.0f };
-        rworld::extractFrustumPlanes(lightVp, lightCam.frustum);
-
         // The SAME buildVisibleSet the main pass uses, against the light. It
         // culls and SORTS, and sorting is what makes instancing possible here:
         // the sort key groups by mesh+material, so consecutive casters collapse

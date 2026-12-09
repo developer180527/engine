@@ -6,7 +6,7 @@
 //
 // The entry points live with the targets rather than with the device because
 // choosing a target IS all they do — the identical tail of every one of them is
-// `buildView` (extract.cpp) then `m_pipeline->render`. Their differences are
+// `buildView` (SceneExtractor::build) then `m_pipeline->render`. Their differences are
 // three lines of RenderTarget each, which is only visible when they sit together.
 #include "render/renderer.h"
 
@@ -303,4 +303,14 @@ EngResult Renderer::readPixels(DisplayView view, void* rgba8, uint64_t* size) {
     r.pending    = true;
     r.have       = false;
     return ENG_NOT_READY;
+}
+
+RenderView Renderer::buildView(flecs::world& world, const float view[16],
+                               const float proj[16], const RenderTarget& target,
+                               gpu::ViewId baseViewId) {
+    m_viewRendered = true;
+    RenderView rv = m_extract.build(world, view, proj);
+    rv.target     = target;
+    rv.baseViewId = baseViewId;
+    return rv;
 }

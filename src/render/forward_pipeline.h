@@ -235,14 +235,11 @@ private:
     // per draw, per frame.
     std::set<std::string> m_missingShaders;
 
-public:
-    // The most debug-line vertices one view draws in a frame: 256k lines, 4 MB
-    // of transient vertices. A kit or script drawing without bound would
-    // otherwise grow bgfx's transient pool toward its 1 GB cap, one frame at a
-    // time. Past it, lines are dropped, counted (SubmitStats::
+    // The debug-line ceiling is render::kMaxDebugLineVertices (debug_lines.h):
+    // 256k lines, 4 MB of transient vertices. A kit or script drawing without
+    // bound would otherwise grow bgfx's transient pool toward its 1 GB cap,
+    // one frame at a time. Past it, lines are dropped, counted (SubmitStats::
     // debugLineVerticesDropped) and reported once per frame (WO-062).
-    static constexpr uint32_t kMaxDebugLineVertices = 512u * 1024u;
-private:
     uint64_t m_debugLinesReportedFrame = ~0ull;
     // Materials already reported as bound through the data-driven path.
     std::set<std::string> m_boundDataDriven;
@@ -272,11 +269,6 @@ private:
     // BEFORE init(). The old hardcoded 4096 cost 64 MB — by itself 90% of a
     // shipped game's GPU footprint, more than every mesh and texture combined.
     uint16_t SHADOW_SIZE = 2048;   // 16 MB; see ProjectContext::Graphics
-    static constexpr float    SHADOW_ORTHO_RADIUS = 22.0f;  // half-width of the light box (world units) — tighten to fit the scene
-    static constexpr float    SHADOW_EYE_DIST     = 60.0f;  // light-camera distance from the box center
-    static constexpr float    SHADOW_NEAR         = 20.0f;  // tightened depth range -> better precision -> less acne
-    static constexpr float    SHADOW_FAR          = 120.0f;
-    static constexpr float    SHADOW_BIAS         = 0.0025f; // normalized-depth slope bias base
     bgfx::ProgramHandle     m_shadowProgram = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle m_shadowFB      = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle     m_shadowMap     = BGFX_INVALID_HANDLE;   // lazy: ensureShadowMap

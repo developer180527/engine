@@ -5,7 +5,7 @@
 //
 //   renderer/device.cpp   bgfx up and down (+ the Rendering-heap allocator)
 //   renderer/targets.cpp  framebuffers and the three render* entry points
-//   renderer/extract.cpp  ECS world → RenderView — the hot path
+//   scene_extractor.cpp   ECS world → RenderView — the hot path (shared)
 //
 // The recurring hazard is all in this file: THE PIPELINE BUILDS ITS PROGRAMS AND
 // TARGETS IN onAttach, ONCE. So every setting that those depend on has to
@@ -82,18 +82,9 @@ RenderContext Renderer::makeContext() {
     rc.viewCursor    = &m_viewCursor;
     rc.shadowViewId  = kShadowView;
     rc.debugDraw     = m_debugDraw;
-    rc.frameNo       = m_frameNo;
+    rc.frameNo       = m_extract.frameNo();
     return rc;
 }
 
-// EVERY per-world query cache must be listed here. A missed one does not leak,
-// it dangles: a new world can land at the same address and false-match the old
-// query. Adding a cache to Renderer means adding a line here.
-void Renderer::resetWorldCaches() {
-    m_gameItemQuery.reset();
-    m_gameChildItemQuery.reset();
-    m_gameLightQuery.reset();
-    // The play world's retained scene dies with it; the editor world's stays.
-    for (auto it = m_scenes.begin(); it != m_scenes.end();)
-        it = (it->first == m_editorWorld) ? std::next(it) : m_scenes.erase(it);
-}
+// The per-world caches are the extractor's (SceneExtractor::resetWorldCaches).
+void Renderer::resetWorldCaches() { m_extract.resetWorldCaches(); }

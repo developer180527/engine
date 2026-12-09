@@ -87,7 +87,7 @@ struct SubmitStats {
     uint32_t drawsDropped = 0;
 
     // Debug-line vertices drawn, and those DROPPED this view: past the
-    // per-frame ceiling (ForwardPipeline::kMaxDebugLineVertices), or past what
+    // per-frame ceiling (render::kMaxDebugLineVertices), or past what
     // bgfx's transient pool could give. Non-zero dropped means some lines are
     // missing from the picture, and it is reported (WO-062).
     uint32_t debugLineVertices        = 0;

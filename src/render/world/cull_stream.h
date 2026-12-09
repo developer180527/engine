@@ -4,7 +4,7 @@
 // ONE concern: turn a RenderItem into the 24 bytes the cull reads (see
 // CullStreams in render_world.h).
 //
-// It is a header because the important caller is renderer/extract.cpp, which fills
+// It is a header because the important caller is scene_extractor.cpp, which fills
 // the streams inside its parallel per-archetype loop while the model matrix is
 // already hot — the whole point is not to walk the items a second time. The bulk
 // helper below exists for callers that already have an item array and no reason to

@@ -27,52 +27,42 @@ of the backbuffer, and that target is `setGameViewSize`'s size (the game's
 screen, letterboxed by the editor), no longer the Scene View's.
 
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
-this one and chosen per project; the third will be librhi's (WO-090). It shares
-nothing above with bgfx's: its own device, surface (`wgpu_surface_macos.mm`
-puts a CAMetalLayer on the window), frames in flight and read-back. Its shaders
-are Slang (DR-0013): `shaders/triangle.slang` compiled to WGSL as the engine
-builds (`cmake/EngineSlang.cmake`), and `useShader` takes one the shader cooker
-made, refusing by name one cooked for bgfx, as `shader/shader_select.cpp`
-refuses bgfx one cooked for wgpu (G3). Its bind group layout is the cooked
-shader's bindings; `useMaterial` fills it by name, each texture binding getting
-the material's texture of that name or its fallback (white, flat normal, from
-the renderer's own 1×1 textures), or a loaded texture from the registry. A
-texture this renderer did not upload is refused, as is a shader binding
-anything but its declared textures and samplers.
-`useMesh` takes a cooked mesh and draws it indexed: the vertex layout is the
-mesh's own cooked flags (`assetlib::kVertexAttributes`), read at the locations
-the shader's cook recorded for each attribute, and a shader and mesh that
-disagree on one are refused by its semantic. bgfx builds its layouts from the
-same flags (`gpu::createVertexBuffer` takes them; `gpu_bgfx.cpp` makes one
-layout per flag set).
-
-**The upload seam serves the running renderer** (`gpu_backend.h`): bgfx's
-backend or wgpu's (`wgpu/wgpu_gpu.cpp`), so under forward-wgpu the loaders make
-wgpu buffers and textures; with none installed it is headless (the server's). So far it draws one program and one mesh;
-the forward pipeline's passes come over one at a time (WO-146's log).
+this one and chosen per project; the third will be librhi's (WO-090). What both
+share: **`SceneExtractor`** (`scene_extractor.h`, the ECS world to a
+`RenderView`, each renderer owning one), `world/`'s cull and sort,
+`submesh_expand.h`, packed lights, `world/shadow_setup.h` (the caster and its
+box), materials, and **the upload seam** (`gpu_backend.h`: bgfx's backend or
+wgpu's, `wgpu/wgpu_gpu.cpp`; with none installed it is headless, the
+server's). wgpu's own: device, surface (`wgpu_surface_macos.mm`), frames in
+flight, read-back, timestamps, and its passes (`wgpu/wgpu_forward.h`): shadow,
+opaque (skinned included; per-draw data and bones in storage buffers read by
+instance index, one instanced draw per run, no per-draw uniform and no draw
+ceiling; `shaders/standard.slang`), debug lines (`shaders/lines.slang`) and
+output with the grade LUT and an HDR surface (`shaders/output.slang`), Slang
+compiled to WGSL as the engine builds. A still frame does no GPU work.
+`renderer_compare_test` draws the same scenes on both and compares. Not yet: a
+material's own shader, the editor's views, UI. `useTriangle`/`useShader`/`useMesh` draw one
+program in place of the scene (tests): a cooked shader's bind group is its
+bindings, filled by texture name, and one cooked for bgfx is refused by name
+(G3), as `shader/shader_select.cpp` refuses bgfx one cooked for wgpu. Vertex
+layouts on both are the mesh's cooked flags (`assetlib::kVertexAttributes`).
 
 ## Texture ownership: the cache is the authority
 
 `GpuResourceCache` refcounts by KEY, because a handle is a slot index the
-registry recycles. `keyFor(handle)` (added 2026-09-06) is the reverse lookup an
-unload API needs — without it `AssetService::unloadTexture` had no way to reach
-the refcount and removed from `TextureRegistry` directly, destroying textures
-other materials still referenced (BUG-0051). A linear scan on purpose: unload is
-a cold path, and a maintained reverse map would be a second copy of the identity
-relation, which is the state that goes stale in exactly the way this fixes.
+registry recycles. `keyFor(handle)` is the reverse lookup unloading needs
+(without it, unloading destroyed textures other materials held: BUG-0051). A
+linear scan on purpose: unload is cold, and a reverse map would be a second
+copy of the identity, the state that goes stale.
 
 **`refs == 0` means EVICTABLE, NOT DEAD.** Releasing the last reference does not
 destroy; eviction is a budget decision, wired 2026-09-06 as
 `EngineConfig::textureBudgetMB` and run on the same ~1 s tick as the mesh sweep.
 
-**Eviction needs no in-use scan, and that is the payoff of the refcounts being
-right.** The mesh sweep walks every world to build an in-use set, because a mesh
-is referenced by components the cache cannot see. A texture is referenced through
-this cache, and `evictOverBudget` never touches a referenced entry — so the
-in-use question is already answered. That was only trustworthy once
-`unloadTexture` stopped bypassing the refcount (BUG-0051), which is exactly what
-the ctor's "eviction needs the reference counts to be complete first" was
-waiting on.
+**Eviction needs no in-use scan, because the refcounts are right.** The mesh
+sweep walks every world for an in-use set (components the cache cannot see
+hold meshes); a texture is held through this cache, and `evictOverBudget`
+never touches a referenced entry.
 
 ## Skinning (GPU)
 Bone palettes are uploaded as a vec4 array uniform (`u_boneMatrices`,
@@ -131,10 +121,8 @@ in any channel; a scene fails past 0.2% wrong (2% on another backend).
 **Every view and projection is built in `view_math.h`**: `viewmath::lookAt`,
 `perspective` and `orthographic`, all right-handed, matching the world. Audit
 rule CAM-01 forbids calling `bx::mtxLookAt`/`mtxProj`/`mtxOrtho` anywhere else.
-Until WO-033 every camera used bx's *left-handed* default over a right-handed
-world. That mirrored the image (world +X landed on the left of the screen),
-and the engine grew compensations instead of noticing. The editor camera's
-strafe keys and yaw were flipped, and the pipeline culled CCW.
+(bx's left-handed default over a right-handed world mirrored the image until
+WO-033.)
 
 Both passes take their state from `pipeline/pass_states.h`:
 `passstate::opaque(doubleSided)` and `passstate::shadowCaster()`. A cull bit

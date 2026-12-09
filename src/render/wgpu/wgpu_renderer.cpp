@@ -15,6 +15,7 @@
 #include "render/material.h"
 #include "render/texture.h"
 #include "render/texture_registry.h"
+#include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_gpu.h"
 #include "render/wgpu/wgpu_surface.h"
 
@@ -32,18 +33,6 @@ WGPUStringView sv(const char* s) { return WGPUStringView{s, WGPU_STRLEN}; }
 std::string str(WGPUStringView v) {
     if (!v.data) return {};
     return v.length == WGPU_STRLEN ? std::string(v.data) : std::string(v.data, v.length);
-}
-
-// A cooked vertex attribute (one VF_* bit) as wgpu's vertex format.
-WGPUVertexFormat vertexFormat(uint32_t attribute) {
-    for (const auto& a : assetlib::kVertexAttributes) {
-        if (a.flag != attribute) continue;
-        if (a.type == assetlib::kAttrUnorm8) return WGPUVertexFormat_Unorm8x4;
-        if (a.type == assetlib::kAttrUint8)  return WGPUVertexFormat_Uint8x4;
-        return a.components == 2 ? WGPUVertexFormat_Float32x2
-             : a.components == 3 ? WGPUVertexFormat_Float32x3 : WGPUVertexFormat_Float32x4;
-    }
-    return WGPUVertexFormat_Float32x4;
 }
 
 // The semantic a cooked attribute is read by: how a refusal names it.
@@ -86,6 +75,7 @@ struct WgpuRenderer::Gpu {
         }
     };
     Program program;
+    wgpufwd::ForwardPass forward;                // the scene's passes
     const TextureRegistry* textures = nullptr;   // the runtime's, from init
     // The one mesh it draws, a cooked mesh (useMesh), in the layout its
     // flags describe. None: the program draws three vertices from nothing.
@@ -177,7 +167,7 @@ struct WgpuRenderer::Gpu {
         std::vector<WGPUVertexAttribute> attrs;
         for (const auto& in : inputs) {
             WGPUVertexAttribute a = WGPU_VERTEX_ATTRIBUTE_INIT;
-            a.format = vertexFormat(in.attribute);
+            a.format = wgpugpu::vertexFormat(in.attribute);
             a.offset = assetlib::vertexAttributeOffset(flags, assetlib::VertexFlags(in.attribute));
             a.shaderLocation = in.location;
             attrs.push_back(a);
@@ -303,8 +293,9 @@ WgpuRenderer::~WgpuRenderer() { shutdown(); }
 
 uint32_t WgpuRenderer::gpuErrors() const { return m_gpu ? m_gpu->errors.load() : m_errorsAtShutdown; }
 
-bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRegistry&,
-                        TextureRegistry& textures, MaterialRegistry&, SkeletonRegistry&) {
+bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world& editorWorld,
+                        AssetRegistry& assets, TextureRegistry& textures, MaterialRegistry& materials,
+                        SkeletonRegistry& skeletons) {
     auto fail = [&](std::string why) {
         m_initError = "forward-wgpu: " + why;
         LOG_ERROR("Renderer", "%s", m_initError.c_str());
@@ -363,6 +354,9 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     for (WGPUFeatureName f : {WGPUFeatureName_TextureCompressionBC, WGPUFeatureName_TextureCompressionETC2,
                               WGPUFeatureName_TextureCompressionASTC})
         if (wgpuAdapterHasFeature(g.adapter, f)) features.push_back(f);
+    // GPU time, where the adapter can measure it (the comparison with bgfx).
+    const bool timestamps = wgpuAdapterHasFeature(g.adapter, WGPUFeatureName_TimestampQuery);
+    if (timestamps) features.push_back(WGPUFeatureName_TimestampQuery);
     dd.requiredFeatureCount = features.size();
     dd.requiredFeatures = features.data();
     dd.uncapturedErrorCallbackInfo.userdata1 = &g.errors;
@@ -392,6 +386,9 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     g.device = static_cast<WGPUDevice>(d.out);
     g.queue = wgpuDeviceGetQueue(g.device);
     g.textures = &textures;
+    m_materials = &materials;
+    m_editorWorld = &editorWorld;
+    m_extract.attach(editorWorld, assets, &skeletons);
     // The upload seam is this device's from here: the runtime's loaders make
     // wgpu buffers and textures (render/gpu_backend.h).
     if (!wgpugpu::open(g.device, g.queue))
@@ -407,6 +404,20 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
         g.format = caps.formats[0];
         for (size_t i = 0; i < caps.formatCount; ++i)
             if (caps.formats[i] == WGPUTextureFormat_BGRA8Unorm) g.format = WGPUTextureFormat_BGRA8Unorm;
+        // Colour stage C: RGBA16Float, written linear by the output pass, on
+        // the extended-range layer the platform configured (runtime_boot).
+        m_hdrActive = false;
+        if (m_wantHdr) {
+            for (size_t i = 0; i < caps.formatCount; ++i)
+                if (caps.formats[i] == WGPUTextureFormat_RGBA16Float) m_hdrActive = true;
+            if (m_hdrActive) {
+                g.format = WGPUTextureFormat_RGBA16Float;
+                LOG_INFO("Renderer", "forward-wgpu: HDR output: RGBA16Float surface (extended linear)");
+            } else {
+                LOG_WARN("Renderer", "forward-wgpu: HDR output requested, but the surface offers no "
+                         "RGBA16Float — staying SDR");
+            }
+        }
         g.surfaceCopies = (caps.usages & WGPUTextureUsage_CopySrc) != 0;
         g.presentMode = WGPUPresentMode_Fifo;   // every surface has it
         if (!m_vsync)
@@ -437,10 +448,11 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
     if (!g.whiteView || !g.flatNormalView || !g.linear) return fail("the fallback textures could not be made");
 
     std::string why;
-    g.program.name = "triangle";
-    g.program.pipeline = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle",
-                                        nullptr, {}, 0, why);
-    if (!g.program.pipeline) return fail(why);
+    g.forward.setShadowResolution(m_shadowResolution);
+    g.forward.setDebugDraw(m_debugDraw);
+    if (!g.forward.init(g.device, g.queue, g.format, {g.whiteView, g.flatNormalView, g.linear}, why))
+        return fail(why);
+    if (timestamps) g.forward.enableTimestamps(wgpuQueueGetTimestampPeriod(g.queue));
 
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     wgpuAdapterGetInfo(g.adapter, &info);
@@ -461,6 +473,7 @@ void WgpuRenderer::shutdown() {
     }
     g.program.release();
     g.mesh.release();
+    g.forward.release();
     // The seam closed before the device goes: what the loaders still hold is
     // released here, and their destroys become no-ops.
     wgpugpu::close(g.device);
@@ -494,14 +507,53 @@ void WgpuRenderer::resize(int w, int h) {
     m_gpu->configure(m_width, m_height);
 }
 
-void WgpuRenderer::renderToBackbuffer(const float[16], const float[16], const float clear[4],
-                                      flecs::world*) {
+void WgpuRenderer::renderToBackbuffer(const float view[16], const float proj[16], const float clear[4],
+                                      flecs::world* world) {
     if (clear) std::memcpy(m_clear, clear, sizeof m_clear);
+    if (m_programOnly || !m_gpu || !m_gpu->device || !view || !proj) return;
+    flecs::world* w = world ? world : m_editorWorld;
+    if (!w) return;
+    const RenderView rv = m_extract.build(*w, view, proj);
+    m_gpu->forward.prepare(rv, *m_materials, *m_gpu->textures);
+}
+
+void WgpuRenderer::setDisplayTransform(DisplayView view, const DisplayTransform& t) {
+    if (view == DisplayView::Backbuffer) m_display = t;
+}
+
+void WgpuRenderer::setDebugDraw(const dbg::DebugDraw* dd) {
+    m_debugDraw = dd;
+    if (m_gpu) m_gpu->forward.setDebugDraw(dd);
+}
+
+void WgpuRenderer::setShadowResolution(uint32_t px) {
+    m_shadowResolution = px;
+    if (m_gpu) m_gpu->forward.setShadowResolution(px);
+}
+
+double WgpuRenderer::gpuTimeMs() const { return m_gpu ? m_gpu->forward.gpuTimeMs() : -1.0; }
+
+uint64_t WgpuRenderer::shadowMapBytes() const { return m_gpu ? m_gpu->forward.shadowMapBytes() : 0; }
+
+const wgpufwd::Stats& WgpuRenderer::forwardStats() const {
+    static const wgpufwd::Stats kNone{};
+    return m_gpu ? m_gpu->forward.stats() : kNone;
 }
 
 void WgpuRenderer::frame() {
     if (!m_gpu || !m_gpu->device) { endFrame(); return; }
     Gpu& g = *m_gpu;
+    // A still frame (the runtime drew nothing new: draw-on-change, WO-061)
+    // costs nothing and leaves the last picture where it is, as bgfx's back
+    // buffer is left. Offscreen, a capture asked for still copies it.
+    const bool drawing = g.forward.prepared() || m_programOnly;
+    if (!drawing && (g.surface || !g.captureWanted)) {
+        // A read-back in flight is waited for here, as a drawn frame waits
+        // for its predecessor: its map answers by the next readPixels.
+        if (g.mapPending) wgpuDevicePoll(g.device, true, nullptr);
+        endFrame();
+        return;
+    }
 
     WGPUTexture targetTex = nullptr;
     WGPUTextureView view = nullptr;
@@ -530,28 +582,36 @@ void WgpuRenderer::frame() {
     const uint32_t w = wgpuTextureGetWidth(targetTex), h = wgpuTextureGetHeight(targetTex);
 
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g.device, nullptr);
-    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-    ca.view = view;
-    ca.loadOp = WGPULoadOp_Clear;
-    ca.storeOp = WGPUStoreOp_Store;
-    ca.clearValue = {m_clear[0], m_clear[1], m_clear[2], m_clear[3]};
-    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-    rp.colorAttachmentCount = 1;
-    rp.colorAttachments = &ca;
-    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-    wgpuRenderPassEncoderSetPipeline(pass, g.program.pipeline);
-    if (g.program.group) wgpuRenderPassEncoderSetBindGroup(pass, 0, g.program.group, 0, nullptr);
-    if (g.program.inputs.empty()) {
-        wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
-    } else if (g.mesh.vertices) {
-        // useShader and useMesh made the pipeline for this mesh's layout.
-        wgpuRenderPassEncoderSetVertexBuffer(pass, 0, g.mesh.vertices, 0, WGPU_WHOLE_SIZE);
-        wgpuRenderPassEncoderSetIndexBuffer(pass, g.mesh.indices,
-            g.mesh.use32 ? WGPUIndexFormat_Uint32 : WGPUIndexFormat_Uint16, 0, WGPU_WHOLE_SIZE);
-        wgpuRenderPassEncoderDrawIndexed(pass, g.mesh.indexCount, 1, 0, 0, 0);
-    }   // a shader that reads vertices, and no mesh: nothing to draw
-    wgpuRenderPassEncoderEnd(pass);
-    wgpuRenderPassEncoderRelease(pass);
+    if (g.forward.prepared()) {
+        g.forward.encode(enc, view, w, h, m_clear, m_display);
+    } else if (m_programOnly) {
+        // The one program alone, on the target cleared to the camera's
+        // colour (useTriangle, useShader, useMesh).
+        WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        ca.view = view;
+        ca.loadOp = WGPULoadOp_Clear;
+        ca.storeOp = WGPUStoreOp_Store;
+        ca.clearValue = {m_clear[0], m_clear[1], m_clear[2], m_clear[3]};
+        WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        rp.colorAttachmentCount = 1;
+        rp.colorAttachments = &ca;
+        WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
+        if (g.program.pipeline) {
+            wgpuRenderPassEncoderSetPipeline(pass, g.program.pipeline);
+            if (g.program.group) wgpuRenderPassEncoderSetBindGroup(pass, 0, g.program.group, 0, nullptr);
+            if (g.program.inputs.empty()) {
+                wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+            } else if (g.mesh.vertices) {
+                // useShader and useMesh made the pipeline for this mesh's layout.
+                wgpuRenderPassEncoderSetVertexBuffer(pass, 0, g.mesh.vertices, 0, WGPU_WHOLE_SIZE);
+                wgpuRenderPassEncoderSetIndexBuffer(pass, g.mesh.indices,
+                    g.mesh.use32 ? WGPUIndexFormat_Uint32 : WGPUIndexFormat_Uint16, 0, WGPU_WHOLE_SIZE);
+                wgpuRenderPassEncoderDrawIndexed(pass, g.mesh.indexCount, 1, 0, 0, 0);
+            }   // a shader that reads vertices, and no mesh: nothing to draw
+        }
+        wgpuRenderPassEncoderEnd(pass);
+        wgpuRenderPassEncoderRelease(pass);
+    }
 
     // A capture asked for, and the read-back buffer free: the copy goes in
     // this frame.
@@ -585,6 +645,7 @@ void WgpuRenderer::frame() {
     wgpuCommandEncoderRelease(enc);
     const WGPUSubmissionIndex idx = wgpuQueueSubmitForIndex(g.queue, 1, &cmd);
     wgpuCommandBufferRelease(cmd);
+    g.forward.afterSubmit();
 
     if (copying) {
         g.captureWanted = false;
@@ -618,7 +679,10 @@ EngResult WgpuRenderer::readPixels(DisplayView view, void* rgba8, uint64_t* size
     if (!m_gpu || !m_gpu->device) return ENG_ERROR_UNSUPPORTED;
     Gpu& g = *m_gpu;
     const DisplayView drawn = g.surface ? DisplayView::Backbuffer : DisplayView::Scene;
-    if (view != drawn || (g.surface && !g.surfaceCopies)) return ENG_ERROR_UNSUPPORTED;
+    // An extended-range surface is not 8-bit sRGB: nothing to hand back in
+    // the capture's shape.
+    if (view != drawn || (g.surface && !g.surfaceCopies) || g.format == WGPUTextureFormat_RGBA16Float)
+        return ENG_ERROR_UNSUPPORTED;
 
     const uint64_t need = uint64_t(m_width) * m_height * 4;
     if (!rgba8 || *size < need) { *size = need; return ENG_ERROR_BUFFER_TOO_SMALL; }
@@ -661,6 +725,20 @@ EngResult WgpuRenderer::readPixels(DisplayView view, void* rgba8, uint64_t* size
     // Not yet: the next frame() copies what it draws.
     g.captureWanted = true;
     return ENG_NOT_READY;
+}
+
+void WgpuRenderer::useTriangle() {
+    if (!m_gpu || !m_gpu->device) return;
+    Gpu& g = *m_gpu;
+    std::string why;
+    Gpu::Program prog;
+    prog.name = "triangle";
+    prog.pipeline = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle",
+                                   nullptr, {}, 0, why);
+    if (!prog.pipeline) { LOG_ERROR("Renderer", "forward-wgpu: %s", why.c_str()); return; }
+    g.program.release();
+    g.program = std::move(prog);
+    m_programOnly = true;
 }
 
 bool WgpuRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why) {
@@ -742,6 +820,7 @@ bool WgpuRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why) 
     }
     g.program.release();
     g.program = std::move(prog);
+    m_programOnly = true;
     return true;
 }
 
@@ -809,5 +888,6 @@ bool WgpuRenderer::useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle i
     g.mesh.flags = vb.flags;
     g.mesh.indexCount = indexCount;
     g.mesh.use32 = ib.use32;
+    m_programOnly = true;
     return true;
 }

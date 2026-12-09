@@ -1,4 +1,4 @@
-// ── Renderer: extraction — ECS world → RenderView ────────────────────────────
+// ── SceneExtractor — ECS world → RenderView, for every renderer ─────────────
 //
 // ONE concern: turning entities into the flat POD arrays the pipeline consumes.
 // This is the only place in the renderer that knows flecs, Transform, or
@@ -93,7 +93,7 @@
 //     the Play snapshot world's go through WorldQueryCache, whose entries the
 //     runtime must drop when that world dies (resetWorldCaches) — a query that
 //     outlives its world is a crash, not a leak.
-#include "render/renderer.h"
+#include "render/scene_extractor.h"
 #include "core/colour.h"
 #include "animation/skin_palette.h"
 
@@ -110,6 +110,7 @@
 #include "core/profiler.h"
 #include "core/jobs/jobs.h"
 #include "components/transform_hierarchy.h"        // getWorldMatrixLerp
+#include "render/asset_registry.h"
 #include "render/mesh.h"
 #include "render/material.h"
 #include "render/texture.h"
@@ -126,16 +127,12 @@ constexpr uint32_t kExtractGrain = 512;
 constexpr uint32_t kExtractParallelMin = 2048;
 } // namespace
 
-RenderView Renderer::buildView(flecs::world& world, const float view[16],
-                               const float proj[16], const RenderTarget& target,
-                               gpu::ViewId baseViewId) {
+RenderView SceneExtractor::build(flecs::world& world, const float view[16],
+                                 const float proj[16]) {
     ENGINE_PROFILE_SCOPE("Render.extract");
-    m_viewRendered = true;
     RenderView rv;
     rv.view       = Mat4::from(view);
     rv.proj       = Mat4::from(proj);
-    rv.target     = target;
-    rv.baseViewId = baseViewId;
 
     rv.camPos = { -(view[12]*view[0] + view[13]*view[1] + view[14]*view[2]),
                   -(view[12]*view[4] + view[13]*view[5] + view[14]*view[6]),
@@ -585,7 +582,7 @@ RenderView Renderer::buildView(flecs::world& world, const float view[16],
     if (&world == m_editorWorld) m_lightQuery.each(extractLight);
     else                        m_gameLightQuery.get(world).each(extractLight);
 
-    // ── Externally submitted geometry (Renderer::submitDraw) ────────────────
+    // ── Externally submitted geometry (submit) ───────────────────────────────
     // Appended per VIEW, not per frame: the same submission belongs in the
     // scene view and the game view alike, exactly as an entity's mesh does.
     // frame() clears the list, so a system re-submits each frame.
@@ -639,7 +636,7 @@ RenderView Renderer::buildView(flecs::world& world, const float view[16],
     return rv;
 }
 
-LodCensus Renderer::lodCensus() const {
+LodCensus SceneExtractor::lodCensus() const {
     LodCensus c;
     for (std::size_t i = 0; i < rworld::kMaxLodLevels; ++i)
         c.level[i] = m_lodCount[i].load(std::memory_order_relaxed);
@@ -649,3 +646,101 @@ LodCensus Renderer::lodCensus() const {
     return c;
 }
 
+void SceneExtractor::attach(flecs::world& editorWorld, AssetRegistry& assets,
+                            SkeletonRegistry* skeletons) {
+    m_editorWorld = &editorWorld;
+    m_assets      = &assets;
+    m_skeletons   = skeletons;
+    // The retained scene (P3a, WO-019): opt-in until something reads it.
+    if (const char* e = std::getenv("ENGINE_RENDER_TABLE_DIFF"); e && *e && *e != '0')
+        setRetainedTable(true, true);
+    else if (const char* t = std::getenv("ENGINE_RENDER_TABLE"); t && *t && *t != '0')
+        setRetainedTable(true);
+    // Partitioned on ChildOf — see the declarations in scene_extractor.h for why.
+    m_itemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
+                                            const PrevTransform*,
+                                            const SkinnedMesh*,
+                                            const LodMesh*>()
+                      .without(flecs::ChildOf, flecs::Wildcard).build();
+    m_childItemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
+                                                 const PrevTransform*,
+                                                 const SkinnedMesh*,
+                                                 const LodMesh*>()
+                      .with(flecs::ChildOf, flecs::Wildcard).build();
+    m_lightQuery = editorWorld.query_builder<const Transform, const Light>().build();
+}
+
+// EVERY per-world query cache must be listed here. A missed one does not leak,
+// it dangles: a new world can land at the same address and false-match the old
+// query. Adding a cache here means adding a line here.
+void SceneExtractor::resetWorldCaches() {
+    m_gameItemQuery.reset();
+    m_gameChildItemQuery.reset();
+    m_gameLightQuery.reset();
+    // The play world's retained scene dies with it; the editor world's stays.
+    for (auto it = m_scenes.begin(); it != m_scenes.end();)
+        it = (it->first == m_editorWorld) ? std::next(it) : m_scenes.erase(it);
+}
+
+void SceneExtractor::submit(MeshHandle mesh, MaterialHandle material,
+                            const float model[16]) {
+    if (!mesh.valid() || !model) return;
+    // LOCKED, because the caller may be a job. The same commit that added this
+    // also handed kits `engineJobsParallelFor`, and the documented use case is a
+    // kit's particle system — so submitting from worker threads is the expected
+    // pattern, not an abuse. An unlocked push_back there is a torn size plus a
+    // reallocation racing every other worker's write. The cost is one
+    // uncontended lock per SUBMITTED MESH, which is nothing beside the draw it
+    // becomes; this is not the per-item hot path that made SkinPalettePool go
+    // lock-free.
+    std::lock_guard<std::mutex> lk(m_externalMtx);
+    // A hard cap, because this list is filled by code the engine does not own.
+    // A kit with a runaway loop would otherwise grow it without bound inside a
+    // single frame. Latched, like every other renderer diagnostic.
+    if (m_externalDraws.size() >= kMaxExternalDraws) {
+        ++m_externalDropped;
+        if (!m_warnedExternalCeiling) {
+            m_warnedExternalCeiling = true;
+            LOG_ERROR("Renderer", "submitDraw ceiling reached (%u) — further "
+                      "submissions this frame are DROPPED and the frame is "
+                      "incomplete. A caller is submitting without bound.",
+                      (unsigned)kMaxExternalDraws);
+        }
+        return;
+    }
+    ExternalDraw ed;
+    ed.mesh     = mesh;
+    ed.material = material;
+    std::memcpy(&ed.model, model, sizeof(float) * 16);
+    m_externalDraws.push_back(ed);
+}
+
+// Per-frame reset that needs NO DEVICE, so the headless runtime can call it too.
+//
+// It used to live in frame(), beside bgfx::frame() — and the runtime calls that
+// only when it has a window (`if (!m_headless)`), while binding the draw-submit
+// API unconditionally. So on a dedicated server every submission accumulated for
+// the life of the process: nothing cleared the list and nothing ever drew it.
+// ~480 KB/s at 100 submissions a tick. The comment claiming "headless is a no-op"
+// was reasoning about the API binding, not about this list.
+void SceneExtractor::endFrame() {
+    std::lock_guard<std::mutex> lk(m_externalMtx);
+    // Cleared at the END of the frame, not before extraction: every view built
+    // this frame must see the same submissions, and the caller submits before
+    // the frame is drawn. Clearing at extraction would give the game view an
+    // empty list whenever the scene view extracted first.
+    m_externalDraws.clear();
+    m_externalDropped = 0;
+    m_warnedExternalCeiling = false;   // one report per frame, not per process
+    ++m_frameNo;   // the retained scene's fence clock (render_scene.h)
+}
+
+uint32_t SceneExtractor::submittedCount() const {
+    std::lock_guard<std::mutex> lk(m_externalMtx);
+    return (uint32_t)m_externalDraws.size();
+}
+
+uint32_t SceneExtractor::droppedCount() const {
+    std::lock_guard<std::mutex> lk(m_externalMtx);
+    return m_externalDropped;
+}

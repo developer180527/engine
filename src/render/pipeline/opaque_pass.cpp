@@ -12,6 +12,8 @@
                      // transitively, libstdc++ does not, so the Linux legs
                      // are where a missing one surfaces
 #include "render/forward_pipeline.h"
+#include "render/submesh_expand.h"
+#include "render/world/shadow_setup.h"
 #include "render/pipeline/pass_states.h"
 #include "render/pipeline/skin_gather.h"   // per-range bones (WO-053)
 #include "render/clear_colour.h"
@@ -68,7 +70,7 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
         bgfx::setUniform(m_uLightParams, lp);
         bgfx::setUniform(m_uCamPos, v.camPos.ptr());
         bgfx::setUniform(m_uShadowMtx, m_shadowMtx);
-        const float sp[4] = { m_hasShadowCaster ? 1.0f : 0.0f, SHADOW_BIAS,
+        const float sp[4] = { m_hasShadowCaster ? 1.0f : 0.0f, shadowsetup::kBias,
                               1.0f / (float)SHADOW_SIZE, (float)m_shadowLightIndex };
         bgfx::setUniform(m_uShadowParams, sp);
 
@@ -84,60 +86,10 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
 
         } // Render.cull
 
-        // ── Expand submesh ranges into their own draws ──────────────────────
-        // The cull produces one draw per ITEM. A multi-material mesh needs one
-        // draw per range, and each range must carry ITS OWN material in the key —
-        // otherwise the sort groups by the item's material, submission binds
-        // A,B,C per item, and neither instancing nor bind dedup can ever apply.
-        //
-        // Done here rather than in rworld because this is where Mesh* is legal:
-        // world/ is deliberately GPU-free and never dereferences a Mesh, which is
-        // what makes culling and sorting unit-testable. The cost is one pass plus
-        // one extra radix sort over ~1.7x the entries on real content, and ZERO on
-        // content without submeshes — that case skips both and uses the cull's
-        // list as-is.
-        const std::vector<rworld::VisibleDraw>* drawList = &m_visible.draws;
+        // Submesh ranges as draws of their own (render/submesh_expand.h).
+        const std::vector<rworld::VisibleDraw>* drawList = nullptr;
         { ENGINE_PROFILE_SCOPE("Render.expand");
-          // SKINNED items are deliberately NOT expanded. Their bone palette is a
-          // per-ITEM uniform (4.7 KB for 73 bones), uploaded once per item and
-          // relied upon to persist across that item's submits — audit R4. Expanding
-          // them scatters their ranges across the sorted list, so other items'
-          // palettes land in between and each range needs its own re-upload: the
-          // exact regression R4 fixed, re-introduced. Expansion buys them nothing
-          // anyway, since skinned draws are excluded from instancing.
-          auto expandable = [&](const RenderItem& it) {
-              return !it.mesh->submeshes.empty()
-                  && !(it.boneMatrices != nullptr && it.boneCount > 0);
-          };
-          bool anySub = false;
-          for (const auto& d : m_visible.draws)
-              if (expandable(v.items[d.index])) { anySub = true; break; }
-          if (anySub) {
-              m_drawList.clear();
-              m_drawList.reserve(m_visible.draws.size() * 2);
-              for (const auto& d : m_visible.draws) {
-                  const RenderItem& it = v.items[d.index];
-                  if (!expandable(it)) { m_drawList.push_back(d); continue; }
-                  // Depth is already quantised in the key; only the material half
-                  // is rebuilt, so ranges of one mesh sort next to each other and
-                  // ranges sharing a material sort together across items.
-                  const uint32_t depth = rworld::depthOf(d.key);
-                  uint16_t si = 0;
-                  for (const auto& sub : it.mesh->submeshes) {
-                      const uint32_t matKey = sub.material.valid() ? sub.material.id
-                                                                  : it.matKey;
-                      rworld::VisibleDraw e;
-                      e.key = rworld::withOpaqueDepthCode(
-                                  rworld::opaqueKeyBase(matKey, it.meshKey), depth);
-                      e.index   = d.index;
-                      e.submesh = si++;
-                      m_drawList.push_back(e);
-                  }
-              }
-              rworld::sortDraws(m_drawList, m_drawScratch);
-              drawList = &m_drawList;
-          }
-        }
+          drawList = &expandSubmeshes(v.items, m_visible.draws, m_drawList, m_drawScratch); }
 
         // Runs of consecutive draws sharing mesh, material AND submesh range —
         // counted over the EXPANDED list, because that is the list submission walks
@@ -499,7 +451,7 @@ void ForwardPipeline::submitDebugLines(bgfx::ViewId id, RenderContext& ctx) {
         // What fits: the engine's ceiling, then what bgfx's transient pool can
         // give, rounded down to whole lines. This used to draw ALL or NOTHING,
         // silently: a frame with one line too many lost every line in it.
-        uint32_t count = std::min(want, kMaxDebugLineVertices);
+        uint32_t count = std::min(want, render::kMaxDebugLineVertices);
         count = std::min(count, bgfx::getAvailTransientVertexBuffer(count, m_lineLayout));
         count &= ~1u;
         m_submitStats.debugLineVertices        += count;
@@ -508,7 +460,7 @@ void ForwardPipeline::submitDebugLines(bgfx::ViewId id, RenderContext& ctx) {
             m_debugLinesReportedFrame = ctx.frameNo;   // once per frame, not per view
             LOG_WARN("Renderer", "debug lines: %u of %u vertices drawn this frame, the rest "
                      "DROPPED (%s)", count, want,
-                     want > kMaxDebugLineVertices
+                     want > render::kMaxDebugLineVertices
                          ? "past the per-frame ceiling; something is drawing without bound"
                          : "the transient vertex pool could not give more");
         }

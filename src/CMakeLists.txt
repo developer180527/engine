@@ -524,7 +524,7 @@ add_library(engine_runtime STATIC
     # Renderer, one concern per TU (see src/render/info.md).
     render/renderer/device.cpp        # bgfx init/shutdown + Rendering-heap allocator
     render/renderer/targets.cpp       # framebuffers + the render* entry points
-    render/renderer/extract.cpp       # ECS world -> RenderView (the hot path)
+    render/scene_extractor.cpp        # ECS world -> RenderView (the hot path, every renderer)
     render/renderer/output.cpp        # linear HDR scene -> sRGB display (colour stage A)
     render/renderer/ui.cpp            # a libgui Ui over the backbuffer (WO-067)
     # ForwardPipeline, one concern per TU — it was 812 lines in a header.
@@ -613,7 +613,7 @@ set(ENGINE_SERVER_EXCLUDED
     render/renderer.cpp
     render/renderer/device.cpp
     render/renderer/targets.cpp
-    render/renderer/extract.cpp
+    render/scene_extractor.cpp
     render/renderer/output.cpp
     render/renderer/ui.cpp
     render/pipeline/programs.cpp
@@ -735,10 +735,20 @@ engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside
 if(ENGINE_SLANGC)
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/triangle.slang
         ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h kTriangleWgsl)
+    engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/standard.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h kStandardWgsl)
+    engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/output.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h kOutputWgsl)
+    engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/lines.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h kLinesWgsl)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
-    SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_surface_macos.mm
+    SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_forward.cpp
+            render/wgpu/wgpu_surface_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h
     LINKS engine::wgpu assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json
