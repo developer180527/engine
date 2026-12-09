@@ -113,10 +113,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-86 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-090](WO-090-first-librhi-renderer.md) | The third renderer on librhi — a provider beside bgfx and wgpu, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | 2026-12-09 | renderer_compare_test (seven scenes and a graded view with debug lines, librhi against wgpu: 0.000% differ, worst 0; the same cooked mesh on all three), librhi_20k_draws, librhi_renderer_test, shader_cooker_test |
+87 older finished orders are listed in [DONE.md](DONE.md).
