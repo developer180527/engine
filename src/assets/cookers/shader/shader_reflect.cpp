@@ -22,7 +22,7 @@ constexpr uint8_t kFlagMask    = kFragmentBit | kSamplerBit
 // A cursor that can never read past the end. Every field goes through it, so
 // a truncated or hostile blob returns an error instead of walking off the
 // buffer — this parses the output of an EXTERNAL PROCESS, which makes it an
-// untrusted-input boundary no matter how much we trust shaderc itself.
+// untrusted-input boundary no matter how much we trust the cook that wrote it.
 struct Cursor {
     const uint8_t* p;
     const uint8_t* end;
@@ -92,7 +92,7 @@ Reflection reflectShaderBinary(const uint8_t* data, size_t size) {
     if (version < kMinBinVersion || version > kMaxBinVersion) {
         r.error = "shader binary version " + std::to_string(version)
                 + " is not one this bgfx loads (" + std::to_string(kMinBinVersion)
-                + ".." + std::to_string(kMaxBinVersion) + "): re-cook it with this build's shaderc";
+                + ".." + std::to_string(kMaxBinVersion) + "): re-cook it with this build";
         return r;
     }
     c.read<uint32_t>();   // inputHash

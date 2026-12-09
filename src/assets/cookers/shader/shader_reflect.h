@@ -8,9 +8,9 @@
 // nowhere — a silent no-op, the worst possible failure for an artist-facing
 // system, because the material looks correct and the render is subtly wrong.
 //
-// bgfx's shader binary carries its own uniform table (shaderc writes it at
-// tools/shaderc/shaderc_metal.cpp:240-260 and the equivalent in every other
-// backend), so the cooker can compile, read the truth back, and REJECT a
+// bgfx's shader binary carries its own uniform table (bgfx_container.cpp
+// writes it from the compiled code's own reflection), so the cooker can
+// compile, read the truth back, and REJECT a
 // declaration that doesn't match. Same discipline as the doc contract: the
 // claim is checked mechanically or it isn't worth making.
 #include <cstdint>
@@ -50,7 +50,7 @@ struct Reflection {
     const ReflectedUniform* find(const std::string& name) const;
 };
 
-// Parse a shaderc output blob. Layout, as bgfx's own loader reads it
+// Parse a bgfx shader binary. Layout, as bgfx's own loader reads it
 // (Context::createShader in bgfx_p.h):
 //   magic u32 ('VSH'/'FSH'/'CSH' + version byte), inputHash u32,
 //   outputHash u32, rawSrvMask u32, rawUavMask u32, count u16, then per uniform:

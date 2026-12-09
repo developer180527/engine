@@ -21,7 +21,7 @@ A LUT is only correct for the domain it was built for, and the engine's LUT
 is a display-referred sRGB [0,1] artefact by construction. Fed the wrong
 domain it "looks cursed" with no error (the stage B review's words), and the
 only guard used to be prose. `colour_test` §8 pins the order (a squaring LUT
-gives 0.25, not 0.235) and reads `fs_output.sc` to require it.
+gives 0.25, not 0.235) and reads `shaders/output_pass.slang` to require it.
 
 ## What would reverse it
 A grading workflow that authors in scene-linear or log (an HDR grade, stage D

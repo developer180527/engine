@@ -9,25 +9,20 @@ namespace assetlib {
 
 namespace {
 
-struct ProfileInfo { const char* name; const char* shadercProfile; const char* platform;
-                     const char* renderer; };
+struct ProfileInfo { const char* name; const char* renderer; };
 const ProfileInfo kProfiles[kProfileCount] = {
-    { "metal", "metal", "osx",     "bgfx" },
-    { "spirv", "spirv", "linux",   "bgfx" },   // bgfx cooks Vulkan SPIR-V under linux
-    { "dx11",  "s_5_0", "windows", "bgfx" },
-    { "dx12",  "s_6_0", "windows", "bgfx" },
-    // 430, not 150: bgfx's GL renderer requires OpenGL 4.3 since bgfx.cmake
-    // v1.172 (bgfx fde9766) and its shaderc no longer knows profile 150.
-    { "glsl",  "430",   "linux",   "bgfx" },
-    // slangc's, not shaderc's: no shaderc profile or platform.
-    { "wgsl",  "",      "",        "wgpu" },
+    { "metal", "bgfx" },
+    { "spirv", "bgfx" },
+    { "dxbc",  "bgfx" },
+    { "wgsl",  "wgpu" },
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'
 // 2: the renderer and the entry points (WO-146). 3: the bindings. 4: the
-// vertex inputs. An older file is refused; the cooker's version moved with it,
-// so it is cooked again.
-constexpr uint32_t kVersion = 4;
+// vertex inputs. 5: the profiles renumbered, bgfx's from Slang (WO-147). An
+// older file is refused; the cooker's version moved with it, so it is cooked
+// again.
+constexpr uint32_t kVersion = 5;
 
 // ── binary helpers ──────────────────────────────────────────────────────────
 void wr(FILE* f, const void* p, size_t n)   { std::fwrite(p, 1, n, f); }
@@ -58,59 +53,23 @@ const char* profileName(uint32_t p) {
 const char* profileRenderer(uint32_t p) {
     return p < kProfileCount ? kProfiles[p].renderer : "?";
 }
-const char* profileShadercProfile(uint32_t p) {
-    return p < kProfileCount ? kProfiles[p].shadercProfile : "";
-}
-const char* profileShadercPlatform(uint32_t p) {
-    return p < kProfileCount ? kProfiles[p].platform : "";
-}
 bool profileFromName(const std::string& s, uint32_t& out) {
     for (uint32_t i = 0; i < kProfileCount; ++i)
         if (s == kProfiles[i].name) { out = i; return true; }
     return false;
 }
 
-bool profileCookableOn(uint32_t os, uint32_t arch, uint32_t profile) {
-    // Mirrors bgfx's own guards. Getting this wrong does not fail loudly at
-    // cook time — it produces a package that renders nothing on the target,
-    // which is exactly the class of bug that reaches players.
-    //
-    // THE D3D COMPILERS ARE VENDORED PREBUILT x86-64 BINARIES. That single fact
-    // drives every arch test below:
-    //
-    //   bgfx/tools/bin/windows/d3dcompiler_47.dll   PE32+ x86-64   (dx11/DXBC)
-    //   bgfx/tools/bin/windows/dxcompiler.dll       PE32+ x86-64   (dx12/DXIL)
-    //   bgfx/tools/bin/linux/libdxcompiler.so       ELF    x86-64
-    //
-    // An arm64 process cannot load an x86-64 library — the Windows emulator
-    // switches whole processes, not libraries, and dlopen simply fails. shaderc
-    // then dies with "Unable to load DXC compiler" and the ENTIRE shader cook
-    // fails: every shader in the project, on that architecture only. If bgfx
-    // ever ships arm64 builds, this is the function to revisit.
+bool profileCookableOn(uint32_t os, uint32_t /*arch*/, uint32_t profile) {
+    // slangc's release runs on every host the engine builds on (whether it is
+    // installed is the cooker's question, findSlangc), and metal, spirv and
+    // wgsl are its own code generation or SPIRV-Cross's. DXBC is Windows'
+    // D3DCompiler, which slangc loads from the system: on Windows only, at
+    // either architecture (Windows on ARM has its own; its CI leg builds the
+    // engine's DXBC the same way). Getting this wrong does not fail loudly at
+    // cook time: it produces a package that renders nothing on the target.
     if (profile >= kProfileCount) return false;
-    // slangc's release runs on every host the engine builds on; whether it is
-    // installed is the cooker's question (findSlangc), as shaderc's is.
-    if (profile == kProfileWgsl) return true;
-    const bool x64 = (arch == kArchX86_64);
-
-    switch (os) {
-    case kHostWindows:
-        // "Windows hosts do everything" was true of x64 and false of arm64.
-        if (profile == kProfileDx11 || profile == kProfileDx12) return x64;
-        return true;
-    case kHostLinux:
-        // d3d4linux covers DXIL (dx12) but never DXBC (dx11) — and DXIL only on
-        // x86-64, for the reason above.
-        if (profile == kProfileDx11) return false;
-        if (profile == kProfileDx12) return x64;
-        return true;
-    case kHostMacOs:
-    default:
-        // bgfx guards D3DCompiler on BX_PLATFORM_WINDOWS, so neither D3D
-        // profile exists here at any architecture.
-        return profile == kProfileMetal || profile == kProfileSpirv
-            || profile == kProfileGlsl;
-    }
+    if (profile == kProfileDxbc) return os == kHostWindows;
+    return true;
 }
 
 bool profileCookableOnThisHost(uint32_t p) {

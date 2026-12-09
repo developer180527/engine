@@ -12,8 +12,9 @@
 //   whole skeleton, sized from classes (animation/skin_palette.h).
 //
 // kMaxDrawBones (128) — the most bones ONE DRAW uploads: the skinning
-//   shaders' uniform array (shaders/vs_skinned.sc, vs_shadow_skinned.sc:
-//   u_boneMatrices[kMaxDrawBones * 4] vec4s), which render_pipeline_test
+//   shaders' uniform array (shaders/bgfx/skin.slang's kBoneRows, which
+//   vs_skinned.slang and vs_shadow_skinned.slang size u_boneMatrices by:
+//   kMaxDrawBones * 4 float4s), which render_pipeline_test
 //   checks against this constant. A cooked submesh lists the skeleton bones
 //   it uses in a BONE MAP of at most this many (assetlib::kBoneMapMax), its
 //   vertices' 8-bit joints index the map, and the cook splits a submesh that

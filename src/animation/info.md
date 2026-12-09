@@ -43,9 +43,11 @@ take serialized every worker thread on the one path the pool exists to speed up.
 
 ## The Palette Layout Contract (GPU handoff)
 Bone palettes upload as a RAW `vec4[512]` uniform array — bgfx does NOT prep
-raw arrays the way it preps `u_model`, so they arrive in bx row-major memory
-untouched. The skinned shaders therefore use the ROW-VECTOR multiply
-(`mul(v, skin)`, see vs_skinned.sc). Uploading with `mul(skin, v)` renders
+raw arrays the way it preps `u_model`, so they arrive in bx memory order
+untouched: each bone's four float4s are its matrix's COLUMNS, and the skinned
+shaders blend those columns and apply them as surface.slang's `apply` does
+(`shaders/bgfx/skin.slang`; the `.sc` shaders wrote the same product as the
+row-vector `mul(v, skin)`). Treating them as rows renders
 exploded meshes even with a bit-perfect palette (diagnosed empirically with
 identity/transposed-palette runs + screenshots). If the palette pipeline is
 ever changed, keep `anim_pose_test`'s CPU-skin check AND an on-screen look —

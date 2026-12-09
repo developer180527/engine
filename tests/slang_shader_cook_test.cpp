@@ -1,4 +1,4 @@
-// ── slang_shader_cook_test — a Slang .shader cooked to WGSL for wgpu (WO-146) ─
+// ── slang_shader_cook_test — a .shader cooked through slangc (WO-146, WO-147) ─
 //
 // Runs slangc, so it is registered only where the build found the pinned one
 // (cmake/EngineSlang.cmake): it never skips. shader_cooker_test stays the
@@ -11,7 +11,10 @@
 //   - a feature's define reaches slangc (the two variants differ);
 //   - the key moves when an imported Slang module changes, and names slangc's
 //     version;
-//   - a .sc shader is never given the wgsl profile, nor a Slang one bgfx's;
+//   - a bgfx shader is never given the wgsl profile, nor a wgpu one bgfx's;
+//   - the engine's standard.shader cooks for bgfx: bgfx's container for each
+//     profile this host cooks, its declared interface checked against the
+//     container's uniform table, and the same bytes the built-in program has;
 //   - a Slang error fails the cook with slangc's message;
 //   - parameters on a Slang shader are refused (nothing could check them yet);
 //   - its textures are declared by name and checked against Slang's
@@ -20,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include <assetlib/ddc.h>
@@ -98,7 +102,7 @@ int main() {
           "[shader(\"fragment\")]\n"
           "float4 fragmentMain(VsOut v) : SV_Target { return float4(tint(v.colour), 1.0); }\n");
     write(dir / "flat.shader",
-          R"({ "name": "flat", "slang": "flat.slang",
+          R"({ "renderer": "wgpu", "name": "flat", "slang": "flat.slang",
                "vertexEntry": "vertexMain", "fragmentEntry": "fragmentMain",
                "features": [ { "name": "WARM" } ] })");
 
@@ -133,7 +137,7 @@ int main() {
         }
         for (const auto& v : sh.variants)
             CHECK(std::string(assetlib::profileRenderer(v.profile)) == "wgpu",
-                  "no bgfx profile in a Slang cook (%s)", assetlib::profileName(v.profile));
+                  "no bgfx profile in a wgpu cook (%s)", assetlib::profileName(v.profile));
     }
 
     // ── the key ─────────────────────────────────────────────────────────────
@@ -161,6 +165,57 @@ int main() {
         CHECK(clean, "bgfx's profiles exclude wgsl, and wgpu's is wgsl alone");
     }
 
+    // ── bgfx's, from Slang (WO-147) ────────────────────────────────────────
+    {
+        assetlib::CookContext ctx;
+        ctx.sourcePath = fs::path(ENGINE_SOURCE_DIR) / "shaders" / "standard.shader";
+        ctx.outputPath = dir / "standard.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(r.success, "the engine's standard.shader cooks for bgfx (%s)", r.error.c_str());
+        assetlib::ShaderAsset sh;
+        CHECK(assetlib::loadShader(sh, ctx.outputPath) && sh.renderer == "bgfx",
+              "it is named for bgfx ('%s')", sh.renderer.c_str());
+        const auto profiles = ShaderCooker::profilesFor("bgfx");
+        CHECK(sh.variants.size() == profiles.size(), "a variant per bgfx profile cooked here (%zu)",
+              sh.variants.size());
+        for (const auto& v : sh.variants) {
+            const uint8_t* vs = sh.blob.data() + v.vsOffset;
+            const uint8_t* fs = sh.blob.data() + v.fsOffset;
+            CHECK(v.vsSize > 16 && v.fsSize > 16 && vs[0] == 'V' && vs[1] == 'S' && vs[2] == 'H'
+                  && fs[0] == 'F' && fs[1] == 'S' && fs[2] == 'H' && vs[3] == 14 && fs[3] == 14,
+                  "%s: bgfx's container, version 14, a vertex and a fragment shader",
+                  assetlib::profileName(v.profile));
+        }
+        // The built-in program's bytes are the same source through the same
+        // flags (cmake/EngineSlang.cmake): the cook and the build must agree.
+#if defined(__APPLE__)
+        const uint32_t here = assetlib::kProfileMetal;
+#elif defined(_WIN32)
+        const uint32_t here = assetlib::kProfileDxbc;
+#else
+        const uint32_t here = assetlib::kProfileSpirv;
+#endif
+        if (const assetlib::ShaderVariant* v = sh.find(0, here)) {
+            std::ifstream f(fs::path(ENGINE_BUILD_SHADER_DIR) /
+                                (here == assetlib::kProfileMetal ? "metal" : here == assetlib::kProfileDxbc ? "dxbc" : "spirv") /
+                                "fs_triangle.bin.h");
+            const std::string header((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            std::string bytes;
+            char hex[8];
+            for (uint32_t i = 0; i < v->fsSize; ++i) {
+                std::snprintf(hex, sizeof hex, "0x%02x,", sh.blob[v->fsOffset + i]);
+                bytes += hex;
+            }
+            std::string flat;
+            for (char c : header) if (c != '\n' && c != ' ' && c != '\t') flat += c;
+            CHECK(!header.empty() && flat.find(bytes) != std::string::npos,
+                  "the cooked fragment shader is the built-in fs_triangle's bytes (%s)",
+                  assetlib::profileName(here));
+        } else {
+            CHECK(false, "a %s variant was cooked", assetlib::profileName(here));
+        }
+    }
+
     // ── textures, by name, bound where the shader puts them ────────────────
     const char* kTexSlang =
         "Texture2D normalMap;\n"
@@ -180,7 +235,7 @@ int main() {
         "    return c;\n}\n";
     write(dir / "tex.slang", kTexSlang);
     {
-        write(dir / "tex.shader", R"({ "name": "tex", "slang": "tex.slang",
+        write(dir / "tex.shader", R"({ "renderer": "wgpu", "name": "tex", "slang": "tex.slang",
             "samplers": [ { "name": "baseColor", "fallback": "white" },
                           { "name": "normalMap", "fallback": "flatNormal" } ] })");
         assetlib::CookContext ctx;
@@ -210,7 +265,7 @@ int main() {
               "each declared texture binds where the shader put it, not where the manifest lists it");
     }
     {
-        write(dir / "missing.shader", R"({ "name": "missing", "slang": "tex.slang",
+        write(dir / "missing.shader", R"({ "renderer": "wgpu", "name": "missing", "slang": "tex.slang",
             "samplers": [ { "name": "emissive" } ] })");
         assetlib::CookContext ctx;
         ctx.sourcePath = dir / "missing.shader";
@@ -222,7 +277,7 @@ int main() {
               r.error.c_str());
     }
     {
-        write(dir / "moves.shader", R"({ "name": "moves", "slang": "tex.slang",
+        write(dir / "moves.shader", R"({ "renderer": "wgpu", "name": "moves", "slang": "tex.slang",
             "features": [ { "name": "EXTRA" } ] })");
         assetlib::CookContext ctx;
         ctx.sourcePath = dir / "moves.shader";
@@ -242,7 +297,7 @@ int main() {
               "[shader(\"vertex\")] float4 vsMain(VsIn i, float3 n : NORMAL) : SV_Position {\n"
               "    return float4(i.position + n + float3(i.uv1, 0) + i.c.xyz, 1.0); }\n"
               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
-        write(dir / "mixed.shader", R"({ "name": "mixed", "slang": "mixed.slang" })");
+        write(dir / "mixed.shader", R"({ "renderer": "wgpu", "name": "mixed", "slang": "mixed.slang" })");
         assetlib::CookContext ctx;
         ctx.sourcePath = dir / "mixed.shader";
         ctx.outputPath = dir / "mixed.cshader";
@@ -287,7 +342,7 @@ int main() {
               "[shader(\"vertex\")] float4 vsMain(float3 p : POSITION, float4 x : FANCY) : SV_Position {\n"
               "    return float4(p + x.xyz, 1.0); }\n"
               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
-        write(dir / "odd.shader", R"({ "name": "odd", "slang": "odd.slang" })");
+        write(dir / "odd.shader", R"({ "renderer": "wgpu", "name": "odd", "slang": "odd.slang" })");
         ctx.sourcePath = dir / "odd.shader";
         ctx.outputPath = dir / "odd.cshader";
         const assetlib::CookResult r2 = cooker.cook(ctx);
@@ -299,7 +354,7 @@ int main() {
               "[shader(\"vertex\")] float4 vsMain(VsIn i) : SV_Position {\n"
               "#ifdef EXTRA\n return float4(i.p + i.n, 1.0);\n#else\n return float4(i.p, 1.0);\n#endif\n }\n"
               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
-        write(dir / "grow.shader", R"({ "name": "grow", "slang": "grow.slang",
+        write(dir / "grow.shader", R"({ "renderer": "wgpu", "name": "grow", "slang": "grow.slang",
                                        "features": [ { "name": "EXTRA" } ] })");
         ctx.sourcePath = dir / "grow.shader";
         ctx.outputPath = dir / "grow.cshader";
@@ -312,7 +367,7 @@ int main() {
     {
         write(dir / "broken.slang", "[shader(\"vertex\")] float4 vsMain() : SV_Position { return undefinedThing; }\n"
                                     "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
-        write(dir / "broken.shader", R"({ "name": "broken", "slang": "broken.slang" })");
+        write(dir / "broken.shader", R"({ "renderer": "wgpu", "name": "broken", "slang": "broken.slang" })");
         assetlib::CookContext ctx;
         ctx.sourcePath = dir / "broken.shader";
         ctx.outputPath = dir / "broken.cshader";
@@ -324,18 +379,18 @@ int main() {
     {
         shadercook::ShaderManifest m;
         const auto r = shadercook::parseShaderManifest(
-            R"({ "name": "p", "slang": "p.slang", "parameters": [] })", dir, m);
+            R"({ "renderer": "wgpu", "name": "p", "slang": "p.slang", "parameters": [] })", dir, m);
         CHECK(!r.ok && r.error.find("parameters") != std::string::npos,
-              "parameters on a Slang shader are refused: %s", r.error.c_str());
+              "parameters on a wgpu shader are refused: %s", r.error.c_str());
         const auto r2 = shadercook::parseShaderManifest(
-            R"({ "name": "p", "slang": "p.slang", "vertex": "vs.sc" })", dir, m);
-        CHECK(!r2.ok, "a .sc field on a Slang shader is refused: %s", r2.error.c_str());
+            R"({ "renderer": "wgpu", "name": "p", "slang": "p.slang", "vertex": "vs.slang" })", dir, m);
+        CHECK(!r2.ok, "\"slang\" beside \"vertex\" is refused: %s", r2.error.c_str());
         const auto r3 = shadercook::parseShaderManifest(
-            R"({ "name": "p", "slang": "p.slang",
+            R"({ "renderer": "wgpu", "name": "p", "slang": "p.slang",
                  "samplers": [ { "name": "baseColor", "uniform": "s_baseColor", "stage": 0 } ] })",
             dir, m);
         CHECK(!r3.ok && r3.error.find("bgfx") != std::string::npos,
-              "bgfx's uniform and stage on a Slang sampler are refused: %s", r3.error.c_str());
+              "bgfx's uniform and stage on a wgpu sampler are refused: %s", r3.error.c_str());
     }
 
     fs::remove_all(dir, ec);

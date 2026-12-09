@@ -1,7 +1,7 @@
 #pragma once
 // ── output_transform — the whole output pass, as ONE CPU function ───────────
 //
-// Colour pipeline stage B. shaders/fs_output.sc runs four steps per pixel, and
+// Colour pipeline stage B. shaders/output_pass.slang runs four steps per pixel, and
 // their ORDER is the design, not an implementation detail:
 //
 //   1. exposure   scene-referred LINEAR radiance, then clamped at 0
@@ -15,7 +15,7 @@
 // what a later edit gets wrong: move the grade before the encode and every
 // Resolve export renders crushed, with no error anywhere. So this function is
 // the order, colour_test holds it to known values, and colour_test also reads
-// fs_output.sc and fails if the shader's steps appear in any other sequence.
+// output_pass.slang and fails if the shader's steps appear in any other sequence.
 //
 // ── THE CLAMP AT STEP 1 IS LOAD-BEARING ─────────────────────────────────────
 // pbrNeutral is the Khronos reference, verbatim, and it is not defined for

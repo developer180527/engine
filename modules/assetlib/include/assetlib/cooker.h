@@ -101,7 +101,7 @@ public:
     //
     // This exists because `CookContext::addDependency` takes a UUID and cookers
     // have no registry lookup — so a cooker whose extra input is a plain FILE
-    // (a shader's .sc stage sources, the .shader manifest a material resolves
+    // (a shader's Slang stage sources, the .shader manifest a material resolves
     // against) had no way to declare it, and every such cooker hand-rolled
     // blake3File() into settingsFingerprint instead. That worked, and it was an
     // unenforceable convention: nothing could tell a cooker that forgot from one

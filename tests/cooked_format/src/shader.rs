@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! u32   magic 'CSHD'
-//! u32   version (4)
+//! u32   version (5)
 //! str   name
 //! str   renderer       ; "bgfx" | "wgpu": every variant's profile is its
 //! str   vsEntry        ; entry points, Slang's; empty for bgfx
@@ -40,30 +40,27 @@
 use crate::ReadError;
 
 pub const CSHD_MAGIC: u32 = 0x4448_5343; // 'CSHD'
-pub const CSHD_VERSION: u32 = 4;
+pub const CSHD_VERSION: u32 = 5;
 
 /// `ShaderProfileId`. Transcribed, so a renumber on the C++ side surfaces here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
     Metal = 0,
     Spirv = 1,
-    Dx11 = 2,
-    Dx12 = 3,
-    Glsl = 4,
+    /// D3D11 and D3D12's DXBC (WO-147: bgfx's profiles are cooked from Slang).
+    Dxbc = 2,
     /// The wgpu renderer's, cooked from Slang (WO-146).
-    Wgsl = 5,
+    Wgsl = 3,
 }
 
 impl Profile {
     pub fn from_u32(v: u32) -> Option<Self> {
         use Profile::*;
-        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dx11, 3 => Dx12, 4 => Glsl, 5 => Wgsl,
-                       _ => return None })
+        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dxbc, 3 => Wgsl, _ => return None })
     }
     pub fn name(self) -> &'static str {
         use Profile::*;
-        match self { Metal => "metal", Spirv => "spirv", Dx11 => "dx11", Dx12 => "dx12", Glsl => "glsl",
-                     Wgsl => "wgsl" }
+        match self { Metal => "metal", Spirv => "spirv", Dxbc => "dxbc", Wgsl => "wgsl" }
     }
     /// The renderer whose shaders this profile's bytes are.
     pub fn renderer(self) -> &'static str {

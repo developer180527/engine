@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-08
+verified: 2026-12-09
 covers:
   - src/editor/
 tests:

@@ -8,9 +8,9 @@ bool profileForRenderer(RendererKind kind, uint32_t& outProfile) {
     switch (kind) {
         case RendererKind::Metal:      outProfile = assetlib::kProfileMetal; return true;
         case RendererKind::Vulkan:     outProfile = assetlib::kProfileSpirv; return true;
-        case RendererKind::Direct3D11: outProfile = assetlib::kProfileDx11;  return true;
-        case RendererKind::Direct3D12: outProfile = assetlib::kProfileDx12;  return true;
-        case RendererKind::OpenGL:     outProfile = assetlib::kProfileGlsl;  return true;
+        // bgfx's D3D12 renderer takes DXBC as its D3D11 one does (WO-147).
+        case RendererKind::Direct3D11: outProfile = assetlib::kProfileDxbc;  return true;
+        case RendererKind::Direct3D12: outProfile = assetlib::kProfileDxbc;  return true;
         default:                       return false;
     }
 }

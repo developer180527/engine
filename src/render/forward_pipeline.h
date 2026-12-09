@@ -67,7 +67,7 @@ private:
     bgfx::ProgramHandle programFor(const Material& mat, RenderContext& ctx) {
         // No named shader — a material synthesized from mesh-embedded values.
         // Its blocks are the STANDARD shader's declared interface, which the
-        // compiled-in program declares too (standard.shader *is* fs_triangle.sc),
+        // compiled-in program declares too (standard.shader *is* fs_triangle.slang),
         // so the same uniform upload works against either.
         if (!ctx.shaders || mat.shaderName.empty()) return m_program;
 

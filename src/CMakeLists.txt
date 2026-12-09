@@ -3,8 +3,28 @@
 # renderer (bgfx), animation, async asset loading, importers, cook pipeline,
 # audio/physics/scripting plugin backends. No ImGui, no editor code.
 
-include(${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/cmake/bgfxToolUtils.cmake)
+# bgfx's shader tools (bgfx_compile_shaders) are only for the owner's sandbox
+# now (ENGINE_EXPERIMENT_LIBGUI); the engine's shaders are Slang (WO-147).
+if(BGFX_BUILD_TOOLS)
+    include(${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/cmake/bgfxToolUtils.cmake)
+endif()
 include(${CMAKE_SOURCE_DIR}/cmake/EngineSlang.cmake)   # slangc, pinned (DR-0013)
+
+# bgfx's shader container written from Slang's SPIR-V (WO-147): the library is
+# the cooker's too; slang_bgfx is the build's step (engine_slang_bgfx_shader).
+# SPIRV-Cross is bgfx's vendored copy (reflection, and Metal's MSL), only the
+# parts used, built as bgfx.cmake builds it: exceptions as assertions.
+set(_spvc ${CMAKE_SOURCE_DIR}/third_party/bgfx/3rdparty/spirv-cross)
+add_library(engine_spirv_cross STATIC
+    ${_spvc}/spirv_cfg.cpp ${_spvc}/spirv_cross.cpp ${_spvc}/spirv_cross_parsed_ir.cpp
+    ${_spvc}/spirv_parser.cpp ${_spvc}/spirv_glsl.cpp ${_spvc}/spirv_msl.cpp)
+target_include_directories(engine_spirv_cross SYSTEM PUBLIC ${_spvc})
+target_compile_definitions(engine_spirv_cross PUBLIC SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS)
+add_library(engine_bgfx_container STATIC assets/cookers/shader/bgfx_container.cpp)
+target_include_directories(engine_bgfx_container PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(engine_bgfx_container PRIVATE engine_spirv_cross)
+add_executable(slang_bgfx tools/slang_bgfx.cpp)
+target_link_libraries(slang_bgfx PRIVATE engine_bgfx_container)
 
 # The Windows generation a shipped game is built for: engine_build passes it
 # from the windows profile's min OS (WO-127, build-pipeline.md §3). Empty in a
@@ -16,69 +36,28 @@ endif()
 
 # ── Shaders — compiled to embeddable headers, consumed by the renderer ──────
 set(SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
-set(BGFX_SHADER_INCLUDES
-    "${CMAKE_SOURCE_DIR}/third_party/bgfx/src"
-    "${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common"
-    # Engine shader includes (colour.sh — the sRGB transfer function).
-    "${CMAKE_SOURCE_DIR}/shaders"
-)
 
-set(ENGINE_VERTEX_SHADERS
-    ${CMAKE_SOURCE_DIR}/shaders/vs_triangle.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_shadow.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_instanced.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_skinned.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_shadow_instanced.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_shadow_skinned.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_line.sc
-    ${CMAKE_SOURCE_DIR}/shaders/vs_output.sc
-)
-set(ENGINE_FRAGMENT_SHADERS
-    ${CMAKE_SOURCE_DIR}/shaders/fs_triangle.sc
-    ${CMAKE_SOURCE_DIR}/shaders/fs_shadow.sc
-    ${CMAKE_SOURCE_DIR}/shaders/fs_line.sc
-    ${CMAKE_SOURCE_DIR}/shaders/fs_output.sc
-)
-# Shader INCLUDES the engine owns. bgfx_compile_shaders makes each shader depend
-# only on its own .sc and varying.def.sc — not on anything it #includes — so
-# without the APPEND below, editing colour.sh left every shader that includes it
-# silently stale: a changed sRGB curve would ship in core/colour.h and not in
-# the GPU. Appended to every fragment shader, which is cheap and cannot miss one.
-set(ENGINE_SHADER_INCLUDE_FILES
-    ${CMAKE_SOURCE_DIR}/shaders/colour.sh
-)
-
-foreach(SHADER ${ENGINE_VERTEX_SHADERS})
-    bgfx_compile_shaders(
-        TYPE VERTEX
-        SHADERS ${SHADER}
-        VARYING_DEF ${CMAKE_SOURCE_DIR}/shaders/varying.def.sc
-        OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-        INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
-        AS_HEADERS
-    )
-endforeach()
-foreach(SHADER ${ENGINE_FRAGMENT_SHADERS})
-    bgfx_compile_shaders(
-        TYPE FRAGMENT
-        SHADERS ${SHADER}
-        VARYING_DEF ${CMAKE_SOURCE_DIR}/shaders/varying.def.sc
-        OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-        INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
-        AS_HEADERS
-        OUT_FILES_VAR _fs_outputs
-    )
-    list(GET _fs_outputs 0 _fs_first_output)
-    add_custom_command(OUTPUT ${_fs_first_output} APPEND
-                       DEPENDS ${ENGINE_SHADER_INCLUDE_FILES})
+# bgfx's programs from Slang (WO-147): one entry point each, for this
+# platform's backend (cmake/EngineSlang.cmake), from shaders/bgfx/ and the
+# modules it imports, which wgpu's shaders import too.
+set(ENGINE_BGFX_SLANG_MODULES
+    ${CMAKE_SOURCE_DIR}/shaders/colour.slang
+    ${CMAKE_SOURCE_DIR}/shaders/output_pass.slang
+    ${CMAKE_SOURCE_DIR}/shaders/surface.slang
+    ${CMAKE_SOURCE_DIR}/shaders/bgfx/varyings.slang
+    ${CMAKE_SOURCE_DIR}/shaders/bgfx/skin.slang)
+set(ENGINE_BGFX_SHADER_HEADERS "")
+foreach(_p vs_triangle vs_instanced vs_skinned vs_shadow vs_shadow_instanced vs_shadow_skinned
+           vs_line vs_output fs_triangle fs_shadow fs_line fs_output)
+    string(SUBSTRING ${_p} 0 1 _stage)
+    engine_slang_bgfx_shader(${CMAKE_SOURCE_DIR}/shaders/bgfx/${_p}.slang main ${_stage} ${_p}
+        ${SHADER_OUTPUT_DIR} ENGINE_BGFX_SHADER_HEADERS DEPENDS ${ENGINE_BGFX_SLANG_MODULES})
 endforeach()
 
-set(ENGINE_SHADER_SOURCES
-    ${ENGINE_VERTEX_SHADERS}
-    ${ENGINE_FRAGMENT_SHADERS}
-    ${ENGINE_SHADER_INCLUDE_FILES}
-    ${CMAKE_SOURCE_DIR}/shaders/varying.def.sc
-)
+# A target for what depends on the built-in programs without linking the
+# runtime (slang_shader_cook_test compares a cook with them).
+add_custom_target(engine_bgfx_shaders DEPENDS ${ENGINE_BGFX_SHADER_HEADERS})
+set(ENGINE_SHADER_SOURCES ${ENGINE_BGFX_SHADER_HEADERS})
 
 # ── engine_core — GPU-free layer ─────────────────────────────────────────────
 # Pure-CPU code: memory, the tick command record, project scaffolding,
@@ -108,11 +87,11 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         assets/cookers/texture/texture_encode.cpp
         assets/cookers/cook_service.cpp
         # Shader cooking — one concern per TU (src/assets/cookers/shader/info.md).
-        # No bgfx: shaderc runs as a child process, so engine_cooking stays GPU-free.
+        # No bgfx: slangc runs as a child process, and bgfx's container is
+        # engine_bgfx_container (bgfx's headers and SPIRV-Cross, no device).
         assets/cookers/shader/shader_manifest.cpp
         assets/cookers/shader/shader_reflect.cpp
         assets/cookers/shader/shader_verify.cpp
-        assets/cookers/shader/shaderc_invoke.cpp
         assets/cookers/shader/slangc_invoke.cpp
         assets/cookers/shader/slang_reflect.cpp
         assets/cookers/shader/shader_cooker.cpp
@@ -364,39 +343,10 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     target_link_libraries(engine_cooking PRIVATE bimg_encode bimg)
     target_include_directories(engine_cooking PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/bimg/include)
-    # Where the ShaderCooker finds the compiler. Baked in rather than searched
-    # for at runtime so a cook from any working directory resolves it; the
-    # ENGINE_SHADERC env var overrides, which is how a Windows runner points at
-    # its own build to produce the D3D profiles this host cannot emit.
-    if(TARGET bgfx::shaderc)
-        target_compile_definitions(engine_cooking PRIVATE
-            ENGINE_SHADERC_PATH="$<TARGET_FILE:bgfx::shaderc>")
-        add_dependencies(engine_cooking bgfx::shaderc)
-        # Every .sc includes bgfx_shader.sh, which lives in bgfx's own tree.
-        # The build-time shader step gets this via BGFX_SHADER_INCLUDE_PATH;
-        # the cooker needs the same list or every compile fails at the first
-        # #include. ';'-separated (ENGINE_SHADER_INCLUDES overrides).
-        # Emitted as a C initializer list ("a","b",) rather than a separated
-        # string. A semicolon cannot survive the trip: as a literal it splits
-        # target_compile_definitions' LIST argument into two broken -D flags,
-        # and as $<SEMICOLON> it reaches the shell as a command separator.
-        # Commas and quotes have neither problem.
-        set(ENGINE_SHADER_INCLUDE_INIT "")
-        foreach(_dir ${BGFX_SHADER_INCLUDES})
-            string(APPEND ENGINE_SHADER_INCLUDE_INIT "\"${_dir}\",")
-        endforeach()
-        target_compile_definitions(engine_cooking PRIVATE
-            ENGINE_SHADER_INCLUDE_LIST=${ENGINE_SHADER_INCLUDE_INIT})
-    else()
-        message(STATUS "engine: bgfx::shaderc target absent — shader cooking "
-                       "will need ENGINE_SHADERC at runtime")
-    endif()
-    # Slang shaders (DR-0013) cook through slangc, found and version-checked
-    # by cmake/EngineSlang.cmake; ENGINE_SLANGC in the environment overrides.
-    if(ENGINE_SLANGC)
-        target_compile_definitions(engine_cooking PRIVATE
-            ENGINE_SLANGC_PATH="${ENGINE_SLANGC}")
-    endif()
+    target_link_libraries(engine_cooking PRIVATE engine_bgfx_container)
+    # Shaders (DR-0013) cook through slangc, fetched and version-checked by
+    # cmake/EngineSlang.cmake; ENGINE_SLANGC in the environment overrides.
+    target_compile_definitions(engine_cooking PRIVATE ENGINE_SLANGC_PATH="${ENGINE_SLANGC}")
     # The engine's own default assets (shaders today, default materials later).
     # CookService scans this as a SECOND asset root so engine defaults cook into
     # each project's .cache — no new packaging concept, and the DDC dedups the
@@ -730,20 +680,25 @@ engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
 engine_provider(MANIFEST plugins/audio-none.provider.json)
 engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
 # The wgpu renderer (WO-146): built where wgpu is (ENGINE_WITH_WGPU sets its SDK).
-# Its shaders are Slang, compiled to WGSL as it builds (cmake/EngineSlang.cmake);
-# the manifest's SDK list has ENGINE_SLANGC, so without slangc it is not built.
+# Its shaders are Slang, compiled to WGSL as it builds (cmake/EngineSlang.cmake,
+# which every configure requires since WO-147).
 if(ENGINE_SLANGC)
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/triangle.slang
         ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h kTriangleWgsl)
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/standard.slang
-        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h kStandardWgsl)
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h kStandardWgsl
+        DEPENDS ${ENGINE_BGFX_SLANG_MODULES})
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/output.slang
-        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h kOutputWgsl)
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h kOutputWgsl
+        DEPENDS ${ENGINE_BGFX_SLANG_MODULES})
     engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/lines.slang
-        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h kLinesWgsl)
-    # libgui's shader for a game's UI (WO-148), beside bgfx's port of it.
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h kLinesWgsl
+        DEPENDS ${ENGINE_BGFX_SLANG_MODULES})
+    # libgui's shader for a game's UI (WO-148): the code bgfx draws it with too.
     engine_slang_wgsl_header(${CMAKE_CURRENT_SOURCE_DIR}/render/ui/shaders/libgui.slang
-        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/libgui_wgsl.h kLibguiWgsl)
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/libgui_wgsl.h kLibguiWgsl
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/render/ui/shaders/libgui_ui.slang
+                ${CMAKE_SOURCE_DIR}/shaders/colour.slang)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
     SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_forward.cpp
@@ -867,26 +822,14 @@ add_library(engine::runtime ALIAS engine_runtime)
 if(ENGINE_BUILD_EDITOR OR ENGINE_GAME_UI)
     include(${CMAKE_SOURCE_DIR}/cmake/EngineLibgui.cmake)   # engine::libgui
     set(ENGINE_LIBGUI_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/render/ui/shaders)
-    foreach(_kind VERTEX FRAGMENT)
-        if(_kind STREQUAL "VERTEX")
-            set(_src ${ENGINE_LIBGUI_SHADER_DIR}/vs_libgui.sc)
-        else()
-            set(_src ${ENGINE_LIBGUI_SHADER_DIR}/fs_libgui.sc)
-        endif()
-        bgfx_compile_shaders(
-            TYPE ${_kind}
-            SHADERS ${_src}
-            VARYING_DEF ${ENGINE_LIBGUI_SHADER_DIR}/varying.def.sc
-            OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-            INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
-            AS_HEADERS
-            OUT_FILES_VAR _libgui_${_kind}_outputs)
+    set(_libgui_bgfx_headers "")
+    foreach(_p vs_libgui fs_libgui)
+        string(SUBSTRING ${_p} 0 1 _stage)
+        engine_slang_bgfx_shader(${ENGINE_LIBGUI_SHADER_DIR}/${_p}.slang main ${_stage} ${_p}
+            ${SHADER_OUTPUT_DIR} _libgui_bgfx_headers
+            DEPENDS ${ENGINE_LIBGUI_SHADER_DIR}/libgui_ui.slang ${CMAKE_SOURCE_DIR}/shaders/colour.slang)
     endforeach()
-    add_custom_target(engine_libgui_shaders
-        DEPENDS ${_libgui_VERTEX_outputs} ${_libgui_FRAGMENT_outputs}
-        SOURCES ${ENGINE_LIBGUI_SHADER_DIR}/vs_libgui.sc
-                ${ENGINE_LIBGUI_SHADER_DIR}/fs_libgui.sc
-                ${ENGINE_LIBGUI_SHADER_DIR}/varying.def.sc)
+    add_custom_target(engine_libgui_shaders DEPENDS ${_libgui_bgfx_headers})
     add_library(engine_libgui_bgfx STATIC render/ui/libgui_bgfx.cpp)
     add_dependencies(engine_libgui_bgfx engine_libgui_shaders)
     target_include_directories(engine_libgui_bgfx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

@@ -22,43 +22,17 @@ else()
     set(EDITOR_WINDOW_SOURCES imgui/imgui_impl_glfw.cpp)
 endif()
 
-# The ImGui renderer's two shaders, compiled by this build's shaderc from bgfx's
-# own sources, like the engine's shaders (build/shaders/<profile>/). They used
-# to be checked-in binaries (vs_/fs_ocornut_imgui.bin.h, shader format v11):
-# bgfx 1.172 refuses anything below v12, so after the WO-101 stage 5 update the
-# editor's UI program failed to create on every platform. Built, they can't go
-# stale with bgfx again. A target of their own, so the test that pins them
-# (editor_imgui_shaders_test) can depend on them without the editor.
-#
-# The fragment shader is the editor's own copy (imgui/shaders/), because bgfx's
-# fails --Werror under DXBC on Windows; see the note in its imgui_output.sh.
-# The vertex shader and varyings are bgfx's, unchanged.
-set(EDITOR_IMGUI_SHADER_DIR ${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common/imgui)
-set(EDITOR_IMGUI_FS_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders)
-bgfx_compile_shaders(
-    TYPE VERTEX
-    SHADERS ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
-    VARYING_DEF ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc
-    OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES}
-    AS_HEADERS
-    OUT_FILES_VAR _imgui_vs_outputs
-)
-bgfx_compile_shaders(
-    TYPE FRAGMENT
-    SHADERS ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
-    VARYING_DEF ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc
-    OUTPUT_DIR ${SHADER_OUTPUT_DIR}
-    INCLUDE_DIRS ${BGFX_SHADER_INCLUDES} ${CMAKE_SOURCE_DIR}/third_party/bgfx/examples/common
-    DEPENDS ${EDITOR_IMGUI_FS_DIR}/imgui_output.sh
-    AS_HEADERS
-    OUT_FILES_VAR _imgui_fs_outputs
-)
-add_custom_target(editor_imgui_shaders
-    DEPENDS ${_imgui_vs_outputs} ${_imgui_fs_outputs}
-    SOURCES ${EDITOR_IMGUI_SHADER_DIR}/vs_ocornut_imgui.sc
-            ${EDITOR_IMGUI_FS_DIR}/fs_ocornut_imgui.sc
-            ${EDITOR_IMGUI_SHADER_DIR}/varying.def.sc)
+# The ImGui renderer's two shaders, from Slang (WO-147) for this platform's
+# backend, like the engine's (build/shaders/<profile>/). A target of their
+# own, so the test that pins them (editor_imgui_shaders_test) can depend on
+# them without the editor.
+set(_imgui_shader_headers "")
+foreach(_p vs_imgui fs_imgui)
+    string(SUBSTRING ${_p} 0 1 _stage)
+    engine_slang_bgfx_shader(${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/${_p}.slang main ${_stage}
+        ${_p} ${SHADER_OUTPUT_DIR} _imgui_shader_headers)
+endforeach()
+add_custom_target(editor_imgui_shaders DEPENDS ${_imgui_shader_headers})
 
 if(NOT ENGINE_EDITOR_UI MATCHES "^(imgui|libgui)?$")
     message(FATAL_ERROR "ENGINE_EDITOR_UI is '${ENGINE_EDITOR_UI}': libgui, imgui, or empty")

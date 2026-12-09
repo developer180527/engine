@@ -84,7 +84,7 @@ MaterialCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
     return "shader=" + man.shaderRef;
 }
 
-// The .shader MANIFEST, and deliberately not the .sc stage sources: a material's
+// The .shader MANIFEST, and deliberately not the stage sources: a material's
 // output depends on the shader's DECLARED INTERFACE (names, types, offsets,
 // defaults), which lives entirely in the manifest. Shading-code edits do not
 // alter a single byte of a cooked material, and keying on them would re-cook

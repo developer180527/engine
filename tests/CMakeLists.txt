@@ -230,8 +230,8 @@ engine_test(mem_test       LIB engine_core)
 engine_test(arena_test     LIB engine_core)
 engine_test(profiler_test  LIB engine_core)
 # The sRGB transfer function and its GPU twin (colour pipeline stage A). Reads
-# shaders/colour.sh from the source tree to check the shader's constants against
-# core/colour.h, so it needs to know where the tree is.
+# shaders/colour.slang and output_pass.slang from the source tree to check the
+# shader's constants and steps against core/, so it needs to know where the tree is.
 engine_test(colour_test    LIB engine_core)
 target_compile_definitions(colour_test PRIVATE
     ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -982,9 +982,12 @@ engine_test(skin_gather_test)
 # the uniform-buffer draw ceiling, the one-palette-per-skinned-item invariant,
 # and the shadow pass's separate light-space cull. It cannot check pixels.
 engine_test(render_pipeline_test)
-# Reads shaders/vs_skinned.sc and vs_shadow_skinned.sc: their bone palette's
-# size is a literal, and must equal core/bone_limit.h's kMaxDrawBones (WO-040, WO-053).
+# Reads shaders/bgfx/skin.slang and the skinned programs: their bone palette's
+# size is a literal, and must equal core/bone_limit.h's kMaxDrawBones (WO-040,
+# WO-053). Embeds the built-in standard program, so it needs those built.
 target_compile_definitions(render_pipeline_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_include_directories(render_pipeline_test PRIVATE ${CMAKE_BINARY_DIR}/shaders)
+add_dependencies(render_pipeline_test engine_bgfx_shaders)
 # The two-query extraction partition (parentless / parented). Its only failure mode
 # is silent — an entity in neither half vanishes from the frame, one in both is
 # drawn twice — so the partition is asserted rather than trusted to flecs' with/
@@ -1248,11 +1251,14 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     endif()
     # Enforces that every cooker's DECLARED inputs move its cook key
     engine_test(cook_deps_test LIB engine_cooking)
-    # Slang to WGSL through slangc (WO-146): only where the pinned slangc was
-    # found, so it never skips (cmake/EngineSlang.cmake).
-    if(ENGINE_SLANGC)
-        engine_test(slang_shader_cook_test LIB engine_cooking)
-    endif()
+    # Shaders cooked through slangc (WO-146, WO-147), which every configure
+    # requires (cmake/EngineSlang.cmake), so it never skips. It compares a
+    # cook of shaders/standard.shader with the built-in program's bytes, so it
+    # needs them built.
+    engine_test(slang_shader_cook_test LIB engine_cooking)
+    target_compile_definitions(slang_shader_cook_test PRIVATE
+        ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" ENGINE_BUILD_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
+    add_dependencies(slang_shader_cook_test engine_bgfx_shaders)
 
     # ── Fuzz targets — two ctest lanes from one binary ───────────────────────
     # engine_fuzz_target(<name>) registers:

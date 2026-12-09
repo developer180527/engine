@@ -35,21 +35,15 @@ fn cshader_variants_point_inside_their_blob() {
     };
     let dir = scratch("cshader");
 
-    // The real standard shader, with its .sc sources beside it — the cooker
-    // resolves vertex/fragment/varying relative to the manifest.
+    // The real standard shader, cooked where it is: its Slang sources (and
+    // the modules they import) resolve relative to the manifest.
     let shaders = repo().join("shaders");
     if !shaders.join("standard.shader").exists() {
         skip("cshader cook", "shaders/standard.shader missing");
         return;
     }
-    for entry in std::fs::read_dir(&shaders).expect("read shaders/") {
-        let p = entry.expect("dir entry").path();
-        if p.is_file() {
-            let _ = std::fs::copy(&p, dir.join(p.file_name().unwrap()));
-        }
-    }
 
-    let src = dir.join("standard.shader");
+    let src = shaders.join("standard.shader");
     let out = dir.join("standard.cshader");
     let res = dir.join("standard.result.json");
     // CAPTURED, not inherited. This reported only "the cook produced no output
@@ -128,8 +122,8 @@ fn cshader_variants_point_inside_their_blob() {
     // A mask bit with no declared feature is a variant nothing can ask for.
     sh.feature_masks_are_declared().unwrap_or_else(|e| panic!("{e}"));
 
-    // A .sc shader is bgfx's, every variant a bgfx profile (G3, WO-146).
-    assert_eq!(sh.renderer, "bgfx", "standard.shader is .sc, so it is cooked for bgfx");
+    // standard.shader names bgfx; every variant a bgfx profile (G3, WO-146).
+    assert_eq!(sh.renderer, "bgfx", "standard.shader names bgfx, so it is cooked for bgfx");
     sh.variants_are_its_renderers().unwrap_or_else(|e| panic!("{e}"));
 
     // standard.shader declares roughness and metallic packed into u_params at
@@ -237,7 +231,7 @@ fn cshader_reader_refuses_what_it_cannot_understand() {
     assert!(d.variants_are_its_renderers().is_err(),
             "a wgpu-named shader with a metal variant must be reported");
     let e = fmt::ShaderAsset {
-        variants: vec![fmt::shader::ShaderVariant { profile: 5, ..a.variants[0].clone() }],
+        variants: vec![fmt::shader::ShaderVariant { profile: 3, ..a.variants[0].clone() }],
         ..d.clone()
     };
     assert!(e.variants_are_its_renderers().is_ok(), "a wgpu-named shader with a wgsl variant is fine");

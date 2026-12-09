@@ -2,8 +2,9 @@
 // libgui_check — what every renderer's port of libgui's shader was made for,
 // and the check that the linked libgui is still that (WO-067, WO-148).
 //
-// bgfx's port (shaders/*_libgui.sc, libgui_bgfx.cpp) and wgpu's
-// (shaders/libgui.slang, wgpu/wgpu_ui.cpp) read libgui's mesh vertex at one
+// The port, shaders/libgui_ui.slang, drawn by bgfx ({vs,fs}_libgui.slang,
+// libgui_bgfx.cpp) and by wgpu (libgui.slang, wgpu/wgpu_ui.cpp), reads
+// libgui's mesh vertex at one
 // render contract version, kShaderContract. Each renderer's init refuses a
 // library whose libgui_contract_version() differs, or whose vertex layout is
 // not the one below: a pre-1.0 change stops there, by name, instead of

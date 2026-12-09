@@ -216,7 +216,7 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                                 h);
                             // Engine-driven, never authored: which optional
                             // maps are actually resident. Kept out of the
-                            // material's own vec4 (see fs_triangle.sc) because a
+                            // material's own vec4 (see fs_triangle.slang) because a
                             // material block owns its whole register.
                             if (t && tb.stage == 0) texFlags[0] = 1.0f;
                             if (t && tb.stage == 1) texFlags[1] = 1.0f;
@@ -438,7 +438,7 @@ void ForwardPipeline::bindDrawState(bgfx::TextureHandle base,
         bgfx::setTexture(2, m_sShadowMap, bgfx::isValid(m_shadowMap) ? m_shadowMap : m_noShadowMap);
         bgfx::setState(state);
         // INSTANCED draws must not set a transform: the model matrix arrives as
-        // instance data (vs_instanced.sc), and a setTransform here would be
+        // instance data (vs_instanced.slang), and a setTransform here would be
         // ignored by that shader while still costing a matrix-cache slot.
         if (!m_instancing) bgfx::setTransform(it.model.ptr());
         bgfx::setVertexBuffer(0, gpu::toBgfx(it.mesh->vbh));

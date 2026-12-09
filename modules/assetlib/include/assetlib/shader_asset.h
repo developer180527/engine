@@ -28,33 +28,27 @@ namespace assetlib {
 
 // ── Backend profiles ────────────────────────────────────────────────────────
 // Which bytecode flavours a cooked shader carries. Each profile belongs to one
-// renderer (profileRenderer): the first five are bgfx's shader binaries, cooked
-// by shaderc from `.sc`; wgsl is the wgpu renderer's, cooked by slangc from
-// Slang (WO-146, DR-0013). A dist needs whichever the
-// shipping platform's renderer asks for; cooking is per-profile so a
-// macOS box can produce a Vulkan build without producing a D3D one (bgfx's
-// shaderc cannot compile D3D bytecode off Windows — shaderc_hlsl.cpp guards
-// D3DCompiler on BX_PLATFORM_WINDOWS, and the DXIL loader's macOS fallback is
-// literally "dxcompiler???").
+// renderer (profileRenderer). All are cooked from Slang by slangc (DR-0013):
+// metal, spirv and dxbc are bgfx's shader binaries (WO-147: bgfx's container
+// around SPIR-V, the MSL SPIRV-Cross makes from it, or DXBC), wgsl is the wgpu
+// renderer's (WO-146). A dist needs whichever the shipping platform's renderer
+// asks for; cooking is per-profile so a macOS box can produce a Vulkan build
+// without producing a D3D one (DXBC needs Windows' D3DCompiler).
 enum ShaderProfileId : uint32_t {
     kProfileMetal = 0,   // macOS / iOS
-    kProfileSpirv = 1,   // Vulkan — the cross-platform escape hatch
-    kProfileDx11  = 2,   // s_5_0 DXBC   — WINDOWS HOST ONLY
-    kProfileDx12  = 3,   // s_6_0 DXIL   — WINDOWS/LINUX HOST ONLY
-    kProfileGlsl  = 4,   // desktop GL
-    kProfileWgsl  = 5,   // WebGPU — the wgpu renderer's, from Slang, any host
-    kProfileCount = 6,
+    kProfileSpirv = 1,   // Vulkan
+    kProfileDxbc  = 2,   // D3D11 and D3D12, sm_5_0 — WINDOWS HOST ONLY
+    kProfileWgsl  = 3,   // WebGPU — the wgpu renderer's
+    kProfileCount = 4,
 };
 
 const char* profileName(uint32_t profile);                  // "metal"
 // The renderer whose shaders this profile's bytes are: "bgfx" or "wgpu".
 const char* profileRenderer(uint32_t profile);
 bool        profileFromName(const std::string& s, uint32_t& out);
-const char* profileShadercProfile(uint32_t profile);        // shaderc --profile
-const char* profileShadercPlatform(uint32_t profile);       // shaderc --platform
-// False when this host's shaderc physically cannot emit that profile. Checked
-// at cook time so the failure is "D3D shaders need a Windows host", not a
-// shipped build that renders nothing.
+// False when this host cannot emit that profile. Checked at cook time so the
+// failure is "D3D shaders need a Windows host", not a shipped build that
+// renders nothing.
 bool        profileCookableOnThisHost(uint32_t profile);
 
 // ── The same rule, as a PURE FUNCTION ───────────────────────────────────────

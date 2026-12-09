@@ -68,7 +68,7 @@ static std::vector<UUID> queryUUIDs(sqlite3* d,const char* sql,const std::string
 // dependency's cooked identity in would make the fold transitive, and it would
 // also drag in things the dependent provably does not care about — a material's
 // output depends on the shader's declared INTERFACE (the .shader manifest),
-// while the shader's cooked key also covers its .sc stage sources. Keying
+// while the shader's cooked key also covers its Slang stage sources. Keying
 // materials on that would recook every material in the project on every
 // shading-code edit. Source hashes keep the invalidation as narrow as what the
 // cooker actually reads. The cost is that a change does not propagate through

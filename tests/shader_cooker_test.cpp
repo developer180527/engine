@@ -6,14 +6,14 @@
 //
 // Everything here is hermetic. Manifest parsing, reflection, verification and
 // the container format are pure functions over bytes, so none of it needs
-// shaderc, a GPU, or an asset on disk. Uniform tables are hand-built to the
-// layout shaderc writes (shaderc_metal.cpp:240-260), which is exactly the
-// layout the reflector claims to read — if that claim is wrong, these fail.
+// slangc, a GPU, or an asset on disk. Uniform tables are hand-built to bgfx's
+// container layout (bgfx_container.cpp writes it, bgfx_p.h reads it), which is
+// exactly the layout the reflector claims to read — if that claim is wrong,
+// these fail.
 //
-// The subprocess path (findShaderc + compileShader) is NOT covered here on
-// purpose: it depends on an external binary, and a unit test that silently
-// skips when the tool is missing is worse than no test. It is verified by
-// actually cooking shaders/standard.shader.
+// The subprocess path (slangc) is NOT covered here on purpose: it depends on
+// an external binary. slang_shader_cook_test cooks through it, and
+// shaders/standard.shader with it (cook_deps_test, bgfx's from Slang).
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -44,8 +44,9 @@ struct BlobBuilder {
     void u16(uint16_t v){ b.push_back((uint8_t)(v & 0xFF)); b.push_back((uint8_t)(v >> 8)); }
     void u32(uint32_t v){ for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8*i))); }
 
-    // The binary format version the next header() writes. 14 is what shaderc
-    // writes at bgfx.cmake v1.172; tests set 12 or 13 for the older layout.
+    // The binary format version the next header() writes. 14 is what this
+    // bgfx reads and bgfx_container.cpp writes; tests set 12 or 13 for the
+    // older layout.
     uint8_t version = 14;
 
     // 'FSH' + version byte, the two hashes, and (v12+) the raw binding masks.
@@ -73,7 +74,7 @@ struct BlobBuilder {
     }
 };
 
-// The uniform set fs_triangle.sc actually declares.
+// The uniform set fs_triangle.slang actually declares.
 static std::vector<uint8_t> fragmentBlob() {
     BlobBuilder bb;
     bb.header('F');
@@ -96,9 +97,9 @@ static std::vector<uint8_t> vertexBlob() {
 static std::string manifestJson(const char* extraParams = "",
                                 const char* features = "") {
     return std::string(
-        "{ \"name\": \"standard\","
-        "  \"vertex\": \"vs_triangle.sc\","
-        "  \"fragment\": \"fs_triangle.sc\","
+        "{ \"name\": \"standard\", \"renderer\": \"bgfx\","
+        "  \"vertex\": \"bgfx/vs_triangle.slang\","
+        "  \"fragment\": \"bgfx/fs_triangle.slang\","
         "  \"features\": [") + features + "],"
         "  \"parameters\": ["
         "    { \"name\": \"baseColorFactor\", \"type\": \"color\","
@@ -127,9 +128,11 @@ int main() {
         auto r = parseShaderManifest(manifestJson(), base, m);
         CHECK(r.ok, "a well-formed manifest parses (%s)", r.error.c_str());
         CHECK(m.name == "standard", "name read");
-        CHECK(m.vertexPath == base / "vs_triangle.sc", "vertex path resolved");
-        CHECK(m.varyingPath == base / "varying.def.sc",
-              "varying defaults to varying.def.sc");
+        CHECK(m.renderer == "bgfx", "renderer read");
+        CHECK(m.vertexPath == base / "bgfx/vs_triangle.slang"
+              && m.fragmentPath == base / "bgfx/fs_triangle.slang", "stage paths resolved");
+        CHECK(m.vsEntry == "main" && m.fsEntry == "main",
+              "a source per stage: the entry points default to main");
         CHECK(m.params.size() == 2 && m.samplers.size() == 1,
               "2 params, 1 sampler");
         CHECK(m.params[0].type == assetlib::kParamColor
@@ -144,13 +147,21 @@ int main() {
         ShaderManifest m;
         CHECK(!parseShaderManifest("{ not json", base, m).ok,
               "malformed JSON is rejected");
-        CHECK(!parseShaderManifest("{\"vertex\":\"v.sc\",\"fragment\":\"f.sc\"}",
+        CHECK(!parseShaderManifest("{\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\"}",
                                    base, m).ok, "missing name is rejected");
-        CHECK(!parseShaderManifest("{\"name\":\"x\",\"fragment\":\"f.sc\"}",
+        CHECK(!parseShaderManifest("{\"name\":\"x\",\"renderer\":\"bgfx\",\"fragment\":\"f.slang\"}",
                                    base, m).ok, "missing vertex is rejected");
+        auto noRenderer = parseShaderManifest(
+            "{\"name\":\"x\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\"}", base, m);
+        CHECK(!noRenderer.ok && noRenderer.error.find("renderer") != std::string::npos,
+              "a manifest naming no renderer is rejected: %s", noRenderer.error.c_str());
+        auto both = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"slang\":\"s.slang\",\"vertex\":\"v.slang\"}",
+            base, m);
+        CHECK(!both.ok, "\"slang\" beside \"vertex\" is rejected");
 
         auto badType = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"parameters\":[{\"name\":\"p\",\"type\":\"quat\","
             " \"uniform\":\"u_a\"}]}", base, m);
         CHECK(!badType.ok && badType.error.find("quat") != std::string::npos,
@@ -160,7 +171,7 @@ int main() {
         // vec3 at offset 2 would occupy floats 2,3,4 — crossing into the next
         // vec4 register, corrupting whatever uniform sits there.
         auto straddle = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"parameters\":[{\"name\":\"p\",\"type\":\"vec3\","
             " \"uniform\":\"u_a\",\"offset\":2}]}", base, m);
         CHECK(!straddle.ok
@@ -168,7 +179,7 @@ int main() {
               "a param crossing a vec4 boundary is rejected");
 
         auto overlap = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"parameters\":["
             "  {\"name\":\"a\",\"type\":\"vec2\",\"uniform\":\"u_a\",\"offset\":0},"
             "  {\"name\":\"b\",\"type\":\"float\",\"uniform\":\"u_a\",\"offset\":1}]}",
@@ -177,14 +188,14 @@ int main() {
               "two params writing the same float are rejected");
 
         auto dupStage = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"samplers\":["
             "  {\"name\":\"a\",\"uniform\":\"s_a\",\"stage\":0},"
             "  {\"name\":\"b\",\"uniform\":\"s_b\",\"stage\":0}]}", base, m);
         CHECK(!dupStage.ok, "two samplers on one stage are rejected");
 
         auto dupFeature = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"features\":[\"A\",\"A\"]}", base, m);
         CHECK(!dupFeature.ok, "a duplicate feature is rejected");
 
@@ -192,14 +203,14 @@ int main() {
         // half of it compiles to byte-identical output — distinct-looking
         // variants, redundant DDC entries.
         auto dupDefine = parseShaderManifest(
-            "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+            "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"features\":[{\"name\":\"A\",\"define\":\"USE_V\"},"
             "                {\"name\":\"B\",\"define\":\"USE_V\"}]}", base, m);
         CHECK(!dupDefine.ok
               && dupDefine.error.find("USE_V") != std::string::npos,
               "two features sharing one define are rejected");
 
-        std::string many = "{\"name\":\"x\",\"vertex\":\"v.sc\",\"fragment\":\"f.sc\","
+        std::string many = "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
                            " \"features\":[";
         for (int i = 0; i <= (int)assetlib::kMaxShaderFeatures; ++i)
             many += (i ? ",\"F" : "\"F") + std::to_string(i) + "\"";
@@ -306,7 +317,8 @@ int main() {
 
         // REGRESSION: bgfx's type byte carries four flag bits (bgfx_p.h:1598).
         // SPIR-V writes samplers as `Sampler | kUniformSamplerBit (0x20)`
-        // (shaderc_spirv.cpp:790) while Metal omits that bit. Masking off only
+        // (as bgfx's shaderc did, and bgfx_container.cpp does) while Metal
+        // omits that bit. Masking off only
         // the fragment bit made every SPIR-V sampler reflect as Unknown, so the
         // interface check failed on Vulkan builds — invisible while only one
         // profile was verified.
@@ -497,40 +509,26 @@ int main() {
         }
         CHECK(true, "every profile round-trips through its name");
         // ── The host guard, EVERY combination, from any machine ─────────
-        // BUG-0029: profileCookableOnThisHost answered `p < kProfileCount` for
-        // all of _WIN32 — "Windows hosts do everything" — which is true of x64
-        // and false of arm64. The D3D compilers bgfx vendors are PREBUILT
-        // x86-64 binaries, and an arm64 process cannot load one, so the whole
-        // shader cook died with "Unable to load DXC compiler": every shader in
-        // the project, on that architecture only.
-        //
-        // It survived because the guard answers for the host it was COMPILED
-        // for, so only the macOS branch was ever exercised where the tests ran.
-        // The one platform whose answer was wrong had nothing checking it.
-        //
-        // The rule is now a pure function over (os, arch), so this table runs
-        // on every machine and a wrong answer for a platform nobody is standing
-        // on still fails here.
+        // BUG-0029: profileCookableOnThisHost answered for the host it was
+        // COMPILED for, so only the macOS branch was ever exercised where the
+        // tests ran, and the one platform whose answer was wrong (Windows on
+        // ARM, under shaderc's x86-64 D3D compilers) had nothing checking it.
+        // The rule is a pure function over (os, arch), so this table runs on
+        // every machine. Since WO-147 every profile is slangc's: DXBC needs
+        // Windows' D3DCompiler, the rest cook anywhere.
         using namespace assetlib;
         struct Case { uint32_t os, arch, profile; bool cookable; const char* why; };
         static const Case kCases[] = {
-            // Windows x64 does everything; arm64 loses BOTH D3D profiles.
-            { kHostWindows, kArchX86_64, kProfileDx11,  true,  "win x64 dx11" },
-            { kHostWindows, kArchX86_64, kProfileDx12,  true,  "win x64 dx12" },
-            { kHostWindows, kArchArm64,  kProfileDx11,  false, "win arm64 dx11 — d3dcompiler_47.dll is x86-64" },
-            { kHostWindows, kArchArm64,  kProfileDx12,  false, "win arm64 dx12 — dxcompiler.dll is x86-64" },
-            { kHostWindows, kArchArm64,  kProfileSpirv, true,  "win arm64 still cooks spirv" },
-            { kHostWindows, kArchArm64,  kProfileGlsl,  true,  "win arm64 still cooks glsl" },
-            // Linux never cooks DXBC; DXIL only on x86-64.
-            { kHostLinux,   kArchX86_64, kProfileDx11,  false, "linux dx11 — d3d4linux covers DXIL, not DXBC" },
-            { kHostLinux,   kArchX86_64, kProfileDx12,  true,  "linux x86-64 dx12 via d3d4linux" },
-            { kHostLinux,   kArchArm64,  kProfileDx12,  false, "linux arm64 dx12 — libdxcompiler.so is x86-64" },
-            { kHostLinux,   kArchArm64,  kProfileSpirv, true,  "linux arm64 still cooks spirv" },
-            // macOS has no D3D at any architecture.
-            { kHostMacOs,   kArchArm64,  kProfileDx11,  false, "macOS dx11" },
-            { kHostMacOs,   kArchArm64,  kProfileDx12,  false, "macOS dx12" },
+            { kHostWindows, kArchX86_64, kProfileDxbc,  true,  "win x64 dxbc" },
+            { kHostWindows, kArchArm64,  kProfileDxbc,  true,  "win arm64 dxbc — Windows on ARM has its own D3DCompiler" },
+            { kHostWindows, kArchArm64,  kProfileSpirv, true,  "win arm64 spirv" },
+            { kHostLinux,   kArchX86_64, kProfileDxbc,  false, "linux dxbc — no D3DCompiler" },
+            { kHostLinux,   kArchArm64,  kProfileSpirv, true,  "linux arm64 spirv" },
+            { kHostLinux,   kArchX86_64, kProfileMetal, true,  "linux metal — SPIRV-Cross's MSL" },
+            { kHostMacOs,   kArchArm64,  kProfileDxbc,  false, "macOS dxbc" },
             { kHostMacOs,   kArchArm64,  kProfileMetal, true,  "macOS metal" },
-            { kHostMacOs,   kArchX86_64, kProfileMetal, true,  "macOS metal on intel" },
+            { kHostMacOs,   kArchX86_64, kProfileSpirv, true,  "macOS spirv" },
+            { kHostMacOs,   kArchArm64,  kProfileWgsl,  true,  "macOS wgsl" },
         };
         for (const auto& c : kCases)
             CHECK(profileCookableOn(c.os, c.arch, c.profile) == c.cookable,

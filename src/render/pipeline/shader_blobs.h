@@ -1,8 +1,9 @@
 #pragma once
 // ── Embedded shader binaries, one backend at a time ─────────────────────────
 //
-// bgfx's cmake step compiles each .sc to a C array per profile and bin2c emits a
-// header per profile (build/shaders/<profile>/<name>.sc.bin.h). This picks the
+// The build compiles each program's Slang entry point (shaders/bgfx/) for this
+// platform's backend into bgfx's container, a C array in a header
+// (build/shaders/<profile>/<name>.bin.h, cmake/EngineSlang.cmake). This picks the
 // right set for the platform and aliases the bgfx-convention names
 // (vs_triangle_mtl / _dxbc / _spv) to platform-agnostic macros, so pipeline code
 // never mentions a backend.
@@ -18,16 +19,16 @@
 // Variable names follow bgfx convention: vs_triangle_mtl, vs_triangle_spv, etc.
 // We alias them to a common name so the pipeline code stays platform-agnostic.
 #if defined(__APPLE__)
-    #include "metal/vs_triangle.sc.bin.h"
-    #include "metal/fs_triangle.sc.bin.h"
-    #include "metal/vs_shadow.sc.bin.h"
-    #include "metal/fs_shadow.sc.bin.h"
-    #include "metal/vs_instanced.sc.bin.h"
-    #include "metal/vs_skinned.sc.bin.h"
-    #include "metal/vs_shadow_instanced.sc.bin.h"
-    #include "metal/vs_shadow_skinned.sc.bin.h"
-    #include "metal/vs_line.sc.bin.h"
-    #include "metal/fs_line.sc.bin.h"
+    #include "metal/vs_triangle.bin.h"
+    #include "metal/fs_triangle.bin.h"
+    #include "metal/vs_shadow.bin.h"
+    #include "metal/fs_shadow.bin.h"
+    #include "metal/vs_instanced.bin.h"
+    #include "metal/vs_skinned.bin.h"
+    #include "metal/vs_shadow_instanced.bin.h"
+    #include "metal/vs_shadow_skinned.bin.h"
+    #include "metal/vs_line.bin.h"
+    #include "metal/fs_line.bin.h"
     #define VS_LINE_DATA           vs_line_mtl
     #define VS_LINE_SIZE           sizeof(vs_line_mtl)
     #define FS_LINE_DATA           fs_line_mtl
@@ -49,16 +50,16 @@
     #define VS_SHADOW_SKINNED_DATA vs_shadow_skinned_mtl
     #define VS_SHADOW_SKINNED_SIZE sizeof(vs_shadow_skinned_mtl)
 #elif defined(_WIN32)
-    #include "dxbc/vs_triangle.sc.bin.h"
-    #include "dxbc/fs_triangle.sc.bin.h"
-    #include "dxbc/vs_shadow.sc.bin.h"
-    #include "dxbc/fs_shadow.sc.bin.h"
-    #include "dxbc/vs_instanced.sc.bin.h"
-    #include "dxbc/vs_skinned.sc.bin.h"
-    #include "dxbc/vs_shadow_instanced.sc.bin.h"
-    #include "dxbc/vs_shadow_skinned.sc.bin.h"
-    #include "dxbc/vs_line.sc.bin.h"
-    #include "dxbc/fs_line.sc.bin.h"
+    #include "dxbc/vs_triangle.bin.h"
+    #include "dxbc/fs_triangle.bin.h"
+    #include "dxbc/vs_shadow.bin.h"
+    #include "dxbc/fs_shadow.bin.h"
+    #include "dxbc/vs_instanced.bin.h"
+    #include "dxbc/vs_skinned.bin.h"
+    #include "dxbc/vs_shadow_instanced.bin.h"
+    #include "dxbc/vs_shadow_skinned.bin.h"
+    #include "dxbc/vs_line.bin.h"
+    #include "dxbc/fs_line.bin.h"
     #define VS_LINE_DATA           vs_line_dxbc
     #define VS_LINE_SIZE           sizeof(vs_line_dxbc)
     #define FS_LINE_DATA           fs_line_dxbc
@@ -80,16 +81,16 @@
     #define VS_SHADOW_SKINNED_DATA vs_shadow_skinned_dxbc
     #define VS_SHADOW_SKINNED_SIZE sizeof(vs_shadow_skinned_dxbc)
 #else // Linux — Vulkan (SPIR-V)
-    #include "spirv/vs_triangle.sc.bin.h"
-    #include "spirv/fs_triangle.sc.bin.h"
-    #include "spirv/vs_shadow.sc.bin.h"
-    #include "spirv/fs_shadow.sc.bin.h"
-    #include "spirv/vs_instanced.sc.bin.h"
-    #include "spirv/vs_skinned.sc.bin.h"
-    #include "spirv/vs_shadow_instanced.sc.bin.h"
-    #include "spirv/vs_shadow_skinned.sc.bin.h"
-    #include "spirv/vs_line.sc.bin.h"
-    #include "spirv/fs_line.sc.bin.h"
+    #include "spirv/vs_triangle.bin.h"
+    #include "spirv/fs_triangle.bin.h"
+    #include "spirv/vs_shadow.bin.h"
+    #include "spirv/fs_shadow.bin.h"
+    #include "spirv/vs_instanced.bin.h"
+    #include "spirv/vs_skinned.bin.h"
+    #include "spirv/vs_shadow_instanced.bin.h"
+    #include "spirv/vs_shadow_skinned.bin.h"
+    #include "spirv/vs_line.bin.h"
+    #include "spirv/fs_line.bin.h"
     #define VS_LINE_DATA           vs_line_spv
     #define VS_LINE_SIZE           sizeof(vs_line_spv)
     #define FS_LINE_DATA           fs_line_spv

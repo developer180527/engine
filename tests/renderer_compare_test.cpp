@@ -79,7 +79,7 @@ void rotatedCube(flecs::world& w, const PrimitiveLibrary& p, bool) {
 }
 
 // Two quads of one mesh, each skinned by its own bone that lifts, moves and
-// turns it, on a plane: the skinned programs (vs_skinned.sc, vsSkinned),
+// turns it, on a plane: the skinned programs (vs_skinned.slang, vsSkinned),
 // shadow included. Two, so each draw must read its own bones in both passes.
 // The mesh is made per renderer (each its own buffers), by makeSkinned below.
 MeshHandle g_quad;

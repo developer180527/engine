@@ -34,11 +34,10 @@ with no stripping infrastructure at all. `kMaxShaderFeatures = 8` is enforced at
 parse time so the rule can't erode quietly.
 
 ## Source invalidation
-`.sc` stage sources and the `.sh` headers they include are real inputs but not
-registry assets, so `addDependency(UUID)` cannot express them. They are returned
-from **`declaredInputs()`** instead, and the PIPELINE hashes each one into the
-cook key (`collectSourceTree()` walks `#include "..."` transitively to find
-them). Without this, editing shading code looked like "my edit did nothing".
+Slang stage sources and the modules they `import` (or `#include`) are real
+inputs but not registry assets, so `addDependency(UUID)` cannot express them.
+They are returned from **`declaredInputs()`** instead, and the PIPELINE hashes
+each one into the cook key (`collectSourceTree()` walks them transitively). Without this, editing shading code looked like "my edit did nothing".
 
 It scans rather than preprocesses, so an include under a false `#if` is still
 declared — over-approximating re-cooks unnecessarily, which is the safe
@@ -63,22 +62,21 @@ calls per draw; and the existing shaders already pack this way (`u_params.y` is
 roughness), so the format describes the shaders **as they are** rather than
 requiring a shading rewrite in the same change.
 
-## Slang, for the wgpu renderer (WO-146)
-A `.shader` naming `"slang"` instead of `"vertex"`/`"fragment"` is one Slang
-file holding both stages, with `"vertexEntry"` and `"fragmentEntry"` (default
-`vsMain`, `fsMain`). `slangc_invoke` runs slangc out of process, once per stage
-and feature combination, to WGSL (profile `wgsl`), warnings as errors. slangc is
-the release pinned by DR-0013, found and version-checked by
-`cmake/EngineSlang.cmake` (`ENGINE_SLANGC`, or `$ENGINE_SLANGC` at cook time);
-its version, not its path, is in the key, and `import`ed modules are declared
-inputs beside `#include`d ones.
-
-**One shader, one renderer.** The source language decides it: `.sc` cooks
-bgfx's profiles only, Slang wgpu's (`profilesFor`). The `.cshader` (version 2)
-names its renderer and its entry points; a file whose variants are another
+## Slang, for both renderers (WO-146, WO-147)
+Every shader is Slang. A `.shader` names its `"renderer"` (`bgfx`/`wgpu`) and
+either `"slang"` (both stages in one file, `vsMain`/`fsMain`) or `"vertex"` and
+`"fragment"` (entry `main`); `"vertexEntry"`/`"fragmentEntry"` override.
+`slangc_invoke` runs slangc (pinned by DR-0013, fetched by
+`cmake/EngineSlang.cmake`; `$ENGINE_SLANGC` at cook time) once per stage and
+feature combination, warnings as errors; its version is in the key.
+**bgfx** (`metal`, `spirv`, `dxbc` on Windows only; cshader v5): SPIR-V by way
+of GLSL, the built-in programs' flags; `bgfx_container` wraps it in bgfx's v14
+container (uniforms from spirv-cross, MSL for Metal), and the cook fails when
+the stages' varyings hashes differ. The `.cshader` names its renderer
+(`profilesFor`) and its entry points; a file whose variants are another
 renderer's than the one it names does not load, and each renderer refuses the
 other's by name (G3): `WgpuRenderer::useShader`, `rshader::selectVariant`.
-**Textures by name.** A Slang `.shader` declares its textures as a name and a
+**Textures by name (wgpu).** A wgpu `.shader` declares its textures as a name and a
 fallback (`{ "name": "baseColor", "fallback": "white" }`); bgfx's `uniform`
 and `stage` are refused, because where a texture binds is the shader's. Each
 compile also writes Slang's reflection (`slang_reflect`), and the cooked
@@ -89,7 +87,7 @@ when a feature would add, remove or move a binding (one layout serves every
 variant), or when a resource is outside space 0. A declared texture's `stage`
 is its WGSL `@binding`.
 
-**Vertex inputs.** The cooked shader (version 4) records each vertex input as
+**Vertex inputs (wgpu).** The cooked shader (version 4) records each vertex input as
 the cooked mesh attribute it reads (`assetlib::VF_*`, by its semantic:
 `POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD0`/`TEXCOORD`, `TEXCOORD1`, `COLOR`,
 `BLENDINDICES`, `BLENDWEIGHT`) and the WGSL `@location` it is at. The
@@ -98,8 +96,9 @@ slangc 2026.19 reflects other indices than it writes when a struct input sits
 beside a loose one. An input of another semantic, two of one, or one a feature
 adds, removes or moves fails the cook by name.
 
-A Slang `.shader` may not declare `parameters` yet: they pack into bgfx
-uniforms by offset, and the wgpu renderer's per-draw data is a storage buffer
+A bgfx `.shader` keeps the earlier form: parameters packed into uniforms by
+offset, samplers with their `uniform` and `stage`. A wgpu `.shader` may not
+declare `parameters` yet: and the wgpu renderer's per-draw data is a storage buffer
 (G4) whose layout comes with its opaque pass.
 
 ## Known limitations
@@ -107,7 +106,8 @@ uniforms by offset, and the wgpu renderer's per-draw data is a storage buffer
   through `ShaderLibrary` (verified in a shipped dist); the shadow, line and
   skinned programs are still compiled in.
 - **`standard.shader` declares zero features.** Skinning is currently a separate
-  vertex source (`vs_skinned.sc`) rather than a define; folding it in is the
-  natural first real use of the variant matrix.
-- `compileShader` runs shaderc through `engine::os::runProcess` (posix_spawn, or
-  CreateProcessW on Windows); a Windows host's cook has not yet been run end to end.
+  vertex source (`shaders/bgfx/vs_skinned.slang`) rather than a define; folding
+  it in is the natural first real use of the variant matrix.
+- `compileSlang` runs slangc through `engine::os::runProcess` (posix_spawn, or
+  CreateProcessW on Windows); a Windows host's cook, and its DXBC, have not yet
+  been run end to end.

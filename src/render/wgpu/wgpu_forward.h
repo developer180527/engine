@@ -24,7 +24,7 @@
 //     maps, skin_gather.h) are appended to one storage buffer of matrices,
 //     and the draw's entry names where they start; each range is a draw.
 //
-//   * the output pass is fs_output.sc's: exposure, tone map, sRGB, then the
+//   * the output pass is output_pass.slang's, bgfx's too: exposure, tone map, sRGB, then the
 //     grading LUT (a 3D RGBA16F texture per CubeLut, kept while it is set);
 //     or, onto an extended-range surface, tone mapped to the display's peak
 //     and written linear.

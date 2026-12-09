@@ -356,6 +356,23 @@ jobs:
       - name: Rust unit tests (engine_net)
         run: cargo test --manifest-path modules/net/Cargo.toml
 
+      # slangc (DR-0013): every shader is Slang since WO-147, and configure
+      # fetches the pinned release for the host into ENGINE_TOOLS_CACHE (from
+      # the environment, so every configure in this job uses it), checking its
+      # SHA-256 (cmake/EngineSlang.cmake). Cached per leg, keyed
+      # on that file (the pin lives there), so a run downloads it only when
+      # the pin moves. NON-FATAL like the compiler cache: a miss only means
+      # configure fetches it.
+      - name: Tool cache location
+        shell: bash
+        run: echo "ENGINE_TOOLS_CACHE=$RUNNER_TEMP/engine-tools" >> "$GITHUB_ENV"
+      - name: Tool cache (slangc)
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/engine-tools
+          key: engine-tools-${{ matrix.slug }}-${{ hashFiles('cmake/EngineSlang.cmake') }}
+
       - name: Configure
         shell: bash
         run: |

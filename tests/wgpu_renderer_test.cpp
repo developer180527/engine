@@ -243,7 +243,7 @@ int main() {
 
         // The engine's own triangle.slang, through the cooker this time.
         assetlib::ShaderAsset tri;
-        const bool cooked = cook("triangle", std::string(R"({ "name": "triangle", "slang": ")")
+        const bool cooked = cook("triangle", std::string(R"({ "renderer": "wgpu", "name": "triangle", "slang": ")")
                                                  + ENGINE_SOURCE_DIR + R"(/shaders/triangle.slang" })", tri);
         check(cooked && tri.renderer == "wgpu", "shaders/triangle.slang cooks for wgpu");
         std::string why;
@@ -262,7 +262,7 @@ int main() {
                "    return float4(p[i], 0.0, 1.0);\n}\n"
                "[shader(\"fragment\")] float4 fsMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }\n";
         assetlib::ShaderAsset fill;
-        const bool filled = cook("fill", R"({ "name": "fill", "slang": "fill.slang" })", fill)
+        const bool filled = cook("fill", R"({ "renderer": "wgpu", "name": "fill", "slang": "fill.slang" })", fill)
                             && r.useShader(fill, &why);
         check(filled, "a second cooked shader is taken");
         r.renderToBackbuffer(identity, identity, clearA, nullptr);
@@ -282,7 +282,7 @@ int main() {
                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
                "    return baseColor.Sample(linearSampler, v.uv);\n}\n";
         assetlib::ShaderAsset tex;
-        const bool texCooked = cook("tex", R"({ "name": "tex", "slang": "tex.slang",
+        const bool texCooked = cook("tex", R"({ "renderer": "wgpu", "name": "tex", "slang": "tex.slang",
             "samplers": [ { "name": "baseColor", "fallback": "flatNormal" },
                           { "name": "normalMap", "fallback": "white" } ] })", tex)
                                && r.useShader(tex, &why);
@@ -351,7 +351,7 @@ int main() {
                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
                "    return float4(abs(v.normal), 1.0);\n}\n";
         assetlib::ShaderAsset lit;
-        const bool litCooked = cook("lit", R"({ "name": "lit", "slang": "lit.slang" })", lit);
+        const bool litCooked = cook("lit", R"({ "renderer": "wgpu", "name": "lit", "slang": "lit.slang" })", lit);
         check(litCooked && lit.vertexInputs.size() == 2,
               "a shader's cook records the vertex attributes it reads");
         const bool drawsMesh = meshCooked && litCooked && r.useShader(lit, &why) && useTri();
@@ -414,7 +414,7 @@ int main() {
                "    VsOut o; o.position = float4(position.xy, 0.5, 1.0); o.colour = colour; return o;\n}\n"
                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target { return v.colour; }\n";
         assetlib::ShaderAsset tint;
-        const bool tintCooked = cook("tint", R"({ "name": "tint", "slang": "tint.slang" })", tint);
+        const bool tintCooked = cook("tint", R"({ "renderer": "wgpu", "name": "tint", "slang": "tint.slang" })", tint);
         // The lit shader reads no colour: this mesh is fine for it too, so
         // take the mesh first, then the shader (the other order of the two).
         const bool drawsPc = pcFile && tintCooked && usePc() && r.useShader(tint, &why);
@@ -431,7 +431,7 @@ int main() {
                " : SV_Position { return float4(position.xy + tangent.xy * 0.0, 0.5, 1.0); }\n"
                "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1.0; }\n";
         assetlib::ShaderAsset tan;
-        const bool tanCooked = cook("tan", R"({ "name": "tan", "slang": "tan.slang" })", tan);
+        const bool tanCooked = cook("tan", R"({ "renderer": "wgpu", "name": "tan", "slang": "tan.slang" })", tan);
         check(tanCooked && !r.useShader(tan, &why) && why.find("TANGENT") != std::string::npos,
               "a shader reading a tangent the current mesh lacks is refused by its semantic");
         check(meshCooked && !useTri() && why.find("COLOR") != std::string::npos,

@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
                   lit, away);
         }
         // Two of them, one mesh and material: one instanced run, whose matrix
-        // comes from instance data (vs_instanced.sc), not u_model. The second
+        // comes from instance data (vs_instanced.slang), not u_model. The second
         // cube is below the frame's centre line, the same face read there.
         world.entity()
             .set<Transform>({{0, -0.6f, 0}, bx::fromAxisAngle({0, 1, 0}, turn), {0.5f, 0.5f, 0.5f}})

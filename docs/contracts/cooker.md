@@ -16,7 +16,7 @@ tests:
   - tests/texture_format_test.cpp
 covers:
   - modules/assetlib/include/assetlib/cooker.h
-verified: 2026-12-04
+verified: 2026-12-09
 ---
 
 # cooker — source assets to runtime formats

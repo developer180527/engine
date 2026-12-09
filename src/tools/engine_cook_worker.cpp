@@ -166,8 +166,8 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<assetlib::ICooker>> cookers;
     cookers.push_back(std::make_unique<MeshCooker>());
     cookers.push_back(std::make_unique<TextureCooker>());
-    // Shader compiles spawn shaderc, a third-party compiler stack already
-    // known to abort under sanitizers — exactly the kind of blast radius this
+    // Shader compiles spawn slangc, a third-party compiler stack, and wrap
+    // its output with SPIRV-Cross — exactly the kind of blast radius this
     // child process exists to contain.
     cookers.push_back(std::make_unique<ShaderCooker>());
     cookers.push_back(std::make_unique<MaterialCooker>(CookService::defaultEngineAssetsRoot()));

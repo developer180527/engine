@@ -6,7 +6,8 @@
 // path is out, and the mesh is libgui's documented fallback for exactly this
 // case.
 //
-// The shaders (shaders/*.sc) are a port of libgui's ui.wgsl at one contract
+// The shaders (shaders/libgui_ui.slang, which wgpu's draws too, at bgfx's
+// bindings in {vs,fs}_libgui.slang) are a port of libgui's ui.wgsl at one contract
 // version; init() refuses a library they were not ported for
 // (libgui_check.h, which the wgpu renderer's port checks too).
 #include <bgfx/bgfx.h>

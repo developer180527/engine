@@ -7,7 +7,8 @@
 // wrong curve produces an image that is merely a little off.
 //
 // So this pins the CPU reference against the standard's own known values, and
-// then reads shaders/colour.sh and checks the GPU copy uses the same constants.
+// then reads shaders/colour.slang (both renderers' shaders import it, WO-147)
+// and checks the GPU copy uses the same constants.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -129,17 +130,17 @@ int main() {
     }
 
     // ── 4. THE GPU COPY USES THE SAME CURVE ────────────────────────────────
-    // shaders/colour.sh re-states these constants in GLSL. Checked by reading
+    // shaders/colour.slang re-states these constants in Slang. Checked by reading
     // the file: every constant the CPU uses must appear in the matching
     // function, and the function may contain no OTHER literal besides the
     // structural 0.0 and 1.0 — so a typo (2.2 for 2.4, 12.29 for 12.92) fails
     // here instead of rendering a slightly wrong frame.
     {
-        std::printf("\n-- 4. shaders/colour.sh mirrors core/colour.h --\n");
-        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/colour.sh");
+        std::printf("\n-- 4. shaders/colour.slang mirrors core/colour.h --\n");
+        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/colour.slang");
         std::stringstream ss; ss << f.rdbuf();
         const std::string src = ss.str();
-        CHECK(!src.empty(), "shaders/colour.sh is readable (%zu bytes)", src.size());
+        CHECK(!src.empty(), "shaders/colour.slang is readable (%zu bytes)", src.size());
 
         const std::set<double> structural = { 0.0, 1.0 };
         auto mirrors = [&](const char* fn, std::vector<double> want) {
@@ -151,11 +152,11 @@ int main() {
                 if (!containsNear(want, g) && !structural.count(g)) noStrays = false;
             return allPresent && noStrays;
         };
-        CHECK(mirrors("vec3 linearToSrgb",
+        CHECK(mirrors("float3 linearToSrgb",
                       { colour::kToeSlope, colour::kScale, colour::kOffset,
                         colour::kExponent, colour::kEncodeCutoff }),
               "linearToSrgb uses exactly the CPU's encode constants");
-        CHECK(mirrors("vec3 srgbToLinear",
+        CHECK(mirrors("float3 srgbToLinear",
                       { colour::kToeSlope, colour::kScale, colour::kOffset,
                         colour::kExponent, colour::kDecodeCutoff }),
               "srgbToLinear uses exactly the CPU's decode constants");
@@ -251,9 +252,9 @@ int main() {
               "inverse(forward(x)) returns x across [0, 8] (worst relative %.2e)",
               (double)worstInv);
 
-        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/colour.sh");
+        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/colour.slang");
         std::stringstream ss; ss << f.rdbuf();
-        const std::vector<double> got = literalsIn(ss.str(), "vec3 pbrNeutral");
+        const std::vector<double> got = literalsIn(ss.str(), "float3 pbrNeutral(");
         const std::vector<double> want = { kPbrToeEnd, kPbrToeScale, kPbrOffset,
                                            kPbrStartCompression, kPbrDesaturation };
         bool all = !got.empty(), stray = false;
@@ -262,7 +263,7 @@ int main() {
             if (!containsNear(want, g) && std::fabs(g) > 1e-9 && std::fabs(g - 1.0) > 1e-9)
                 stray = true;
         CHECK(all && !stray,
-              "shaders/colour.sh's pbrNeutral uses exactly the reference constants");
+              "shaders/colour.slang's pbrNeutral uses exactly the reference constants");
     }
 
     // ── 7. Stage B3: the .cube grading LUT ─────────────────────────────────
@@ -399,21 +400,22 @@ int main() {
               "the output pass clamps before the tone map: negative channels render "
               "exactly as zero (%.4f vs %.4f)", (double)neg.r, (double)zero.r);
 
-        // The shader must run the same four steps in the same order.
-        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/fs_output.sc");
+        // The shader must run the same four steps in the same order: the
+        // output pass both renderers draw (shaders/output_pass.slang).
+        std::ifstream f(ENGINE_SOURCE_DIR "/shaders/output_pass.slang");
         std::stringstream ss; ss << f.rdbuf();
         std::string src = ss.str();
-        const size_t mainAt = src.find("void main()");
+        const size_t mainAt = src.find("float4 outputPass(");
         src = mainAt == std::string::npos ? std::string() : src.substr(mainAt);
-        const size_t clampAt  = src.find("max(hdr.rgb * u_display.x, vec3_splat(0.0))");
-        const size_t toneAt   = src.find("pbrNeutral(");
+        const size_t clampAt  = src.find("max(hdr.rgb * display.x, float3(0.0))");
+        const size_t toneAt   = src.find("pbrNeutral(c)");
         const size_t encodeAt = src.find("linearToSrgb(");
-        const size_t gradeAt  = src.find("texture3D(s_lut");
+        const size_t gradeAt  = src.find("lut.SampleLevel(");
         const bool found = clampAt != std::string::npos && toneAt != std::string::npos &&
                            encodeAt != std::string::npos && gradeAt != std::string::npos;
         CHECK(found && clampAt < toneAt && toneAt < encodeAt && encodeAt < gradeAt,
-              "fs_output.sc runs exposure+clamp, tone map, encode, grade — in that "
-              "order (%zu < %zu < %zu < %zu)", clampAt, toneAt, encodeAt, gradeAt);
+              "output_pass.slang runs exposure+clamp, tone map, encode, grade — in "
+              "that order (%zu < %zu < %zu < %zu)", clampAt, toneAt, encodeAt, gradeAt);
     }
 
     // ── 9. Stage C: output for a display brighter than SDR white ──────────
@@ -507,24 +509,24 @@ int main() {
 
         // The shader twin: same constants, and its HDR branch must return before
         // the encode — an encoded value on a linear surface is the whole bug.
-        std::ifstream cf(ENGINE_SOURCE_DIR "/shaders/colour.sh");
+        std::ifstream cf(ENGINE_SOURCE_DIR "/shaders/colour.slang");
         std::stringstream cs; cs << cf.rdbuf();
-        const std::vector<double> peakLits = literalsIn(cs.str(), "vec3 pbrNeutralPeak");
+        const std::vector<double> peakLits = literalsIn(cs.str(), "float3 pbrNeutralPeak");
         bool peakOk = !peakLits.empty();
         for (double w : { (double)kPbrToeEnd, (double)kPbrToeScale, (double)kPbrOffset,
                           (double)kPbrStartCompression, (double)kPbrDesaturation })
             peakOk = peakOk && containsNear(peakLits, w);
-        CHECK(peakOk, "shaders/colour.sh's pbrNeutralPeak uses the same constants");
+        CHECK(peakOk, "shaders/colour.slang's pbrNeutralPeak uses the same constants");
 
-        std::ifstream ff(ENGINE_SOURCE_DIR "/shaders/fs_output.sc");
+        std::ifstream ff(ENGINE_SOURCE_DIR "/shaders/output_pass.slang");
         std::stringstream fs2; fs2 << ff.rdbuf();
         const std::string fsrc = fs2.str();
-        const size_t hdrBranch = fsrc.find("u_output.x > 0.5");
-        const size_t hdrReturn = fsrc.find("return;", hdrBranch);
+        const size_t hdrBranch = fsrc.find("output.x > 0.5");
+        const size_t hdrReturn = fsrc.find("return ", hdrBranch);
         const size_t encodeAt  = fsrc.find("linearToSrgb(");
         CHECK(hdrBranch != std::string::npos && hdrReturn != std::string::npos &&
               encodeAt != std::string::npos && hdrReturn < encodeAt,
-              "and fs_output.sc's HDR branch returns BEFORE the sRGB encode");
+              "and output_pass.slang's HDR branch returns BEFORE the sRGB encode");
     }
 
     if (g_failures) {

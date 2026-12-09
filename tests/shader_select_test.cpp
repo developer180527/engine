@@ -31,9 +31,8 @@ static assetlib::ShaderAsset makeAsset() {
     sh.name = "standard";
     sh.renderer = "bgfx";
     sh.features = { "SKINNED" };
-    // What a macOS cook actually produces: metal + spirv + glsl, both masks.
-    for (uint32_t p : { assetlib::kProfileMetal, assetlib::kProfileSpirv,
-                        assetlib::kProfileGlsl })
+    // What a macOS cook actually produces: metal + spirv, both masks.
+    for (uint32_t p : { assetlib::kProfileMetal, assetlib::kProfileSpirv })
         for (uint32_t m : { 0u, 1u })
             sh.variants.push_back({ m, p, 0, 8, 8, 8 });
     sh.blob.resize(16);
@@ -55,11 +54,9 @@ int main() {
         CHECK(profileForRenderer(RendererKind::Vulkan, p)
               && p == assetlib::kProfileSpirv, "Vulkan -> spirv");
         CHECK(profileForRenderer(RendererKind::Direct3D11, p)
-              && p == assetlib::kProfileDx11, "D3D11 -> dx11");
+              && p == assetlib::kProfileDxbc, "D3D11 -> dxbc");
         CHECK(profileForRenderer(RendererKind::Direct3D12, p)
-              && p == assetlib::kProfileDx12, "D3D12 -> dx12");
-        CHECK(profileForRenderer(RendererKind::OpenGL, p)
-              && p == assetlib::kProfileGlsl, "OpenGL -> glsl");
+              && p == assetlib::kProfileDxbc, "D3D12 -> dxbc, which bgfx's D3D12 takes");
         // Noop/headless is a legitimate state, not a cook error — it must be
         // distinguishable so a headless run doesn't log "your package is broken".
         CHECK(!profileForRenderer(RendererKind::Other, p),
@@ -83,7 +80,7 @@ int main() {
         // this target", so the message has to say which profiles ARE present.
         const auto wrongBackend = selectVariant(sh, 0, RendererKind::Direct3D11);
         CHECK(!wrongBackend.ok(), "a profile that was never cooked FAILS");
-        CHECK(wrongBackend.error.find("dx11") != std::string::npos
+        CHECK(wrongBackend.error.find("dxbc") != std::string::npos
               && wrongBackend.error.find("metal") != std::string::npos,
               "...naming both what was wanted and what exists: %s",
               wrongBackend.error.c_str());

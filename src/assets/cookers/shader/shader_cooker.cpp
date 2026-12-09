@@ -1,8 +1,8 @@
 #include "assets/cookers/shader/shader_cooker.h"
+#include "assets/cookers/shader/bgfx_container.h"
 #include "assets/cookers/shader/shader_manifest.h"
 #include "assets/cookers/shader/shader_reflect.h"
 #include "assets/cookers/shader/shader_verify.h"
-#include "assets/cookers/shader/shaderc_invoke.h"
 #include "assets/cookers/shader/slang_reflect.h"
 #include "assets/cookers/shader/slangc_invoke.h"
 #include "core/logger.h"
@@ -10,8 +10,10 @@
 #include <assetlib/ddc.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <fstream>
+#include <algorithm>
 #include <set>
 #include <sstream>
 
@@ -34,11 +36,11 @@ std::string hex(uint32_t v) {
     return b;
 }
 
-// Hash a stage source AND everything it #includes, transitively.
+// Hash a stage source AND everything it imports or #includes, transitively.
 //
-// Hashing only the root .sc left the same hole one level down: shading code
-// factored into a shared .sh header could be edited and nothing would re-cook,
-// because the .sc bytes were unchanged. Headers are not registry assets either,
+// Hashing only the root source left the same hole one level down: shading
+// code factored into a shared module could be edited and nothing would
+// re-cook, because the root's bytes were unchanged. Headers are not registry assets either,
 // so this is the only place that can see them.
 //
 // `visited` makes the walk terminate on include cycles and keeps a diamond from
@@ -122,6 +124,16 @@ void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includ
             }
         }
     }
+}
+
+// Where a manifest's sources find what they import: beside each stage source,
+// then beside the manifest (the engine's shared modules, surface.slang, sit
+// beside standard.shader).
+std::vector<fs::path> includeDirsFor(const ShaderManifest& man, const fs::path& manifestDir) {
+    std::vector<fs::path> out;
+    for (const fs::path& d : { man.vertexPath.parent_path(), man.fragmentPath.parent_path(), manifestDir })
+        if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
+    return out;
 }
 
 std::vector<std::string> splitCsv(const std::string& s) {
@@ -208,46 +220,28 @@ ShaderCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
     // No profile to cook for: the shader fails here, by name, before a cook
     // is spent finding that out (WO-117).
     std::string whyEmpty;
-    const auto profiles = profilesFor(man.renderer(), &whyEmpty);
+    const auto profiles = profilesFor(man.renderer.c_str(), &whyEmpty);
     if (profiles.empty())
         return assetlib::SettingsFingerprint::failed("no shader profiles to cook — " + whyEmpty);
     std::string fp = "profiles=";
     for (uint32_t p : profiles) { fp += assetlib::profileName(p); fp += ','; }
-
-    if (man.isSlang()) {
-        // slangc is pinned (DR-0013); its version is the recipe, not its path.
-        const std::string v = slangcVersion(findSlangc());
-        if (v.empty())
-            return assetlib::SettingsFingerprint::failed(
-                "\"" + man.name + "\" is Slang, and slangc was not found (ENGINE_SLANGC)");
-        return fp + ";slangc=" + v;
-    }
-
-    // The .sc STAGE SOURCES moved to declaredInputs() below — they are files,
-    // and the pipeline hashes declared files into the key. What stays here is
-    // everything that is NOT a file's content.
-
-    // The compiler is part of the recipe. Two shaderc builds can emit different
-    // bytecode from identical source, so keying on source alone would let a
-    // stale blob survive a bgfx upgrade — and the symptom would be a shader
-    // that fails to load on some backends only.
-    const fs::path exe = findShaderc();
-    std::error_code ec;
-    fp += ";shaderc=";
-    fp += exe.empty() ? "none" : exe.filename().string();
-    if (!exe.empty()) {
-        const auto t = fs::last_write_time(exe, ec);
-        if (!ec) fp += "@" + std::to_string((long long)t.time_since_epoch().count());
-    }
-    return fp;
+    // The sources are declared inputs (below); what is not a file's content
+    // is the compiler. slangc is pinned (DR-0013): its version is the recipe,
+    // not its path. bgfx's container is the cooker's own code, keyed by
+    // kVersion.
+    const std::string v = slangcVersion(findSlangc());
+    if (v.empty())
+        return assetlib::SettingsFingerprint::failed(
+            "\"" + man.name + "\" needs slangc, which was not found (ENGINE_SLANGC)");
+    return fp + ";slangc=" + v;
 }
 
-// Every .sc stage source, TRANSITIVELY through #include, so editing a shared .sh
-// header re-cooks the shaders that include it. The include scan is a plain text
-// scan rather than a preprocessor: an include inside a currently-false #if is
-// still declared. That over-approximates — an edit to it re-cooks when it need
-// not have — which is the safe direction, because under-approximating serves
-// stale bytecode and looks like "my edit did nothing".
+// Both stage sources, TRANSITIVELY through `import` and #include, so editing
+// a shared module re-cooks the shaders that import it. The scan is a plain
+// text scan rather than a preprocessor: an include inside a currently-false
+// #if is still declared. That over-approximates — an edit to it re-cooks when
+// it need not have — which is the safe direction, because under-approximating
+// serves stale bytecode and looks like "my edit did nothing".
 std::vector<fs::path>
 ShaderCooker::declaredInputs(const assetlib::CookContext& ctx) const {
     ShaderManifest man;
@@ -256,21 +250,17 @@ ShaderCooker::declaredInputs(const assetlib::CookContext& ctx) const {
         return {};
     std::set<fs::path>    visited;
     std::vector<fs::path> out;
-    if (man.isSlang()) {
-        collectSourceTree(man.slangPath, {}, visited, out);
-        return out;
-    }
-    const std::vector<fs::path> incs = defaultIncludeDirs();
-    for (const auto* p : { &man.vertexPath, &man.fragmentPath, &man.varyingPath })
-        collectSourceTree(*p, incs, visited, out);
+    const std::vector<fs::path> incs = includeDirsFor(man, ctx.sourcePath.parent_path());
+    collectSourceTree(man.vertexPath, incs, visited, out);
+    collectSourceTree(man.fragmentPath, incs, visited, out);
     return out;
 }
 
 size_t ShaderCooker::estimatePeakBytes(const assetlib::CookContext&) const {
     // Compiles run in child processes, so the cooker's own heap stays small;
-    // what the budget must account for is the child's peak. glslang +
-    // SPIRV-Cross on one shader is tens of MB, and variants run sequentially
-    // within a cook, so one child's worth is the right figure.
+    // what the budget must account for is the child's peak. slangc on one
+    // shader is tens of MB, and variants run sequentially within a cook, so
+    // one child's worth is the right figure.
     return (size_t)192 << 20;
 }
 
@@ -290,8 +280,6 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
         return res;
     }
 
-    if (man.isSlang()) return cookSlang(ctx, man);
-
     std::error_code ec;
     for (const auto* p : { &man.vertexPath, &man.fragmentPath }) {
         if (!fs::exists(*p, ec)) {
@@ -302,18 +290,22 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
 
     // ── 2. what to target ───────────────────────────────────────────────────
     std::string whyEmpty;
-    const auto profiles = profilesFor("bgfx", &whyEmpty);
+    const auto profiles = profilesFor(man.renderer.c_str(), &whyEmpty);
     if (profiles.empty()) {
         res.error = "no shader profiles to cook — " + whyEmpty;
         return res;
     }
-    const fs::path shadercExe = findShaderc();
-    if (shadercExe.empty()) {
-        res.error = "shaderc not found — set ENGINE_SHADERC or build bgfx::shaderc";
+    const fs::path exe = findSlangc();
+    if (exe.empty()) {
+        res.error = "\"" + man.name + "\" needs slangc, which was not found — set "
+                    "ENGINE_SLANGC or configure with -DENGINE_SLANGC";
         return res;
     }
+    if (man.renderer == "wgpu") return cookWgsl(ctx, man, profiles, exe);
 
     // ── 3. compile the matrix ───────────────────────────────────────────────
+    // bgfx's (WO-147): each stage to SPIR-V once a variant (and to DXBC when
+    // that is a target), then bgfx's container around it for each profile.
     assetlib::ShaderAsset out;
     out.name     = man.name;
     out.renderer = "bgfx";
@@ -321,51 +313,78 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
     out.samplers = man.samplers;
     for (const auto& f : man.features) out.features.push_back(f.name);
 
-    // bgfx's own headers first (every .sc includes bgfx_shader.sh), then the
-    // shader's own directory so a project can include its own .sh files.
-    std::vector<fs::path> includes = defaultIncludeDirs();
-    includes.push_back(man.vertexPath.parent_path());
-    if (ctx.sourcePath.parent_path() != man.vertexPath.parent_path())
-        includes.push_back(ctx.sourcePath.parent_path());
-
+    const bool wantDxbc = std::find(profiles.begin(), profiles.end(),
+                                    (uint32_t)assetlib::kProfileDxbc) != profiles.end();
     const uint32_t variants = man.variantCount();
     // Warnings repeat across every variant and profile; report each once.
     std::set<std::string> warned;
 
     // Say the workload up front. A cook that suddenly takes minutes should be
-    // explicable from the log without re-deriving 2^features x profiles x 2 in
-    // your head — this is the number CI diagnostics need.
-    LOG_INFO("ShaderCooker", "%s: %u variant(s) x %zu profile(s) x 2 stage(s) "
-             "= %zu shaderc invocation(s)", man.name.c_str(), variants,
-             profiles.size(), (size_t)variants * profiles.size() * 2);
+    // explicable from the log without re-deriving the matrix in your head.
+    LOG_INFO("ShaderCooker", "%s: %u variant(s) x 2 stage(s) x %d target(s) = %zu slangc "
+             "invocation(s), for %zu profile(s)", man.name.c_str(), variants, wantDxbc ? 2 : 1,
+             (size_t)variants * 2 * (wantDxbc ? 2 : 1), profiles.size());
 
-    for (uint32_t profile : profiles) {
-        for (uint32_t mask = 0; mask < variants; ++mask) {
-            CompileRequest req;
-            req.varyingDef  = man.varyingPath;
-            req.includeDirs = includes;
-            req.defines     = man.definesFor(mask);
-            req.profile     = profile;
-
-            req.source = man.vertexPath;
-            req.stage  = ShaderStage::Vertex;
-            const CompileResult vs = compileShader(shadercExe, req);
-            if (!vs.ok) {
-                res.error = man.name + " [" + assetlib::profileName(profile)
-                          + " mask " + std::to_string(mask) + "] vertex: "
-                          + vs.error
-                          + (vs.diagnostics.empty() ? "" : "\n" + vs.diagnostics);
-                return res;
+    for (uint32_t mask = 0; mask < variants; ++mask) {
+        SlangRequest req;
+        req.includeDirs = includeDirsFor(man, ctx.sourcePath.parent_path());
+        req.defines     = man.definesFor(mask);
+        std::vector<uint32_t> spirv[2];
+        CompileResult dxbc[2];
+        for (int s = 0; s < 2; ++s) {
+            req.stage  = s == 0 ? ShaderStage::Vertex : ShaderStage::Fragment;
+            req.source = s == 0 ? man.vertexPath : man.fragmentPath;
+            req.entry  = s == 0 ? man.vsEntry : man.fsEntry;
+            for (const SlangTarget t : { SlangTarget::BgfxSpirv, SlangTarget::Dxbc }) {
+                if (t == SlangTarget::Dxbc && !wantDxbc) continue;
+                CompileResult c = compileSlang(exe, req, t);
+                if (!c.ok || (t == SlangTarget::BgfxSpirv && c.bytecode.size() % 4 != 0)) {
+                    res.error = man.name + " [mask " + std::to_string(mask) + "] "
+                              + (s == 0 ? "vertex " : "fragment ") + req.entry
+                              + (t == SlangTarget::Dxbc ? " (dxbc): " : ": ")
+                              + (c.ok ? "SPIR-V is not whole words" : c.error)
+                              + (c.diagnostics.empty() ? "" : "\n" + c.diagnostics);
+                    return res;
+                }
+                if (t == SlangTarget::Dxbc) {
+                    dxbc[s] = std::move(c);
+                } else {
+                    spirv[s].resize(c.bytecode.size() / 4);
+                    std::memcpy(spirv[s].data(), c.bytecode.data(), c.bytecode.size());
+                }
             }
+        }
 
-            req.source = man.fragmentPath;
-            req.stage  = ShaderStage::Fragment;
-            const CompileResult fsr = compileShader(shadercExe, req);
-            if (!fsr.ok) {
-                res.error = man.name + " [" + assetlib::profileName(profile)
-                          + " mask " + std::to_string(mask) + "] fragment: "
-                          + fsr.error
-                          + (fsr.diagnostics.empty() ? "" : "\n" + fsr.diagnostics);
+        for (uint32_t profile : profiles) {
+            std::vector<uint8_t> bin[2];
+            for (int s = 0; s < 2; ++s) {
+                BgfxShaderIn in;
+                in.spirv = spirv[s].data();
+                in.words = spirv[s].size();
+                in.stage = s == 0 ? 'v' : 'f';
+                in.target = profile == assetlib::kProfileMetal ? BgfxTarget::Metal
+                          : profile == assetlib::kProfileDxbc  ? BgfxTarget::Dxbc
+                                                               : BgfxTarget::Spirv;
+                in.dxbc = dxbc[s].bytecode.data();
+                in.dxbcSize = dxbc[s].bytecode.size();
+                std::string why;
+                if (!bgfxContainer(in, bin[s], why)) {
+                    res.error = man.name + " [" + assetlib::profileName(profile) + " mask "
+                              + std::to_string(mask) + "] " + (s == 0 ? "vertex: " : "fragment: ")
+                              + why;
+                    return res;
+                }
+            }
+            // bgfx refuses a program whose vertex outputs are not its
+            // fragment inputs (the container's hashes): said here, by name,
+            // rather than as a material that draws nothing.
+            uint32_t vsOut = 0, fsIn = 0;
+            std::memcpy(&vsOut, bin[0].data() + 8, 4);
+            std::memcpy(&fsIn, bin[1].data() + 4, 4);
+            if (vsOut != fsIn) {
+                res.error = man.name + " [mask " + std::to_string(mask) + "]: the vertex stage's "
+                            "outputs are not the fragment stage's inputs (bgfx would refuse the "
+                            "program): declare them as one struct both stages use";
                 return res;
             }
 
@@ -379,26 +398,17 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
             //     don't. Conditional MATERIAL PARAMETERS are therefore not
             //     allowed — a feature may add engine-driven uniforms (those
             //     only warn), but it may not remove a declared one.
-            //   • backends differ. A uniform unused after SPIRV-Cross's dead-
-            //     code elimination can vanish from one profile's uniform table
-            //     while surviving in another, so checking metal alone would
-            //     ship a broken Vulkan build.
-            //
-            // Verifying once was a real hole: it skipped 2^n × profiles − 1 of
-            // the compiled outputs.
+            //   • backends differ: a uniform the D3D compiler eliminates can
+            //     vanish from one profile's table while surviving in another.
             {
-                const Reflection rv = reflectShaderBinary(vs.bytecode.data(),
-                                                          vs.bytecode.size());
-                const Reflection rf = reflectShaderBinary(fsr.bytecode.data(),
-                                                          fsr.bytecode.size());
-                const VerifyResult v = verifyInterface(man.params, man.samplers,
-                                                       rv, rf);
+                const Reflection rv = reflectShaderBinary(bin[0].data(), bin[0].size());
+                const Reflection rf = reflectShaderBinary(bin[1].data(), bin[1].size());
+                const VerifyResult v = verifyInterface(man.params, man.samplers, rv, rf);
                 // Warnings are about the SHADER, not about a variant, so they
                 // are reported once however many variants repeat them.
                 for (const auto& w : v.warnings)
                     if (warned.insert(w).second)
-                        LOG_INFO("ShaderCooker", "%s: %s", man.name.c_str(),
-                                 w.c_str());
+                        LOG_INFO("ShaderCooker", "%s: %s", man.name.c_str(), w.c_str());
                 if (!v.ok) {
                     res.error = "declared interface does not match the compiled "
                                 "shader [" + std::string(assetlib::profileName(profile))
@@ -412,19 +422,14 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
             var.featureMask = mask;
             var.profile     = profile;
             var.vsOffset    = (uint32_t)out.blob.size();
-            var.vsSize      = (uint32_t)vs.bytecode.size();
-            out.blob.insert(out.blob.end(), vs.bytecode.begin(), vs.bytecode.end());
+            var.vsSize      = (uint32_t)bin[0].size();
+            out.blob.insert(out.blob.end(), bin[0].begin(), bin[0].end());
             var.fsOffset    = (uint32_t)out.blob.size();
-            var.fsSize      = (uint32_t)fsr.bytecode.size();
-            out.blob.insert(out.blob.end(), fsr.bytecode.begin(), fsr.bytecode.end());
+            var.fsSize      = (uint32_t)bin[1].size();
+            out.blob.insert(out.blob.end(), bin[1].begin(), bin[1].end());
             out.variants.push_back(var);
         }
     }
-
-    // The .sc sources are inputs, but they are not registry assets, so they
-    // cannot be reported through addDependency (which takes a UUID). Editing a
-    // .sc therefore does NOT currently invalidate the cooked shader — see the
-    // known limitation in src/assets/cookers/shader/info.md.
 
     if (!assetlib::saveShader(out, ctx.outputPath)) {
         res.error = "failed to write " + ctx.outputPath.string();
@@ -447,27 +452,11 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
 // Slang to WGSL for the wgpu renderer (WO-146): every feature combination,
 // each stage its own compile so a variant has a vertex and a fragment slice as
 // a bgfx one does, the entry points keeping their names.
-assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
-                                             const ShaderManifest& man) {
+assetlib::CookResult ShaderCooker::cookWgsl(const assetlib::CookContext& ctx,
+                                            const ShaderManifest& man,
+                                            const std::vector<uint32_t>& profiles,
+                                            const fs::path& exe) {
     assetlib::CookResult res;
-    std::error_code ec;
-    if (!fs::exists(man.slangPath, ec)) {
-        res.error = "shader source not found: " + man.slangPath.string();
-        return res;
-    }
-    std::string whyEmpty;
-    const auto profiles = profilesFor("wgpu", &whyEmpty);
-    if (profiles.empty()) {
-        res.error = "no shader profiles to cook — " + whyEmpty;
-        return res;
-    }
-    const fs::path exe = findSlangc();
-    if (exe.empty()) {
-        res.error = "\"" + man.name + "\" is Slang, and slangc was not found — set "
-                    "ENGINE_SLANGC or configure with -DENGINE_SLANGC";
-        return res;
-    }
-
     assetlib::ShaderAsset out;
     out.name     = man.name;
     out.renderer = "wgpu";
@@ -494,14 +483,14 @@ assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
     for (uint32_t profile : profiles) {
         for (uint32_t mask = 0; mask < variants; ++mask) {
             SlangRequest req;
-            req.source      = man.slangPath;
-            req.includeDirs = { man.slangPath.parent_path() };
+            req.includeDirs = includeDirsFor(man, ctx.sourcePath.parent_path());
             req.defines     = man.definesFor(mask);
             CompileResult stage[2];
             for (int s = 0; s < 2; ++s) {
                 req.stage = s == 0 ? ShaderStage::Vertex : ShaderStage::Fragment;
                 req.entry = s == 0 ? man.vsEntry : man.fsEntry;
-                stage[s] = compileSlangToWgsl(exe, req);
+                req.source = s == 0 ? man.vertexPath : man.fragmentPath;
+                stage[s] = compileSlang(exe, req, SlangTarget::Wgsl);
                 if (!stage[s].ok) {
                     res.error = man.name + " [" + assetlib::profileName(profile) + " mask "
                               + std::to_string(mask) + "] " + req.entry + ": " + stage[s].error

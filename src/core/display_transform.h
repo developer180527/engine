@@ -9,7 +9,7 @@
 //   tone map    compress what is still above ~0.76 instead of clipping it
 //
 // then colour.h's encode and, optionally, a grading LUT (core/cube_lut.h).
-// shaders/colour.sh runs the same maths per pixel; tests/colour_test.cpp checks
+// shaders/colour.slang runs the same maths per pixel; tests/colour_test.cpp checks
 // its constants against the ones here, exactly as stage A does for the sRGB
 // curve.
 //

@@ -13,7 +13,7 @@
 // layer, so this compiles in a unit test with nothing else linked.
 //
 // ── THE GPU COPY ────────────────────────────────────────────────────────────
-// The same encode runs per pixel in shaders/colour.sh. Two copies of one
+// The same encode runs per pixel in shaders/colour.slang. Two copies of one
 // constant set is how they drift, so tests/colour_test.cpp checks the shader
 // file's constants against the ones here — a mismatch fails the build's unit
 // lane rather than showing up as a subtly wrong image.

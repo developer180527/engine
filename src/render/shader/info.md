@@ -14,9 +14,9 @@ tests:
 Turn a cooked `.cshader` into a live bgfx program, so the shaders a game runs
 are **content it ships** rather than byte arrays the engine was compiled with.
 
-`ForwardPipeline` still `#include`s `metal/fs_triangle.sc.bin.h` and friends, so
-today the only shaders that can ever execute are the ones the engine binary was
-built with. That is the concrete mechanism behind finding R3 — `IRenderPipeline`
+`ForwardPipeline` still embeds its programs (`pipeline/shader_blobs.h`, built
+from `shaders/bgfx/*.slang`, WO-147), so the only shaders the pipeline's own
+passes execute are the ones the engine binary was built with. That is the concrete mechanism behind finding R3 — `IRenderPipeline`
 cannot be a real customization point while the shaders are baked into the
 executable.
 

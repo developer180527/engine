@@ -22,11 +22,11 @@ namespace rshader {
 // bgfx::RendererType::Enum, mirrored so this header stays GPU-free. Values are
 // NOT bgfx's — only the mapping function below knows those.
 enum class RendererKind {
-    Metal, Vulkan, Direct3D11, Direct3D12, OpenGL, Other,
+    Metal, Vulkan, Direct3D11, Direct3D12, Other,
 };
 
 // Which cooked profile a renderer needs. Returns false for renderers no cooked
-// profile serves (Noop, WebGPU, ...), which is a legitimate state for a
+// profile serves (Noop, OpenGL, WebGPU, ...), which is a legitimate state for a
 // headless run and must not be confused with "cook was wrong".
 bool profileForRenderer(RendererKind kind, uint32_t& outProfile);
 

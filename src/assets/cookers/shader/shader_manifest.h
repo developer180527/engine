@@ -2,19 +2,18 @@
 // ── .shader manifest — the authored source format ───────────────────────────
 //
 // ONE concern: parse and validate a `.shader` file into a structure the cooker
-// can act on. No compiling, no file writing, no shaderc.
+// can act on. No compiling, no file writing, no slangc.
 //
-// A `.shader` is JSON next to the `.sc` sources it names:
+// A `.shader` is JSON next to the Slang sources it names (DR-0013), cooked
+// for one renderer, which it names:
 //
 //   {
 //     "name":     "standard",
-//     "vertex":   "vs_triangle.sc",
-//     "fragment": "fs_triangle.sc",
-//     "varying":  "varying.def.sc",
+//     "renderer": "bgfx",
+//     "vertex":   "bgfx/vs_triangle.slang",
+//     "fragment": "bgfx/fs_triangle.slang",
 //     "features": [ { "name": "SKINNED", "define": "SKINNED" } ],
 //     "parameters": [
-//       { "name": "baseColorFactor", "type": "color", "uniform": "u_colorFactor",
-//         "offset": 0, "default": [1,1,1,1] },
 //       { "name": "roughness", "type": "float", "uniform": "u_params",
 //         "offset": 1, "default": 0.7 }
 //     ],
@@ -24,18 +23,18 @@
 //     ]
 //   }
 //
-// Or, in Slang (DR-0013), one source holding both stages, cooked to WGSL for
-// the wgpu renderer (WO-146); the entry points default to vsMain and fsMain:
+// "vertex" and "fragment" are one source each, whose entry points default to
+// `main`; or "slang" names one source holding both, whose entry points
+// default to vsMain and fsMain. "vertexEntry" and "fragmentEntry" name others.
 //
-//   { "name": "lit", "slang": "lit.slang",
-//     "vertexEntry": "vsMain", "fragmentEntry": "fsMain",
-//     "samplers": [ { "name": "baseColor", "fallback": "white" } ] }
-//
-// A Slang sampler is a name, the shader's `Texture2D baseColor`, and a
-// fallback; its binding is the shader's, read from Slang's reflection.
-//
-// The source language decides the renderer: `.sc` is bgfx's, Slang is wgpu's
-// until bgfx takes Slang's output too.
+// The renderer decides the rest. A bgfx source follows bgfx's conventions
+// (bgfx_container.h: one cbuffer UniformBlock, `<name>Texture` and
+// `<name>Sampler`, bgfx's attribute names) and is cooked to bgfx's container
+// for metal, spirv and dxbc (WO-147); its parameters pack into its uniforms
+// and its samplers name a uniform and a stage, all checked against the
+// compiled tables. A wgpu source is cooked to WGSL (WO-146); a sampler is a
+// name, the shader's `Texture2D baseColor`, and a fallback, its binding the
+// shader's (Slang's reflection), and it declares no parameters yet.
 //
 // `features` is a CLOSED list of preprocessor defines. That is the whole
 // anti-bloat policy: a material selects a combination, it cannot invent one.
@@ -55,19 +54,15 @@ namespace shadercook {
 
 struct ManifestFeature {
     std::string name;      // the identity a material selects by
-    std::string define;    // what shaderc gets (-D); defaults to `name`
+    std::string define;    // what slangc gets (-D); defaults to `name`
 };
 
 struct ShaderManifest {
     std::string name;
-    std::filesystem::path vertexPath;     // resolved absolute
+    std::string renderer;                 // "bgfx" or "wgpu" (assetlib::profileRenderer's names)
+    std::filesystem::path vertexPath;     // resolved absolute; one file may hold both stages
     std::filesystem::path fragmentPath;
-    std::filesystem::path varyingPath;
-    std::filesystem::path slangPath;      // set for a Slang shader; then the three above are empty
-    std::string vsEntry, fsEntry;         // Slang's entry points
-    bool isSlang() const { return !slangPath.empty(); }
-    // "wgpu" for Slang, "bgfx" for .sc (assetlib::profileRenderer's names).
-    const char* renderer() const { return isSlang() ? "wgpu" : "bgfx"; }
+    std::string vsEntry, fsEntry;
     std::vector<ManifestFeature>          features;
     std::vector<assetlib::ShaderParam>    params;
     std::vector<assetlib::ShaderSampler>  samplers;
@@ -83,7 +78,7 @@ struct ManifestParseResult {
     std::string error;      // human-readable, names the offending field
 };
 
-// `text` is the raw file; `baseDir` resolves the relative .sc paths.
+// `text` is the raw file; `baseDir` resolves the relative source paths.
 //
 // Validation is strict and rejects rather than repairing. A `.shader` with a
 // typo'd uniform name should fail the cook loudly — the alternative is a

@@ -76,8 +76,8 @@ uploading inside the material bind re-sent 4.7 KB per range per frame for identi
 data. This is also why skinned items are the one thing R18 does NOT expand into
 per-range draws: expansion scatters an item's ranges across the sorted list, other
 items' palettes land in between, and each range would need its own re-upload. The
-vertex shader (`vs_skinned.sc`) reconstructs mat4s and does 4-influence linear blend
-skinning.
+vertex shader (`shaders/bgfx/vs_skinned.slang`, `skin.slang`) blends four bones'
+columns and applies the result (4-influence linear blend skinning).
 
 **Bone maps (WO-053).** A skinned mesh cooked at v7 may carry a bone map per range
 (`Mesh::boneMap`, `SubmeshRange::boneMapOffset/Count`): its vertices' joints

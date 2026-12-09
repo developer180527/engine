@@ -71,7 +71,7 @@ std::string slangcVersion(const fs::path& exe) {
     return known[exe] = v;
 }
 
-CompileResult compileSlangToWgsl(const fs::path& exe, const SlangRequest& req) {
+CompileResult compileSlang(const fs::path& exe, const SlangRequest& req, SlangTarget target) {
     CompileResult res;
     std::error_code ec;
     if (exe.empty() || !fs::exists(exe, ec)) {
@@ -84,16 +84,33 @@ CompileResult compileSlangToWgsl(const fs::path& exe, const SlangRequest& req) {
         return res;
     }
 
-    const fs::path outPath = scratchPath("out.wgsl");
+    const bool wgsl = target == SlangTarget::Wgsl;
+    const fs::path outPath = scratchPath(wgsl ? "out.wgsl" : target == SlangTarget::Dxbc ? "out.dxbc" : "out.spv");
     const fs::path logPath = scratchPath("log.txt");
     const fs::path reflPath = scratchPath("reflection.json");
     std::vector<std::string> args{
-        req.source.string(), "-target", "wgsl",
+        req.source.string(),
         "-entry", req.entry,
         "-stage", req.stage == ShaderStage::Vertex ? "vertex" : "fragment",
         // A warning is a shader that is not what its author thinks it is.
         "-warnings-as-errors", "all",
-        "-o", outPath.string(), "-reflection-json", reflPath.string()};
+        "-o", outPath.string()};
+    switch (target) {
+    case SlangTarget::Wgsl:
+        for (const char* a : {"-target", "wgsl", "-reflection-json"}) args.push_back(a);
+        args.push_back(reflPath.string());
+        break;
+    case SlangTarget::BgfxSpirv:
+        for (const char* a : {"-target", "spirv", "-profile", "glsl_450", "-capability", "spirv_1_3",
+                              "-emit-spirv-via-glsl", "-fvk-use-dx-layout",
+                              "-matrix-layout-column-major"})
+            args.push_back(a);
+        break;
+    case SlangTarget::Dxbc:
+        for (const char* a : {"-target", "dxbc", "-profile", "sm_5_0", "-matrix-layout-column-major"})
+            args.push_back(a);
+        break;
+    }
     for (const auto& inc : req.includeDirs) { args.push_back("-I"); args.push_back(inc.string()); }
     for (const auto& d : req.defines) args.push_back("-D" + d);
 
@@ -111,13 +128,13 @@ CompileResult compileSlangToWgsl(const fs::path& exe, const SlangRequest& req) {
     } else if (run.exitCode != 0) {
         res.error = "slangc failed (exit " + std::to_string(run.exitCode) + ")";
     } else {
-        const std::string wgsl = slurp(outPath);
-        if (wgsl.empty())
+        const std::string code = slurp(outPath);
+        if (code.empty())
             res.error = "slangc reported success but produced no output";
         else {
-            res.bytecode.assign(wgsl.begin(), wgsl.end());
-            res.reflection = slurp(reflPath);
-            if (res.reflection.empty())
+            res.bytecode.assign(code.begin(), code.end());
+            if (wgsl) res.reflection = slurp(reflPath);
+            if (wgsl && res.reflection.empty())
                 res.error = "slangc reported success but wrote no reflection";
             else
                 res.ok = true;

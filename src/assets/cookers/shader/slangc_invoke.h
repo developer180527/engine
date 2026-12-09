@@ -1,17 +1,25 @@
 #pragma once
-// ── slangc invocation — one Slang entry point to WGSL, one child process ────
+// ── slangc invocation — one Slang entry point, one child process ────────────
 //
-// ONE concern: run Slang's compiler for a single (source, entry point, stage,
-// defines) and hand back the WGSL or slangc's diagnostics. The Slang half of
-// what shaderc_invoke is for bgfx's `.sc` (DR-0013, WO-146), out of process for
-// the same reason: a crash in the compiler stays out of the editor.
+// ONE concern: run Slang's compiler (DR-0013) for a single (source, entry
+// point, stage, defines, target) and hand back the code or slangc's
+// diagnostics. Out of process: slangc is a third-party compiler stack, and a
+// crash in it stays out of the editor.
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
 
-#include "assets/cookers/shader/shaderc_invoke.h"   // CompileResult, ShaderStage
-
 namespace shadercook {
+
+enum class ShaderStage { Vertex, Fragment };
+
+// What a compile is for.
+//   Wgsl:      the wgpu renderer's (WO-146), with Slang's reflection.
+//   BgfxSpirv: the SPIR-V bgfx's container is made from (WO-147), the same
+//              flags as cmake/EngineSlang.cmake's build step, which say why.
+//   Dxbc:      D3D's bytecode for that container (Windows only).
+enum class SlangTarget { Wgsl, BgfxSpirv, Dxbc };
 
 struct SlangRequest {
     std::filesystem::path source;
@@ -21,10 +29,18 @@ struct SlangRequest {
     std::vector<std::string> defines;         // feature defines for this variant
 };
 
+struct CompileResult {
+    bool ok = false;
+    std::vector<uint8_t> bytecode;
+    std::string diagnostics;   // slangc's stdout+stderr, verbatim
+    std::string error;         // our own failure (spawn, missing tool, ...)
+    std::string reflection;    // Wgsl only: slangc's -reflection-json, verbatim
+};
+
 // Absolute path to slangc. Resolution order:
 //   1. $ENGINE_SLANGC       — override
 //   2. ENGINE_SLANGC_PATH   — baked in by CMake (cmake/EngineSlang.cmake), which
-//                             found and version-checked the pinned release
+//                             fetched and version-checked the pinned release
 // Empty when neither resolves to an existing file.
 std::filesystem::path findSlangc();
 
@@ -32,9 +48,9 @@ std::filesystem::path findSlangc();
 // run. It keys the cook: two versions may emit different code from one source.
 std::string slangcVersion(const std::filesystem::path& slangcExe);
 
-// WGSL text in `bytecode`, the entry point keeping its name; Slang's
-// reflection (JSON) in `reflection`.
-CompileResult compileSlangToWgsl(const std::filesystem::path& slangcExe,
-                                 const SlangRequest& req);
+// The code for `target` (WGSL text, SPIR-V words or DXBC), the entry point
+// keeping its name in WGSL.
+CompileResult compileSlang(const std::filesystem::path& slangcExe, const SlangRequest& req,
+                           SlangTarget target);
 
 } // namespace shadercook

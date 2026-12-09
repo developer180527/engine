@@ -75,23 +75,21 @@ static void append(const fs::path& p, const char* text) {
 // phase's declaredInputs() then legitimately returns nothing — a green test
 // asserting the wrong thing. Isolation is cheaper than ordering rules.
 struct Fixture {
-    fs::path dir, shader, material, vs, fs_, varying, include;
+    fs::path dir, shader, material, vs, fs_, module;
 };
 static Fixture makeFixture(const fs::path& dir) {
     std::error_code ec;
     fs::create_directories(dir, ec);
     Fixture f{ dir, dir / "standard.shader", dir / "rust.material",
-               dir / "standard.vs.sc", dir / "standard.fs.sc",
-               dir / "varying.def.sc",  dir / "common.sh" };
-    { std::ofstream o(f.include); o << "#define TAU 6.28318\n"; }
-    { std::ofstream o(f.vs);      o << "#include \"common.sh\"\nvoid main(){}\n"; }
-    { std::ofstream o(f.fs_);     o << "void main(){}\n"; }
-    { std::ofstream o(f.varying); o << "vec4 v_color : COLOR0;\n"; }
+               dir / "standard_vs.slang", dir / "standard_fs.slang", dir / "common.slang" };
+    { std::ofstream o(f.module); o << "static const float kTau = 6.28318;\n"; }
+    { std::ofstream o(f.vs);     o << "import common;\nfloat4 main() : SV_Position { return float4(kTau); }\n"; }
+    { std::ofstream o(f.fs_);    o << "float4 main() : SV_Target { return float4(1.0); }\n"; }
     {   std::ofstream o(f.shader);
         o << "{\n  \"name\": \"standard\",\n"
-             "  \"vertex\": \"standard.vs.sc\",\n"
-             "  \"fragment\": \"standard.fs.sc\",\n"
-             "  \"varying\": \"varying.def.sc\",\n"
+             "  \"renderer\": \"bgfx\",\n"
+             "  \"vertex\": \"standard_vs.slang\",\n"
+             "  \"fragment\": \"standard_fs.slang\",\n"
              "  \"parameters\": []\n}\n"; }
     {   std::ofstream o(f.material);
         // shaderRef is a PATH as authored, not a bare name — resolved relative
@@ -165,10 +163,10 @@ int main() {
         const Fixture fx = makeFixture(root / "shader_phase");
         ShaderCooker sc;
         const std::string k0 = keyOf(sc, fx.shader);
-        append(fx.include, "#define EXTRA 1\n");
+        append(fx.module, "static const float kExtra = 1.0;\n");
         const std::string k1 = keyOf(sc, fx.shader);
         CHECK(k0 != k1,
-              "a shader re-keys when a TRANSITIVELY included .sh header changes");
+              "a shader re-keys when a TRANSITIVELY imported module changes");
     }
     {
         const Fixture fx = makeFixture(root / "material_phase");
@@ -180,14 +178,14 @@ int main() {
 
         // And the precision that was deliberately chosen: shading-code edits do
         // NOT re-key materials. A cooked material contains resolved parameter
-        // values against a declared interface; the .sc bytes are not in it, and
+        // values against a declared interface; the source's bytes are not in it, and
         // keying on them would re-cook every material in the project on every
         // shader edit.
         const std::string k2 = keyOf(mc, fx.material);
         append(fx.fs_, "// shading only\n");
         const std::string k3 = keyOf(mc, fx.material);
         CHECK(k2 == k3,
-              "...but NOT when only the shading code (.sc) changes");
+              "...but NOT when only the shading code changes");
     }
 
     // A declared input that does not exist yet must key as "missing", so the key
@@ -205,9 +203,9 @@ int main() {
         const std::string missing = keyOf(mc, orphan);
         {   std::ofstream f(fx.dir / "later.shader");
             f << "{\n  \"name\": \"later\",\n"
-                 "  \"vertex\": \"standard.vs.sc\",\n"
-                 "  \"fragment\": \"standard.fs.sc\",\n"
-                 "  \"varying\": \"varying.def.sc\",\n"
+                 "  \"renderer\": \"bgfx\",\n"
+                 "  \"vertex\": \"standard_vs.slang\",\n"
+                 "  \"fragment\": \"standard_fs.slang\",\n"
                  "  \"parameters\": []\n}\n"; }
         const std::string present = keyOf(mc, orphan);
         CHECK(missing != present,

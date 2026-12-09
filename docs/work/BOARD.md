@@ -84,7 +84,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | editor, public API (eng) | L | blocked by WO-105, WO-142, WO-144 | — |
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | **ready** | — |
-| [WO-147](WO-147-bgfx-draws-from-slang.md) | bgfx draws from Slang's output — one shader source for both renderers, `.sc` retired, slangc on every machine that builds bgfx | Renderer & RHI | .github, assets/cookers/shader, cmake, render/shader, shaders, src | L | **ready** | — |
 | [WO-149](WO-149-wgpu-behind-renderer-contract.md) | The wgpu renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
 | [WO-150](WO-150-editor-ui-on-wgpu.md) | The editor's UI drawn on wgpu through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, tests | S | blocked by WO-100 | — |
 
@@ -114,3 +113,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 85 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-147](WO-147-bgfx-draws-from-slang.md) | bgfx draws from Slang's output — one shader source for both renderers, `.sc` retired, slangc on every machine that builds bgfx | 2026-12-09 | render_golden_test (worst 0), renderer_compare_test (0.000% on every scene and UI case), slang_shader_cook_test (cooked standard.shader = built-in bytes), editor_imgui_shaders_test |

@@ -62,42 +62,46 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     out.name = j.value("name", std::string{});
     if (out.name.empty()) { r.error = "missing \"name\""; return r; }
 
+    out.renderer = j.value("renderer", std::string{});
+    if (out.renderer != "bgfx" && out.renderer != "wgpu") {
+        r.error = "\"renderer\" must be \"bgfx\" or \"wgpu\", the renderer the source is "
+                  "written for";
+        return r;
+    }
+    const bool bgfx = out.renderer == "bgfx";
+
     if (j.contains("slang")) {
-        // One Slang file holds both stages; the entry points are named.
+        // One file holds both stages; the entry points are named.
         const std::string sl = j.value("slang", std::string{});
         if (sl.empty()) { r.error = "\"slang\" must name a .slang file"; return r; }
-        for (const char* bgfxOnly : { "vertex", "fragment", "varying" })
-            if (j.contains(bgfxOnly)) {
-                r.error = std::string("\"") + bgfxOnly + "\" is a bgfx .sc field; a Slang "
-                          "shader names its entry points (\"vertexEntry\", \"fragmentEntry\")";
-                return r;
-            }
-        out.slangPath = baseDir / sl;
-        out.vsEntry = j.value("vertexEntry",   std::string{"vsMain"});
-        out.fsEntry = j.value("fragmentEntry", std::string{"fsMain"});
-        if (out.vsEntry.empty() || out.fsEntry.empty()) {
-            r.error = "an empty entry point name"; return r;
-        }
-        // Parameters pack into bgfx uniforms by offset; the wgpu renderer's
-        // per-draw data is a storage buffer (G4), whose layout comes with the
-        // opaque pass. Until then nothing could check them, so they are refused.
-        // Samplers are allowed: a name and a fallback, the binding is the
-        // shader's own (checked against Slang's reflection when it cooks).
-        if (j.contains("parameters")) {
-            r.error = "a Slang shader declares no \"parameters\" yet: nothing could check "
-                      "them until the wgpu renderer's opaque pass (WO-146)";
+        if (j.contains("vertex") || j.contains("fragment")) {
+            r.error = "\"slang\" names one source for both stages; \"vertex\" and "
+                      "\"fragment\" one each: not both";
             return r;
         }
+        out.vertexPath = out.fragmentPath = baseDir / sl;
+        out.vsEntry = j.value("vertexEntry",   std::string{"vsMain"});
+        out.fsEntry = j.value("fragmentEntry", std::string{"fsMain"});
     } else {
         const std::string vs = j.value("vertex",   std::string{});
         const std::string fs = j.value("fragment", std::string{});
         if (vs.empty()) { r.error = "missing \"vertex\" (or \"slang\")"; return r; }
         if (fs.empty()) { r.error = "missing \"fragment\""; return r; }
-        const std::string vd = j.value("varying", std::string{"varying.def.sc"});
-
         out.vertexPath   = baseDir / vs;
         out.fragmentPath = baseDir / fs;
-        out.varyingPath  = baseDir / vd;
+        out.vsEntry = j.value("vertexEntry",   std::string{"main"});
+        out.fsEntry = j.value("fragmentEntry", std::string{"main"});
+    }
+    if (out.vsEntry.empty() || out.fsEntry.empty()) {
+        r.error = "an empty entry point name"; return r;
+    }
+    // Parameters pack into bgfx uniforms by offset; the wgpu renderer's
+    // per-draw data is a storage buffer (G4), whose layout nothing reads from
+    // a manifest yet, so nothing could check them there: refused.
+    if (!bgfx && j.contains("parameters")) {
+        r.error = "a wgpu shader declares no \"parameters\" yet: nothing could check them "
+                  "against the wgpu renderer's per-draw data";
+        return r;
     }
 
     // ── features ────────────────────────────────────────────────────────────
@@ -208,7 +212,7 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     // ── samplers ────────────────────────────────────────────────────────────
     std::set<std::string> samplerNames;
     std::set<uint32_t>    stages;
-    if (out.isSlang() && j.contains("samplers")) {
+    if (!bgfx && j.contains("samplers")) {
         // A name (the shader's Texture2D) and a fallback. Where it binds is
         // the shader's, not the manifest's: bgfx's fields are refused.
         if (!j["samplers"].is_array()) { r.error = "\"samplers\" must be an array"; return r; }
@@ -223,7 +227,7 @@ ManifestParseResult parseShaderManifest(const std::string& text,
             }
             if (sj.contains("uniform") || sj.contains("stage")) {
                 r.error = "sampler \"" + s.name + "\": \"uniform\" and \"stage\" are bgfx's; "
-                          "a Slang shader's texture binds where the shader puts it";
+                          "a wgpu shader's texture binds where the shader puts it";
                 return r;
             }
             s.fallback = sj.value("fallback", std::string{});

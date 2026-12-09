@@ -1,5 +1,5 @@
 #include "imgui_bgfx.h"
-#include "imgui_shader_blobs.h"   // first: it configures <bgfx/embedded_shader.h>
+#include "imgui_shader_blobs.h"
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <imgui.h>
@@ -25,20 +25,9 @@
 #include "runtime/platform/window_ops.h"
 
 namespace {
-const bgfx::EmbeddedShader kShaders[] = {
-    BGFX_EMBEDDED_SHADER(vs_ocornut_imgui),
-    BGFX_EMBEDDED_SHADER(fs_ocornut_imgui),
-    BGFX_EMBEDDED_SHADER_END(),
-};
 bgfx::VertexLayout  g_layout;
 bgfx::ProgramHandle g_program    = BGFX_INVALID_HANDLE;
 bgfx::UniformHandle g_texUniform = BGFX_INVALID_HANDLE;
-// bgfx's ImGui fragment shader (imgui_output.sh) converts its output by
-// u_imguiOutput.x: 0 passes colours through, 1 and 2 are its HDR modes. The
-// shaders bgfx shipped before had no such step, so this sets 0 on every draw
-// rather than relying on an unset uniform reading as zero.
-bgfx::UniformHandle g_outputUniform = BGFX_INVALID_HANDLE;
-constexpr float     kOutputPassthrough[4] = {0.0f, 1.0f, 0.0f, 0.0f};
 bgfx::ViewId        g_nextViewId = 200;
 struct BgfxViewportData {
     bgfx::FrameBufferHandle fb     = BGFX_INVALID_HANDLE;
@@ -150,7 +139,6 @@ void renderDrawData(ImDrawData* drawData, bgfx::ViewId viewId,
                     (uint16_t)bx::min(cw, 65535.0f) - sy);
                 enc->setState(state);
                 enc->setTexture(0, g_texUniform, th);
-                enc->setUniform(g_outputUniform, kOutputPassthrough);
                 enc->setVertexBuffer(0, &tvb, cmd->VtxOffset, numV);
                 enc->setIndexBuffer(&tib, cmd->IdxOffset, cmd->ElemCount);
                 enc->submit(viewId, g_program);
@@ -275,14 +263,7 @@ void imguiInit(void* window, float fontSize) {
     ImGui_ImplGlfw_InitForOther((GLFWwindow*)window, true);
 #endif
     bgfx::RendererType::Enum type = bgfx::getRendererType();
-    // No DXIL on Windows on ARM: D3D12 runs D3D11's DXBC (BUG-0246).
-    auto shader = [type](const char* name) {
-        bgfx::ShaderHandle h = bgfx::createEmbeddedShader(kShaders, type, name);
-        if (!bgfx::isValid(h) && type == bgfx::RendererType::Direct3D12)
-            h = bgfx::createEmbeddedShader(kShaders, bgfx::RendererType::Direct3D11, name);
-        return h;
-    };
-    g_program = bgfx::createProgram(shader("vs_ocornut_imgui"), shader("fs_ocornut_imgui"), true);
+    g_program = bgfx::createProgram(imguiVertexShader(), imguiFragmentShader(), true);
     // Said out loud: an invalid program draws nothing and reports nothing, which
     // is how shaders bgfx refused went unnoticed (BUG-0107).
     if (!bgfx::isValid(g_program))
@@ -295,7 +276,6 @@ void imguiInit(void* window, float fontSize) {
         .add(bgfx::Attrib::Color0,    4, bgfx::AttribType::Uint8, true)
         .end();
     g_texUniform = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
-    g_outputUniform = bgfx::createUniform("u_imguiOutput", bgfx::UniformType::Vec4);
     setupViewportCallbacks();
 
     // Register the editor UI backend so kits/plugins can draw via the engineUi*
@@ -324,7 +304,6 @@ void imguiShutdown() {
         }
     }
     if (bgfx::isValid(g_texUniform)) bgfx::destroy(g_texUniform);
-    if (bgfx::isValid(g_outputUniform)) bgfx::destroy(g_outputUniform);
     if (bgfx::isValid(g_program))    bgfx::destroy(g_program);
     ImGui::DestroyContext();
 }

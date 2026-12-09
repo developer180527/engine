@@ -35,6 +35,14 @@
 #include <bx/math.h>
 
 #include "render/forward_pipeline.h"
+#include "assets/cookers/shader/bgfx_container.h"
+
+// The container's mirrored ids are bgfx's (the cooker may not include bgfx.h).
+static_assert(shadercook::bgfxid::kUniformSampler == bgfx::UniformType::Sampler);
+static_assert(shadercook::bgfxid::kUniformVec4 == bgfx::UniformType::Vec4);
+static_assert(shadercook::bgfxid::kUniformMat3 == bgfx::UniformType::Mat3);
+static_assert(shadercook::bgfxid::kUniformMat4 == bgfx::UniformType::Mat4);
+static_assert(shadercook::bgfxid::kTextureFormatUnknown == bgfx::TextureFormat::Unknown);
 #include "render/pipeline/debug_lines.h"
 #include "render/render_context.h"
 #include "render/asset_registry.h"
@@ -48,10 +56,9 @@
 #include "core/logger.h"
 #include <assetlib/shader_asset.h>
 #include <filesystem>
-// A real bgfx shader binary to cook a .cshader from. SPIR-V because it is built
-// on every host; ShaderLibrary is told the renderer is Vulkan so it picks it.
-#include "spirv/vs_triangle.sc.bin.h"
-#include "spirv/fs_triangle.sc.bin.h"
+// A real bgfx shader binary to cook a .cshader from: this platform's built-in
+// program; ShaderLibrary is told the renderer is this platform's so it picks it.
+#include "render/pipeline/shader_blobs.h"
 #include <fstream>
 #include <sstream>
 
@@ -555,12 +562,22 @@ static void testCookedProgramRefsReturned(Fixture& fx) {
     assetlib::ShaderAsset sh;
     sh.name = "standard";
     sh.renderer = "bgfx";
-    sh.blob.assign(vs_triangle_spv, vs_triangle_spv + sizeof(vs_triangle_spv));
-    sh.blob.insert(sh.blob.end(), fs_triangle_spv, fs_triangle_spv + sizeof(fs_triangle_spv));
+#if defined(__APPLE__)
+    constexpr uint32_t kProfile = assetlib::kProfileMetal;
+    constexpr rshader::RendererKind kKind = rshader::RendererKind::Metal;
+#elif defined(_WIN32)
+    constexpr uint32_t kProfile = assetlib::kProfileDxbc;
+    constexpr rshader::RendererKind kKind = rshader::RendererKind::Direct3D12;
+#else
+    constexpr uint32_t kProfile = assetlib::kProfileSpirv;
+    constexpr rshader::RendererKind kKind = rshader::RendererKind::Vulkan;
+#endif
+    sh.blob.assign(VS_TRIANGLE_DATA, VS_TRIANGLE_DATA + VS_TRIANGLE_SIZE);
+    sh.blob.insert(sh.blob.end(), FS_TRIANGLE_DATA, FS_TRIANGLE_DATA + FS_TRIANGLE_SIZE);
     assetlib::ShaderVariant v;
-    v.featureMask = 0; v.profile = assetlib::kProfileSpirv;
-    v.vsOffset = 0;                        v.vsSize = sizeof(vs_triangle_spv);
-    v.fsOffset = sizeof(vs_triangle_spv);  v.fsSize = sizeof(fs_triangle_spv);
+    v.featureMask = 0; v.profile = kProfile;
+    v.vsOffset = 0;                         v.vsSize = VS_TRIANGLE_SIZE;
+    v.fsOffset = VS_TRIANGLE_SIZE;          v.fsSize = FS_TRIANGLE_SIZE;
     sh.variants.push_back(v);
     CHECK(assetlib::saveShader(sh, cooked), "cooked a standard .cshader");
     // A wgpu shader of the same name, whose file sorts first: bgfx's library
@@ -575,7 +592,7 @@ static void testCookedProgramRefsReturned(Fixture& fx) {
               "cooked a wgpu \"standard\" beside it");
     }
 
-    ShaderLibrary::overrideRendererForTest(rshader::RendererKind::Vulkan);
+    ShaderLibrary::overrideRendererForTest(kKind);
     {
         ShaderLibrary lib;
         lib.setSearchRoot(root);
@@ -659,17 +676,24 @@ int main() {
     std::printf("render_pipeline_test: ForwardPipeline submission, headless\n");
 
     // ── The shaders' bone palette is the size the engine says ───────────────
-    // The palette is a uniform array whose size is a LITERAL in each skinning
-    // shader, where no C++ constant reaches. kMaxDrawBones (core/bone_limit.h)
-    // is what one draw gathers and a cooked bone map holds; a shader holding
-    // fewer would read past its array, one holding more wastes uniform space.
-    // So the literal is checked here, against the one constant (WO-040, WO-053).
+    // The palette is a uniform array whose size is a LITERAL in the skinning
+    // shaders' module, where no C++ constant reaches. kMaxDrawBones
+    // (core/bone_limit.h) is what one draw gathers and a cooked bone map
+    // holds; a shader holding fewer would read past its array, one holding
+    // more wastes uniform space. So the literal is checked here, against the
+    // one constant (WO-040, WO-053), and that both programs size by it.
     std::printf("\n-- the skinning shaders hold kMaxDrawBones matrices --\n");
-    for (const char* sh : {"vs_skinned.sc", "vs_shadow_skinned.sc"}) {
-        std::ifstream f(std::string(ENGINE_SOURCE_DIR) + "/shaders/" + sh);
-        std::stringstream ss; ss << f.rdbuf();
-        const std::string want = "uniform vec4 u_boneMatrices[" + std::to_string(kMaxDrawBones * 4) + "];";
-        CHECK(f && ss.str().find(want) != std::string::npos, "%s declares %s", sh, want.c_str());
+    {
+        auto read = [](const char* name) {
+            std::ifstream f(std::string(ENGINE_SOURCE_DIR) + "/shaders/bgfx/" + name);
+            std::stringstream ss; ss << f.rdbuf();
+            return ss.str();
+        };
+        const std::string want = "static const int kBoneRows = " + std::to_string(kMaxDrawBones * 4) + ";";
+        CHECK(read("skin.slang").find(want) != std::string::npos, "skin.slang declares %s", want.c_str());
+        for (const char* sh : {"vs_skinned.slang", "vs_shadow_skinned.slang"})
+            CHECK(read(sh).find("float4 u_boneMatrices[kBoneRows];") != std::string::npos,
+                  "%s sizes its palette by kBoneRows", sh);
     }
 
     if (!initTestDevice()) return 1;

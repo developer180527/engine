@@ -13,18 +13,18 @@
 #include "core/logger.h"
 
 #if defined(__APPLE__)
-    #include "metal/vs_output.sc.bin.h"
-    #include "metal/fs_output.sc.bin.h"
+    #include "metal/vs_output.bin.h"
+    #include "metal/fs_output.bin.h"
     #define VS_OUTPUT_DATA vs_output_mtl
     #define FS_OUTPUT_DATA fs_output_mtl
 #elif defined(_WIN32)
-    #include "dxbc/vs_output.sc.bin.h"
-    #include "dxbc/fs_output.sc.bin.h"
+    #include "dxbc/vs_output.bin.h"
+    #include "dxbc/fs_output.bin.h"
     #define VS_OUTPUT_DATA vs_output_dxbc
     #define FS_OUTPUT_DATA fs_output_dxbc
 #else // Linux — Vulkan (SPIR-V)
-    #include "spirv/vs_output.sc.bin.h"
-    #include "spirv/fs_output.sc.bin.h"
+    #include "spirv/vs_output.bin.h"
+    #include "spirv/fs_output.bin.h"
     #define VS_OUTPUT_DATA vs_output_spv
     #define FS_OUTPUT_DATA fs_output_spv
 #endif

@@ -1,26 +1,26 @@
 {
   "$comment": [
-    "The engine's default forward PBR shader, expressed as a cooked asset with",
-    "a DECLARED INTERFACE. Everything under \"parameters\" and \"samplers\" is",
-    "what a material may set; everything else the shader uses (u_lights,",
-    "u_shadowMtx, u_camPos, s_shadowMap) is engine-driven and deliberately not",
-    "exposed — the cook logs those as informational, not as errors.",
+    "The engine's default forward PBR shader on bgfx, expressed as a cooked",
+    "asset with a DECLARED INTERFACE. Everything under \"parameters\" and",
+    "\"samplers\" is what a material may set; everything else the shader uses",
+    "(u_lights, u_shadowMtx, u_camPos, s_shadowMap) is engine-driven and",
+    "deliberately not exposed — the cook logs those as informational, not as",
+    "errors. The sources are the built-in program's (shaders/bgfx/, WO-147).",
     "",
-    "\"features\" is empty on purpose. Skinning is currently a SEPARATE vertex",
-    "source (vs_skinned.sc) rather than a define, so folding it in here would",
-    "mean rewriting shader code in the same change that introduces the format.",
-    "That merge is the natural first use of the feature matrix.",
+    "\"features\" is empty on purpose. Skinning is a SEPARATE vertex source",
+    "(vs_skinned.slang) rather than a define; that merge is the natural first",
+    "use of the feature matrix.",
     "",
     "Offsets are float components within the named uniform. They mirror how",
-    "fs_triangle.sc already packs u_params: x=hasBaseColor y=roughness",
-    "z=metallic w=hasNormalMap — x and w are engine-set flags, so only y and z",
-    "are material-settable."
+    "fs_triangle.slang packs u_params: x=hasBaseColor y=roughness z=metallic",
+    "w=hasNormalMap — x and w are engine-set flags, so only y and z are",
+    "material-settable."
   ],
 
   "name": "standard",
-  "vertex": "vs_triangle.sc",
-  "fragment": "fs_triangle.sc",
-  "varying": "varying.def.sc",
+  "renderer": "bgfx",
+  "vertex": "bgfx/vs_triangle.slang",
+  "fragment": "bgfx/fs_triangle.slang",
 
   "features": [],
 

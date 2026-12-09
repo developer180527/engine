@@ -11,7 +11,7 @@ depends: [WO-053]
 contracts: [renderer, render-pipeline]
 touches:
   - src/render/pipeline/opaque_pass.cpp
-  - shaders/vs_skinned.sc
+  - shaders/bgfx/vs_skinned.slang
 source: review 2026-10-03 of WO-040
 ---
 ## Why

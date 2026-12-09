@@ -234,7 +234,15 @@ endif()
 # ── Third-party dependencies (vendored) ─────────────────────────────────────
 
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "")
-set(BGFX_BUILD_TOOLS ON CACHE BOOL "")
+# bgfx's tools (shaderc, bin2c and shaderc's compiler stack): the engine's
+# shaders are Slang, built by slangc (WO-147, cmake/EngineSlang.cmake), so
+# only the owner's sandbox, whose shaders are still .sc, builds them.
+if(ENGINE_EXPERIMENT_LIBGUI)
+    set(_engine_bgfx_tools ON)
+else()
+    set(_engine_bgfx_tools OFF)
+endif()
+set(BGFX_BUILD_TOOLS ${_engine_bgfx_tools} CACHE BOOL "")
 set(BGFX_BUILD_TOOLS_BIN2C ON CACHE BOOL "")
 set(BGFX_BUILD_TOOLS_SHADER ON CACHE BOOL "")
 set(BGFX_BUILD_TOOLS_GEOMETRY OFF CACHE BOOL "")

@@ -136,7 +136,7 @@ inline Material Material::standard(const float baseColorFactor[4],
     Material m;
     // shaderName stays EMPTY, and that is a deliberate distinction between the
     // INTERFACE and the PROGRAM. The blocks below are exactly the standard
-    // shader's declared interface — standard.shader *is* fs_triangle.sc — so
+    // shader's declared interface — standard.shader *is* fs_triangle.slang — so
     // they upload correctly against the cooked shader asset and against the
     // compiled-in program alike.
     //

@@ -27,8 +27,6 @@ rshader::RendererKind ShaderLibrary::currentRenderer() {
         case bgfx::RendererType::Vulkan:     return rshader::RendererKind::Vulkan;
         case bgfx::RendererType::Direct3D11: return rshader::RendererKind::Direct3D11;
         case bgfx::RendererType::Direct3D12: return rshader::RendererKind::Direct3D12;
-        case bgfx::RendererType::OpenGL:
-        case bgfx::RendererType::OpenGLES:   return rshader::RendererKind::OpenGL;
         default:                             return rshader::RendererKind::Other;
     }
 }

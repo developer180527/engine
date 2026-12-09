@@ -176,5 +176,5 @@ Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`); `cook-compa
 | `sin`, `pow` and the rest come from each platform's libm, none correctly rounded (Apple's `sinf` is off on 1.4% of inputs) | CORE-MATH, correctly rounded, replaces them in every program ([DR-0044](../process/decisions/DR-0044-sin-and-pow-are-correctly-rounded.md)) |
 
 **Shaders** differ by platform on purpose: the key names the profiles the host
-compiles, and for a Slang shader the pinned slangc's version (WO-146). The
+compiles and the pinned slangc's version (WO-146, WO-147). The
 digest leaves them out.

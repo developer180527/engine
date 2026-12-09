@@ -9,7 +9,7 @@
 //   - every compiled libgui shader blob loads in this bgfx;
 //   - a frame of the mesh form fits the chunk limits the renderer sets.
 //   - an atlas page that changes is made again with its pixels, not updated.
-#include "render/ui/libgui_shader_blobs.h"   // first: it configures embedded_shader.h
+#include "render/ui/libgui_shader_blobs.h"
 #include "render/ui/libgui_bgfx.h"
 #include <bgfx/bgfx.h>
 
@@ -42,18 +42,14 @@ int main() {
           "contract %u is refused by name: %s", other, error.c_str());
 
     if (!initTestDevice()) return 1;
-    for (const bgfx::EmbeddedShader* es = kLibguiShaders; es->name != nullptr; ++es) {
-        int blobs = 0;
-        for (const bgfx::EmbeddedShader::Data* d = es->data;
-             d->type != bgfx::RendererType::Count; ++d) {
-            if (d->type == bgfx::RendererType::Noop) continue;
-            ++blobs;
-            const bgfx::ShaderHandle h = bgfx::createShader(bgfx::makeRef(d->data, d->size));
-            CHECK(bgfx::isValid(h), "%s for %s loads", es->name, bgfx::getRendererName(d->type));
-            if (bgfx::isValid(h)) bgfx::destroy(h);
-        }
-        CHECK(blobs >= 3, "%s carries a blob per profile built here (%d)", es->name, blobs);
-    }
+    const bgfx::ShaderHandle vs = libguiVertexShader();
+    const bgfx::ShaderHandle fs = libguiFragmentShader();
+    CHECK(bgfx::isValid(vs) && bgfx::isValid(fs), "libgui's shaders load on %s",
+          bgfx::getRendererName(bgfx::getRendererType()));
+    // The program, which bgfx refuses when the stages' varyings disagree.
+    const bgfx::ProgramHandle program = bgfx::createProgram(vs, fs, true);
+    CHECK(bgfx::isValid(program), "libgui's program links");
+    if (bgfx::isValid(program)) bgfx::destroy(program);
     bgfx::frame();
     shutdownTestDevice();
 
