@@ -128,10 +128,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-88 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-107](WO-107-bad-input-is-refused-not-tolerated.md) | Bad input is refused by name, not tolerated in silence | 2026-12-10 | data_bad_input_test, c_kit_host_test, cook_hardening_test, sdk_only_game_test, cooker_test, cli_bad_input_test, cli_contract_test, scene_extensions_test, input_test, logger_test; full ctest 336/336 bar the docs lane |
+89 older finished orders are listed in [DONE.md](DONE.md).
