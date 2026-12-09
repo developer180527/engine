@@ -19,6 +19,15 @@ VariantChoice selectVariant(const assetlib::ShaderAsset& sh,
                             uint32_t featureMask, RendererKind kind) {
     VariantChoice c;
 
+    // Another renderer's shader is refused by that renderer's name (G3,
+    // WO-146): its bytes never reach bgfx::createShader.
+    if (sh.renderer != "bgfx") {
+        c.error = "shader \"" + sh.name + "\" was cooked for "
+                + (sh.renderer.empty() ? std::string("no renderer") : sh.renderer)
+                + ", not for bgfx";
+        return c;
+    }
+
     uint32_t profile = 0;
     if (!profileForRenderer(kind, profile)) {
         c.error = "renderer has no cooked shader profile (headless or unsupported "

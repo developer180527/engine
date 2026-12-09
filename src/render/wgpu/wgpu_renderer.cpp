@@ -3,7 +3,9 @@
 #include "render/wgpu/wgpu_renderer.h"
 
 #include <cstring>
+#include <string_view>
 
+#include <assetlib/shader_asset.h>
 #include <webgpu.h>
 #include <wgpu.h>
 
@@ -14,26 +16,9 @@ namespace {
 
 // The triangle, one vertex index each, no buffers and no bindings: it says
 // nothing yet about how the engine hands data to wgpu (that is the forward
-// pipeline's port). Replaced by the Slang cook's WGSL (WO-146), not kept beside it.
-constexpr const char* kTriangleWgsl = R"(
-struct VsOut {
-    @builtin(position) position: vec4f,
-    @location(0) colour: vec3f,
-};
-
-@vertex fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
-    var p = array<vec2f, 3>(vec2f(0.0, 0.7), vec2f(-0.7, -0.6), vec2f(0.7, -0.6));
-    var c = array<vec3f, 3>(vec3f(1.0, 0.2, 0.2), vec3f(0.2, 1.0, 0.2), vec3f(0.2, 0.2, 1.0));
-    var o: VsOut;
-    o.position = vec4f(p[i], 0.0, 1.0);
-    o.colour = c[i];
-    return o;
-}
-
-@fragment fn fs_main(v: VsOut) -> @location(0) vec4f {
-    return vec4f(v.colour, 1.0);
-}
-)";
+// pipeline's port). shaders/triangle.slang, compiled to WGSL as the engine
+// builds (cmake/EngineSlang.cmake); a cooked shader can replace it (useShader).
+#include "wgpu/triangle_wgsl.h"
 
 constexpr WGPUTextureFormat kOffscreenFormat = WGPUTextureFormat_BGRA8Unorm;
 
@@ -78,6 +63,55 @@ struct WgpuRenderer::Gpu {
     // test fails on one instead of reading a log.
     std::atomic<uint32_t> errors{0};
     uint32_t captureW = 0, captureH = 0;
+
+    WGPUShaderModule module(const char* wgsl, size_t len, const char* label) {
+        WGPUShaderSourceWGSL src = WGPU_SHADER_SOURCE_WGSL_INIT;
+        src.code = WGPUStringView{wgsl, len};
+        WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+        smd.nextInChain = &src.chain;
+        smd.label = sv(label);
+        return wgpuDeviceCreateShaderModule(device, &smd);
+    }
+
+    // A pipeline drawing into this renderer's target from WGSL, one module per
+    // stage. Null with `why`.
+    WGPURenderPipeline makePipeline(std::string_view vsWgsl, const std::string& vsEntry,
+                                    std::string_view fsWgsl, const std::string& fsEntry,
+                                    const std::string& name, std::string& why) {
+        const std::string label = "forward-wgpu " + name;
+        const uint32_t errorsBefore = errors.load();
+        WGPUShaderModule vs = module(vsWgsl.data(), vsWgsl.size(), label.c_str());
+        WGPUShaderModule fsm = module(fsWgsl.data(), fsWgsl.size(), label.c_str());
+        if (!vs || !fsm) {
+            if (vs) wgpuShaderModuleRelease(vs);
+            if (fsm) wgpuShaderModuleRelease(fsm);
+            why = "the " + name + " shader did not compile";
+            return nullptr;
+        }
+        WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
+        target.format = format;
+        WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
+        fs.module = fsm;
+        fs.entryPoint = WGPUStringView{fsEntry.data(), fsEntry.size()};
+        fs.targetCount = 1;
+        fs.targets = &target;
+        WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        pd.label = sv(label.c_str());
+        pd.vertex.module = vs;
+        pd.vertex.entryPoint = WGPUStringView{vsEntry.data(), vsEntry.size()};
+        pd.fragment = &fs;
+        WGPURenderPipeline p = wgpuDeviceCreateRenderPipeline(device, &pd);
+        wgpuShaderModuleRelease(vs);
+        wgpuShaderModuleRelease(fsm);
+        // wgpu hands back a pipeline object even for WGSL it rejected, and
+        // reports the rejection as an uncaptured error: that is the failure.
+        if (p && errors.load() != errorsBefore) {
+            wgpuRenderPipelineRelease(p);
+            p = nullptr;
+        }
+        if (!p) why = "the " + name + " pipeline could not be made (see wgpu's error above)";
+        return p;
+    }
 
     void configure(uint32_t w, uint32_t h) {
         WGPUSurfaceConfiguration c = WGPU_SURFACE_CONFIGURATION_INIT;
@@ -206,29 +240,9 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
         g.offscreenView = wgpuTextureCreateView(g.offscreen, nullptr);
     }
 
-    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    wgsl.code = sv(kTriangleWgsl);
-    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    smd.nextInChain = &wgsl.chain;
-    smd.label = sv("forward-wgpu triangle");
-    WGPUShaderModule module = wgpuDeviceCreateShaderModule(g.device, &smd);
-    if (!module) return fail("the triangle shader did not compile");
-
-    WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
-    target.format = g.format;
-    WGPUFragmentState fs = WGPU_FRAGMENT_STATE_INIT;
-    fs.module = module;
-    fs.entryPoint = sv("fs_main");
-    fs.targetCount = 1;
-    fs.targets = &target;
-    WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    pd.label = sv("forward-wgpu triangle");
-    pd.vertex.module = module;
-    pd.vertex.entryPoint = sv("vs_main");
-    pd.fragment = &fs;
-    g.triangle = wgpuDeviceCreateRenderPipeline(g.device, &pd);
-    wgpuShaderModuleRelease(module);
-    if (!g.triangle) return fail("the triangle pipeline could not be made");
+    std::string why;
+    g.triangle = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle", why);
+    if (!g.triangle) return fail(why);
 
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     wgpuAdapterGetInfo(g.adapter, &info);
@@ -431,4 +445,30 @@ EngResult WgpuRenderer::readPixels(DisplayView view, void* rgba8, uint64_t* size
     // Not yet: the next frame() copies what it draws.
     g.captureWanted = true;
     return ENG_NOT_READY;
+}
+
+bool WgpuRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why) {
+    auto refuse = [&](std::string w) {
+        LOG_ERROR("Renderer", "forward-wgpu: %s", w.c_str());
+        if (why) *why = std::move(w);
+        return false;
+    };
+    // G3: another renderer's bytes are refused by that renderer's name, never
+    // handed to wgpu to fail somewhere inside it.
+    if (sh.renderer != "wgpu")
+        return refuse("shader \"" + sh.name + "\" was cooked for "
+                      + (sh.renderer.empty() ? std::string("no renderer") : sh.renderer)
+                      + ", not for wgpu: cook it from Slang for this renderer");
+    const assetlib::ShaderVariant* v = sh.find(0, assetlib::kProfileWgsl);
+    if (!v) return refuse("shader \"" + sh.name + "\" has no WGSL variant for feature mask 0");
+    if (!m_gpu || !m_gpu->device) return refuse("useShader before init");
+    Gpu& g = *m_gpu;
+    const char* blob = reinterpret_cast<const char*>(sh.blob.data());
+    std::string w;
+    WGPURenderPipeline p = g.makePipeline({blob + v->vsOffset, v->vsSize}, sh.vsEntry,
+                                          {blob + v->fsOffset, v->fsSize}, sh.fsEntry, sh.name, w);
+    if (!p) return refuse("shader \"" + sh.name + "\": " + w);
+    if (g.triangle) wgpuRenderPipelineRelease(g.triangle);
+    g.triangle = p;
+    return true;
 }

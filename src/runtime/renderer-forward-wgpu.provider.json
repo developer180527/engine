@@ -5,7 +5,7 @@
   "platforms": ["macos"],
   "flavours": ["client"],
   "needs": ["display"],
-  "sdk": ["ENGINE_WGPU_DIR"],
+  "sdk": ["ENGINE_WGPU_DIR", "ENGINE_SLANGC"],
   "requires": [],
   "capabilities": [],
   "files": ["../render/wgpu/"],

@@ -397,6 +397,7 @@ int main() {
     {
         assetlib::ShaderAsset a;
         a.name     = "standard";
+        a.renderer = "bgfx";
         a.features = { "SKINNED" };
         assetlib::ShaderParam p;
         p.name = "roughness"; p.type = assetlib::kParamFloat;
@@ -415,7 +416,8 @@ int main() {
 
         assetlib::ShaderAsset b;
         CHECK(assetlib::loadShader(b, out), "loads");
-        CHECK(b.name == a.name && b.features == a.features, "identity survives");
+        CHECK(b.name == a.name && b.features == a.features && b.renderer == "bgfx",
+              "identity survives, the renderer it was cooked for included");
         CHECK(b.params.size() == 1 && b.params[0].name == "roughness"
               && b.params[0].defaults[0] == 0.7f, "params survive");
         CHECK(b.samplers.size() == 1 && b.samplers[0].fallback == "white",
@@ -440,6 +442,19 @@ int main() {
         assetlib::ShaderAsset loaded;
         CHECK(!assetlib::loadShader(loaded, bad),
               "a variant slice past the end of the blob is rejected");
+
+        // One shader, one renderer (G3, WO-146): a file whose variants are
+        // another renderer's than the one it names does not load.
+        assetlib::ShaderAsset mixed = a;
+        mixed.renderer = "wgpu";
+        assetlib::saveShader(mixed, bad);
+        CHECK(!assetlib::loadShader(loaded, bad),
+              "a shader named for wgpu carrying bgfx's metal bytes is rejected");
+        mixed.renderer = "bgfx";
+        mixed.variants[1].profile = assetlib::kProfileWgsl;
+        assetlib::saveShader(mixed, bad);
+        CHECK(!assetlib::loadShader(loaded, bad),
+              "...and one named for bgfx carrying a WGSL variant");
 
         // Truncation at every length: never a crash, never a bogus success.
         std::vector<uint8_t> whole;

@@ -3,11 +3,21 @@
 // camera's colour with one triangle on it, read back through the contract's
 // `capture` shape (readPixels) as the bgfx renderer's goldens are.
 //
+// Its shaders are Slang (shaders/triangle.slang, compiled as the engine
+// builds). Where the cook stack is built it also draws with shaders cooked by
+// the shader cooker: the same triangle, then a full-screen one whose colour
+// proves the cooked shader drew; and it refuses a shader cooked for bgfx.
+//
 // No GPU adapter (a CI virtual machine with no GPU): it says so by name
 // and exits 77, which ctest reports as skipped, never as passed.
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
+
+#include <assetlib/shader_asset.h>
 
 #include <flecs.h>
 
@@ -18,6 +28,10 @@
 #include "render/texture_registry.h"
 
 #include <wgpu.h>
+
+#if WGPU_TEST_COOKS
+#include "assets/cookers/shader/shader_cooker.h"
+#endif
 
 namespace {
 
@@ -121,6 +135,98 @@ int main() {
     check(r.submittedDrawCount() == 1, "a submitted draw is counted");
     r.frame();
     check(r.submittedDrawCount() == 0, "the frame resets the count");
+
+    // A shader cooked for bgfx is refused by name, before wgpu sees it (G3).
+    {
+        assetlib::ShaderAsset bgfxShader;
+        bgfxShader.name = "standard";
+        bgfxShader.renderer = "bgfx";
+        bgfxShader.blob = {1, 2, 3, 4};
+        bgfxShader.variants.push_back({0, assetlib::kProfileMetal, 0, 2, 2, 2});
+        std::string why;
+        check(!r.useShader(bgfxShader, &why) && why.find("bgfx") != std::string::npos
+                  && why.find("standard") != std::string::npos,
+              "a shader cooked for bgfx is refused, naming it and bgfx");
+        std::printf("        %s\n", why.c_str());
+    }
+
+    // WGSL wgpu rejects is refused, and the program drawn before stays. On a
+    // renderer of its own: the rejection is a wgpu error, which it counts.
+    {
+        WgpuRenderer r2;
+        if (r2.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+            assetlib::ShaderAsset bad;
+            bad.name = "bad";
+            bad.renderer = "wgpu";
+            bad.vsEntry = "vsMain";
+            bad.fsEntry = "fsMain";
+            const std::string text = "@vertex fn vsMain() -> @builtin(position) vec4f { return nope; }";
+            bad.blob.assign(text.begin(), text.end());
+            bad.variants.push_back({0, assetlib::kProfileWgsl, 0, uint32_t(text.size()), 0,
+                                    uint32_t(text.size())});
+            std::string why;
+            check(!r2.useShader(bad, &why) && r2.gpuErrors() > 0,
+                  "WGSL wgpu rejects is refused, not kept as the program");
+            r2.renderToBackbuffer(identity, identity, clearA, nullptr);
+            std::vector<unsigned char> px2(px.size());
+            if (capture(r2, px2)) {
+                const unsigned char* top = at(px2, kSize / 2, kSize / 2 - kSize / 4);
+                check(top[0] > top[1] && top[0] > top[2], "and the triangle it drew before still draws");
+            }
+            r2.shutdown();
+        }
+    }
+
+#if WGPU_TEST_COOKS
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() / "engine_wgpu_renderer_test";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        ShaderCooker cooker;
+        auto cook = [&](const std::string& name, const std::string& manifest,
+                        assetlib::ShaderAsset& out) {
+            std::ofstream(dir / (name + ".shader")) << manifest;
+            assetlib::CookContext ctx;
+            ctx.sourcePath = dir / (name + ".shader");
+            ctx.outputPath = dir / (name + ".cshader");
+            const assetlib::CookResult res = cooker.cook(ctx);
+            if (!res.success) std::printf("        cook %s: %s\n", name.c_str(), res.error.c_str());
+            return res.success && assetlib::loadShader(out, ctx.outputPath);
+        };
+
+        // The engine's own triangle.slang, through the cooker this time.
+        assetlib::ShaderAsset tri;
+        const bool cooked = cook("triangle", std::string(R"({ "name": "triangle", "slang": ")")
+                                                 + ENGINE_SOURCE_DIR + R"(/shaders/triangle.slang" })", tri);
+        check(cooked && tri.renderer == "wgpu", "shaders/triangle.slang cooks for wgpu");
+        std::string why;
+        check(cooked && r.useShader(tri, &why), "the cooked triangle is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (cooked && capture(r, px)) {
+            const unsigned char* top = at(px, kSize / 2, kSize / 2 - kSize / 4);
+            check(near(at(px, 0, 0), 64, 128, 191) && top[0] > top[1] && top[0] > top[2],
+                  "the cooked triangle draws as the built-in one did");
+        }
+
+        // A full-screen triangle in one colour: every pixel is the shader's.
+        std::ofstream(dir / "fill.slang")
+            << "[shader(\"vertex\")] float4 vsMain(uint i : SV_VertexID) : SV_Position {\n"
+               "    float2 p[3] = { float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0) };\n"
+               "    return float4(p[i], 0.0, 1.0);\n}\n"
+               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }\n";
+        assetlib::ShaderAsset fill;
+        const bool filled = cook("fill", R"({ "name": "fill", "slang": "fill.slang" })", fill)
+                            && r.useShader(fill, &why);
+        check(filled, "a second cooked shader is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (filled && capture(r, px))
+            check(near(at(px, 0, 0), 0, 255, 0) && near(at(px, kSize - 1, kSize - 1), 0, 255, 0),
+                  "it is what draws: every corner is its green");
+        fs::remove_all(dir, ec);
+    }
+#endif
 
     r.shutdown();
     check(r.gpuErrors() == 0, "wgpu reported no validation error, shutdown included");

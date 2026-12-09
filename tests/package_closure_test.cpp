@@ -90,6 +90,7 @@ static bool writeScene(const fs::path& p,
 static bool writeShader(const fs::path& p, const std::string& name) {
     assetlib::ShaderAsset sh;
     sh.name = name;
+    sh.renderer = "bgfx";
     sh.blob.assign(16, 0);
     sh.variants.push_back({ 0, assetlib::kProfileMetal, 0, 8, 8, 8 });
     return assetlib::saveShader(sh, p);

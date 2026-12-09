@@ -605,7 +605,14 @@ endif()
 # GPU adapter: exit 77, reported as skipped.
 if(TARGET engine_provider_renderer_forward_wgpu)
     engine_test(wgpu_renderer_test TIMEOUT 60)
-    target_link_libraries(wgpu_renderer_test PRIVATE engine::wgpu)   # wgpuGetVersion
+    target_link_libraries(wgpu_renderer_test PRIVATE engine::wgpu)
+    # Where the cook stack is built, it also draws with shaders/triangle.slang
+    # cooked by the shader cooker, and is refused a bgfx one.
+    if(TARGET engine_cooking)
+        target_link_libraries(wgpu_renderer_test PRIVATE engine_cooking)
+        target_compile_definitions(wgpu_renderer_test PRIVATE WGPU_TEST_COOKS=1
+            ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    endif()   # wgpuGetVersion
     set_tests_properties(wgpu_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 # Not a test: what a query batch through the C API costs against the same
@@ -1213,6 +1220,11 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     endif()
     # Enforces that every cooker's DECLARED inputs move its cook key
     engine_test(cook_deps_test LIB engine_cooking)
+    # Slang to WGSL through slangc (WO-146): only where the pinned slangc was
+    # found, so it never skips (cmake/EngineSlang.cmake).
+    if(ENGINE_SLANGC)
+        engine_test(slang_shader_cook_test LIB engine_cooking)
+    endif()
 
     # ── Fuzz targets — two ctest lanes from one binary ───────────────────────
     # engine_fuzz_target(<name>) registers:

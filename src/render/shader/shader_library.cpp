@@ -52,6 +52,9 @@ void ShaderLibrary::buildIndex() {
         // stops caring after the interface, and there are a handful of files.
         assetlib::ShaderAsset sh;
         if (!assetlib::loadShader(sh, file) || sh.name.empty()) continue;
+        // bgfx's library: a shader cooked for another renderer is not a
+        // candidate, so a wgpu "standard" beside bgfx's never shadows it (G3).
+        if (sh.renderer != "bgfx") continue;
         // First writer wins, deterministically by filename, so a stale
         // duplicate from an older cook can't shadow the current one at random.
         auto it = m_byName.find(sh.name);

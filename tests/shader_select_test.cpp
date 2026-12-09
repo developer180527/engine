@@ -29,6 +29,7 @@ using namespace rshader;
 static assetlib::ShaderAsset makeAsset() {
     assetlib::ShaderAsset sh;
     sh.name = "standard";
+    sh.renderer = "bgfx";
     sh.features = { "SKINNED" };
     // What a macOS cook actually produces: metal + spirv + glsl, both masks.
     for (uint32_t p : { assetlib::kProfileMetal, assetlib::kProfileSpirv,
@@ -101,8 +102,21 @@ int main() {
               && headless.error.find("headless") != std::string::npos,
               "a headless renderer is reported as such, not as a bad package");
 
+        // Cooked for the wgpu renderer: refused by that name, not reported
+        // as a missing metal profile (G3, WO-146).
+        assetlib::ShaderAsset wgpu;
+        wgpu.name = "triangle";
+        wgpu.renderer = "wgpu";
+        wgpu.variants.push_back({ 0, assetlib::kProfileWgsl, 0, 8, 8, 8 });
+        wgpu.blob.resize(16);
+        const auto other = selectVariant(wgpu, 0, RendererKind::Metal);
+        CHECK(!other.ok() && other.error.find("wgpu") != std::string::npos
+              && other.error.find("triangle") != std::string::npos,
+              "a shader cooked for wgpu is refused by name: %s", other.error.c_str());
+
         assetlib::ShaderAsset empty;
         empty.name = "empty";
+        empty.renderer = "bgfx";
         const auto none = selectVariant(empty, 0, RendererKind::Metal);
         CHECK(!none.ok() && none.error.find("nothing") != std::string::npos,
               "a shader with no variants at all fails clearly");

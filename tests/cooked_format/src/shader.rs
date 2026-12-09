@@ -4,8 +4,11 @@
 //!
 //! ```text
 //! u32   magic 'CSHD'
-//! u32   version (1)
+//! u32   version (2)
 //! str   name
+//! str   renderer       ; "bgfx" | "wgpu": every variant's profile is its
+//! str   vsEntry        ; entry points, Slang's; empty for bgfx
+//! str   fsEntry
 //! u32   featureCount   ; str  each
 //! u32   paramCount
 //!   str name ; u32 type ; str uniform ; u32 offset ; f32[4] defaults
@@ -33,7 +36,7 @@
 use crate::ReadError;
 
 pub const CSHD_MAGIC: u32 = 0x4448_5343; // 'CSHD'
-pub const CSHD_VERSION: u32 = 1;
+pub const CSHD_VERSION: u32 = 2;
 
 /// `ShaderProfileId`. Transcribed, so a renumber on the C++ side surfaces here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,16 +46,24 @@ pub enum Profile {
     Dx11 = 2,
     Dx12 = 3,
     Glsl = 4,
+    /// The wgpu renderer's, cooked from Slang (WO-146).
+    Wgsl = 5,
 }
 
 impl Profile {
     pub fn from_u32(v: u32) -> Option<Self> {
         use Profile::*;
-        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dx11, 3 => Dx12, 4 => Glsl, _ => return None })
+        Some(match v { 0 => Metal, 1 => Spirv, 2 => Dx11, 3 => Dx12, 4 => Glsl, 5 => Wgsl,
+                       _ => return None })
     }
     pub fn name(self) -> &'static str {
         use Profile::*;
-        match self { Metal => "metal", Spirv => "spirv", Dx11 => "dx11", Dx12 => "dx12", Glsl => "glsl" }
+        match self { Metal => "metal", Spirv => "spirv", Dx11 => "dx11", Dx12 => "dx12", Glsl => "glsl",
+                     Wgsl => "wgsl" }
+    }
+    /// The renderer whose shaders this profile's bytes are.
+    pub fn renderer(self) -> &'static str {
+        if self == Profile::Wgsl { "wgpu" } else { "bgfx" }
     }
 }
 
@@ -104,6 +115,9 @@ pub struct ShaderVariant {
 pub struct ShaderAsset {
     pub version: u32,
     pub name: String,
+    pub renderer: String,
+    pub vs_entry: String,
+    pub fs_entry: String,
     pub features: Vec<String>,
     pub params: Vec<ShaderParam>,
     pub samplers: Vec<ShaderSampler>,
@@ -157,6 +171,20 @@ impl ShaderAsset {
                         self.name, v.feature_mask, v.profile
                     ));
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// One shader, one renderer (G3, WO-146): every variant's profile must be
+    /// the renderer the file names, or one renderer is handed another's bytes.
+    pub fn variants_are_its_renderers(&self) -> Result<(), String> {
+        for v in &self.variants {
+            let p = Profile::from_u32(v.profile)
+                .ok_or_else(|| format!("variant profile {} is unknown", v.profile))?;
+            if p.renderer() != self.renderer {
+                return Err(format!("'{}' names renderer '{}' but carries a {} variant ({}'s)",
+                                   self.name, self.renderer, p.name(), p.renderer()));
             }
         }
         Ok(())
@@ -248,6 +276,9 @@ pub fn read_shader(bytes: &[u8]) -> Result<ShaderAsset, ReadError> {
     }
 
     let name = c.string()?;
+    let renderer = c.string()?;
+    let vs_entry = c.string()?;
+    let fs_entry = c.string()?;
 
     let fcount = c.u32()? as usize;
     let mut features = Vec::with_capacity(fcount.min(64));
@@ -297,7 +328,8 @@ pub fn read_shader(bytes: &[u8]) -> Result<ShaderAsset, ReadError> {
         return Err(ReadError::TrailingBytes { parsed: c.at, total: bytes.len() });
     }
 
-    Ok(ShaderAsset { version, name, features, params, samplers, variants, blob_size })
+    Ok(ShaderAsset { version, name, renderer, vs_entry, fs_entry, features, params, samplers,
+                     variants, blob_size })
 }
 
 pub fn read_shader_from(path: &std::path::Path) -> Result<ShaderAsset, ReadError> {

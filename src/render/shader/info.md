@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-07
+verified: 2026-12-09
 covers:
   - src/render/shader/
 tests:
@@ -19,6 +19,11 @@ today the only shaders that can ever execute are the ones the engine binary was
 built with. That is the concrete mechanism behind finding R3 — `IRenderPipeline`
 cannot be a real customization point while the shaders are baked into the
 executable.
+
+A `.cshader` names the renderer it was cooked for (WO-146). The index holds
+only bgfx's, so a wgpu shader of the same name never shadows one, and
+`selectVariant` refuses another renderer's by that name rather than reporting
+a missing profile.
 
 ## Known limitations
 - **Only the standard forward program is cooked.** Shadow, line and skinned

@@ -21,13 +21,16 @@
 #include <assetlib/cooker.h>
 #include <assetlib/shader_asset.h>
 
+#include "assets/cookers/shader/shader_manifest.h"
+
 #include <string>
 #include <vector>
 #include <filesystem>
 
 class ShaderCooker : public assetlib::ICooker {
 public:
-    static constexpr uint32_t kVersion = 1;
+    // 2: the cooked shader names its renderer (WO-146).
+    static constexpr uint32_t kVersion = 2;
 
     std::vector<std::string> extensions() const override { return { ".shader" }; }
     assetlib::CookResult     cook(const assetlib::CookContext& ctx) override;
@@ -54,4 +57,12 @@ public:
     // the cook log, which should say what it targeted rather than leaving a
     // missing-backend build to be discovered on the target machine.
     static std::vector<uint32_t> resolveProfiles(std::string* whyEmpty = nullptr);
+    // resolveProfiles, only the given renderer's ("bgfx" for `.sc`, "wgpu" for
+    // Slang): a shader is cooked for one renderer, whose name it carries.
+    static std::vector<uint32_t> profilesFor(const char* renderer,
+                                             std::string* whyEmpty = nullptr);
+
+private:
+    assetlib::CookResult cookSlang(const assetlib::CookContext& ctx,
+                                   const shadercook::ShaderManifest& man);
 };

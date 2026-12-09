@@ -26,6 +26,20 @@ touches:
   - tests/wgpu_renderer_test.cpp
   - src/assets/cookers/shader/
   - src/assets/cookers/material/
+  - cmake/EngineSlang.cmake
+  - cmake/slang_embed.cmake
+  - shaders/triangle.slang
+  - modules/assetlib/include/assetlib/shader_asset.h
+  - modules/assetlib/src/formats/shader_asset.cpp
+  - src/render/shader/shader_select.cpp
+  - src/render/shader/shader_library.cpp
+  - src/render/shader/info.md
+  - tests/slang_shader_cook_test.cpp
+  - tests/shader_cooker_test.cpp
+  - tests/shader_select_test.cpp
+  - tests/package_closure_test.cpp
+  - tests/render_pipeline_test.cpp
+  - tests/cooked_format/
 source: owner 2026-12-08 ("the first renderer is bgfx, the second wgpu, the third librhi"); WO-090 (its plan, which this order takes over as the second renderer); wgpu-native v29.0.1.1 (gfx-rs/wgpu-native, webgpu.h)
 ---
 ## Why
@@ -38,7 +52,7 @@ wgpu is Rust; the engine uses wgpu-native's C API (`webgpu.h`, `wgpu.h`), built 
 ## Done when
 - [x] wgpu-native pinned as the submodule `third_party/wgpu-native` at one tag, built from source by cargo into the build directory (`--locked`, never into the submodule), behind `ENGINE_WITH_WGPU`; the tag and `wgpuGetVersion()` checked by a test
 - [x] a `forward-wgpu` provider (manifest, macOS first) chosen in `project.json` beside `forward-bgfx`, that presents into the engine's window through a wgpu surface, clears it to the camera's colour and draws one triangle; with no window it draws into a texture of its own; `readPixels` gives the capture shape; refused by name where it is not built (WO-086)
-- [ ] shaders: one Slang source per current shader, cooked per renderer (bgfx `.sc` for bgfx, WGSL for wgpu) through the shader cooker and DDC; the cooked shader names its renderer, so a mismatched one is refused at load by name (G3)
+- [ ] shaders: one Slang source per current shader, cooked per renderer (bgfx `.sc` for bgfx, WGSL for wgpu) through the shader cooker and DDC; the cooked shader names its renderer, so a mismatched one is refused at load by name (G3). The cook, the renderer's name and the refusal are done (slice 2); each of the 13 `.sc` shaders gets its Slang source with the pass that uses it; bgfx stays on `.sc` until its passes match on wgpu, then takes Slang's output
 - [ ] materials name their textures; which slot or binding each lands in is the renderer's choice. The bgfx renderer still reads today's `.cmat` files unchanged
 - [ ] meshes: the cook defines the vertex format, and both renderers draw the same mesh from the same cooked file
 - [ ] the forward pipeline ported pass by pass (shadow, opaque, output): per-draw data in a storage buffer indexed by instance, no per-draw uniforms (G4)
@@ -59,4 +73,4 @@ Nothing: a project that does not choose it gets exactly what it gets today, beca
 ## Log
 - 2026-12-08 claimed by claude. Takes over WO-090's plan as the second renderer (owner: bgfx, wgpu, librhi). From the dropped librhi triangle it keeps what was not librhi's: the CAMetalLayer surface, offscreen drawing, frames in flight, the read-back and its test.
 - 2026-12-08 slice 1: wgpu-native is the submodule `third_party/wgpu-native` at v29.0.1.1, built by cargo (`--locked`, release) into the build directory by `cmake/EngineWgpu.cmake`, about a minute; the tag is handed to cargo as `WGPU_NATIVE_VERSION`, since a source build otherwise reports version 0. `ENGINE_WITH_WGPU` is ON on Apple with Rust. Provider `forward-wgpu` (`src/runtime/renderer-forward-wgpu.provider.json`; macOS, client, SDK `ENGINE_WGPU_DIR`, so anywhere else it is listed as not built with the reason). `WgpuRenderer` (`src/render/wgpu/`) on wgpu's C API, every struct from its `_INIT` macro: a high-performance adapter and device (errors and losses counted and logged), a surface on a CAMetalLayer it puts on the window's content view (`wgpu_surface_macos.mm`, allowed under OS-02 by name), BGRA8Unorm, FIFO unless vsync is off, cleared to the camera's colour, one triangle in WGSL (wgpu compiles it; replaced by the Slang cook). With no window it draws into its own texture, two frames in flight at most (`wgpuQueueSubmitForIndex`, `wgpuDevicePoll`). `readPixels` is the capture shape, mapped asynchronously and answered by a later call. `wgpu_renderer_test` (offscreen; exit 77 with no adapter): the pin, clear colour in the corners, the triangle with its red vertex on top, a new clear colour in the next capture, and no wgpu error through shutdown; mutation-checked (no draw, no BGRA swap, a buffer unmapped twice: each fails). Found on the way: unmapping at shutdown a buffer already unmapped (a validation error the first test did not count). Seen in a window: `engine_player` on a project with `"renderer": "forward-wgpu"`, 2560×1440 on a Retina display, Apple M4 Pro through Metal. Not yet: resize seen by eye, HDR, UI, the scene.
-
+- 2026-12-09 slice 2, shaders: slangc 2026.19 (DR-0013's pin), the release for macOS arm64 (59 MB, sha256 checked against the release's digest), unpacked under `~/Library/Caches/engine-tools/`, found and version-checked by `cmake/EngineSlang.cmake` (`ENGINE_SLANGC`; another version is treated as absent); the wgpu provider lists it as an SDK. The renderer's triangle is now `shaders/triangle.slang`, compiled to WGSL as the engine builds and embedded (`engine_slang_wgsl_header`); the hand-written WGSL is gone. The shader cooker takes a `.shader` naming `"slang"` and cooks it to the new `wgsl` profile, one compile per stage and feature combination (`slangc_invoke`, out of process, warnings as errors), keyed on slangc's version, `import`ed modules declared. `.cshader` version 2 names its renderer ("bgfx" for `.sc`, "wgpu" for Slang) and its entry points; a file whose variants are another renderer's does not load (C++ and the Rust reader in `tests/cooked_format`). `WgpuRenderer::useShader` draws with a cooked shader and refuses a bgfx one by name; bgfx's `selectVariant` refuses a wgpu one by name and its `ShaderLibrary` indexes only bgfx's, so a wgpu shader of the same name never shadows one; WGSL wgpu rejects is refused and the previous program kept (wgpu returns a pipeline anyway and reports the error, which is counted). Tests: `slang_shader_cook_test` (registered only where slangc is, so it never skips), `wgpu_renderer_test` draws the cooked triangle and a cooked full-screen fill whose colour proves the cooked shader drew; mutation-checked (no renderer check either side, rejected WGSL kept, defines dropped, mixed renderers loading, slangc's version unkeyed: each fails). Seen in a window: `engine_player` on a `forward-wgpu` project draws the Slang triangle. A Slang `.shader` may not declare parameters or samplers yet (refused): they were checked against bgfx's uniform tables, and the wgpu renderer's materials bring their own. Not yet: CI has no slangc, so there the wgpu renderer and these tests are not built.

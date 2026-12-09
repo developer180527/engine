@@ -27,8 +27,11 @@
 namespace assetlib {
 
 // ── Backend profiles ────────────────────────────────────────────────────────
-// Which bytecode flavours a cooked shader carries. A dist needs whichever the
-// shipping platform's bgfx renderer asks for; cooking is per-profile so a
+// Which bytecode flavours a cooked shader carries. Each profile belongs to one
+// renderer (profileRenderer): the first five are bgfx's shader binaries, cooked
+// by shaderc from `.sc`; wgsl is the wgpu renderer's, cooked by slangc from
+// Slang (WO-146, DR-0013). A dist needs whichever the
+// shipping platform's renderer asks for; cooking is per-profile so a
 // macOS box can produce a Vulkan build without producing a D3D one (bgfx's
 // shaderc cannot compile D3D bytecode off Windows — shaderc_hlsl.cpp guards
 // D3DCompiler on BX_PLATFORM_WINDOWS, and the DXIL loader's macOS fallback is
@@ -39,10 +42,13 @@ enum ShaderProfileId : uint32_t {
     kProfileDx11  = 2,   // s_5_0 DXBC   — WINDOWS HOST ONLY
     kProfileDx12  = 3,   // s_6_0 DXIL   — WINDOWS/LINUX HOST ONLY
     kProfileGlsl  = 4,   // desktop GL
-    kProfileCount = 5,
+    kProfileWgsl  = 5,   // WebGPU — the wgpu renderer's, from Slang, any host
+    kProfileCount = 6,
 };
 
 const char* profileName(uint32_t profile);                  // "metal"
+// The renderer whose shaders this profile's bytes are: "bgfx" or "wgpu".
+const char* profileRenderer(uint32_t profile);
 bool        profileFromName(const std::string& s, uint32_t& out);
 const char* profileShadercProfile(uint32_t profile);        // shaderc --profile
 const char* profileShadercPlatform(uint32_t profile);       // shaderc --platform
@@ -115,6 +121,13 @@ constexpr uint32_t kMaxShaderFeatures = 8;
 
 struct ShaderAsset {
     std::string                name;
+    // The renderer this shader was cooked for, "bgfx" or "wgpu" (every
+    // variant's profile is that renderer's). A renderer refuses any other by
+    // this name rather than handing another renderer's bytes to its GPU (G3).
+    std::string                renderer;
+    // Entry points, for a language that names them (Slang: "vsMain"); empty
+    // for bgfx, whose binaries have one each.
+    std::string                vsEntry, fsEntry;
     std::vector<std::string>   features;   // index = bit position in featureMask
     std::vector<ShaderParam>   params;
     std::vector<ShaderSampler> samplers;

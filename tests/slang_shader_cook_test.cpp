@@ -1,0 +1,191 @@
+// ── slang_shader_cook_test — a Slang .shader cooked to WGSL for wgpu (WO-146) ─
+//
+// Runs slangc, so it is registered only where the build found the pinned one
+// (cmake/EngineSlang.cmake): it never skips. shader_cooker_test stays the
+// compiler-free half.
+//
+// What it holds the cook to:
+//   - a Slang .shader cooks to a .cshader named for the wgpu renderer, with
+//     its entry points, one WGSL variant per feature combination, each stage's
+//     WGSL holding its own entry point and not the other's;
+//   - a feature's define reaches slangc (the two variants differ);
+//   - the key moves when an imported Slang module changes, and names slangc's
+//     version;
+//   - a .sc shader is never given the wgsl profile, nor a Slang one bgfx's;
+//   - a Slang error fails the cook with slangc's message;
+//   - parameters on a Slang shader are refused (nothing could check them yet).
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include <assetlib/ddc.h>
+#include <assetlib/shader_asset.h>
+
+#include "assets/cookers/shader/shader_cooker.h"
+#include "assets/cookers/shader/shader_manifest.h"
+#include "assets/cookers/shader/slangc_invoke.h"
+
+namespace fs = std::filesystem;
+
+static int g_failures = 0;
+#define CHECK(cond, ...) do {                                       \
+    if (!(cond)) { std::printf("  FAIL  " __VA_ARGS__);             \
+                   std::printf("  (%s:%d)\n", __FILE__, __LINE__);  \
+                   ++g_failures; }                                   \
+    else { std::printf("  ok    " __VA_ARGS__); std::printf("\n"); } \
+} while (0)
+
+static void write(const fs::path& p, const std::string& text) {
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    f << text;
+}
+
+static std::string slice(const assetlib::ShaderAsset& sh, uint32_t off, uint32_t size) {
+    return std::string(reinterpret_cast<const char*>(sh.blob.data()) + off, size);
+}
+
+static std::string keyOf(ShaderCooker& c, const fs::path& source) {
+    assetlib::CookContext ctx;
+    ctx.sourcePath = source;
+    assetlib::DdcKeyInputs in;
+    in.cookerId = c.id();
+    in.cookerVersion = c.version();
+    in.settings = c.settingsFingerprint(ctx).value;
+    in.sourceHash = assetlib::blake3File(source);
+    for (const auto& p : c.declaredInputs(ctx))
+        in.depHashes.push_back(p.generic_string() + "@" + assetlib::blake3File(p));
+    return assetlib::computeDdcKey(in);
+}
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("slang_shader_cook_test\n");
+
+    const fs::path exe = shadercook::findSlangc();
+    CHECK(!exe.empty(), "slangc found (%s)", exe.string().c_str());
+    CHECK(shadercook::slangcVersion(exe) == "2026.19", "slangc is the pinned 2026.19 (DR-0013), "
+          "says '%s'", shadercook::slangcVersion(exe).c_str());
+    if (exe.empty()) return 1;
+
+    std::error_code ec;
+    const fs::path dir = fs::temp_directory_path() / "engine_slang_cook_test";
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    // A module the shader imports, so the dependency walk has something to find.
+    write(dir / "tint.slang",
+          "module tint;\n"
+          "public float3 tint(float3 c) {\n"
+          "#ifdef WARM\n"
+          "    return c * float3(1.0, 0.8, 0.6);\n"
+          "#else\n"
+          "    return c;\n"
+          "#endif\n"
+          "}\n");
+    write(dir / "flat.slang",
+          "import tint;\n"
+          "struct VsOut { float4 position : SV_Position; float3 colour : COLOR; };\n"
+          "[shader(\"vertex\")]\n"
+          "VsOut vertexMain(uint i : SV_VertexID) {\n"
+          "    VsOut o; o.position = float4(float(i), 0.0, 0.0, 1.0); o.colour = float3(1.0);\n"
+          "    return o;\n"
+          "}\n"
+          "[shader(\"fragment\")]\n"
+          "float4 fragmentMain(VsOut v) : SV_Target { return float4(tint(v.colour), 1.0); }\n");
+    write(dir / "flat.shader",
+          R"({ "name": "flat", "slang": "flat.slang",
+               "vertexEntry": "vertexMain", "fragmentEntry": "fragmentMain",
+               "features": [ { "name": "WARM" } ] })");
+
+    ShaderCooker cooker;
+    {
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "flat.shader";
+        ctx.outputPath = dir / "flat.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(r.success, "a Slang .shader cooks (%s)", r.error.c_str());
+
+        assetlib::ShaderAsset sh;
+        CHECK(assetlib::loadShader(sh, ctx.outputPath), "the .cshader loads");
+        CHECK(sh.name == "flat" && sh.renderer == "wgpu", "it is named for the wgpu renderer "
+              "('%s')", sh.renderer.c_str());
+        CHECK(sh.vsEntry == "vertexMain" && sh.fsEntry == "fragmentMain", "its entry points kept");
+        CHECK(sh.variants.size() == 2, "one variant per feature combination (%zu)", sh.variants.size());
+        const assetlib::ShaderVariant* plain = sh.find(0, assetlib::kProfileWgsl);
+        const assetlib::ShaderVariant* warm = sh.find(1, assetlib::kProfileWgsl);
+        CHECK(plain && warm, "both are WGSL");
+        if (plain && warm) {
+            const std::string vs = slice(sh, plain->vsOffset, plain->vsSize);
+            const std::string fs = slice(sh, plain->fsOffset, plain->fsSize);
+            CHECK(vs.find("@vertex") != std::string::npos && vs.find("fn vertexMain") != std::string::npos
+                  && vs.find("fragmentMain") == std::string::npos,
+                  "the vertex slice is WGSL with its entry point only");
+            CHECK(fs.find("@fragment") != std::string::npos && fs.find("fn fragmentMain") != std::string::npos
+                  && fs.find("vertexMain") == std::string::npos,
+                  "the fragment slice likewise");
+            CHECK(slice(sh, warm->fsOffset, warm->fsSize) != fs,
+                  "the WARM define reached slangc: its variant differs");
+        }
+        for (const auto& v : sh.variants)
+            CHECK(std::string(assetlib::profileRenderer(v.profile)) == "wgpu",
+                  "no bgfx profile in a Slang cook (%s)", assetlib::profileName(v.profile));
+    }
+
+    // ── the key ─────────────────────────────────────────────────────────────
+    {
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "flat.shader";
+        const std::string fp = cooker.settingsFingerprint(ctx).value;
+        CHECK(fp.find("slangc=2026.19") != std::string::npos, "the key names slangc's version (%s)",
+              fp.c_str());
+        bool importDeclared = false;
+        for (const auto& p : cooker.declaredInputs(ctx))
+            if (p.filename() == "tint.slang") importDeclared = true;
+        CHECK(importDeclared, "the imported module is a declared input");
+        const std::string k0 = keyOf(cooker, dir / "flat.shader");
+        { std::ofstream f(dir / "tint.slang", std::ios::app); f << "\n// edited\n"; }
+        CHECK(keyOf(cooker, dir / "flat.shader") != k0, "editing the imported module re-keys it");
+    }
+
+    // ── one shader, one renderer ────────────────────────────────────────────
+    {
+        const auto bgfx = ShaderCooker::profilesFor("bgfx");
+        const auto wgpu = ShaderCooker::profilesFor("wgpu");
+        bool clean = !bgfx.empty() && wgpu.size() == 1 && wgpu[0] == assetlib::kProfileWgsl;
+        for (uint32_t p : bgfx) clean = clean && p != assetlib::kProfileWgsl;
+        CHECK(clean, "bgfx's profiles exclude wgsl, and wgpu's is wgsl alone");
+    }
+
+    // ── failures, by name ───────────────────────────────────────────────────
+    {
+        write(dir / "broken.slang", "[shader(\"vertex\")] float4 vsMain() : SV_Position { return undefinedThing; }\n"
+                                    "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1; }\n");
+        write(dir / "broken.shader", R"({ "name": "broken", "slang": "broken.slang" })");
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "broken.shader";
+        ctx.outputPath = dir / "broken.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(!r.success && r.error.find("broken") != std::string::npos
+              && r.error.find("undefinedThing") != std::string::npos,
+              "a Slang error fails the cook with slangc's message");
+    }
+    {
+        shadercook::ShaderManifest m;
+        const auto r = shadercook::parseShaderManifest(
+            R"({ "name": "p", "slang": "p.slang", "parameters": [] })", dir, m);
+        CHECK(!r.ok && r.error.find("parameters") != std::string::npos,
+              "parameters on a Slang shader are refused: %s", r.error.c_str());
+        const auto r2 = shadercook::parseShaderManifest(
+            R"({ "name": "p", "slang": "p.slang", "vertex": "vs.sc" })", dir, m);
+        CHECK(!r2.ok, "a .sc field on a Slang shader is refused: %s", r2.error.c_str());
+    }
+
+    fs::remove_all(dir, ec);
+    if (g_failures) {
+        std::printf("slang_shader_cook_test: FAIL — %d failure(s)\n", g_failures);
+        return 1;
+    }
+    std::printf("slang_shader_cook_test: PASS\n");
+    return 0;
+}

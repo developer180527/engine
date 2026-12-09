@@ -3,6 +3,7 @@
 #include "assets/cookers/shader/shader_reflect.h"
 #include "assets/cookers/shader/shader_verify.h"
 #include "assets/cookers/shader/shaderc_invoke.h"
+#include "assets/cookers/shader/slangc_invoke.h"
 #include "core/logger.h"
 
 #include <assetlib/ddc.h>
@@ -89,6 +90,37 @@ void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includ
             }
         }
     }
+
+    // Slang's `import a.b;` at the start of a line reads a/b.slang, beside
+    // the importer or under an include directory. Scanned in every file, which
+    // can only over-declare.
+    for (size_t i = 0; (i = text.find("import", i)) != std::string::npos; ) {
+        const size_t at = i;
+        i += 6;
+        size_t ls = at;
+        while (ls > 0 && (text[ls - 1] == ' ' || text[ls - 1] == '\t')) --ls;
+        if (ls > 0 && text[ls - 1] != '\n') continue;
+        if (i >= text.size() || (text[i] != ' ' && text[i] != '\t')) continue;
+        const size_t semi = text.find(';', i);
+        const size_t nl = text.find('\n', i);
+        if (semi == std::string::npos || (nl != std::string::npos && semi > nl)) continue;
+        std::string mod;
+        for (size_t k = i; k < semi; ++k) {
+            const char c = text[k];
+            if (c == ' ' || c == '\t') continue;
+            mod += (c == '.') ? '/' : c;
+        }
+        if (mod.empty() || mod.front() == '"') continue;   // the string form is rare; not followed
+        const std::string name = mod + ".slang";
+        std::vector<fs::path> candidates{ file.parent_path() / name };
+        for (const auto& d : includeDirs) candidates.push_back(d / name);
+        for (const auto& c : candidates) {
+            if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
+                collectSourceTree(c, includeDirs, visited, out, depth + 1);
+                break;
+            }
+        }
+    }
 }
 
 std::vector<std::string> splitCsv(const std::string& s) {
@@ -155,16 +187,40 @@ std::vector<uint32_t> ShaderCooker::resolveProfiles(std::string* whyEmpty) {
     return out;
 }
 
+std::vector<uint32_t> ShaderCooker::profilesFor(const char* renderer, std::string* whyEmpty) {
+    std::string why;
+    std::vector<uint32_t> out;
+    for (uint32_t p : resolveProfiles(&why))
+        if (std::string(assetlib::profileRenderer(p)) == renderer) out.push_back(p);
+    if (out.empty() && whyEmpty)
+        *whyEmpty = why.empty() ? std::string("no profile of the ") + renderer
+                                  + " renderer is being cooked (COOK_SHADER_PROFILES)"
+                                : why;
+    return out;
+}
+
 assetlib::SettingsFingerprint
 ShaderCooker::settingsFingerprint(const assetlib::CookContext& ctx) const {
+    ShaderManifest man;
+    if (!parseShaderManifest(slurp(ctx.sourcePath), ctx.sourcePath.parent_path(), man).ok)
+        return "unparsed";   // cook() fails it by name
     // No profile to cook for: the shader fails here, by name, before a cook
     // is spent finding that out (WO-117).
     std::string whyEmpty;
-    const auto profiles = resolveProfiles(&whyEmpty);
+    const auto profiles = profilesFor(man.renderer(), &whyEmpty);
     if (profiles.empty())
         return assetlib::SettingsFingerprint::failed("no shader profiles to cook — " + whyEmpty);
     std::string fp = "profiles=";
     for (uint32_t p : profiles) { fp += assetlib::profileName(p); fp += ','; }
+
+    if (man.isSlang()) {
+        // slangc is pinned (DR-0013); its version is the recipe, not its path.
+        const std::string v = slangcVersion(findSlangc());
+        if (v.empty())
+            return assetlib::SettingsFingerprint::failed(
+                "\"" + man.name + "\" is Slang, and slangc was not found (ENGINE_SLANGC)");
+        return fp + ";slangc=" + v;
+    }
 
     // The .sc STAGE SOURCES moved to declaredInputs() below — they are files,
     // and the pipeline hashes declared files into the key. What stays here is
@@ -197,9 +253,13 @@ ShaderCooker::declaredInputs(const assetlib::CookContext& ctx) const {
     if (!parseShaderManifest(slurp(ctx.sourcePath), ctx.sourcePath.parent_path(),
                              man).ok)
         return {};
-    const std::vector<fs::path> incs = defaultIncludeDirs();
     std::set<fs::path>    visited;
     std::vector<fs::path> out;
+    if (man.isSlang()) {
+        collectSourceTree(man.slangPath, {}, visited, out);
+        return out;
+    }
+    const std::vector<fs::path> incs = defaultIncludeDirs();
     for (const auto* p : { &man.vertexPath, &man.fragmentPath, &man.varyingPath })
         collectSourceTree(*p, incs, visited, out);
     return out;
@@ -229,6 +289,8 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
         return res;
     }
 
+    if (man.isSlang()) return cookSlang(ctx, man);
+
     std::error_code ec;
     for (const auto* p : { &man.vertexPath, &man.fragmentPath }) {
         if (!fs::exists(*p, ec)) {
@@ -239,7 +301,7 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
 
     // ── 2. what to target ───────────────────────────────────────────────────
     std::string whyEmpty;
-    const auto profiles = resolveProfiles(&whyEmpty);
+    const auto profiles = profilesFor("bgfx", &whyEmpty);
     if (profiles.empty()) {
         res.error = "no shader profiles to cook — " + whyEmpty;
         return res;
@@ -253,6 +315,7 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
     // ── 3. compile the matrix ───────────────────────────────────────────────
     assetlib::ShaderAsset out;
     out.name     = man.name;
+    out.renderer = "bgfx";
     out.params   = man.params;
     out.samplers = man.samplers;
     for (const auto& f : man.features) out.features.push_back(f.name);
@@ -376,6 +439,78 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
              man.name.c_str(), variants, profiles.size(), profileList.c_str(),
              (double)out.blob.size() / 1024.0);
 
+    res.success = true;
+    return res;
+}
+
+// Slang to WGSL for the wgpu renderer (WO-146): every feature combination,
+// each stage its own compile so a variant has a vertex and a fragment slice as
+// a bgfx one does, the entry points keeping their names.
+assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
+                                             const ShaderManifest& man) {
+    assetlib::CookResult res;
+    std::error_code ec;
+    if (!fs::exists(man.slangPath, ec)) {
+        res.error = "shader source not found: " + man.slangPath.string();
+        return res;
+    }
+    std::string whyEmpty;
+    const auto profiles = profilesFor("wgpu", &whyEmpty);
+    if (profiles.empty()) {
+        res.error = "no shader profiles to cook — " + whyEmpty;
+        return res;
+    }
+    const fs::path exe = findSlangc();
+    if (exe.empty()) {
+        res.error = "\"" + man.name + "\" is Slang, and slangc was not found — set "
+                    "ENGINE_SLANGC or configure with -DENGINE_SLANGC";
+        return res;
+    }
+
+    assetlib::ShaderAsset out;
+    out.name     = man.name;
+    out.renderer = "wgpu";
+    out.vsEntry  = man.vsEntry;
+    out.fsEntry  = man.fsEntry;
+    for (const auto& f : man.features) out.features.push_back(f.name);
+
+    const uint32_t variants = man.variantCount();
+    for (uint32_t profile : profiles) {
+        for (uint32_t mask = 0; mask < variants; ++mask) {
+            SlangRequest req;
+            req.source      = man.slangPath;
+            req.includeDirs = { man.slangPath.parent_path() };
+            req.defines     = man.definesFor(mask);
+            CompileResult stage[2];
+            for (int s = 0; s < 2; ++s) {
+                req.stage = s == 0 ? ShaderStage::Vertex : ShaderStage::Fragment;
+                req.entry = s == 0 ? man.vsEntry : man.fsEntry;
+                stage[s] = compileSlangToWgsl(exe, req);
+                if (!stage[s].ok) {
+                    res.error = man.name + " [" + assetlib::profileName(profile) + " mask "
+                              + std::to_string(mask) + "] " + req.entry + ": " + stage[s].error
+                              + (stage[s].diagnostics.empty() ? "" : "\n" + stage[s].diagnostics);
+                    return res;
+                }
+            }
+            assetlib::ShaderVariant var;
+            var.featureMask = mask;
+            var.profile     = profile;
+            var.vsOffset    = (uint32_t)out.blob.size();
+            var.vsSize      = (uint32_t)stage[0].bytecode.size();
+            out.blob.insert(out.blob.end(), stage[0].bytecode.begin(), stage[0].bytecode.end());
+            var.fsOffset    = (uint32_t)out.blob.size();
+            var.fsSize      = (uint32_t)stage[1].bytecode.size();
+            out.blob.insert(out.blob.end(), stage[1].bytecode.begin(), stage[1].bytecode.end());
+            out.variants.push_back(var);
+        }
+    }
+    if (!assetlib::saveShader(out, ctx.outputPath)) {
+        res.error = "failed to write " + ctx.outputPath.string();
+        return res;
+    }
+    LOG_INFO("ShaderCooker", "%s — Slang, %u variant(s) for wgpu, %.1f KB of WGSL",
+             man.name.c_str(), variants, (double)out.blob.size() / 1024.0);
     res.success = true;
     return res;
 }

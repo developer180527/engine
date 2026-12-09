@@ -4,6 +4,7 @@
 # audio/physics/scripting plugin backends. No ImGui, no editor code.
 
 include(${CMAKE_SOURCE_DIR}/third_party/bgfx.cmake/cmake/bgfxToolUtils.cmake)
+include(${CMAKE_SOURCE_DIR}/cmake/EngineSlang.cmake)   # slangc, pinned (DR-0013)
 
 # The Windows generation a shipped game is built for: engine_build passes it
 # from the windows profile's min OS (WO-127, build-pipeline.md §3). Empty in a
@@ -112,6 +113,7 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         assets/cookers/shader/shader_reflect.cpp
         assets/cookers/shader/shader_verify.cpp
         assets/cookers/shader/shaderc_invoke.cpp
+        assets/cookers/shader/slangc_invoke.cpp
         assets/cookers/shader/shader_cooker.cpp
         # Material cooking — resolves authored values against a shader's
         # declared interface (src/assets/cookers/material/info.md).
@@ -387,6 +389,12 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     else()
         message(STATUS "engine: bgfx::shaderc target absent — shader cooking "
                        "will need ENGINE_SHADERC at runtime")
+    endif()
+    # Slang shaders (DR-0013) cook through slangc, found and version-checked
+    # by cmake/EngineSlang.cmake; ENGINE_SLANGC in the environment overrides.
+    if(ENGINE_SLANGC)
+        target_compile_definitions(engine_cooking PRIVATE
+            ENGINE_SLANGC_PATH="${ENGINE_SLANGC}")
     endif()
     # The engine's own default assets (shaders today, default materials later).
     # CookService scans this as a SECOND asset root so engine defaults cook into
@@ -719,9 +727,17 @@ engine_provider(MANIFEST plugins/audio-miniaudio.provider.json
 engine_provider(MANIFEST plugins/audio-none.provider.json)
 engine_provider(MANIFEST runtime/renderer-forward-bgfx.provider.json)   # beside the factory, runtime_boot.cpp
 # The wgpu renderer (WO-146): built where wgpu is (ENGINE_WITH_WGPU sets its SDK).
+# Its shaders are Slang, compiled to WGSL as it builds (cmake/EngineSlang.cmake);
+# the manifest's SDK list has ENGINE_SLANGC, so without slangc it is not built.
+if(ENGINE_SLANGC)
+    engine_slang_wgsl_header(${CMAKE_SOURCE_DIR}/shaders/triangle.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h kTriangleWgsl)
+endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
     SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_surface_macos.mm
-    LINKS engine::wgpu "-framework QuartzCore" "-framework AppKit")
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h
+    LINKS engine::wgpu assetlib "-framework QuartzCore" "-framework AppKit"
+    INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json
     SOURCES render/null_renderer_provider.cpp)   # the contract's null renderer (DR-0039)
 engine_providers_apply(engine_runtime FLAVOUR client

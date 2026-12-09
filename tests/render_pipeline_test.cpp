@@ -553,6 +553,7 @@ static void testCookedProgramRefsReturned(Fixture& fx) {
 
     assetlib::ShaderAsset sh;
     sh.name = "standard";
+    sh.renderer = "bgfx";
     sh.blob.assign(vs_triangle_spv, vs_triangle_spv + sizeof(vs_triangle_spv));
     sh.blob.insert(sh.blob.end(), fs_triangle_spv, fs_triangle_spv + sizeof(fs_triangle_spv));
     assetlib::ShaderVariant v;
@@ -561,12 +562,24 @@ static void testCookedProgramRefsReturned(Fixture& fx) {
     v.fsOffset = sizeof(vs_triangle_spv);  v.fsSize = sizeof(fs_triangle_spv);
     sh.variants.push_back(v);
     CHECK(assetlib::saveShader(sh, cooked), "cooked a standard .cshader");
+    // A wgpu shader of the same name, whose file sorts first: bgfx's library
+    // must not take it (WO-146, G3).
+    {
+        assetlib::ShaderAsset w;
+        w.name = "standard";
+        w.renderer = "wgpu";
+        w.blob.assign(16, 0);
+        w.variants.push_back({ 0, assetlib::kProfileWgsl, 0, 8, 8, 8 });
+        CHECK(assetlib::saveShader(w, root / "shaders" / "a_standard.cooked"),
+              "cooked a wgpu \"standard\" beside it");
+    }
 
     ShaderLibrary::overrideRendererForTest(rshader::RendererKind::Vulkan);
     {
         ShaderLibrary lib;
         lib.setSearchRoot(root);
-        CHECK(lib.resolveByName("standard") == cooked, "the library finds it by name");
+        CHECK(lib.resolveByName("standard") == cooked,
+              "the library finds bgfx's by name, not the wgpu one that sorts first");
 
         ForwardPipeline pipe;
         RenderContext rc = fx.context();

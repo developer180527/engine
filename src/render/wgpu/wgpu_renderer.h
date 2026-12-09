@@ -18,6 +18,8 @@
 
 #include "render/renderer_interface.h"
 
+namespace assetlib { struct ShaderAsset; }
+
 struct WgpuRenderer final : IRenderer {
     WgpuRenderer();
     ~WgpuRenderer() override;
@@ -81,6 +83,12 @@ struct WgpuRenderer final : IRenderer {
     // logged), shutdown's included once it has run; a test reads this rather
     // than the log.
     uint32_t gpuErrors() const;
+
+    // Draws with a cooked shader (feature mask 0) in place of the built-in
+    // triangle's. Refused, by name, unless it was cooked for wgpu (G3): a
+    // bgfx shader's bytes never reach wgpu. Until the forward pipeline's
+    // passes are ported this is the one program it draws.
+    bool useShader(const assetlib::ShaderAsset& shader, std::string* why = nullptr);
 
     void setVsync(bool on) override { m_vsync = on; }
     bool vsync() const override { return m_vsync; }

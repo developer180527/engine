@@ -128,6 +128,10 @@ fn cshader_variants_point_inside_their_blob() {
     // A mask bit with no declared feature is a variant nothing can ask for.
     sh.feature_masks_are_declared().unwrap_or_else(|e| panic!("{e}"));
 
+    // A .sc shader is bgfx's, every variant a bgfx profile (G3, WO-146).
+    assert_eq!(sh.renderer, "bgfx", "standard.shader is .sc, so it is cooked for bgfx");
+    sh.variants_are_its_renderers().unwrap_or_else(|e| panic!("{e}"));
+
     // standard.shader declares roughness and metallic packed into u_params at
     // components 1 and 2 — the same offsets Material::standard synthesizes
     // against. If these ever disagree, mesh-embedded materials upload into the
@@ -176,6 +180,9 @@ fn cshader_reader_refuses_what_it_cannot_understand() {
     let mut a = fmt::ShaderAsset {
         version: fmt::shader::CSHD_VERSION,
         name: "probe".into(),
+        renderer: "bgfx".into(),
+        vs_entry: String::new(),
+        fs_entry: String::new(),
         features: vec![],
         params: vec![],
         samplers: vec![],
@@ -223,6 +230,16 @@ fn cshader_reader_refuses_what_it_cannot_understand() {
     assert!(c.feature_masks_are_declared().is_err(),
             "a mask bit outside the declared features must be reported");
 
+    // A file naming one renderer and carrying another's bytes (G3, WO-146).
+    let d = fmt::ShaderAsset { renderer: "wgpu".into(), ..a.clone() };   // profile 0: metal
+    assert!(d.variants_are_its_renderers().is_err(),
+            "a wgpu-named shader with a metal variant must be reported");
+    let e = fmt::ShaderAsset {
+        variants: vec![fmt::shader::ShaderVariant { profile: 5, ..a.variants[0].clone() }],
+        ..d.clone()
+    };
+    assert!(e.variants_are_its_renderers().is_ok(), "a wgpu-named shader with a wgsl variant is fine");
+
     // Wrong magic and unknown version.
     let mut bad = Vec::new();
     bad.extend_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
@@ -268,6 +285,9 @@ fn bounds_checks_survive_the_most_out_of_bounds_value_representable() {
     let base = fmt::ShaderAsset {
         version: fmt::shader::CSHD_VERSION,
         name: "overflow_probe".into(),
+        renderer: "bgfx".into(),
+        vs_entry: String::new(),
+        fs_entry: String::new(),
         features: vec![],
         params: vec![],
         samplers: vec![],

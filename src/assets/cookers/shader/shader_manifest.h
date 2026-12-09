@@ -24,6 +24,15 @@
 //     ]
 //   }
 //
+// Or, in Slang (DR-0013), one source holding both stages, cooked to WGSL for
+// the wgpu renderer (WO-146); the entry points default to vsMain and fsMain:
+//
+//   { "name": "triangle", "slang": "triangle.slang",
+//     "vertexEntry": "vsMain", "fragmentEntry": "fsMain" }
+//
+// The source language decides the renderer: `.sc` is bgfx's, Slang is wgpu's
+// until bgfx takes Slang's output too.
+//
 // `features` is a CLOSED list of preprocessor defines. That is the whole
 // anti-bloat policy: a material selects a combination, it cannot invent one.
 // The full matrix is 2^features per profile, which stays cookable precisely
@@ -50,6 +59,11 @@ struct ShaderManifest {
     std::filesystem::path vertexPath;     // resolved absolute
     std::filesystem::path fragmentPath;
     std::filesystem::path varyingPath;
+    std::filesystem::path slangPath;      // set for a Slang shader; then the three above are empty
+    std::string vsEntry, fsEntry;         // Slang's entry points
+    bool isSlang() const { return !slangPath.empty(); }
+    // "wgpu" for Slang, "bgfx" for .sc (assetlib::profileRenderer's names).
+    const char* renderer() const { return isSlang() ? "wgpu" : "bgfx"; }
     std::vector<ManifestFeature>          features;
     std::vector<assetlib::ShaderParam>    params;
     std::vector<assetlib::ShaderSampler>  samplers;

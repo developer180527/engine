@@ -9,19 +9,24 @@ namespace assetlib {
 
 namespace {
 
-struct ProfileInfo { const char* name; const char* shadercProfile; const char* platform; };
+struct ProfileInfo { const char* name; const char* shadercProfile; const char* platform;
+                     const char* renderer; };
 const ProfileInfo kProfiles[kProfileCount] = {
-    { "metal", "metal", "osx"     },
-    { "spirv", "spirv", "linux"   },   // bgfx cooks Vulkan SPIR-V under linux
-    { "dx11",  "s_5_0", "windows" },
-    { "dx12",  "s_6_0", "windows" },
+    { "metal", "metal", "osx",     "bgfx" },
+    { "spirv", "spirv", "linux",   "bgfx" },   // bgfx cooks Vulkan SPIR-V under linux
+    { "dx11",  "s_5_0", "windows", "bgfx" },
+    { "dx12",  "s_6_0", "windows", "bgfx" },
     // 430, not 150: bgfx's GL renderer requires OpenGL 4.3 since bgfx.cmake
     // v1.172 (bgfx fde9766) and its shaderc no longer knows profile 150.
-    { "glsl",  "430",   "linux"   },
+    { "glsl",  "430",   "linux",   "bgfx" },
+    // slangc's, not shaderc's: no shaderc profile or platform.
+    { "wgsl",  "",      "",        "wgpu" },
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'
-constexpr uint32_t kVersion = 1;
+// 2: the renderer and the entry points (WO-146). A version-1 file is refused;
+// the cooker's version moved with it, so it is cooked again.
+constexpr uint32_t kVersion = 2;
 
 // ── binary helpers ──────────────────────────────────────────────────────────
 void wr(FILE* f, const void* p, size_t n)   { std::fwrite(p, 1, n, f); }
@@ -48,6 +53,9 @@ bool rdStr(MemReader& f, std::string& s) {
 
 const char* profileName(uint32_t p) {
     return p < kProfileCount ? kProfiles[p].name : "?";
+}
+const char* profileRenderer(uint32_t p) {
+    return p < kProfileCount ? kProfiles[p].renderer : "?";
 }
 const char* profileShadercProfile(uint32_t p) {
     return p < kProfileCount ? kProfiles[p].shadercProfile : "";
@@ -79,6 +87,9 @@ bool profileCookableOn(uint32_t os, uint32_t arch, uint32_t profile) {
     // fails: every shader in the project, on that architecture only. If bgfx
     // ever ships arm64 builds, this is the function to revisit.
     if (profile >= kProfileCount) return false;
+    // slangc's release runs on every host the engine builds on; whether it is
+    // installed is the cooker's question (findSlangc), as shaderc's is.
+    if (profile == kProfileWgsl) return true;
     const bool x64 = (arch == kArchX86_64);
 
     switch (os) {
@@ -175,6 +186,9 @@ bool saveShader(const ShaderAsset& sh, const std::filesystem::path& outPath) {
     wrU32(f, kMagic);
     wrU32(f, kVersion);
     wrStr(f, sh.name);
+    wrStr(f, sh.renderer);
+    wrStr(f, sh.vsEntry);
+    wrStr(f, sh.fsEntry);
 
     wrU32(f, (uint32_t)sh.features.size());
     for (const auto& s : sh.features) wrStr(f, s);
@@ -220,7 +234,8 @@ bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
     uint32_t magic = 0, version = 0;
     if (!rdU32(f, magic) || magic != kMagic)   return fail();
     if (!rdU32(f, version) || version != kVersion) return fail();
-    if (!rdStr(f, out.name)) return fail();
+    if (!rdStr(f, out.name) || !rdStr(f, out.renderer)
+        || !rdStr(f, out.vsEntry) || !rdStr(f, out.fsEntry)) return fail();
 
     uint32_t n = 0;
     if (!rdU32(f, n) || n > kMaxShaderFeatures) return fail();
@@ -264,6 +279,10 @@ bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
         const uint64_t vsEnd = (uint64_t)v.vsOffset + v.vsSize;
         const uint64_t fsEnd = (uint64_t)v.fsOffset + v.fsSize;
         if (vsEnd > blobSize || fsEnd > blobSize) { out = {}; return false; }
+        // Every variant is the named renderer's: one shader, one renderer.
+        if (v.profile >= kProfileCount || out.renderer != kProfiles[v.profile].renderer) {
+            out = {}; return false;
+        }
     }
     return true;
 }

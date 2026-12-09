@@ -62,15 +62,41 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     out.name = j.value("name", std::string{});
     if (out.name.empty()) { r.error = "missing \"name\""; return r; }
 
-    const std::string vs = j.value("vertex",   std::string{});
-    const std::string fs = j.value("fragment", std::string{});
-    if (vs.empty()) { r.error = "missing \"vertex\""; return r; }
-    if (fs.empty()) { r.error = "missing \"fragment\""; return r; }
-    const std::string vd = j.value("varying", std::string{"varying.def.sc"});
+    if (j.contains("slang")) {
+        // One Slang file holds both stages; the entry points are named.
+        const std::string sl = j.value("slang", std::string{});
+        if (sl.empty()) { r.error = "\"slang\" must name a .slang file"; return r; }
+        for (const char* bgfxOnly : { "vertex", "fragment", "varying" })
+            if (j.contains(bgfxOnly)) {
+                r.error = std::string("\"") + bgfxOnly + "\" is a bgfx .sc field; a Slang "
+                          "shader names its entry points (\"vertexEntry\", \"fragmentEntry\")";
+                return r;
+            }
+        out.slangPath = baseDir / sl;
+        out.vsEntry = j.value("vertexEntry",   std::string{"vsMain"});
+        out.fsEntry = j.value("fragmentEntry", std::string{"fsMain"});
+        if (out.vsEntry.empty() || out.fsEntry.empty()) {
+            r.error = "an empty entry point name"; return r;
+        }
+        // The declared interface is verified against bgfx's uniform tables
+        // today; the wgpu renderer's materials (WO-146) bring their own, so a
+        // Slang shader declaring one would go unchecked. Refused until then.
+        if (j.contains("parameters") || j.contains("samplers")) {
+            r.error = "a Slang shader declares no \"parameters\" or \"samplers\" yet: "
+                      "nothing could check them (WO-146's materials item)";
+            return r;
+        }
+    } else {
+        const std::string vs = j.value("vertex",   std::string{});
+        const std::string fs = j.value("fragment", std::string{});
+        if (vs.empty()) { r.error = "missing \"vertex\" (or \"slang\")"; return r; }
+        if (fs.empty()) { r.error = "missing \"fragment\""; return r; }
+        const std::string vd = j.value("varying", std::string{"varying.def.sc"});
 
-    out.vertexPath   = baseDir / vs;
-    out.fragmentPath = baseDir / fs;
-    out.varyingPath  = baseDir / vd;
+        out.vertexPath   = baseDir / vs;
+        out.fragmentPath = baseDir / fs;
+        out.varyingPath  = baseDir / vd;
+    }
 
     // ── features ────────────────────────────────────────────────────────────
     if (j.contains("features")) {

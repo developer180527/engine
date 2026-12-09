@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-07
+verified: 2026-12-09
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp
@@ -62,6 +62,25 @@ uniforms are set per-draw, so a dozen tiny uniforms is a dozen `setUniform`
 calls per draw; and the existing shaders already pack this way (`u_params.y` is
 roughness), so the format describes the shaders **as they are** rather than
 requiring a shading rewrite in the same change.
+
+## Slang, for the wgpu renderer (WO-146)
+A `.shader` naming `"slang"` instead of `"vertex"`/`"fragment"` is one Slang
+file holding both stages, with `"vertexEntry"` and `"fragmentEntry"` (default
+`vsMain`, `fsMain`). `slangc_invoke` runs slangc out of process, once per stage
+and feature combination, to WGSL (profile `wgsl`), warnings as errors. slangc is
+the release pinned by DR-0013, found and version-checked by
+`cmake/EngineSlang.cmake` (`ENGINE_SLANGC`, or `$ENGINE_SLANGC` at cook time);
+its version, not its path, is in the key, and `import`ed modules are declared
+inputs beside `#include`d ones.
+
+**One shader, one renderer.** The source language decides it: `.sc` cooks
+bgfx's profiles only, Slang wgpu's (`profilesFor`). The `.cshader` (version 2)
+names its renderer and its entry points; a file whose variants are another
+renderer's than the one it names does not load, and each renderer refuses the
+other's by name (G3): `WgpuRenderer::useShader`, `rshader::selectVariant`.
+A Slang `.shader` may not declare `parameters` or `samplers` yet: they are
+verified against bgfx's uniform tables, which WGSL has none of, so they would
+go unchecked; the wgpu renderer's materials bring their own.
 
 ## Known limitations
 - **Consumed for the standard forward program only.** `ForwardPipeline` loads it
