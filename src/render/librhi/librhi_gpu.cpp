@@ -433,6 +433,14 @@ RhiTexture texture(RhiDevice* device, gpu::TextureHandle h) {
     return t ? *t : RhiTexture{};
 }
 
+gpu::TextureHandle adoptTexture(RhiDevice* device, RhiTexture t) {
+    if (!t.generation) return {};
+    std::lock_guard<std::mutex> lk(g.mu);
+    if (!ours(device)) return {};
+    const uint16_t i = g.textures.add(t);
+    return i == gpu::kInvalidIdx ? gpu::TextureHandle{} : gpu::TextureHandle{i};
+}
+
 uint32_t liveResources() {
     std::lock_guard<std::mutex> lk(g.mu);
     return g.vertices.count() + g.indices.count() + g.textures.count();

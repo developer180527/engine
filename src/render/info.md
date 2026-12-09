@@ -57,7 +57,7 @@ tracing, mesh shaders), on librhi's C API. `librhi_forward.cpp` is wgpu's
 passes with nothing bound: per-draw entries read by the draw ID, vertices
 pulled (`shaders/librhi/mesh.slang`), two pipelines for every layout; held to
 wgpu's image by `renderer_compare_test`. Its seam backend: `librhi_gpu.cpp`.
-`useShader`/`useMaterial`/`useMesh` draw a test program. No UI yet (WO-153).
+`useShader`/`useMaterial`/`useMesh` draw a test program. A game's UI: `librhi_ui.cpp`.
 
 ## Texture ownership: the cache is the authority
 

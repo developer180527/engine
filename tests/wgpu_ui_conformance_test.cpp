@@ -1,16 +1,12 @@
 // ── wgpu_ui_conformance_test — the wgpu port draws what libgui draws (WO-148) ─
 //
-// libgui_bgfx_conformance_test's method for the wgpu renderer's UI pass
-// (render/wgpu/wgpu_ui.h): each of libgui's conformance scenes that needs no
-// input, at three scales, drawn on this machine's GPU through wgpu, read back
-// and compared with libgui's CPU reference at libgui's own parity limits.
-// Also each scene cut into chunks of 64 vertices (each chunk's indices count
-// from its first vertex: the base vertex), two windows with their own fonts
-// through one pass, a Ui given new glyphs after its first frame (the atlas
-// page written again), and a Ui the pass never saw, refused.
+// ui_conformance_scenes.h's cases for the wgpu renderer's UI pass
+// (render/wgpu/wgpu_ui.h): libgui's conformance scenes drawn through wgpu,
+// read back and compared with libgui's CPU reference.
 //
 // No wgpu adapter: exit 77, reported as skipped.
 #include "render/wgpu/wgpu_ui.h"
+#include "ui_conformance_scenes.h"
 
 #include <libgui.h>
 #include <webgpu.h>
@@ -29,9 +25,6 @@
 namespace {
 
 int g_failures = 0;
-constexpr int kLoose = 3;               // libgui's parity limits (crates/libgui_wgpu/tests/parity.rs)
-constexpr double kWrongShare = 0.002;
-constexpr uint32_t kSmallChunk = 64;
 constexpr int kSkip = 77;
 
 struct Device {
@@ -99,9 +92,8 @@ std::vector<uint8_t> draw(Device& dev, wgpuui::UiPass& pass, LibguiUi* ui, uint3
     bd.size = uint64_t(pitch) * h;
     WGPUBuffer rb = wgpuDeviceCreateBuffer(dev.device, &bd);
 
-    LibguiColor cc{};
-    libgui_frame_clear_color(ui, &cc);
-    const float clear[4] = {cc.r * cc.a, cc.g * cc.a, cc.b * cc.a, cc.a};
+    float clear[4];
+    uiconf::clearColour(ui, clear);
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(dev.device, nullptr);
     pass.beginFrame();
     drew = pass.encode(enc, ui, view, WGPUTextureFormat_RGBA8Unorm, w, h, clear, wgpuui::UiPass::Output::Screen);
@@ -139,39 +131,6 @@ std::vector<uint8_t> draw(Device& dev, wgpuui::UiPass& pass, LibguiUi* ui, uint3
     return got;
 }
 
-bool drawAndCompare(Device& dev, wgpuui::UiPass& pass, LibguiUi* ui, const std::string& name) {
-    uint32_t rw = 0, rh = 0;
-    const uint8_t* want = libgui_reference_pixels(ui, &rw, &rh);
-    if (!want || !rw || !rh) {
-        std::printf("  FAIL  %-36s no reference pixels\n", name.c_str());
-        return false;
-    }
-    bool drew = false;
-    const std::vector<uint8_t> got = draw(dev, pass, ui, rw, rh, drew);
-    if (!drew) {
-        std::printf("  FAIL  %-36s encode() refused the Ui\n", name.c_str());
-        return false;
-    }
-    size_t wrong = 0;
-    int worst = 0;
-    uint32_t wx = 0, wy = 0;
-    for (uint32_t y = 0; y < rh; ++y)
-        for (uint32_t x = 0; x < rw; ++x) {
-            int d = 0;
-            for (int c = 0; c < 4; ++c) {
-                const size_t i = (size_t(y) * rw + x) * 4 + c;
-                d = std::max(d, std::abs(int(got[i]) - int(want[i])));
-            }
-            if (d > kLoose) ++wrong;
-            if (d > worst) { worst = d; wx = x; wy = y; }
-        }
-    const double share = double(wrong) / (double(rw) * rh);
-    const bool ok = share <= kWrongShare;
-    std::printf("  %s  %-36s %ux%u  wrong %.3f%%  worst %d at (%u,%u)\n", ok ? "ok  " : "FAIL", name.c_str(), rw, rh,
-                share * 100.0, worst, wx, wy);
-    return ok;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -199,105 +158,12 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    int scenes = 0;
-    for (const float scale : scales)
-        for (uint32_t s = 0; s < libgui_conformance_scene_count(); ++s) {
-            if (libgui_conformance_scene_needs_input(s)) continue;
-            float w = 0, h = 0;
-            libgui_conformance_scene_size(s, &w, &h);
-            for (int chunked = 0; chunked < (scale == scales[0] ? 2 : 1); ++chunked) {
-                char name[96];
-                std::snprintf(name, sizeof name, "%4.2gx %s%s", scale, libgui_conformance_scene_name(s),
-                              chunked ? " (chunked)" : "");
-                LibguiUi* ui = libgui_ui_new(font.data(), font.size());
-                pass.prepareUi(ui);
-                if (chunked) libgui_set_mesh_limits(ui, kSmallChunk, 0);
-                libgui_enable_reference_render(ui, 1);
-                for (int k = 0; k < 2; ++k) {   // layout settles on the second
-                    libgui_begin_frame(ui, w, h, scale, 1.0f);
-                    libgui_conformance_build(ui, s);
-                    libgui_end_frame(ui);
-                }
-                uint64_t chunks = 0;
-                libgui_mesh_chunks(ui, &chunks);
-                if (chunked && chunks < 2) {
-                    std::printf("  skip  %-36s one chunk only\n", name);
-                } else {
-                    if (!drawAndCompare(dev, pass, ui, name)) ++g_failures;
-                    ++scenes;
-                }
-                pass.releaseUi(ui);
-                libgui_ui_free(ui);
-            }
-        }
-
-    // Two windows with their own fonts through one pass: both atlases reach
-    // the same version with different glyphs.
-    {
-        LibguiUi* a = libgui_ui_new(font.data(), font.size());
-        LibguiUi* b = libgui_ui_new(font.data(), font.size());
-        pass.prepareUi(a);
-        pass.prepareUi(b);
-        libgui_enable_reference_render(a, 1);
-        libgui_enable_reference_render(b, 1);
-        auto label = [](LibguiUi* ui, const char* text) {
-            for (int k = 0; k < 2; ++k) {
-                libgui_begin_frame(ui, 160.0f, 40.0f, 2.0f, 1.0f);
-                libgui_label(ui, text);
-                libgui_end_frame(ui);
-            }
-        };
-        label(a, "Scene");
-        label(b, "Asset");
-        if (!drawAndCompare(dev, pass, a, "window A \"Scene\"")) ++g_failures;
-        if (!drawAndCompare(dev, pass, b, "window B \"Asset\", same pass")) ++g_failures;
-        scenes += 2;
-        pass.releaseUi(a);
-        pass.releaseUi(b);
-        libgui_ui_free(a);
-        libgui_ui_free(b);
-    }
-
-    // One Ui drawn, then given text whose glyphs are not in its atlas yet:
-    // the page's version moves and the second frame must be drawn from the
-    // page written again, not the first frame's.
-    {
-        LibguiUi* ui = libgui_ui_new(font.data(), font.size());
-        pass.prepareUi(ui);
-        libgui_enable_reference_render(ui, 1);
-        auto label = [&](const char* text) {
-            for (int k = 0; k < 2; ++k) {
-                libgui_begin_frame(ui, 200.0f, 40.0f, 2.0f, 1.0f);
-                libgui_label(ui, text);
-                libgui_end_frame(ui);
-            }
-        };
-        label("ab");
-        if (!drawAndCompare(dev, pass, ui, "\"ab\"")) ++g_failures;
-        const uint32_t uploads = pass.atlasUploads();
-        label("xyzQW");
-        if (!drawAndCompare(dev, pass, ui, "then \"xyzQW\", new glyphs")) ++g_failures;
-        std::printf("  %s  the atlas page was written again (%u uploads)\n",
-                    pass.atlasUploads() > uploads ? "ok  " : "FAIL", pass.atlasUploads() - uploads);
-        g_failures += pass.atlasUploads() <= uploads;
-        scenes += 2;
-        pass.releaseUi(ui);
-        libgui_ui_free(ui);
-    }
-
-    // A Ui the pass was never given is refused, not drawn.
-    {
-        LibguiUi* stray = libgui_ui_new(font.data(), font.size());
-        libgui_enable_mesh(stray, 1);
-        libgui_begin_frame(stray, 64.0f, 64.0f, 1.0f, 1.0f);
-        libgui_label(stray, "x");
-        libgui_end_frame(stray);
-        bool drew = true;
-        draw(dev, pass, stray, 64, 64, drew);
-        std::printf("  %s  a Ui prepareUi never saw is refused\n", drew ? "FAIL" : "ok  ");
-        g_failures += drew;
-        libgui_ui_free(stray);
-    }
+    uiconf::Hooks hooks;
+    hooks.prepare = [&](LibguiUi* ui) { pass.prepareUi(ui); };
+    hooks.release = [&](LibguiUi* ui) { pass.releaseUi(ui); };
+    hooks.atlasUploads = [&] { return pass.atlasUploads(); };
+    hooks.draw = [&](LibguiUi* ui, uint32_t w, uint32_t h, bool& drew) { return draw(dev, pass, ui, w, h, drew); };
+    const int scenes = uiconf::run(hooks, scales, font, g_failures);
 
     std::printf("  %s  wgpu reported no validation error (%u)\n", dev.errors ? "FAIL" : "ok  ", dev.errors);
     g_failures += dev.errors != 0;

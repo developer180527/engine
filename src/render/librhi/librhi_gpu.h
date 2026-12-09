@@ -62,6 +62,12 @@ RhiTexture texture(RhiDevice* device, gpu::TextureHandle h);
 RhiTexture uploadTexture(RhiDevice* device, uint32_t width, uint32_t height, uint32_t mips, uint32_t format,
                          gpu::ColourSpace cs, const void* bytes, size_t size, const char* name);
 
+// A texture the renderer made (a UI panel's target) handed to the seam, which
+// owns it from here: gpu::destroy releases it, as any uploaded texture. An
+// invalid handle, and nothing taken, when the seam is not open on `device` or
+// its pool is full: the caller still owns it then.
+gpu::TextureHandle adoptTexture(RhiDevice* device, RhiTexture texture);
+
 // Resources alive in the pools, uploads that failed, and how many the last
 // close() released: a test's leak and error checks.
 uint32_t liveResources();

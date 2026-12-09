@@ -14,8 +14,8 @@
 // opaque and output passes (librhi_forward.h: per-draw data read by the draw
 // ID, vertices pulled, nothing bound), from the same extraction as bgfx's and
 // wgpu's; reads its frame back in the `capture` shape. While it is up the
-// asset path's uploads are librhi's (librhi_gpu.h, the upload seam). It draws
-// no UI yet: those methods answer as the null renderer does.
+// asset path's uploads are librhi's (librhi_gpu.h, the upload seam). A game's
+// UI, screen and panels, through librhi_ui.h.
 //
 // For tests, a program in place of the scene (useTriangle, useShader,
 // useMaterial, useMesh): the built-in triangle (shaders/triangle.slang), or a
@@ -89,13 +89,27 @@ struct LibrhiRenderer final : IRenderer {
 
     void resetWorldCaches() override { m_extract.resetWorldCaches(); }
 
-    // No game UI yet: refused, so the runtime says so (WO-148's port is next).
-    bool prepareUi(LibguiUi*) override { return false; }
-    uint32_t prepareUiPanel(LibguiUi*, uint16_t, uint16_t) override { return 0; }
-    void releaseUi(LibguiUi*) override {}
-    void submitUi(LibguiUi*) override {}
-    uint64_t createUiImage(uint16_t, uint16_t, const void*) override { return 0; }
-    void destroyUiImage(uint64_t) override {}
+    // A game's UI (WO-153, docs/contracts/game-ui.md), as wgpu's renderer
+    // draws it (librhi_ui.h): the screen UI over the frame, after the output
+    // pass; panels into sRGB textures the scene samples, drawn before the
+    // scene, so a panel shows this frame's picture. With no window the screen
+    // UI is drawn only with setScreenUiOnGameView (the offscreen target is
+    // then the game's screen), as bgfx's. Built without game UI, or refused
+    // a libgui its shader was not made for: no UI, prepareUi says so.
+    bool prepareUi(LibguiUi* ui) override;
+    uint32_t prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) override;
+    void releaseUi(LibguiUi* ui) override;
+    void submitUi(LibguiUi* ui) override;
+    uint64_t createUiImage(uint16_t width, uint16_t height, const void* rgba) override;
+    void destroyUiImage(uint64_t image) override;
+    void setScreenUiOnGameView(bool on) override { m_screenUiOnGameView = on; }
+    // As bgfx's and wgpu's renderers allow, so a game behaves the same on all.
+    static constexpr uint32_t kMaxUiPanels = 4;
+    static constexpr size_t kMaxUiImages = 64;
+    // UI passes the last frame drew (the screen's and each panel's), and the
+    // draws in them: a test's counters.
+    uint32_t uiPassesDrawn() const { return m_uiPasses; }
+    uint32_t uiDrawsDrawn() const { return m_uiDraws; }
 
     void setVsync(bool on) override { m_vsync = on; }
     bool vsync() const override { return m_vsync; }
@@ -148,6 +162,7 @@ struct LibrhiRenderer final : IRenderer {
 
 private:
     struct Gpu;                    // librhi's objects, in the .cpp
+    bool makeUi();                       // the UI pass, made on first use; false: no UI here
     void recordProgram(struct RhiCommandList* cl, struct RhiTexture target, uint32_t w, uint32_t h);
     std::unique_ptr<Gpu> m_gpu;
     std::string m_initError;
@@ -162,4 +177,7 @@ private:
     uint32_t m_shadowResolution = 2048;
     const dbg::DebugDraw* m_debugDraw = nullptr;
     uint32_t m_errorsAtShutdown = 0;
+    bool m_screenUiOnGameView = false;
+    LibguiUi* m_uiFrame = nullptr;       // the screen's Ui, submitted this frame
+    uint32_t m_uiPasses = 0, m_uiDraws = 0;
 };

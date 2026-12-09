@@ -617,7 +617,18 @@ if(TARGET engine_provider_renderer_forward_librhi)
         target_compile_definitions(librhi_renderer_test PRIVATE LIBRHI_TEST_COOKS=1
             ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     endif()
+    if(ENGINE_GAME_UI)   # a game's UI on librhi (WO-153)
+        target_compile_definitions(librhi_renderer_test PRIVATE ENGINE_WITH_GAME_UI=1
+                                   LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+    endif()
     set_tests_properties(librhi_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
+    # A game's UI on librhi (WO-153): ui_conformance_scenes.h's cases through
+    # the librhi renderer's UI pass, against libgui's CPU reference.
+    if(ENGINE_GAME_UI)
+        engine_test(librhi_ui_conformance_test TIMEOUT 180)
+        target_compile_definitions(librhi_ui_conformance_test PRIVATE LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+        set_tests_properties(librhi_ui_conformance_test PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endif()
 # 20 000 unbatched draws on wgpu (WO-146) and librhi (WO-090),
 # render_submit_bench's method: numbers when run alone (--renderer), and under

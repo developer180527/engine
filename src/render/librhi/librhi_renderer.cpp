@@ -5,9 +5,12 @@
 // its C++ wrapper (rhi.hpp) needs C++23 (std::expected) and the engine is C++20.
 #include "render/librhi/librhi_renderer.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <rhi/rhi.h>
@@ -20,10 +23,14 @@
 #include "core/logger.h"
 #include "render/librhi/librhi_forward.h"
 #include "render/librhi/librhi_gpu.h"
+#include "render/librhi/librhi_ui.h"
 #include "render/material.h"
+#include "render/material_registry.h"
 #include "render/metal_layer.h"
 #include "render/texture.h"
 #include "render/texture_registry.h"
+
+#include <libgui.h>
 
 namespace {
 
@@ -113,6 +120,26 @@ struct LibrhiRenderer::Gpu {
     TextureRegistry* textures = nullptr;
 
     librhifwd::ForwardPass forward;       // the scene's passes
+
+    // A game's UI (librhi_ui.h): made on the first prepareUi, so a game that
+    // shows none makes no UI pipeline and uploads no atlas.
+    std::unique_ptr<librhiui::UiPass> ui;
+    bool uiRefused = false;              // its init failed once: said once
+    struct UiPanel {
+        LibguiUi* ui = nullptr;
+        RhiTexture target{};             // the seam's (adopted), freed with the registry's texture
+        TextureHandle texture;           // in the texture registry
+        MaterialHandle material;         // in the material registry
+        uint16_t width = 0, height = 0;
+        bool pending = false;            // submitted, not yet drawn
+    };
+    std::vector<UiPanel> panels;
+    std::unordered_map<uint64_t, RhiTexture> images;   // libgui's index -> the texture, owned here
+    UiPanel* panel(LibguiUi* u) {
+        for (UiPanel& p : panels)
+            if (p.ui == u) return &p;
+        return nullptr;
+    }
 
     RhiTexture fallback(const std::string& name) const {
         if (name.empty() || name == "white") return white;
@@ -385,6 +412,16 @@ void LibrhiRenderer::shutdown() {
     if (g.device) {
         rhiWaitIdle(g.device);   // the GPU done with everything
         g.forward.release();
+        // The UI: a panel still live outlived its owner's releaseUi; its
+        // texture goes with the seam below, its material with the registry.
+        m_uiFrame = nullptr;
+        g.panels.clear();
+        for (auto& [id, t] : g.images) rhiDestroyTexture(g.device, t);
+        g.images.clear();
+#if ENGINE_WITH_GAME_UI
+        if (g.ui) g.ui->shutdown();
+#endif
+        g.ui.reset();
         if (valid(g.readback)) rhiDestroyBuffer(g.device, g.readback);
         if (valid(g.triangle)) rhiDestroyPipeline(g.device, g.triangle);
         if (valid(g.offscreen)) rhiDestroyTexture(g.device, g.offscreen);
@@ -512,11 +549,56 @@ void LibrhiRenderer::frame() {
 
     RhiCommandList* cl = rhiBeginCommandList(g.device, RHI_QUEUE_GRAPHICS);
     if (!cl) { g.error("no command list"); endFrame(); return; }
+    // The UI this frame: the screen's Ui (where there is a screen) and the
+    // panels submitted since they were last drawn.
+    LibguiUi* const screenUi = (g.ui && m_uiFrame && g.ui->knows(m_uiFrame) && (g.swapchain || m_screenUiOnGameView))
+                                   ? m_uiFrame : nullptr;
+    m_uiFrame = nullptr;   // drawn once; the next frame submits again
+    m_uiPasses = m_uiDraws = 0;
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->beginFrame();
+    // Panels first, each into its texture, so the scene below samples this
+    // frame's picture. The background is libgui's clear colour, opaque: a
+    // surface in the world, not a window onto what is behind it; given
+    // linear, as the sRGB target stores it.
+    for (Gpu::UiPanel& p : g.panels) {
+        if (!p.pending || !g.ui) continue;
+        p.pending = false;
+        LibguiColor c{};
+        libgui_frame_clear_color(p.ui, &c);
+        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        const float clear[4] = {lin(c.r), lin(c.g), lin(c.b), 1.0f};
+        if (g.ui->encode(cl, p.ui, p.target, RHI_FORMAT_RGBA8_SRGB, p.width, p.height, clear,
+                         librhiui::UiPass::Output::Linear)) {
+            ++m_uiPasses;
+            m_uiDraws += g.ui->lastDraws();
+        }
+        RhiTransition read{};
+        read.texture = p.target;
+        read.layout = RHI_LAYOUT_SHADER_READ;
+        rhiCmdTransition(cl, &read, 1);
+    }
+#endif
     // The scene, through the forward passes, when a view was prepared;
     // otherwise the program (tests), or the clear colour alone.
     const bool scene = !m_programOnly && g.forward.prepared();
+    const bool over = scene || m_programOnly;
     if (scene) g.forward.encode(cl, target, w, h, m_clear, m_display);
-    else recordProgram(cl, target, w, h);
+    else if (over || !screenUi) recordProgram(cl, target, w, h);
+#if ENGINE_WITH_GAME_UI
+    // The screen's UI over everything the frame drew, blended. Alone (a
+    // title screen, a game with no camera yet) it clears to black first, as
+    // bgfx's and wgpu's. The target is UNORM: libgui's colour goes to it as
+    // computed.
+    const float black[4] = {0, 0, 0, 1};
+    if (screenUi && g.ui->encode(cl, screenUi, target, kFormat, w, h, over ? nullptr : black,
+                                 librhiui::UiPass::Output::Screen)) {
+        ++m_uiPasses;
+        m_uiDraws += g.ui->lastDraws();
+    } else if (screenUi && !over) {
+        recordProgram(cl, target, w, h);   // the UI refused: the clear colour, not last frame's
+    }
+#endif
 
     // A capture asked for, and the read-back buffer free: the copy goes in
     // this frame.
@@ -558,6 +640,9 @@ void LibrhiRenderer::frame() {
     const RhiTimelineValue done = rhiQueueSubmit(g.device, &sub);
     if (!done) g.error("submit failed");
     if (scene) g.forward.submitted(done);
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->submitted(done);
+#endif
 
     if (copying && done) {
         g.captureWanted = false;
@@ -572,6 +657,151 @@ void LibrhiRenderer::frame() {
         g.inFlight[g.frameIndex++ % 2] = done;
     }
     endFrame();
+}
+
+bool LibrhiRenderer::makeUi() {
+#if ENGINE_WITH_GAME_UI
+    if (!m_gpu || !m_gpu->device) return false;
+    Gpu& g = *m_gpu;
+    if (g.ui) return true;
+    if (g.uiRefused) return false;
+    auto pass = std::make_unique<librhiui::UiPass>();
+    std::string error;
+    if (!pass->init(g.device, error)) {
+        // A libgui whose contract or vertex the shader was not made for:
+        // drawn nearly right is worse than not drawn.
+        LOG_ERROR("Renderer", "forward-librhi: game UI is not drawn: %s", error.c_str());
+        g.uiRefused = true;
+        return false;
+    }
+    g.ui = std::move(pass);
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool LibrhiRenderer::prepareUi(LibguiUi* ui) {
+    // No screen to draw over offscreen, unless the offscreen target is the
+    // game's screen (setScreenUiOnGameView); a panel needs none.
+    if (!ui || !m_gpu || (!m_gpu->swapchain && !m_screenUiOnGameView) || !makeUi()) return false;
+#if ENGINE_WITH_GAME_UI
+    m_gpu->ui->prepareUi(ui);
+#endif
+    return true;
+}
+
+uint32_t LibrhiRenderer::prepareUiPanel(LibguiUi* ui, uint16_t width, uint16_t height) {
+    if (!ui || !width || !height || !m_gpu || !m_gpu->textures || !m_materials) return 0;
+    Gpu& g = *m_gpu;
+    if (Gpu::UiPanel* p = g.panel(ui)) return p->material.id;   // prepared already
+    if (g.panels.size() >= kMaxUiPanels) {
+        LOG_ERROR("Renderer", "forward-librhi: a UI panel is refused: %u are live, the most this renderer draws",
+                  kMaxUiPanels);
+        return 0;
+    }
+    if (!makeUi()) return 0;
+    // sRGB, because the scene samples base colour as sRGB; the UI shader
+    // writes linear colour into it. Its home is SHADER_READ: the scene's.
+    RhiTextureDesc td = desc<RhiTextureDesc>();
+    td.dimension = RHI_TEXTURE_2D;
+    td.format = RHI_FORMAT_RGBA8_SRGB;
+    td.width = width;
+    td.height = height;
+    td.usage = RHI_TEXTURE_USAGE_RENDER_TARGET | RHI_TEXTURE_USAGE_SAMPLED;
+    td.home_layout = RHI_LAYOUT_SHADER_READ;
+    td.debug_name = "forward-librhi UI panel";
+    RhiTexture tex{};
+    if (rhiCreateTexture(g.device, &td, &tex) != RHI_SUCCESS) tex = {};
+    // The seam owns it from here, so the texture registry frees it as any.
+    const gpu::TextureHandle h = valid(tex) ? librhigpu::adoptTexture(g.device, tex) : gpu::TextureHandle{};
+    if (!h.valid()) {
+        LOG_ERROR("Renderer", "forward-librhi: a UI panel is refused: no %ux%u render texture in the upload seam",
+                  width, height);
+        if (valid(tex)) rhiDestroyTexture(g.device, tex);
+        return 0;
+    }
+    Gpu::UiPanel p;
+    p.ui = ui;
+    p.target = tex;
+    p.width = width;
+    p.height = height;
+    p.texture = g.textures->addTexture(Texture(h, width, height));
+    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    // Fully rough and not metal: a screen in the world, lit like the surfaces
+    // around it, with no highlight across its text.
+    p.material = m_materials->addMaterial(Material::standard(white, 1.0f, 0.0f, p.texture), "a UI panel");
+    if (!p.material.valid()) {
+        LOG_ERROR("Renderer", "forward-librhi: a UI panel is refused: its material could not be made");
+        g.textures->removeTexture(p.texture);
+        return 0;
+    }
+#if ENGINE_WITH_GAME_UI
+    g.ui->prepareUi(ui);
+#endif
+    g.panels.push_back(p);
+    return p.material.id;
+}
+
+void LibrhiRenderer::submitUi(LibguiUi* ui) {
+    if (m_gpu)
+        if (Gpu::UiPanel* p = m_gpu->panel(ui)) { p->pending = true; return; }   // drawn into its texture at frame()
+    m_uiFrame = ui;
+}
+
+void LibrhiRenderer::releaseUi(LibguiUi* ui) {
+    if (m_uiFrame == ui) m_uiFrame = nullptr;
+    if (!m_gpu || !ui) return;
+    Gpu& g = *m_gpu;
+    for (auto it = g.panels.begin(); it != g.panels.end(); ++it) {
+        if (it->ui != ui) continue;
+        if (m_materials) m_materials->removeMaterial(it->material);
+        if (g.textures) g.textures->removeTexture(it->texture);   // the seam releases the GPU texture
+        g.panels.erase(it);
+        break;
+    }
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->releaseUi(ui);
+#endif
+}
+
+uint64_t LibrhiRenderer::createUiImage(uint16_t width, uint16_t height, const void* rgba) {
+    if (!width || !height || !rgba || !makeUi()) return 0;
+#if ENGINE_WITH_GAME_UI
+    Gpu& g = *m_gpu;
+    if (g.images.size() >= kMaxUiImages) {
+        LOG_ERROR("Renderer", "forward-librhi: a UI image is refused: %zu are live, the most this renderer holds",
+                  kMaxUiImages);
+        return 0;
+    }
+    // UNORM, not sRGB: libgui's colours are sRGB-encoded and stay so to the
+    // screen (its render contract), as bgfx's and wgpu's RGBA8 image.
+    const RhiTexture t = librhigpu::uploadTexture(g.device, width, height, 1, assetlib::kTexRGBA8,
+                                                  gpu::ColourSpace::Linear, rgba, size_t(width) * height * 4,
+                                                  "forward-librhi UI image");
+    if (!valid(t)) {
+        LOG_ERROR("Renderer", "forward-librhi: a UI image is refused: no %ux%u texture", width, height);
+        return 0;
+    }
+    const uint64_t id = g.ui->registerTexture(t);
+    g.images[id] = t;
+    return id;
+#else
+    return 0;
+#endif
+}
+
+void LibrhiRenderer::destroyUiImage(uint64_t image) {
+    if (!m_gpu) return;
+    Gpu& g = *m_gpu;
+    auto it = g.images.find(image);
+    if (it == g.images.end()) return;
+#if ENGINE_WITH_GAME_UI
+    if (g.ui) g.ui->releaseTexture(image);
+#endif
+    // librhi destroys it once the GPU is done with the frames that used it.
+    rhiDestroyTexture(g.device, it->second);
+    g.images.erase(it);
 }
 
 EngResult LibrhiRenderer::readPixels(DisplayView view, void* rgba8, uint64_t* size) {

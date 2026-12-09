@@ -24,7 +24,8 @@
 // Built with the librhi renderer (forward-librhi), it draws every scene too,
 // and is held to wgpu's image by the same rule, with its counters and GPU
 // time printed beside the others, and one more view: the first scene graded
-// by a LUT and crossed by debug lines, on wgpu and librhi alike.
+// by a LUT and crossed by debug lines, on wgpu and librhi alike. With game UI
+// too, its UI cases are held to wgpu's (WO-153).
 //
 // No GPU, or no wgpu adapter: exit 77, reported as skipped.
 #include <algorithm>
@@ -598,7 +599,7 @@ void runUi(R& r, flecs::world& world, PrimitiveLibrary& prims, const char* who, 
             else frame();
         }
         if (!got) std::printf("  FAIL  %s: %s did not read back\n", who, c.name), ++g_failures;
-        if constexpr (std::is_same_v<R, WgpuRenderer>) {
+        if constexpr (!std::is_same_v<R, Renderer>) {
             res.passes = r.uiPassesDrawn();
             res.draws = r.uiDrawsDrawn();
         }
@@ -660,6 +661,30 @@ void compareUi(bool writeImages) {
         r.shutdown();
         CHECK(clean, "wgpu reported no validation error through the UI cases");
     }
+#if ENGINE_COMPARE_LIBRHI
+    std::vector<UiResult> c;
+    {
+        flecs::world world;
+        AssetRegistry assets;
+        TextureRegistry textures;
+        MaterialRegistry materials;
+        SkeletonRegistry skeletons;
+        LibrhiRenderer r;
+        r.setShadowResolution(1024);
+        if (r.init(nullptr, kSize, kSize, world, assets, textures, materials, skeletons)) {
+            PrimitiveLibrary prims;
+            prims.init(assets);
+            runUi<LibrhiRenderer>(r, world, prims, "librhi", c,
+                [](LibrhiRenderer& rr, const float* v, const float* p, flecs::world* w) {
+                    if (v) rr.renderToBackbuffer(v, p, kClear, w);
+                },
+                [](LibrhiRenderer& rr, uint8_t* px, uint64_t* n) { return rr.readPixels(DisplayView::Scene, px, n); });
+            const bool clean = r.gpuErrors() == 0;
+            r.shutdown();
+            CHECK(clean, "librhi reported no validation error through the UI cases");
+        }
+    }
+#endif
     std::printf("\n  %-13s %8s %8s   %s\n", "UI", "wrong%", "worst", "wgpu passes / draws");
     for (size_t i = 0; i < std::size(kUiCases) && i < a.size() && i < b.size(); ++i) {
         int worst = 0;
@@ -671,6 +696,22 @@ void compareUi(bool writeImages) {
         CHECK(b[i].passes == 1 && b[i].draws > 0, "%s: wgpu drew it in one UI pass (%u draws)", kUiCases[i].name,
               b[i].draws);
     }
+#if ENGINE_COMPARE_LIBRHI
+    // librhi against wgpu, by the same rule.
+    std::printf("\n  %-13s %8s %8s   %s\n", "UI librhi", "wrong%", "worst", "librhi passes / draws (wgpu's)");
+    for (size_t i = 0; i < std::size(kUiCases) && i < b.size() && i < c.size(); ++i) {
+        int worst = 0;
+        const double share = compareImages(kUiCases[i].name, b[i].image, c[i].image, writeImages, worst, "wgpu",
+                                           "librhi");
+        std::printf("  %-13s %7.3f%% %8d   %u / %u (%u)\n", kUiCases[i].name, share * 100.0, worst, c[i].passes,
+                    c[i].draws, b[i].draws);
+        CHECK(share <= kWrongShare, "%s: librhi against wgpu, %.3f%% of pixels differ by more than %d (limit %.1f%%)",
+              kUiCases[i].name, share * 100.0, kChannel, kWrongShare * 100.0);
+        CHECK(c[i].passes == 1 && c[i].draws == b[i].draws, "%s: librhi drew it in one UI pass, as many draws as wgpu "
+              "(%u, %u)", kUiCases[i].name, c[i].draws, b[i].draws);
+    }
+    CHECK(c.size() == std::size(kUiCases), "librhi ran every UI case (%zu)", c.size());
+#endif
 }
 #endif  // ENGINE_WITH_GAME_UI
 
