@@ -33,7 +33,7 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
         const bgfx::ViewId id = v.baseViewId;
 
         bgfx::setViewFrameBuffer(id, gpu::toBgfx(v.target.fb));
-        bgfx::setViewRect(id, 0, 0, v.target.w, v.target.h);
+        bgfx::setViewRect(id, v.target.x, v.target.y, v.target.w, v.target.h);
 
         // ── The clear colour, into a LINEAR target ──────────────────────────
         // Decoded, or the output encode would brighten it (0.102 grey would

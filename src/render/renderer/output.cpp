@@ -146,12 +146,18 @@ bgfx::TextureHandle OutputPass::lutTexture(const std::shared_ptr<const CubeLut>&
 void OutputPass::submit(bgfx::ViewId view, bgfx::TextureHandle hdr,
                         bgfx::FrameBufferHandle dst, uint16_t w, uint16_t h,
                         const DisplayTransform& display) {
-    if (!bgfx::isValid(program) || !bgfx::isValid(hdr) || w == 0 || h == 0)
+    submitRect(view, hdr, dst, 0, 0, w, h, w, h, display);
+}
+
+void OutputPass::submitRect(bgfx::ViewId view, bgfx::TextureHandle hdr, bgfx::FrameBufferHandle dst,
+                            uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t fullW, uint16_t fullH,
+                            const DisplayTransform& display) {
+    if (!bgfx::isValid(program) || !bgfx::isValid(hdr) || w == 0 || h == 0 || fullW == 0 || fullH == 0)
         return;
 
     bgfx::setViewName(view, "Output");
     bgfx::setViewFrameBuffer(view, dst);
-    bgfx::setViewRect(view, 0, 0, w, h);
+    bgfx::setViewRect(view, x, y, w, h);
     bgfx::setViewClear(view, BGFX_CLEAR_NONE);
     bgfx::setViewTransform(view, nullptr, nullptr);
 
@@ -170,11 +176,16 @@ void OutputPass::submit(bgfx::ViewId view, bgfx::TextureHandle hdr,
     // puts texture row 0: top on Metal/D3D/Vulkan, bottom on OpenGL. Getting it
     // wrong renders the scene upside down, so it is derived from the caps rather
     // than assumed.
+    // A rect reads the same rect of `hdr`: its UVs scaled into it (the whole
+    // texture when the rect is all of it).
     const bool bottomLeft = bgfx::getCaps()->originBottomLeft;
     struct V { float x, y, z, u, v; };
-    auto vert = [bottomLeft](float x, float y) {
-        return V{ x, y, 0.0f, x * 0.5f + 0.5f,
-                  bottomLeft ? y * 0.5f + 0.5f : 0.5f - y * 0.5f };
+    const float u0 = float(x) / fullW, us = float(w) / fullW;
+    const float vTop = float(y) / fullH, vs = float(h) / fullH;
+    auto vert = [=](float px, float py) {
+        const float u = px * 0.5f + 0.5f;
+        const float v = bottomLeft ? py * 0.5f + 0.5f : 0.5f - py * 0.5f;   // 0 at the rect's top (or bottom on GL)
+        return V{ px, py, 0.0f, u0 + u * us, bottomLeft ? (1.0f - vTop - vs) + v * vs : vTop + v * vs };
     };
     bgfx::TransientVertexBuffer tvb;
     bgfx::allocTransientVertexBuffer(&tvb, 3, layout);

@@ -204,6 +204,38 @@ public:
     // What bgfx::frame() last returned: when a bgfx::readTexture has landed.
     uint32_t bgfxFrameNumber() const { return m_bgfxFrame; }
 
+    // ── A caller's targets (WO-099): forward-bgfx's surfaces ────────────────
+    // Each an HDR half the pipeline draws into, with its depth, and a display
+    // half the output pass encodes into: an RGBA8 texture, or a window's swap
+    // chain the caller made (not owned here). The same two steps as the
+    // scene, game and backbuffer views, at any size, as many as there are.
+    struct SurfaceTarget {
+        gpu::FrameBufferHandle hdrFB;
+        gpu::TextureHandle hdrTex, depthTex;
+        gpu::FrameBufferHandle fb;      // the display half
+        gpu::TextureHandle colorTex;    // its RGBA8 texture; invalid on a window
+        bool window = false;            // fb is the caller's swap chain
+        uint16_t w = 0, h = 0;
+    };
+    // False, nothing left made, when bgfx refuses a piece (or before init).
+    // windowFB: a swap chain's frame buffer, or invalid for a texture.
+    bool makeSurfaceTarget(uint16_t w, uint16_t h, gpu::FrameBufferHandle windowFB, SurfaceTarget& out);
+    void destroySurfaceTarget(SurfaceTarget& t);   // not the caller's swap chain
+    // One view of `world` into a target's rect (x, y, w x h; the target's
+    // whole when w is 0): cleared first, colour and depth, when `clears`, else
+    // depth only, drawing over the HDR half as it is; encoded for the display
+    // as `display` says, into the same rect. `base` is its pipeline view,
+    // `output` its encode, after every pipeline view of the frame.
+    struct SurfaceView {
+        float view[16], proj[16];
+        float clear[4] = {0, 0, 0, 1};   // linear
+        bool clears = true;
+        uint16_t x = 0, y = 0, w = 0, h = 0;
+        DisplayTransform display;
+    };
+    void renderToSurface(const SurfaceView& v, flecs::world& world, SurfaceTarget& t, gpu::ViewId base,
+                         gpu::ViewId output);
+
 private:
     // One read back per view (Scene, Game). `pixels` is what bgfx writes into
     // when the copy reaches the CPU, so it is not resized while `pending`.

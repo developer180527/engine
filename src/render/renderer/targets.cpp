@@ -17,6 +17,7 @@
 
 #include "core/logger.h"
 
+#include <cmath>
 #include <cstring>
 
 // The views' depth: 32-bit float, no stencil. Nothing in the renderer uses
@@ -227,6 +228,61 @@ void Renderer::renderToBackbuffer(const float view[16], const float proj[16],
     m_output->submit(kBackOutputView, gpu::toBgfx(m_backHdrTex),
                      BGFX_INVALID_HANDLE, target.w, target.h,
                      m_display[(size_t)DisplayView::Backbuffer]);
+}
+
+bool Renderer::makeSurfaceTarget(uint16_t w, uint16_t h, gpu::FrameBufferHandle windowFB, SurfaceTarget& out) {
+    out = SurfaceTarget{};
+    if (!m_output || w == 0 || h == 0) return false;
+    bool ok = makeTarget(w, h, m_output->hdrFormat, /*depth*/ true, out.hdrTex, out.depthTex, out.hdrFB);
+    if (windowFB.valid()) {
+        out.fb = windowFB;
+        out.window = true;
+    } else {
+        gpu::TextureHandle noDepth;
+        ok = ok && makeTarget(w, h, bgfx::TextureFormat::RGBA8, /*depth*/ false, out.colorTex, noDepth, out.fb);
+    }
+    if (!ok) {
+        destroySurfaceTarget(out);
+        return false;
+    }
+    out.w = w;
+    out.h = h;
+    return true;
+}
+
+void Renderer::destroySurfaceTarget(SurfaceTarget& t) {
+    gpu::destroy(t.hdrFB);
+    gpu::destroy(t.hdrTex);
+    gpu::destroy(t.depthTex);
+    if (!t.window) {
+        gpu::destroy(t.fb);
+        gpu::destroy(t.colorTex);
+    }
+    t = SurfaceTarget{};
+}
+
+void Renderer::renderToSurface(const SurfaceView& v, flecs::world& world, SurfaceTarget& t, gpu::ViewId base,
+                               gpu::ViewId output) {
+    if (!m_output || !t.hdrFB.valid() || !t.fb.valid()) return;
+    RenderTarget target;
+    target.fb = t.hdrFB;
+    target.x = v.w ? v.x : 0;
+    target.y = v.w ? v.y : 0;
+    target.w = v.w ? v.w : t.w;
+    target.h = v.w ? v.h : t.h;
+    // The pipeline takes a clear colour sRGB-encoded and decodes it into the
+    // linear target (opaque_pass.cpp); a view's is linear already.
+    auto enc = [](float c) {
+        c = c < 0.0f ? 0.0f : c;
+        return c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
+    };
+    target.clearColor = {enc(v.clear[0]), enc(v.clear[1]), enc(v.clear[2]), v.clear[3]};
+    target.clearFlags = v.clears ? (gpu::kClearColor | gpu::kClearDepth) : gpu::kClearDepth;
+    RenderView rv = buildView(world, v.view, v.proj, target, base);
+    RenderContext rc = makeContext();
+    m_pipeline->render(rv, rc);
+    m_output->submitRect(output, gpu::toBgfx(t.hdrTex), gpu::toBgfx(t.fb), target.x, target.y, target.w, target.h,
+                         t.w, t.h, v.display);
 }
 
 void Renderer::setDisplayTransform(DisplayView view, const DisplayTransform& t) {

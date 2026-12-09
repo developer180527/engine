@@ -75,4 +75,10 @@ struct OutputPass {
     void submit(bgfx::ViewId view, bgfx::TextureHandle hdr,
                 bgfx::FrameBufferHandle dst, uint16_t w, uint16_t h,
                 const DisplayTransform& display);
+    // The same for a rect of both (a viewport, WO-099): `hdr` and `dst` are
+    // fullW x fullH, and only x, y, w x h of `hdr` is encoded, into the same
+    // rect of `dst`; the rest of `dst` is left as it is.
+    void submitRect(bgfx::ViewId view, bgfx::TextureHandle hdr, bgfx::FrameBufferHandle dst,
+                    uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t fullW, uint16_t fullH,
+                    const DisplayTransform& display);
 };

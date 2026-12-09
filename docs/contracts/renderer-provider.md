@@ -32,7 +32,7 @@ into surfaces the engine gives.
 It replaces the shape of `IRenderer` (`renderer.md`), which is the bgfx
 renderer's own and stays in use until that renderer moves behind this table
 (WO-099). The null renderer implements it, and `forward-bgfx` does in part:
-the protocol passed, views cleared, no scene yet. The rules every renderer
+the world drawn through its forward passes, its built-in meshes only. The rules every renderer
 keeps the same way are `src/render/renderer_provider_kit.h`'s, shared. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
 three renderers have held it.
 

@@ -14,6 +14,9 @@
 // Where a view renders. Lightweight: handles + dims + clear only.
 struct RenderTarget {
     gpu::FrameBufferHandle fb;
+    // The view's rect in the target: x, y its origin (a viewport, WO-099),
+    // w x h its size. Cleared and drawn there only.
+    uint16_t x = 0, y = 0;
     uint16_t w = 0, h = 0;
     Vec4     clearColor;
     uint16_t clearFlags = gpu::kClearColor | gpu::kClearDepth;

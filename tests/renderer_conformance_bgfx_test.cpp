@@ -16,6 +16,7 @@
 #include "runtime/runtime.h"
 #include "runtime/sim_hash.h"
 
+#include <bx/math.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -127,6 +128,164 @@ void checkPictures(const EngRendererProvider* P, EngWorld* world) {
     if (again) P->destroy(again);
 }
 
+// A world read through the C API and drawn: a built-in cube, lit, in front
+// of the camera; its light, its place, its parent and its death all seen.
+void checkScene(const EngRendererProvider* P, EngEngine* engine) {
+    std::printf("forward-bgfx draws the world\n");
+    EngWorld* world = nullptr;
+    if (engCreateWorld(engine, nullptr, &world) != ENG_OK) { check(false, "a second world"); return; }
+    const EngComponent cT = engFindComponent(world, "core.Transform");
+    const EngComponent cM = engFindComponent(world, "core.MeshRenderer");
+    const EngComponent cL = engFindComponent(world, "core.Light");
+    EngMeshRenderer mr{};
+    engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &mr.mesh);
+    EngTransform at{};
+    at.rotation.w = 1;
+    at.scale = {0.5f, 0.5f, 0.5f};
+    EngEntity cube = 0, sun = 0, parent = 0;
+    engCreateEntity(world, "cube", &cube);
+    engAddComponent(world, cube, cT, &at, sizeof at);
+    engAddComponent(world, cube, cM, &mr, sizeof mr);
+    engCreateEntity(world, "sun", &sun);
+    EngTransform sunAt{};
+    sunAt.rotation.w = 1;   // shining along its +Z, onto the cube's near face
+    sunAt.scale = {1, 1, 1};
+    engAddComponent(world, sun, cT, &sunAt, sizeof sunAt);
+    engAddComponent(world, sun, cL, nullptr, 0);   // directional, intensity 3
+
+    EngRendererHost host{};
+    host.struct_size = sizeof host;
+    host.acquire_asset = acquireNothing;
+    host.release_asset = releaseNothing;
+    EngRendererCreateDesc d{};
+    d.struct_size = sizeof d;
+    d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
+    d.world = world;
+    d.host = &host;
+    void* self = nullptr;
+    char reason[256];
+    if (P->create(&d, &self, reason, sizeof reason) != ENG_OK) { check(false, reason); engDestroyWorld(world); return; }
+    auto* cap = static_cast<const EngRendererCapture*>(P->query_interface(self, ENG_RENDERER_CAPTURE, 1));
+    EngSurfaceDesc sd{};
+    sd.struct_size = sizeof sd;
+    sd.kind = ENG_SURFACE_OFFSCREEN;
+    sd.width = 32;
+    sd.height = 32;
+    EngSurface s = 0;
+    P->create_surface(self, &sd, &s);
+    EngRenderView v{};
+    v.surface = s;
+    v.flags = ENG_VIEW_F_CLEAR;
+    v.projection = ENG_PROJECTION_PERSPECTIVE;
+    v.fov_y_degrees = 60;
+    v.near_plane = 0.1f;
+    v.far_plane = 100;
+    v.exposure = 0.1f;      // the white light's lit face well under 255
+    v.clear_color[3] = 1;   // black
+    bx::mtxLookAt(v.view, {0, 0, 4}, {0, 0, 0}, {0, 1, 0}, bx::Handedness::Right);
+
+    std::vector<unsigned char> px(32 * 32 * 4);
+    uint64_t frame = 0;
+    // The picture after the world's latest change: the frames until it is read back.
+    auto picture = [&]() {
+        bool got = false;
+        for (int n = 0; n < 20; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = 1;
+            f.views = &v;
+            f.frame_index = ++frame;
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) return false;
+            uint64_t size = px.size();
+            // Several frames in, so the one read is the change's, not one before it.
+            got = n >= 6 && cap->read_pixels(self, s, px.data(), &size) == ENG_OK;
+            if (got) return true;
+        }
+        return got;
+    };
+    auto centre = [&]() { const unsigned char* p = &px[(16 * 32 + 16) * 4]; return p[0] + p[1] + p[2]; };
+    auto corner = [&]() { const unsigned char* p = &px[(1 * 32 + 1) * 4]; return p[0] + p[1] + p[2]; };
+
+    check(cap && picture(), "read back");
+    const int lit = centre();
+    check(lit > 30 && corner() == 0, "the cube is drawn at the centre, the clear around it");
+    // (No light at all is lit by a default one: render/world/light_packing.h.)
+    EngLight red{};
+    engGetComponent(world, sun, cL, &red, sizeof red);
+    const EngLight white = red;
+    red.color = {1, 0, 0};
+    engSetComponent(world, sun, cL, &red, sizeof red);
+    picture();
+    const unsigned char* c = &px[(16 * 32 + 16) * 4];
+    // Green and blue keep only the ambient's share; red keeps the light's too.
+    check(c[0] > c[1] + 20 && c[0] > c[2] + 20, "its light made red: the cube is red");
+    engSetComponent(world, sun, cL, &white, sizeof white);
+    picture();
+    check(centre() == lit, "and white again: as lit as before");
+    EngTransform away = at;
+    away.position.x = 50;
+    engSetComponent(world, cube, cT, &away, sizeof away);
+    picture();
+    check(centre() == 0, "moved out of view: gone from the centre");
+    engCreateEntity(world, "parent", &parent);
+    EngTransform back{};
+    back.rotation.w = 1;
+    back.scale = {1, 1, 1};
+    back.position.x = -50;
+    engAddComponent(world, parent, cT, &back, sizeof back);
+    engSetEntityParent(world, cube, parent);
+    picture();
+    check(centre() == lit, "parented back into view: drawn where its parent puts it");
+    engSetEntityParent(world, cube, 0);
+    picture();
+    check(centre() == 0, "unparented: out of view again");
+    engSetComponent(world, cube, cT, &at, sizeof at);
+    picture();
+    check(centre() == lit, "back at the centre");
+    {   // A view in a viewport, the right half of a wider surface: the cube at
+        // the viewport's centre, over a first view that draws nothing (its
+        // near plane past the cube) and clears blue, which the second keeps.
+        EngSurfaceDesc wd = sd;
+        wd.width = 64;
+        EngSurface wide = 0;
+        P->create_surface(self, &wd, &wide);
+        EngRenderView two[2] = {v, v};
+        two[0].surface = two[1].surface = wide;
+        two[0].near_plane = 50;
+        two[0].clear_color[2] = 1;
+        two[1].flags = 0;   // draws over the first's clear
+        two[1].viewport[0] = 32; two[1].viewport[2] = 32; two[1].viewport[3] = 32;
+        std::vector<unsigned char> w(64 * 32 * 4);
+        bool got = false;
+        for (int n = 0; n < 20 && !got; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = 2;
+            f.views = two;
+            f.frame_index = ++frame;
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) break;
+            uint64_t size = w.size();
+            got = n >= 6 && cap->read_pixels(self, wide, w.data(), &size) == ENG_OK;
+        }
+        // Blue as this view's exposure leaves it, the same on both sides.
+        auto blue = [&](int x, int y) {
+            const unsigned char* p = &w[size_t(y * 64 + x) * 4];
+            const unsigned char* left = &w[size_t(16 * 64 + 2) * 4];
+            return p[0] == 0 && p[1] == 0 && p[2] > 40 && p[2] == left[2];
+        };
+        const unsigned char* c = &w[size_t(16 * 64 + 48) * 4];
+        check(got && c[0] + c[1] + c[2] == lit && blue(16, 16),
+              "a viewport's picture lands in its rect: the cube at its centre");
+        check(got && blue(62, 16), "a view that does not clear draws over the last one's picture");
+        P->destroy_surface(self, wide);
+    }
+    engDestroyEntity(world, cube);
+    picture();
+    check(centre() == 0, "destroyed: not drawn");
+    P->destroy(self);
+    engDestroyWorld(world);
+}
+
 }  // namespace
 
 int main() {
@@ -167,7 +326,8 @@ int main() {
     c.hash_user = engine;
     g_failures += runRendererConformance(c);
     checkPictures(P, world);
-    engDestroyWorld(world);
+    engDestroyWorld(world);   // one world at a time: the scene's own, empty, next
+    checkScene(P, engine);
     engDestroyEngine(engine);
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
