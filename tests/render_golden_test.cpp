@@ -331,6 +331,66 @@ int main(int argc, char** argv) {
               "the child draws the same before, with and after the parentless cube");
     }
 
+    // ── A rotated mesh is lit by its own normals ────────────────────────────
+    // A cube turned 40 degrees about Y, a sun shining along -X. Its local +Z
+    // face (world normal (0.64, 0, 0.77)) faces the light and the camera: lit.
+    // Its local -X face, also seen, faces away: ambient alone. The normal
+    // matrix was built from `model[k].xyz`, which on every backend but OpenGL
+    // is a ROW (bgfx_shader.sh): the transposed rotation, -40 degrees, which
+    // turned the lit face away and left both faces dark (BUG-0276). None of
+    // the scenes above rotates a mesh, and an unrotated matrix is its own
+    // transpose, so their goldens never saw it.
+    if (!record && !brk) {
+        std::printf("\n-- a rotated mesh is lit by its own normals --\n");
+        world.delete_with<Transform>();
+        const float turn = 40.0f * 3.14159265f / 180.0f;
+        world.entity()
+            .set<Transform>({{0, 0.5f, 0}, bx::fromAxisAngle({0, 1, 0}, turn), {0.5f, 0.5f, 0.5f}})
+            .set<MeshRenderer>({prims.cube(), {}});
+        Transform st;
+        st.rotation = aim(0.0f, 1.5707963f);   // shines along -X: toward the light is +X
+        Light sunL;
+        sunL.intensity = 3.0f;
+        world.entity().set<Transform>(st).set<Light>(sunL);
+        float view[16], proj[16];
+        viewmath::lookAt(view, {0.0f, 0.5f, 4.0f}, {0, 0.5f, 0}, {0, 1, 0});
+        viewmath::perspective(proj, 50.0f, 1.0f, 0.1f, 50.0f, r.homogeneousDepth());
+        std::vector<uint8_t> got;
+        if (capture(r, view, proj, got)) {
+            // The faces' centres, projected: x = 0.32 and -0.385 at ~3.6 m.
+            auto lum = [&](int x, int y) {
+                const uint8_t* p = got.data() + ((size_t)y * kSize + x) * 4;
+                return (int)p[0] + p[1] + p[2];
+            };
+            const int lit = lum(kSize / 2 + kSize * 19 / 200, kSize / 2);
+            const int away = lum(kSize / 2 - kSize * 22 / 200, kSize / 2);
+            CHECK(lit > away + 150, "the face turned toward the sun is lit (%d), the one turned away is not (%d)",
+                  lit, away);
+        }
+        // Two of them, one mesh and material: one instanced run, whose matrix
+        // comes from instance data (vs_instanced.sc), not u_model. The second
+        // cube is below the frame's centre line, the same face read there.
+        world.entity()
+            .set<Transform>({{0, -0.6f, 0}, bx::fromAxisAngle({0, 1, 0}, turn), {0.5f, 0.5f, 0.5f}})
+            .set<MeshRenderer>({prims.cube(), {}});
+        world.entity()
+            .set<Transform>({{0, 1.6f, 0}, bx::fromAxisAngle({0, 1, 0}, turn), {0.5f, 0.5f, 0.5f}})
+            .set<MeshRenderer>({prims.cube(), {}});
+        if (capture(r, view, proj, got)) {
+            auto lum = [&](int x, int y) {
+                const uint8_t* p = got.data() + ((size_t)y * kSize + x) * 4;
+                return (int)p[0] + p[1] + p[2];
+            };
+            const int lit = lum(kSize / 2 + kSize * 19 / 200, kSize / 2);
+            const int away = lum(kSize / 2 - kSize * 22 / 200, kSize / 2);
+            const uint32_t runs = r.pipeline() ? r.pipeline()->submitStats().instancedDraws : 0;
+            CHECK(runs >= 1 && lit > away + 150,
+                  "drawn instanced (%u instanced draw(s)), the face toward the sun is lit (%d against %d)",
+                  runs, lit, away);
+        }
+        world.delete_with<Transform>();
+    }
+
     world.delete_with<Transform>();
     r.shutdown();
     if (g_failures) { std::printf("%d FAILURE(S)\n", g_failures); return 1; }

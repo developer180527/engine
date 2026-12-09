@@ -41,9 +41,13 @@ void main() {
     gl_Position   = mul(u_viewProj, worldPos);
 
     // Cofactor normal matrix — same technique as vs_triangle.sc
-    vec3 mc0 = model[0].xyz;
-    vec3 mc1 = model[1].xyz;
-    vec3 mc2 = model[2].xyz;
+    // The model's COLUMNS (its axes), taken through mul() as the position
+    // is: `model[k]` is a column only in GLSL, and a ROW on Metal, D3D and
+    // Vulkan (bgfx_shader.sh), which transposed the rotation and lit rotated
+    // meshes from the wrong side (BUG-0276).
+    vec3 mc0 = mul(model, vec4(1.0, 0.0, 0.0, 0.0)).xyz;
+    vec3 mc1 = mul(model, vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    vec3 mc2 = mul(model, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
     vec3 nm0 = cross(mc1, mc2);
     vec3 nm1 = cross(mc2, mc0);
     vec3 nm2 = cross(mc0, mc1);
