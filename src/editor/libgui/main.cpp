@@ -66,6 +66,16 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "editor: %s did not open as a project\n", cfg.projectRoot.string().c_str());
         return 1;
     }
+    // The editor's UI is drawn through bgfx (LibguiBgfx), so it needs the bgfx
+    // renderer; on another one bgfx has no device and the first draw crashes.
+    // Refused by name until a renderer offers the `ui` part (WO-100, WO-150).
+    if (runtime.rendererName() != "forward-bgfx") {
+        std::fprintf(stderr, "editor: the project's renderer is '%s'; the editor runs only on "
+                     "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
+                     runtime.rendererName().c_str());
+        runtime.shutdown();
+        return 1;
+    }
     // The game's input during Play. On SDL3 the platform's pump owns the one
     // event queue, so the input system sees events only through this hook;
     // libgui takes the same events as UI events (IPlatform::takeUiEvents).

@@ -10,6 +10,7 @@
 #include "scene/entity_serializer.h"   // EntitySerde::scenePacker
 #include "core/logger.h"
 #include <assetlib/asset_registry.h>
+#include <cstdio>
 
 int main(int argc, char** argv) {
     // Boot flow:
@@ -55,6 +56,16 @@ int main(int argc, char** argv) {
     EngineRuntime runtime;
     if (!runtime.init(cfg, std::move(platform)))
         return 1;
+    // ImGui's backend draws through bgfx, so the editor needs the bgfx
+    // renderer; on another one bgfx has no device and the first draw crashes.
+    // Refused by name until a renderer offers the `ui` part (WO-100, WO-150).
+    if (runtime.rendererName() != "forward-bgfx") {
+        std::fprintf(stderr, "editor: the project's renderer is '%s'; the editor runs only on "
+                     "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
+                     runtime.rendererName().c_str());
+        runtime.shutdown();
+        return 1;
+    }
 
     // ImGui comes up before either the hub or the editor draws.
     imguiInit(plat->backendWindowHandle(), 16.0f);

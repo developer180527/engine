@@ -17,6 +17,7 @@ Run: python3 scripts/editor_smoke.py <editor> <engine_project>
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -55,6 +56,26 @@ def main() -> int:
             print("\n".join(lines[-40:]))
             print(f"editor exited {run.returncode}")
             return 1
+
+        # On a renderer that cannot draw the editor's UI the editor refuses
+        # by name and exits 1; it used to call bgfx with no device and crash
+        # (exit 139). Where forward-wgpu is not built, the runtime refuses it
+        # by name instead: exit 1 as well.
+        path = os.path.join(project, "project.json")
+        with open(path) as f:
+            cfg = json.load(f)
+        cfg.setdefault("providers", {})["renderer"] = {"default": "forward-wgpu"}
+        with open(path, "w") as f:
+            json.dump(cfg, f, indent=2)
+        run = subprocess.run([editor, project, "--frames", "5"], env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, timeout=120)
+        if run.returncode != 1 or "forward-wgpu" not in run.stdout:
+            print("\n".join(run.stdout.splitlines()[-20:]))
+            print(f"  FAIL  a forward-wgpu project: editor exited {run.returncode}, "
+                  "not 1 with the renderer named")
+            return 1
+        print("  ok    a forward-wgpu project is refused by name, exit 1")
         return 0
 
 
