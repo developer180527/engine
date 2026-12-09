@@ -130,10 +130,10 @@ bool wgslEntryLocations(const std::string& wgsl, const std::string& entry,
 
 } // namespace
 
-bool readSlangVertexInputs(const std::string& text, const std::string& wgsl,
-                           const std::string& entry,
-                           std::vector<assetlib::ShaderVertexInput>& out, std::string& error) {
-    out.clear();
+bool readSlangVertexInputNames(const std::string& text, const std::string& entry,
+                               std::vector<std::pair<std::string, std::string>>& inputs,
+                               std::string& error) {
+    inputs.clear();
     nlohmann::json j;
     try {
         j = nlohmann::json::parse(text);
@@ -149,7 +149,6 @@ bool readSlangVertexInputs(const std::string& text, const std::string& wgsl,
     if (ep->value("stage", std::string{}) != "vertex") return true;
 
     // (name, semantic) of every varying input, through struct fields.
-    std::vector<std::pair<std::string, std::string>> inputs;
     std::function<void(const nlohmann::json&)> walk = [&](const nlohmann::json& v) {
         if (!v.is_object()) return;
         const auto& bind = v.value("binding", nlohmann::json::object());
@@ -165,6 +164,15 @@ bool readSlangVertexInputs(const std::string& text, const std::string& wgsl,
     };
     if (ep->contains("parameters") && (*ep)["parameters"].is_array())
         for (const auto& p : (*ep)["parameters"]) walk(p);
+    return true;
+}
+
+bool readSlangVertexInputs(const std::string& text, const std::string& wgsl,
+                           const std::string& entry,
+                           std::vector<assetlib::ShaderVertexInput>& out, std::string& error) {
+    out.clear();
+    std::vector<std::pair<std::string, std::string>> inputs;
+    if (!readSlangVertexInputNames(text, entry, inputs, error)) return false;
     if (inputs.empty()) return true;
 
     std::map<std::string, uint32_t> located;

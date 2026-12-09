@@ -31,7 +31,8 @@ namespace assetlib {
 // renderer (profileRenderer). All are cooked from Slang by slangc (DR-0013):
 // metal, spirv and dxbc are bgfx's shader binaries (WO-147: bgfx's container
 // around SPIR-V, the MSL SPIRV-Cross makes from it, or DXBC), wgsl is the wgpu
-// renderer's (WO-146). A dist needs whichever the shipping platform's renderer
+// renderer's (WO-146), metallib the librhi renderer's on Apple (WO-090; its
+// SPIR-V and DXIL come with its Vulkan and D3D12 ports). A dist needs whichever the shipping platform's renderer
 // asks for; cooking is per-profile so a macOS box can produce a Vulkan build
 // without producing a D3D one (DXBC needs Windows' D3DCompiler).
 enum ShaderProfileId : uint32_t {
@@ -39,11 +40,12 @@ enum ShaderProfileId : uint32_t {
     kProfileSpirv = 1,   // Vulkan
     kProfileDxbc  = 2,   // D3D11 and D3D12, sm_5_0 — WINDOWS HOST ONLY
     kProfileWgsl  = 3,   // WebGPU — the wgpu renderer's
-    kProfileCount = 4,
+    kProfileMetallib = 4, // Metal 4 — the librhi renderer's; APPLE HOST ONLY
+    kProfileCount = 5,
 };
 
 const char* profileName(uint32_t profile);                  // "metal"
-// The renderer whose shaders this profile's bytes are: "bgfx" or "wgpu".
+// The renderer whose shaders this profile's bytes are: "bgfx", "wgpu" or "librhi".
 const char* profileRenderer(uint32_t profile);
 bool        profileFromName(const std::string& s, uint32_t& out);
 // False when this host cannot emit that profile. Checked at cook time so the
@@ -140,7 +142,7 @@ constexpr uint32_t kMaxShaderFeatures = 8;
 
 struct ShaderAsset {
     std::string                name;
-    // The renderer this shader was cooked for, "bgfx" or "wgpu" (every
+    // The renderer this shader was cooked for, "bgfx", "wgpu" or "librhi" (every
     // variant's profile is that renderer's). A renderer refuses any other by
     // this name rather than handing another renderer's bytes to its GPU (G3).
     std::string                renderer;

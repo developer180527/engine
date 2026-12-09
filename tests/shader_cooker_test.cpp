@@ -160,6 +160,22 @@ int main() {
             base, m);
         CHECK(!both.ok, "\"slang\" beside \"vertex\" is rejected");
 
+        // librhi (WO-090): accepted by name; no parameters or samplers yet.
+        auto rhi = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\"}", base, m);
+        CHECK(rhi.ok && m.renderer == "librhi" && m.vsEntry == "vsMain",
+              "a librhi manifest parses (%s)", rhi.error.c_str());
+        auto rhiSmp = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"samplers\":[{\"name\":\"baseColor\"}]}", base, m);
+        CHECK(!rhiSmp.ok && rhiSmp.error.find("bindless") != std::string::npos,
+              "samplers on a librhi shader are refused: %s", rhiSmp.error.c_str());
+        auto rhiPar = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"parameters\":[{\"name\":\"p\",\"type\":\"float\",\"uniform\":\"u\"}]}", base, m);
+        CHECK(!rhiPar.ok && rhiPar.error.find("librhi") != std::string::npos,
+              "parameters on a librhi shader are refused: %s", rhiPar.error.c_str());
+
         auto badType = parseShaderManifest(
             "{\"name\":\"x\",\"renderer\":\"bgfx\",\"vertex\":\"v.slang\",\"fragment\":\"f.slang\","
             " \"parameters\":[{\"name\":\"p\",\"type\":\"quat\","
@@ -515,7 +531,8 @@ int main() {
         // ARM, under shaderc's x86-64 D3D compilers) had nothing checking it.
         // The rule is a pure function over (os, arch), so this table runs on
         // every machine. Since WO-147 every profile is slangc's: DXBC needs
-        // Windows' D3DCompiler, the rest cook anywhere.
+        // Windows' D3DCompiler, metallib Apple's Metal compiler (WO-090), the
+        // rest cook anywhere.
         using namespace assetlib;
         struct Case { uint32_t os, arch, profile; bool cookable; const char* why; };
         static const Case kCases[] = {
@@ -529,7 +546,13 @@ int main() {
             { kHostMacOs,   kArchArm64,  kProfileMetal, true,  "macOS metal" },
             { kHostMacOs,   kArchX86_64, kProfileSpirv, true,  "macOS spirv" },
             { kHostMacOs,   kArchArm64,  kProfileWgsl,  true,  "macOS wgsl" },
+            { kHostMacOs,   kArchArm64,  kProfileMetallib, true,  "macOS metallib — Apple's Metal compiler" },
+            { kHostMacOs,   kArchX86_64, kProfileMetallib, true,  "macOS x64 metallib" },
+            { kHostLinux,   kArchX86_64, kProfileMetallib, false, "linux metallib — no Metal compiler" },
+            { kHostWindows, kArchX86_64, kProfileMetallib, false, "win metallib" },
         };
+        CHECK(std::string(profileRenderer(kProfileMetallib)) == "librhi",
+              "metallib is the librhi renderer's profile");
         for (const auto& c : kCases)
             CHECK(profileCookableOn(c.os, c.arch, c.profile) == c.cookable,
                   "cookable(%s) == %s", c.why, c.cookable ? "true" : "false");

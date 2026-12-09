@@ -34,7 +34,10 @@
 // and its samplers name a uniform and a stage, all checked against the
 // compiled tables. A wgpu source is cooked to WGSL (WO-146); a sampler is a
 // name, the shader's `Texture2D baseColor`, and a fallback, its binding the
-// shader's (Slang's reflection), and it declares no parameters yet.
+// shader's (Slang's reflection), and it declares no parameters yet. A librhi
+// source is cooked to a metallib (WO-090), librhi's shaders/ on its include
+// path; it binds nothing of its own (a resource is reached by bindless index
+// through rhi.bindless) and declares no parameters or samplers yet.
 //
 // `features` is a CLOSED list of preprocessor defines. That is the whole
 // anti-bloat policy: a material selects a combination, it cannot invent one.
@@ -59,7 +62,7 @@ struct ManifestFeature {
 
 struct ShaderManifest {
     std::string name;
-    std::string renderer;                 // "bgfx" or "wgpu" (assetlib::profileRenderer's names)
+    std::string renderer;                 // "bgfx", "wgpu" or "librhi" (assetlib::profileRenderer's names)
     std::filesystem::path vertexPath;     // resolved absolute; one file may hold both stages
     std::filesystem::path fragmentPath;
     std::string vsEntry, fsEntry;

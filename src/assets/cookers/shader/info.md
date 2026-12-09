@@ -7,6 +7,7 @@ covers:
   - modules/assetlib/src/formats/shader_asset.cpp
 tests:
   - tests/shader_cooker_test.cpp
+  - tests/slang_shader_cook_test.cpp
 parses-external-input: true
 ---
 # Shader cooking
@@ -62,8 +63,8 @@ calls per draw; and the existing shaders already pack this way (`u_params.y` is
 roughness), so the format describes the shaders **as they are** rather than
 requiring a shading rewrite in the same change.
 
-## Slang, for both renderers (WO-146, WO-147)
-Every shader is Slang. A `.shader` names its `"renderer"` (`bgfx`/`wgpu`) and
+## Slang, for every renderer (WO-146, WO-147, WO-090)
+Every shader is Slang. A `.shader` names its `"renderer"` (`bgfx`/`wgpu`/`librhi`) and
 either `"slang"` (both stages in one file, `vsMain`/`fsMain`) or `"vertex"` and
 `"fragment"` (entry `main`); `"vertexEntry"`/`"fragmentEntry"` override.
 `slangc_invoke` runs slangc (pinned by DR-0013, fetched by
@@ -100,6 +101,19 @@ A bgfx `.shader` keeps the earlier form: parameters packed into uniforms by
 offset, samplers with their `uniform` and `stage`. A wgpu `.shader` may not
 declare `parameters` yet: and the wgpu renderer's per-draw data is a storage buffer
 (G4) whose layout comes with its opaque pass.
+
+**librhi (WO-090).** `metallib`, the librhi renderer's profile, cooks on a Mac
+only (Apple's Metal compiler; `profileCookableOn`); its SPIR-V and DXIL come
+with librhi's Vulkan and D3D12 ports. Each stage is its own metallib holding
+that entry alone, with librhi's `shaders/` on the include path
+(`ENGINE_LIBRHI_SHADER_DIR`, so `import rhi.bindless` resolves and those
+modules are declared inputs) and warning 39029 off, as librhi's manual says.
+librhi is bindless and has no vertex buffers, so the cook refuses, by name, a
+global that is not librhi's own (`rhi_*`: its root constants and heaps) and
+any vertex input (`readSlangVertexInputNames`): a shader reaches a resource
+by index and pulls its vertices through `rhi_vertexIndex`. A librhi `.shader`
+declares no `parameters` or `samplers` yet. `LibrhiRenderer::useShader`
+refuses another renderer's by name. Cooker version 6.
 
 ## Known limitations
 - **Consumed for the standard forward program only.** `ForwardPipeline` loads it

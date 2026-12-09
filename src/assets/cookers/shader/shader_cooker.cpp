@@ -129,10 +129,21 @@ void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includ
 // Where a manifest's sources find what they import: beside each stage source,
 // then beside the manifest (the engine's shared modules, surface.slang, sit
 // beside standard.shader).
+// librhi's shaders/ (rhi.bindless, rhi.indirect: how a librhi shader reaches
+// its resources), where this build has librhi (WO-090); empty otherwise.
+fs::path librhiShaderDir() {
+#ifdef ENGINE_LIBRHI_SHADER_DIR
+    return fs::path(ENGINE_LIBRHI_SHADER_DIR);
+#else
+    return {};
+#endif
+}
+
 std::vector<fs::path> includeDirsFor(const ShaderManifest& man, const fs::path& manifestDir) {
     std::vector<fs::path> out;
     for (const fs::path& d : { man.vertexPath.parent_path(), man.fragmentPath.parent_path(), manifestDir })
         if (std::find(out.begin(), out.end(), d) == out.end()) out.push_back(d);
+    if (man.renderer == "librhi" && !librhiShaderDir().empty()) out.push_back(librhiShaderDir());
     return out;
 }
 
@@ -302,6 +313,7 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
         return res;
     }
     if (man.renderer == "wgpu") return cookWgsl(ctx, man, profiles, exe);
+    if (man.renderer == "librhi") return cookLibrhi(ctx, man, profiles, exe);
 
     // ── 3. compile the matrix ───────────────────────────────────────────────
     // bgfx's (WO-147): each stage to SPIR-V once a variant (and to DXBC when
@@ -579,6 +591,97 @@ assetlib::CookResult ShaderCooker::cookWgsl(const assetlib::CookContext& ctx,
         return res;
     }
     LOG_INFO("ShaderCooker", "%s — Slang, %u variant(s) for wgpu, %.1f KB of WGSL",
+             man.name.c_str(), variants, (double)out.blob.size() / 1024.0);
+    res.success = true;
+    return res;
+}
+
+// Slang to a metallib for the librhi renderer (WO-090): every feature
+// combination, each stage its own compile (a metallib holding that entry
+// alone), as wgpu's. librhi has no bind groups and no vertex buffers: a
+// shader reaches a resource by bindless index through librhi's own globals
+// (rhi_root, its heaps: rhi.bindless, rhi.indirect), and pulls its vertices by
+// index. Any other global is refused by name, as is a vertex input.
+assetlib::CookResult ShaderCooker::cookLibrhi(const assetlib::CookContext& ctx,
+                                              const ShaderManifest& man,
+                                              const std::vector<uint32_t>& profiles,
+                                              const fs::path& exe) {
+    assetlib::CookResult res;
+    if (librhiShaderDir().empty()) {
+        res.error = "\"" + man.name + "\" is a librhi shader, and this build has no librhi "
+                    "(its shaders/ are the include path librhi's shaders import)";
+        return res;
+    }
+    assetlib::ShaderAsset out;
+    out.name     = man.name;
+    out.renderer = "librhi";
+    out.vsEntry  = man.vsEntry;
+    out.fsEntry  = man.fsEntry;
+    for (const auto& f : man.features) out.features.push_back(f.name);
+
+    const uint32_t variants = man.variantCount();
+    for (uint32_t profile : profiles) {
+        for (uint32_t mask = 0; mask < variants; ++mask) {
+            SlangRequest req;
+            req.includeDirs = includeDirsFor(man, ctx.sourcePath.parent_path());
+            req.defines     = man.definesFor(mask);
+            CompileResult stage[2];
+            for (int s = 0; s < 2; ++s) {
+                req.stage  = s == 0 ? ShaderStage::Vertex : ShaderStage::Fragment;
+                req.entry  = s == 0 ? man.vsEntry : man.fsEntry;
+                req.source = s == 0 ? man.vertexPath : man.fragmentPath;
+                const std::string where = man.name + " [" + assetlib::profileName(profile) + " mask "
+                                        + std::to_string(mask) + "] " + req.entry;
+                stage[s] = compileSlang(exe, req, SlangTarget::Metallib);
+                if (!stage[s].ok) {
+                    res.error = where + ": " + stage[s].error
+                              + (stage[s].diagnostics.empty() ? "" : "\n" + stage[s].diagnostics);
+                    return res;
+                }
+                std::vector<assetlib::ShaderBinding> b;
+                std::string why;
+                if (!readSlangBindings(stage[s].reflection, b, why)) {
+                    res.error = where + ": " + why;
+                    return res;
+                }
+                for (const auto& g : b)
+                    if (g.name.rfind("rhi_", 0) != 0) {
+                        res.error = where + ": binds \"" + g.name + "\" of its own; a librhi "
+                                    "shader binds nothing, and reaches a resource by bindless "
+                                    "index (rhi.bindless)";
+                        return res;
+                    }
+                // No vertex buffers in librhi: a vertex input could never be
+                // fed. Its index is read through rhi_vertexIndex(SV_VertexID).
+                std::vector<std::pair<std::string, std::string>> vin;
+                if (!readSlangVertexInputNames(stage[s].reflection, req.entry, vin, why)) {
+                    res.error = where + ": " + why;
+                    return res;
+                }
+                if (!vin.empty()) {
+                    res.error = where + ": reads vertex input \"" + vin[0].first + "\" ("
+                              + vin[0].second + "); librhi has no vertex buffers, a vertex "
+                                "shader pulls its data by index (rhi_vertexIndex)";
+                    return res;
+                }
+            }
+            assetlib::ShaderVariant var;
+            var.featureMask = mask;
+            var.profile     = profile;
+            var.vsOffset    = (uint32_t)out.blob.size();
+            var.vsSize      = (uint32_t)stage[0].bytecode.size();
+            out.blob.insert(out.blob.end(), stage[0].bytecode.begin(), stage[0].bytecode.end());
+            var.fsOffset    = (uint32_t)out.blob.size();
+            var.fsSize      = (uint32_t)stage[1].bytecode.size();
+            out.blob.insert(out.blob.end(), stage[1].bytecode.begin(), stage[1].bytecode.end());
+            out.variants.push_back(var);
+        }
+    }
+    if (!assetlib::saveShader(out, ctx.outputPath)) {
+        res.error = "failed to write " + ctx.outputPath.string();
+        return res;
+    }
+    LOG_INFO("ShaderCooker", "%s — Slang, %u variant(s) for librhi, %.1f KB of metallib",
              man.name.c_str(), variants, (double)out.blob.size() / 1024.0);
     res.success = true;
     return res;

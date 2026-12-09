@@ -7,6 +7,7 @@
 // a texture the shader really has. Parses compiler output, not authored input,
 // but strictly: anything it does not understand fails by name.
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <assetlib/shader_asset.h>
@@ -26,6 +27,13 @@ bool readSlangBindings(const std::string& reflectionJson,
 // An input with no cooked attribute (a semantic the mesh format has no bit
 // for), two inputs of one name or one attribute, or an input the WGSL does not
 // place fails by name. A non-vertex entry has none.
+// The vertex entry's varying inputs, (name, semantic), through struct fields;
+// none for another stage (a system value such as SV_VertexID is not one).
+// What a librhi shader may not have (WO-090: no vertex buffers).
+bool readSlangVertexInputNames(const std::string& reflectionJson, const std::string& entry,
+                               std::vector<std::pair<std::string, std::string>>& out,
+                               std::string& error);
+
 bool readSlangVertexInputs(const std::string& reflectionJson, const std::string& wgsl,
                            const std::string& entry,
                            std::vector<assetlib::ShaderVertexInput>& out, std::string& error);

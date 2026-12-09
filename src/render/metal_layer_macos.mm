@@ -1,10 +1,10 @@
-// wgpu_surface_macos — a CAMetalLayer on the engine's NSWindow, for wgpu.
-#include "render/wgpu/wgpu_surface.h"
+// metal_layer_macos — a CAMetalLayer on the engine's NSWindow, for the renderers that present into one.
+#include "render/metal_layer.h"
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/CAMetalLayer.h>
 
-namespace wgpusurf {
+namespace metallayer {
 
 Surface attach(void* nativeWindow) {
     if (!nativeWindow) return {};
@@ -30,4 +30,4 @@ Surface attach(void* nativeWindow) {
     return s;
 }
 
-}  // namespace wgpusurf
+}  // namespace metallayer

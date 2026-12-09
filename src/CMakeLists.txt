@@ -347,6 +347,12 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # Shaders (DR-0013) cook through slangc, fetched and version-checked by
     # cmake/EngineSlang.cmake; ENGINE_SLANGC in the environment overrides.
     target_compile_definitions(engine_cooking PRIVATE ENGINE_SLANGC_PATH="${ENGINE_SLANGC}")
+    # librhi's shaders/, the include path a librhi shader's imports resolve on
+    # (rhi.bindless, rhi.indirect; WO-090), where the submodule is checked out.
+    if(EXISTS ${CMAKE_SOURCE_DIR}/third_party/librhi/shaders/rhi/bindless.slang)
+        target_compile_definitions(engine_cooking PRIVATE
+            ENGINE_LIBRHI_SHADER_DIR="${CMAKE_SOURCE_DIR}/third_party/librhi/shaders")
+    endif()
     # The engine's own default assets (shaders today, default materials later).
     # CookService scans this as a SECOND asset root so engine defaults cook into
     # each project's .cache — no new packaging concept, and the DDC dedups the
@@ -641,6 +647,11 @@ if(ENGINE_WITH_LIBRHI)
     endif()
     add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/librhi
                      ${CMAKE_BINARY_DIR}/third_party/librhi EXCLUDE_FROM_ALL)
+    # The librhi renderer's SDK (WO-090): librhi with a GPU backend. A build
+    # with the Null backend alone lists forward-librhi as not built.
+    if(NOT (DEFINED RHI_BACKEND_METAL AND NOT RHI_BACKEND_METAL))
+        set(ENGINE_LIBRHI_GPU_DIR ${CMAKE_SOURCE_DIR}/third_party/librhi)
+    endif()
 endif()
 
 # ── wgpu — the second renderer's GPU API, built by cargo (WO-146) ──────────
@@ -702,13 +713,25 @@ if(ENGINE_SLANGC)
 endif()
 engine_provider(MANIFEST runtime/renderer-forward-wgpu.provider.json
     SOURCES render/wgpu/wgpu_renderer.cpp render/wgpu/wgpu_gpu.cpp render/wgpu/wgpu_forward.cpp
-            render/wgpu/wgpu_ui.cpp render/wgpu/wgpu_surface_macos.mm
+            render/wgpu/wgpu_ui.cpp render/metal_layer_macos.mm
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/triangle_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/standard_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/output_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/lines_wgsl.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/wgpu/libgui_wgsl.h
     LINKS engine::wgpu assetlib "-framework QuartzCore" "-framework AppKit"
+    INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# The librhi renderer (WO-090): built where librhi has a GPU backend
+# (ENGINE_LIBRHI_GPU_DIR, above). Its shaders are Slang compiled to a metallib
+# as it builds; on Windows and Linux (DXIL, SPIR-V) with their ports.
+if(ENGINE_SLANGC AND ENGINE_LIBRHI_GPU_DIR)
+    engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/triangle.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h kTriangleMetallib)
+endif()
+engine_provider(MANIFEST runtime/renderer-forward-librhi.provider.json
+    SOURCES render/librhi/librhi_renderer.cpp render/metal_layer_macos.mm
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h
+    LINKS rhi::rhi rhi::present assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json
     SOURCES render/null_renderer_provider.cpp)   # the contract's null renderer (DR-0039)

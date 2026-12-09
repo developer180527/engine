@@ -19,7 +19,9 @@ enum class ShaderStage { Vertex, Fragment };
 //   BgfxSpirv: the SPIR-V bgfx's container is made from (WO-147), the same
 //              flags as cmake/EngineSlang.cmake's build step, which say why.
 //   Dxbc:      D3D's bytecode for that container (Windows only).
-enum class SlangTarget { Wgsl, BgfxSpirv, Dxbc };
+//   Metallib:  the librhi renderer's on Apple (WO-090), with Slang's
+//              reflection; librhi's shaders/ on the include path.
+enum class SlangTarget { Wgsl, BgfxSpirv, Dxbc, Metallib };
 
 struct SlangRequest {
     std::filesystem::path source;
@@ -34,7 +36,7 @@ struct CompileResult {
     std::vector<uint8_t> bytecode;
     std::string diagnostics;   // slangc's stdout+stderr, verbatim
     std::string error;         // our own failure (spawn, missing tool, ...)
-    std::string reflection;    // Wgsl only: slangc's -reflection-json, verbatim
+    std::string reflection;    // Wgsl and Metallib: slangc's -reflection-json, verbatim
 };
 
 // Absolute path to slangc. Resolution order:

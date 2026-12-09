@@ -810,9 +810,9 @@ OS_ALLOWED = {
     "src/runtime/platform/": "the window and input backends (SDL3, GLFW, native "
                              "title bar and HDR surface): the windowing layer itself",
     "src/editor/imgui/imgui_impl_glfw.cpp": "Dear ImGui's GLFW backend, vendored unchanged",
-    "src/render/wgpu/wgpu_surface_macos.mm": "the wgpu renderer's CAMetalLayer on the engine's "
-                                             "window: wgpu presents into a layer it is given, where "
-                                             "bgfx makes its own (WO-146)",
+    "src/render/metal_layer_macos.mm": "a CAMetalLayer on the engine's window for the wgpu and "
+                                       "librhi renderers: each presents into a layer it is given, "
+                                       "where bgfx makes its own (WO-146, WO-090)",
     "include/engine/addon_protocol.h": "compiled into addon processes, not the engine: "
                                        "binary stdio on Windows (_setmode)",
 }

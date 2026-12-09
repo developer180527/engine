@@ -601,6 +601,24 @@ target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="
 if(TARGET rhi::rhi)
     engine_test(librhi_pin_test LIB rhi::rhi)
 endif()
+# The librhi renderer draws (forward-librhi, WO-090): offscreen, read back,
+# and compared with wgpu's triangle where wgpu is built. No GPU device: exit
+# 77, reported as skipped.
+if(TARGET engine_provider_renderer_forward_librhi)
+    engine_test(librhi_renderer_test TIMEOUT 60)
+    if(TARGET engine_provider_renderer_forward_wgpu)
+        target_link_libraries(librhi_renderer_test PRIVATE engine::wgpu)
+        target_compile_definitions(librhi_renderer_test PRIVATE LIBRHI_TEST_WITH_WGPU=1)
+    endif()
+    # Where the cook stack is built, shaders cooked for librhi by the shader
+    # cooker draw in place of the built-in triangle.
+    if(TARGET engine_cooking)
+        target_link_libraries(librhi_renderer_test PRIVATE engine_cooking)
+        target_compile_definitions(librhi_renderer_test PRIVATE LIBRHI_TEST_COOKS=1
+            ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    endif()
+    set_tests_properties(librhi_renderer_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 # The wgpu renderer draws (forward-wgpu, WO-146): offscreen, read back. No
 # GPU adapter: exit 77, reported as skipped.
 if(TARGET engine_provider_renderer_forward_wgpu)

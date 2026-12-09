@@ -15,6 +15,7 @@ const ProfileInfo kProfiles[kProfileCount] = {
     { "spirv", "bgfx" },
     { "dxbc",  "bgfx" },
     { "wgsl",  "wgpu" },
+    { "metallib", "librhi" },
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'
@@ -67,8 +68,11 @@ bool profileCookableOn(uint32_t os, uint32_t /*arch*/, uint32_t profile) {
     // either architecture (Windows on ARM has its own; its CI leg builds the
     // engine's DXBC the same way). Getting this wrong does not fail loudly at
     // cook time: it produces a package that renders nothing on the target.
+    // A metallib is Apple's Metal compiler's output, which slangc runs: on
+    // macOS only (WO-090).
     if (profile >= kProfileCount) return false;
     if (profile == kProfileDxbc) return os == kHostWindows;
+    if (profile == kProfileMetallib) return os == kHostMacOs;
     return true;
 }
 

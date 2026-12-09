@@ -63,9 +63,9 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     if (out.name.empty()) { r.error = "missing \"name\""; return r; }
 
     out.renderer = j.value("renderer", std::string{});
-    if (out.renderer != "bgfx" && out.renderer != "wgpu") {
-        r.error = "\"renderer\" must be \"bgfx\" or \"wgpu\", the renderer the source is "
-                  "written for";
+    if (out.renderer != "bgfx" && out.renderer != "wgpu" && out.renderer != "librhi") {
+        r.error = "\"renderer\" must be \"bgfx\", \"wgpu\" or \"librhi\", the renderer the "
+                  "source is written for";
         return r;
     }
     const bool bgfx = out.renderer == "bgfx";
@@ -99,8 +99,15 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     // per-draw data is a storage buffer (G4), whose layout nothing reads from
     // a manifest yet, so nothing could check them there: refused.
     if (!bgfx && j.contains("parameters")) {
-        r.error = "a wgpu shader declares no \"parameters\" yet: nothing could check them "
-                  "against the wgpu renderer's per-draw data";
+        r.error = "a " + out.renderer + " shader declares no \"parameters\" yet: nothing could "
+                  "check them against the " + out.renderer + " renderer's per-draw data";
+        return r;
+    }
+    // librhi reaches a texture by bindless index, which the renderer chooses
+    // (WO-090's materials item); nothing binds one by name yet.
+    if (out.renderer == "librhi" && j.contains("samplers")) {
+        r.error = "a librhi shader declares no \"samplers\" yet: it reaches textures by "
+                  "bindless index (rhi.bindless), which materials do not hand it yet";
         return r;
     }
 

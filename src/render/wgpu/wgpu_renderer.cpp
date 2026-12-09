@@ -17,7 +17,7 @@
 #include "render/texture_registry.h"
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_gpu.h"
-#include "render/wgpu/wgpu_surface.h"
+#include "render/metal_layer.h"
 #include "render/wgpu/wgpu_ui.h"
 #if ENGINE_WITH_GAME_UI
 #include <libgui.h>
@@ -339,7 +339,7 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world& editorWo
     if (!g.instance) return fail("no wgpu instance");
 
     if (nwh) {
-        const wgpusurf::Surface s = wgpusurf::attach(nwh);
+        const metallayer::Surface s = metallayer::attach(nwh);
         if (!s.layer) return fail("the window has no surface wgpu can present into");
         m_width = s.width ? s.width : uint32_t(width > 0 ? width : 1);
         m_height = s.height ? s.height : uint32_t(height > 0 ? height : 1);

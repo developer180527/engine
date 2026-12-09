@@ -34,8 +34,9 @@
 class ShaderCooker : public assetlib::ICooker {
 public:
     // 2: the cooked shader names its renderer; 3: its bindings; 4: its vertex
-    // inputs (WO-146); 5: bgfx's from Slang, the profiles renumbered (WO-147).
-    static constexpr uint32_t kVersion = 5;
+    // inputs (WO-146); 5: bgfx's from Slang, the profiles renumbered (WO-147);
+    // 6: librhi's metallib (WO-090).
+    static constexpr uint32_t kVersion = 6;
 
     std::vector<std::string> extensions() const override { return { ".shader" }; }
     assetlib::CookResult     cook(const assetlib::CookContext& ctx) override;
@@ -61,7 +62,7 @@ public:
     // the cook log, which should say what it targeted rather than leaving a
     // missing-backend build to be discovered on the target machine.
     static std::vector<uint32_t> resolveProfiles(std::string* whyEmpty = nullptr);
-    // resolveProfiles, only the given renderer's ("bgfx" or "wgpu"): a shader
+    // resolveProfiles, only the given renderer's ("bgfx", "wgpu" or "librhi"): a shader
     // is cooked for the one renderer its manifest names, whose name it carries.
     static std::vector<uint32_t> profilesFor(const char* renderer,
                                              std::string* whyEmpty = nullptr);
@@ -71,4 +72,8 @@ private:
                                   const shadercook::ShaderManifest& man,
                                   const std::vector<uint32_t>& profiles,
                                   const std::filesystem::path& slangc);
+    assetlib::CookResult cookLibrhi(const assetlib::CookContext& ctx,
+                                    const shadercook::ShaderManifest& man,
+                                    const std::vector<uint32_t>& profiles,
+                                    const std::filesystem::path& slangc);
 };

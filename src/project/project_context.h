@@ -34,7 +34,8 @@ struct ProjectContext {
     //   physics:   "jolt" (default) | "none"
     //   scripting: "lua"  (default) | "none"
     //   audio:     "miniaudio" (default) | "none"
-    //   renderer:  "forward-bgfx" | "forward-wgpu" (WO-146; macOS) | "none";
+    //   renderer:  "forward-bgfx" | "forward-wgpu" (WO-146; macOS) |
+    //              "forward-librhi" (WO-090; macOS) | "none";
     //              empty means the engine's default
     //              (forward-bgfx, or none with no display or in a server build)
     // Each value is a name, or an object choosing per target (WO-086):

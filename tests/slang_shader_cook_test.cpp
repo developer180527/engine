@@ -19,7 +19,10 @@
 //   - parameters on a Slang shader are refused (nothing could check them yet);
 //   - its textures are declared by name and checked against Slang's
 //     reflection; the cooked shader carries every binding, and each declared
-//     texture's binding is the shader's own; a feature may not change them.
+//     texture's binding is the shader's own; a feature may not change them;
+//   - librhi's (WO-090): a metallib per stage on a Mac, librhi's own modules
+//     importable, and a global of the shader's own or a vertex input refused
+//     by name (librhi is bindless and has no vertex buffers).
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -391,6 +394,103 @@ int main() {
             dir, m);
         CHECK(!r3.ok && r3.error.find("bgfx") != std::string::npos,
               "bgfx's uniform and stage on a wgpu sampler are refused: %s", r3.error.c_str());
+    }
+
+    // ── librhi's, a metallib (WO-090) ──────────────────────────────────────
+    // On a Mac: the profile is Apple's Metal compiler's. Elsewhere librhi has
+    // no profile to cook, and the cook says so by name.
+    {
+        const auto rhi = ShaderCooker::profilesFor("librhi");
+#if defined(__APPLE__)
+        CHECK(rhi.size() == 1 && rhi[0] == assetlib::kProfileMetallib,
+              "librhi's profile here is metallib alone");
+#else
+        CHECK(rhi.empty(), "librhi has no profile off a Mac");
+#endif
+        auto cookRhi = [&](const std::string& name, const std::string& slang, assetlib::ShaderAsset& sh) {
+            write(dir / (name + ".slang"), slang);
+            write(dir / (name + ".shader"), R"({ "renderer": "librhi", "name": ")" + name
+                                                + R"(", "slang": ")" + name + R"(.slang" })");
+            assetlib::CookContext ctx;
+            ctx.sourcePath = dir / (name + ".shader");
+            ctx.outputPath = dir / (name + ".cshader");
+            const assetlib::CookResult r = cooker.cook(ctx);
+            if (r.success) assetlib::loadShader(sh, ctx.outputPath);
+            return r;
+        };
+#if defined(__APPLE__)
+        // The engine's triangle, and one through librhi's own modules.
+        assetlib::ShaderAsset tri;
+        {
+            std::ifstream f(fs::path(ENGINE_SOURCE_DIR) / "shaders" / "triangle.slang");
+            const std::string src((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            const assetlib::CookResult r = cookRhi("rhitri", src, tri);
+            CHECK(r.success && tri.renderer == "librhi" && tri.variants.size() == 1
+                      && tri.variants[0].profile == assetlib::kProfileMetallib,
+                  "shaders/triangle.slang cooks for librhi: one metallib variant (%s)", r.error.c_str());
+            if (!tri.variants.empty()) {
+                const auto& v = tri.variants[0];
+                const std::string vs = slice(tri, v.vsOffset, v.vsSize), fsl = slice(tri, v.fsOffset, v.fsSize);
+                CHECK(vs.rfind("MTLB", 0) == 0 && fsl.rfind("MTLB", 0) == 0,
+                      "both slices are metallibs");
+                CHECK(vs.find("vsMain") != std::string::npos && vs.find("fsMain") == std::string::npos
+                          && fsl.find("fsMain") != std::string::npos && fsl.find("vsMain") == std::string::npos,
+                      "each slice holds its own entry point and not the other's");
+            }
+        }
+        {
+            assetlib::ShaderAsset sh;
+            const assetlib::CookResult r = cookRhi("bindless",
+                "import rhi.indirect;\nimport rhi.bindless;\n"
+                "struct P { uint tex; uint smp; };\n"
+                "struct VsOut { float4 position : SV_Position; float2 uv : TEXCOORD0; };\n"
+                "[shader(\"vertex\")] VsOut vsMain(uint i : SV_VertexID) {\n"
+                "    uint v = rhi_vertexIndex(i); VsOut o; o.uv = float2(v & 1, v >> 1);\n"
+                "    o.position = float4(o.uv, 0.0, 1.0); return o;\n}\n"
+                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+                "    let p = rhi_userConstants<P>();\n"
+                "    return rhi_texture(p.tex).Sample(rhi_sampler(p.smp), v.uv);\n}\n", sh);
+            CHECK(r.success, "a shader through rhi.bindless and rhi.indirect cooks: librhi's "
+                  "globals are its own (%s)", r.error.c_str());
+            assetlib::CookContext ctx;
+            ctx.sourcePath = dir / "bindless.shader";
+            bool declared = false;
+            for (const auto& p : cooker.declaredInputs(ctx))
+                if (p.filename() == "bindless.slang" && p.parent_path().filename() == "rhi") declared = true;
+            CHECK(declared, "librhi's rhi/bindless.slang is a declared input: editing it re-keys the cook");
+            CHECK(cooker.settingsFingerprint(ctx).value.find("metallib") != std::string::npos,
+                  "the key names the metallib profile");
+        }
+        {
+            assetlib::ShaderAsset sh;
+            const assetlib::CookResult r = cookRhi("ownbinding",
+                "Texture2D baseColor;\nSamplerState s;\n"
+                "struct VsOut { float4 position : SV_Position; };\n"
+                "[shader(\"vertex\")] VsOut vsMain(uint i : SV_VertexID) {\n"
+                "    VsOut o; o.position = float4(float(i), 0.0, 0.0, 1.0); return o;\n}\n"
+                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+                "    return baseColor.Sample(s, float2(0.5));\n}\n", sh);
+            CHECK(!r.success && r.error.find("\"baseColor\"") != std::string::npos
+                      && r.error.find("bindless") != std::string::npos,
+                  "a librhi shader binding a texture of its own is refused by name: %s", r.error.c_str());
+        }
+        {
+            assetlib::ShaderAsset sh;
+            const assetlib::CookResult r = cookRhi("vertexin",
+                "struct VsOut { float4 position : SV_Position; };\n"
+                "[shader(\"vertex\")] VsOut vsMain(float3 pos : POSITION) {\n"
+                "    VsOut o; o.position = float4(pos, 1.0); return o;\n}\n"
+                "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target { return float4(1.0); }\n", sh);
+            CHECK(!r.success && r.error.find("POSITION") != std::string::npos
+                      && r.error.find("vertex buffers") != std::string::npos,
+                  "a librhi shader reading a vertex input is refused by name: %s", r.error.c_str());
+        }
+#else
+        assetlib::ShaderAsset sh;
+        const assetlib::CookResult r = cookRhi("rhitri", "// unused\n", sh);
+        CHECK(!r.success && r.error.find("librhi") != std::string::npos,
+              "a librhi shader off a Mac fails, naming librhi: %s", r.error.c_str());
+#endif
     }
 
     fs::remove_all(dir, ec);

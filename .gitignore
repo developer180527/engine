@@ -25,7 +25,14 @@ build-android-*/
 # Release and Debug trees of the libgui editor work (WO-104)
 build-fpc/
 build-fpcd/
+# any other build tree at the root (build-wgpu-rel, ...): anchored, so no
+# source folder elsewhere is hidden
+/build-*/
 .buildlog/
+
+# render_golden_test's mismatch images, written to the directory it runs from
+/*.got.png
+/*.diff.png
 
 # Linux container build tree + ccache (docker/linux-build.Dockerfile)
 build-linux/

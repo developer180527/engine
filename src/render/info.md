@@ -11,6 +11,7 @@ tests:
   - tests/render_golden_test.cpp
   - tests/libgui_bgfx_render_test.cpp       # ui/: libgui's renderer agrees with the linked libgui
   - tests/libgui_bgfx_conformance_test.cpp  # ui/: every libgui scene on the GPU vs its reference (local)
+  - tests/librhi_renderer_test.cpp         # librhi/: the triangle offscreen, read back, against wgpu's
   - tests/ui_panel_render_test.cpp          # renderer/ui.cpp: a UI panel on a plane, read back against an sRGB reference
 ---
 # Render
@@ -27,13 +28,13 @@ of the backbuffer, and that target is `setGameViewSize`'s size (the game's
 screen, letterboxed by the editor), no longer the Scene View's.
 
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
-this one and chosen per project; the third will be librhi's (WO-090). What both
+this one and chosen per project; the third is librhi's (`librhi/`, below). What both
 share: **`SceneExtractor`** (`scene_extractor.h`, the ECS world to a
 `RenderView`, each renderer owning one), `world/`'s cull and sort,
 `submesh_expand.h`, packed lights, `world/shadow_setup.h` (the caster and its
 box), materials, and **the upload seam** (`gpu_backend.h`: bgfx's backend or
 wgpu's, `wgpu/wgpu_gpu.cpp`; with none installed it is headless, the
-server's). wgpu's own: device, surface (`wgpu_surface_macos.mm`), frames in
+server's), and the CAMetalLayer on the window (`metal_layer_macos.mm`, librhi's too). wgpu's own: device, frames in
 flight, read-back, timestamps, and its passes (`wgpu/wgpu_forward.h`): shadow,
 opaque (skinned included; per-draw data and bones in storage buffers read by
 instance index, one instanced draw per run, no per-draw uniform and no draw
@@ -50,6 +51,21 @@ program in place of the scene (tests): a cooked shader's bind group is its
 bindings, filled by texture name, and one cooked for bgfx is refused by name
 (G3), as `shader/shader_select.cpp` refuses bgfx one cooked for wgpu. Vertex
 layouts on both are the mesh's cooked flags (`assetlib::kVertexAttributes`).
+
+`librhi/` is the third renderer, `forward-librhi` on librhi (WO-090), for what
+WebGPU lacks (bindless tables, ray tracing, mesh shaders). librhi's C API only:
+its C++ wrapper needs C++23. Today it opens a device, presents through
+librhi_present into the window's CAMetalLayer (or draws into a target of its
+own with none, two frames in flight), clears to the camera's colour and draws
+`shaders/triangle.slang` compiled to a metallib as the engine builds
+(`engine_slang_metallib_header`), and reads its frame back in the `capture`
+shape. Validation errors are counted and logged, not librhi's print-and-abort.
+`useShader` draws a shader the cooker cooked for librhi (a metallib) in its
+place and refuses another renderer's by name (G3).
+`librhi_renderer_test` holds its triangle to wgpu's pixel for pixel. Not yet:
+the upload seam, the scene's passes, UI. Built only where librhi has a GPU
+backend (`ENGINE_LIBRHI_GPU_DIR`): a Mac without the Metal compiler lists it
+as not built.
 
 ## Texture ownership: the cache is the authority
 

@@ -85,7 +85,11 @@ CompileResult compileSlang(const fs::path& exe, const SlangRequest& req, SlangTa
     }
 
     const bool wgsl = target == SlangTarget::Wgsl;
-    const fs::path outPath = scratchPath(wgsl ? "out.wgsl" : target == SlangTarget::Dxbc ? "out.dxbc" : "out.spv");
+    const bool reflect = wgsl || target == SlangTarget::Metallib;
+    const fs::path outPath = scratchPath(wgsl ? "out.wgsl"
+                                         : target == SlangTarget::Dxbc ? "out.dxbc"
+                                         : target == SlangTarget::Metallib ? "out.metallib"
+                                         : "out.spv");
     const fs::path logPath = scratchPath("log.txt");
     const fs::path reflPath = scratchPath("reflection.json");
     std::vector<std::string> args{
@@ -105,6 +109,13 @@ CompileResult compileSlang(const fs::path& exe, const SlangRequest& req, SlangTa
                               "-emit-spirv-via-glsl", "-fvk-use-dx-layout",
                               "-matrix-layout-column-major"})
             args.push_back(a);
+        break;
+    case SlangTarget::Metallib:
+        // 39029: librhi's bindless heaps name D3D registers, which the
+        // metallib target reports; librhi's manual says to expect it.
+        for (const char* a : {"-target", "metallib", "-warnings-disable", "39029", "-reflection-json"})
+            args.push_back(a);
+        args.push_back(reflPath.string());
         break;
     case SlangTarget::Dxbc:
         for (const char* a : {"-target", "dxbc", "-profile", "sm_5_0", "-matrix-layout-column-major"})
@@ -133,8 +144,8 @@ CompileResult compileSlang(const fs::path& exe, const SlangRequest& req, SlangTa
             res.error = "slangc reported success but produced no output";
         else {
             res.bytecode.assign(code.begin(), code.end());
-            if (wgsl) res.reflection = slurp(reflPath);
-            if (wgsl && res.reflection.empty())
+            if (reflect) res.reflection = slurp(reflPath);
+            if (reflect && res.reflection.empty())
                 res.error = "slangc reported success but wrote no reflection";
             else
                 res.ok = true;

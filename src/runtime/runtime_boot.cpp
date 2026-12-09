@@ -26,7 +26,7 @@
 #include "project/provider_resolve.h"
 #include "core/device_select.h"
 #if !defined(ENGINE_PROVIDER_RENDERER_FORWARD_BGFX) || !defined(ENGINE_PROVIDER_RENDERER_NONE) \
-    || !defined(ENGINE_PROVIDER_RENDERER_FORWARD_WGPU)
+    || !defined(ENGINE_PROVIDER_RENDERER_FORWARD_WGPU) || !defined(ENGINE_PROVIDER_RENDERER_FORWARD_LIBRHI)
 #error "a renderer has no manifest (no engine_provider() call in src/CMakeLists.txt)"
 #endif
 #if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX && ENGINE_SERVER_BUILD
@@ -34,6 +34,9 @@
 #endif
 #if ENGINE_PROVIDER_RENDERER_FORWARD_WGPU
 #include "render/wgpu/wgpu_renderer.h"   // the second renderer, on wgpu (WO-146)
+#endif
+#if ENGINE_PROVIDER_RENDERER_FORWARD_LIBRHI
+#include "render/librhi/librhi_renderer.h"   // the third renderer, on librhi (WO-090)
 #endif
 #include "runtime/platform/glfw_platform.h"
 #include "core/logger.h"
@@ -189,6 +192,11 @@ void EngineRuntime::registerRenderers(providers::Registry& r) {
     r.addRenderer("forward-wgpu", "the wgpu renderer (WO-146, WO-148: the forward passes and a game's UI)",
                   [](const providers::ProviderContext&) {
                       return std::unique_ptr<IRenderer>(std::make_unique<WgpuRenderer>()); });
+#endif
+#if ENGINE_PROVIDER_RENDERER_FORWARD_LIBRHI
+    r.addRenderer("forward-librhi", "the librhi renderer (WO-090: clears and draws a triangle)",
+                  [](const providers::ProviderContext&) {
+                      return std::unique_ptr<IRenderer>(std::make_unique<LibrhiRenderer>()); });
 #endif
 #if ENGINE_PROVIDER_RENDERER_NONE
     r.addRenderer("none", "no renderer: nothing is drawn",

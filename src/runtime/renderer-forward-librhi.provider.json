@@ -1,0 +1,13 @@
+{
+  "kind": "renderer",
+  "name": "forward-librhi",
+  "contract": "renderer",
+  "platforms": ["macos"],
+  "flavours": ["client"],
+  "needs": ["display"],
+  "sdk": ["ENGINE_LIBRHI_GPU_DIR", "ENGINE_SLANGC"],
+  "requires": [],
+  "capabilities": [],
+  "files": ["../render/librhi/"],
+  "shares": ["../render/renderer_interface.h", "../render/metal_layer.h", "../render/metal_layer_macos.mm"]
+}
