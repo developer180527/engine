@@ -22,6 +22,7 @@
 
 #include <assetlib/shader_asset.h>
 
+#include <assetlib/mesh_asset.h>
 #include "assets/cookers/shader/shader_manifest.h"
 #include "assets/cookers/shader/shader_reflect.h"
 #include "assets/cookers/shader/shader_verify.h"
@@ -186,6 +187,30 @@ int main() {
             " \"samplers\":[{\"name\":\"baseColor\",\"stage\":3}]}", base, m);
         CHECK(!rhiStage.ok && rhiStage.error.find("bgfx") != std::string::npos,
               "bgfx's stage on a librhi texture is refused: %s", rhiStage.error.c_str());
+        // Its vertex inputs, by semantic: MESH_<semantic> each.
+        auto rhiVin = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"vertexInputs\":[\"POSITION\",\"TEXCOORD0\"]}", base, m);
+        const auto vdefs = m.definesFor(0);
+        CHECK(rhiVin.ok && m.vertexAttributes.size() == 2 && m.vertexAttributes[1] == assetlib::VF_UV0
+                  && vdefs.size() == 2 && vdefs[0] == "MESH_POSITION" && vdefs[1] == "MESH_TEXCOORD0",
+              "a librhi shader's vertex inputs are cooked attributes, defined as MESH_<semantic> (%s)",
+              rhiVin.error.c_str());
+        auto vinBad = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\",\"vertexInputs\":[\"BINORMAL\"]}",
+            base, m);
+        CHECK(!vinBad.ok && vinBad.error.find("BINORMAL") != std::string::npos,
+              "a vertex input naming no cooked attribute is refused by name: %s", vinBad.error.c_str());
+        auto vinTwice = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"librhi\",\"slang\":\"s.slang\","
+            " \"vertexInputs\":[\"NORMAL\",\"NORMAL\"]}", base, m);
+        CHECK(!vinTwice.ok && vinTwice.error.find("twice") != std::string::npos,
+              "a vertex input listed twice is refused: %s", vinTwice.error.c_str());
+        auto vinWgpu = parseShaderManifest(
+            "{\"name\":\"x\",\"renderer\":\"wgpu\",\"slang\":\"s.slang\",\"vertexInputs\":[\"NORMAL\"]}",
+            base, m);
+        CHECK(!vinWgpu.ok && vinWgpu.error.find("librhi") != std::string::npos,
+              "vertex inputs on a wgpu shader are refused (its come from the shader): %s", vinWgpu.error.c_str());
         std::string nine;
         for (int i = 0; i < 9; ++i) nine += std::string(i ? "," : "") + "{\"name\":\"t" + std::to_string(i) + "\"}";
         auto rhiNine = parseShaderManifest(

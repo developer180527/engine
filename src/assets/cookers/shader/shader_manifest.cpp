@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <assetlib/mesh_asset.h>
+
 #include <cctype>
 #include <set>
 
@@ -13,8 +15,12 @@ std::vector<std::string> ShaderManifest::definesFor(uint32_t mask) const {
     std::vector<std::string> out;
     for (uint32_t i = 0; i < (uint32_t)features.size(); ++i)
         if (mask & (1u << i)) out.push_back(features[i].define);
-    if (renderer == "librhi")
+    if (renderer == "librhi") {
         for (const auto& smp : samplers) out.push_back("MATERIAL_" + smp.name + "=" + std::to_string(smp.stage));
+        for (uint32_t flag : vertexAttributes)
+            for (const auto& a : assetlib::kVertexAttributes)
+                if (a.flag == flag) out.push_back(std::string("MESH_") + a.semantic);
+    }
     return out;
 }
 
@@ -210,6 +216,29 @@ ManifestParseResult parseShaderManifest(const std::string& text,
                         + "\" overlap in " + pa.uniform;
                 return r;
             }
+        }
+    }
+
+    // ── vertex inputs (librhi) ──────────────────────────────────────────────
+    if (j.contains("vertexInputs")) {
+        if (out.renderer != "librhi") {
+            r.error = "\"vertexInputs\" are a librhi shader's: a " + out.renderer + " shader's "
+                      "come from the shader itself";
+            return r;
+        }
+        if (!j["vertexInputs"].is_array()) { r.error = "\"vertexInputs\" must be an array"; return r; }
+        uint32_t seen = 0;
+        for (const auto& vj : j["vertexInputs"]) {
+            const std::string sem = vj.is_string() ? vj.get<std::string>() : std::string{};
+            const uint32_t flag = assetlib::vertexFlagForSemantic(sem);
+            if (!flag) {
+                r.error = "vertex input \"" + sem + "\" names no cooked vertex attribute (POSITION, "
+                          "NORMAL, TANGENT, TEXCOORD0, TEXCOORD1, COLOR, BLENDINDICES, BLENDWEIGHT)";
+                return r;
+            }
+            if (seen & flag) { r.error = "vertex input \"" + sem + "\" is listed twice"; return r; }
+            seen |= flag;
+            out.vertexAttributes.push_back(flag);
         }
     }
 

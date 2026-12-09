@@ -37,7 +37,14 @@
 #include <assetlib/shader_asset.h>
 #include <assetlib/texture_asset.h>
 #if LIBRHI_TEST_COOKS
+#include <cstring>
+
+#include <assetlib/mesh_asset.h>
+
+#include "assets/asset_storage.h"
+#include "assets/cookers/mesh/mesh_cooker.h"
 #include "assets/cookers/shader/shader_cooker.h"
+#include "assets/loaders/mesh_loader.h"
 #endif
 
 namespace {
@@ -134,6 +141,7 @@ int main() {
         check(left[1] > left[2] && right[2] > right[1], "columns left first: green left, blue right");
     }
     const std::vector<unsigned char> firstTriangle = px;   // for wgpu's, after shutdown
+    std::vector<unsigned char> litMesh;   // the cooked mesh, lit: for wgpu's, after shutdown
 
 
     // Another renderer's shader is refused by name, before librhi sees it (G3).
@@ -329,7 +337,150 @@ int main() {
         gpu::createTexture2D(2, 2, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear,
                              gpu::copy(orange, sizeof orange));
 
-        if (cooked) r.useShader(tri);   // the triangle again, for what follows
+        // ── Meshes: pulled by index, the layout the cooked flags (WO-090) ──
+        // A triangle the mesh cooker cooks from an .obj, loaded by the
+        // runtime's own loader, which uploads it through the seam: librhi's.
+        // The shader draws it flat and colours it with its normal, so the
+        // picture says the normal was read from where the flags put it.
+        std::ofstream(dir / "tri.obj")
+            << "v -0.9 -0.9 0\nv 0.9 -0.9 0\nv 0 0.9 0\n"
+               "vt 0 0\nvt 1 0\nvt 0.5 1\nvn 0 0 1\n"
+               "f 1/1/1 2/2/1 3/3/1\n";
+        assetlib::CookContext mctx;
+        mctx.sourcePath = dir / "tri.obj";
+        mctx.outputPath = dir / "tri.cmesh";
+        const assetlib::CookResult mres = MeshCooker{}.cook(mctx);
+        if (!mres.success) std::printf("        cook tri.obj: %s\n", mres.error.c_str());
+        assetlib::MeshAsset tri3;
+        bool meshCooked = mres.success && assetlib::loadMesh(tri3, mctx.outputPath);
+        AssetStorage storage{assets, textures, materials};
+        const MeshHandle triHandle = meshCooked
+            ? MeshBinaryLoader::load(mctx.outputPath, (dir / "tri.obj").string(), storage) : MeshHandle{};
+        const Mesh* triMesh = assets.getMesh(triHandle);
+        check(triMesh && triMesh->vbh.valid() && triMesh->ibh.valid()
+                  && librhigpu::vertexBuffer(nullptr, triMesh->vbh).buffer.generation == 0,
+              "the runtime's mesh loader uploads it through the seam");
+        meshCooked = meshCooked && triMesh;
+        auto useTri = [&] { return r.useMesh(triMesh->vbh, triMesh->ibh, triMesh->indexCount, &why); };
+        const char* kLit =
+            "import librhi.mesh;\nimport rhi.indirect;\n"
+            "struct VsOut { float4 position : SV_Position; float3 normal : NORMAL; };\n"
+            "[shader(\"vertex\")] VsOut vsMain(uint id : SV_VertexID) {\n"
+            "    uint v = rhi_vertexIndex(id);\n"
+            "    VsOut o; o.position = float4(meshPosition(v).xy, 0.5, 1.0); o.normal = meshNormal(v); return o;\n}\n"
+            "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+            "    return float4(abs(v.normal), 1.0);\n}\n";
+        std::ofstream(dir / "lit.slang") << kLit;
+        assetlib::ShaderAsset lit;
+        const bool litCooked = cook("lit", R"({ "renderer": "librhi", "name": "lit", "slang": "lit.slang",
+                                               "vertexInputs": ["POSITION", "NORMAL"] })", lit);
+        check(litCooked && lit.vertexInputs.size() == 2 && lit.vertexInputs[1].attribute == assetlib::VF_NORMAL,
+              "a shader's cook records the vertex attributes it lists");
+        const bool drawsMesh = meshCooked && litCooked && r.useShader(lit, &why) && useTri();
+        if (!drawsMesh) std::printf("        %s\n", why.c_str());
+        check(drawsMesh, "the cooked mesh is taken");
+        if (drawsMesh && capture(r, px)) {
+            float n[3];
+            std::memcpy(n, tri3.vertexData.data()
+                           + assetlib::vertexAttributeOffset(tri3.header.vertexFlags, assetlib::VF_NORMAL),
+                        sizeof n);
+            const unsigned char* c = at(px, kSize / 2, kSize / 2);
+            std::printf("        centre: %d %d %d (normal %.2f %.2f %.2f)\n", c[0], c[1], c[2], n[0], n[1], n[2]);
+            check(near(c, int(std::abs(n[0]) * 255 + 0.5f), int(std::abs(n[1]) * 255 + 0.5f),
+                       int(std::abs(n[2]) * 255 + 0.5f)),
+                  "it draws, coloured by the normal its cooked file carries");
+            check(near(at(px, 1, 1), 64, 128, 191), "and only the triangle: a corner is the clear colour");
+            litMesh = px;
+        }
+
+        // Another layout: position, normal, colour (no tangent, no uv). The
+        // colour sits at byte 24, where the engine's own vertex has its
+        // tangent: a shader assuming that vertex would read floats as it.
+        assetlib::MeshAsset pc;
+        pc.header.vertexFlags = assetlib::VF_POSITION | assetlib::VF_NORMAL | assetlib::VF_COLOR;
+        pc.header.vertexStride = assetlib::vertexStride(pc.header.vertexFlags);
+        pc.header.vertexCount = 3;
+        pc.header.indexCount = 3;
+        pc.header.indexStride = 2;
+        pc.header.submeshCount = 1;
+        const float pcPos[3][2] = {{-1.0f, -1.0f}, {3.0f, -1.0f}, {-1.0f, 3.0f}};
+        for (int v = 0; v < 3; ++v) {
+            uint8_t vert[28] = {};
+            const float p[3] = {pcPos[v][0], pcPos[v][1], 0.0f}, nn[3] = {0, 0, 1};
+            std::memcpy(vert, p, 12);
+            std::memcpy(vert + 12, nn, 12);
+            const uint8_t rgba[4] = {255, 0, 255, 255};
+            std::memcpy(vert + 24, rgba, 4);
+            pc.vertexData.insert(pc.vertexData.end(), vert, vert + 28);
+        }
+        const uint16_t pcIdx[3] = {0, 1, 2};
+        pc.indexData.assign(reinterpret_cast<const uint8_t*>(pcIdx),
+                            reinterpret_cast<const uint8_t*>(pcIdx) + sizeof pcIdx);
+        pc.submeshes.emplace_back().indexCount = 3;
+        assetlib::MeshAsset pcRead;
+        bool pcFile = assetlib::saveMesh(pc, dir / "pc.cmesh") && assetlib::loadMesh(pcRead, dir / "pc.cmesh");
+        gpu::VertexBufferHandle pcVb = gpu::createVertexBuffer(
+            gpu::copy(pcRead.vertexData.data(), uint32_t(pcRead.vertexData.size())), pcRead.header.vertexFlags);
+        gpu::IndexBufferHandle pcIb = gpu::createIndexBuffer(
+            gpu::copy(pcRead.indexData.data(), uint32_t(pcRead.indexData.size())), gpu::IndexFormat::U16);
+        pcFile = pcFile && pcVb.valid() && pcIb.valid();
+        auto usePc = [&] { return r.useMesh(pcVb, pcIb, 3, &why); };
+        std::ofstream(dir / "tint.slang")
+            << "import librhi.mesh;\nimport rhi.indirect;\n"
+               "struct VsOut { float4 position : SV_Position; float4 colour : COLOR; };\n"
+               "[shader(\"vertex\")] VsOut vsMain(uint id : SV_VertexID) {\n"
+               "    uint v = rhi_vertexIndex(id);\n"
+               "    VsOut o; o.position = float4(meshPosition(v).xy, 0.5, 1.0); o.colour = meshColor(v); return o;\n}\n"
+               "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target { return v.colour; }\n";
+        assetlib::ShaderAsset tint;
+        const bool tintCooked = cook("tint", R"({ "renderer": "librhi", "name": "tint", "slang": "tint.slang",
+                                                 "vertexInputs": ["POSITION", "COLOR"] })", tint);
+        // The lit shader reads no colour: this mesh is fine for it too, so
+        // take the mesh first, then the shader (the other order of the two).
+        const bool drawsPc = pcFile && tintCooked && usePc() && r.useShader(tint, &why);
+        if (!drawsPc) std::printf("        %s\n", why.c_str());
+        check(drawsPc, "a mesh of another layout, then a shader reading its colour, are taken");
+        if (drawsPc && capture(r, px))
+            check(near(at(px, kSize / 2, kSize / 2), 255, 0, 255) && near(at(px, 0, 0), 255, 0, 255),
+                  "the colour is read from where the flags put it (byte 24), as unorm8");
+
+        // Disagreements, refused by the attribute's semantic.
+        std::ofstream(dir / "tan.slang")
+            << "import librhi.mesh;\nimport rhi.indirect;\n"
+               "[shader(\"vertex\")] float4 vsMain(uint id : SV_VertexID) : SV_Position {\n"
+               "    uint v = rhi_vertexIndex(id);\n"
+               "    return float4(meshPosition(v).xy + meshTangent(v).xy * 0.0, 0.5, 1.0);\n}\n"
+               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 1.0; }\n";
+        assetlib::ShaderAsset tan;
+        const bool tanCooked = cook("tan", R"({ "renderer": "librhi", "name": "tan", "slang": "tan.slang",
+                                               "vertexInputs": ["POSITION", "TANGENT"] })", tan);
+        check(tanCooked && !r.useShader(tan, &why) && why.find("TANGENT") != std::string::npos,
+              "a shader reading a tangent the current mesh lacks is refused by its semantic");
+        check(meshCooked && !useTri() && why.find("COLOR") != std::string::npos,
+              "a mesh without the colour the current shader reads is refused, naming COLOR");
+        check(meshCooked && r.useShader(lit, &why) && useTri() && tanCooked && r.useShader(tan, &why),
+              "the tangent shader is taken once the mesh carries a tangent");
+        check(pcFile && !usePc() && why.find("TANGENT") != std::string::npos,
+              "and a mesh without one is then refused, by the same name");
+        check(!r.useMesh(pcVb, pcIb, 4, &why) && why.find("indices") != std::string::npos,
+              "a draw of more indices than the buffer holds is refused");
+        // A mesh destroyed while it is drawn: not drawn, no validation error.
+        check(r.useShader(lit, &why) && usePc(), "the colour mesh again, with the lit shader");
+        gpu::destroy(pcVb);
+        gpu::destroy(pcIb);
+        const uint32_t errorsBefore = r.gpuErrors();
+        if (capture(r, px))
+            check(near(at(px, kSize / 2, kSize / 2), 64, 128, 191) && r.gpuErrors() == errorsBefore,
+                  "a mesh destroyed after it was taken is not drawn, and librhi reports nothing");
+        check(!usePc() && why.find("not librhi's") != std::string::npos, "and taking it again is refused");
+        // A shader reading an attribute its .shader does not list: no cook.
+        std::ofstream(dir / "unlisted.slang") << kLit;
+        assetlib::ShaderAsset unlisted;
+        check(!cook("unlisted", R"({ "renderer": "librhi", "name": "unlisted", "slang": "unlisted.slang",
+                                     "vertexInputs": ["POSITION"] })", unlisted),
+              "a shader reading NORMAL its .shader does not list fails the cook (meshNormal undefined)");
+
+        r.useTriangle();   // the triangle again, for what follows; no mesh
         fs::remove_all(dir, ec);
     }
 #endif
@@ -351,11 +502,13 @@ int main() {
     for (int i = 0; i < 60; ++i) r.frame();
     check(r.gpuErrors() == 0, "sixty more frames: no validation error");
 
+    const uint32_t stillInSeam = librhigpu::liveResources();
     r.shutdown();
     check(r.gpuErrors() == 0, "librhi reported no validation error, shutdown included");
 #if LIBRHI_TEST_COOKS
-    check(!gpu::installedBackend() && librhigpu::releasedAtLastClose() == 1,
-          "shutdown closed the seam, releasing the one texture still in it");
+    // The texture left alive, and the loaded mesh's two buffers.
+    check(!gpu::installedBackend() && stillInSeam == 3 && librhigpu::releasedAtLastClose() == stillInSeam,
+          "shutdown closed the seam, releasing what was still in it");
 #endif
     check(r.readPixels(DisplayView::Scene, px.data(), nullptr) == ENG_ERROR_INVALID_ARGUMENT,
           "after shutdown a call is answered, not a crash");
@@ -380,6 +533,55 @@ int main() {
                             worst, off);
                 check(off == 0, "the triangle matches wgpu's within 2/255 in every channel");
             }
+#if LIBRHI_TEST_COOKS
+            // The same cooked mesh, loaded again by the runtime's loader onto
+            // wgpu, drawn by wgpu's own lit shader: the same picture.
+            if (!litMesh.empty()) {
+                namespace fs = std::filesystem;
+                const fs::path dir = fs::temp_directory_path() / "engine_librhi_renderer_test_wgpu";
+                std::error_code ec;
+                fs::remove_all(dir, ec);
+                fs::create_directories(dir, ec);
+                std::ofstream(dir / "tri.obj")
+                    << "v -0.9 -0.9 0\nv 0.9 -0.9 0\nv 0 0.9 0\n"
+                       "vt 0 0\nvt 1 0\nvt 0.5 1\nvn 0 0 1\n"
+                       "f 1/1/1 2/2/1 3/3/1\n";
+                std::ofstream(dir / "lit.slang")
+                    << "struct VsIn { float3 position : POSITION; float3 normal : NORMAL; };\n"
+                       "struct VsOut { float4 position : SV_Position; float3 normal : NORMAL; };\n"
+                       "[shader(\"vertex\")] VsOut vsMain(VsIn i) {\n"
+                       "    VsOut o; o.position = float4(i.position.xy, 0.5, 1.0); o.normal = i.normal; return o;\n}\n"
+                       "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+                       "    return float4(abs(v.normal), 1.0);\n}\n";
+                std::ofstream(dir / "lit.shader") << R"({ "renderer": "wgpu", "name": "lit", "slang": "lit.slang" })";
+                assetlib::CookContext mctx, sctx;
+                mctx.sourcePath = dir / "tri.obj";
+                mctx.outputPath = dir / "tri.cmesh";
+                sctx.sourcePath = dir / "lit.shader";
+                sctx.outputPath = dir / "lit.cshader";
+                assetlib::ShaderAsset wlit;
+                ShaderCooker cooker;
+                AssetRegistry wassets;
+                AssetStorage wstorage{wassets, textures, materials};
+                const bool ok = MeshCooker{}.cook(mctx).success && cooker.cook(sctx).success
+                                && assetlib::loadShader(wlit, sctx.outputPath);
+                const Mesh* m = ok ? wassets.getMesh(MeshBinaryLoader::load(mctx.outputPath, "tri.obj", wstorage))
+                                   : nullptr;
+                std::string why;
+                const bool drawn = m && w.useShader(wlit, &why) && w.useMesh(m->vbh, m->ibh, m->indexCount, &why);
+                std::vector<unsigned char> wpx(litMesh.size());
+                if (drawn && capture(w, wpx)) {
+                    int off = 0;
+                    for (size_t i = 0; i < litMesh.size(); ++i) off += std::abs(int(litMesh[i]) - int(wpx[i])) > 2;
+                    std::printf("        the cooked mesh against wgpu: %d channels past 2/255\n", off);
+                    check(off == 0, "the same cooked mesh draws the same on librhi and wgpu");
+                } else {
+                    check(false, "wgpu draws the same cooked mesh");
+                    std::printf("        %s\n", why.c_str());
+                }
+                fs::remove_all(dir, ec);
+            }
+#endif
             w.shutdown();
         } else {
             std::printf("  note  no wgpu device, so no comparison: %s\n", w.initError().c_str());

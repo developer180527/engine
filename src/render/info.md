@@ -61,8 +61,10 @@ another's (G3); `useMaterial` hands it the material's textures by name as
 bindless indices in root constants (`shaders/librhi/material.slang`). Its seam
 backend (`librhi_gpu.cpp`): vertices a storage buffer (no vertex buffers),
 uploads through staging, RGBA8 and BC (no ASTC/ETC2); it never takes a seam
-another renderer holds. `librhi_renderer_test` matches wgpu's triangle
-exactly. Not yet: passes, meshes, UI. Not built without the Metal compiler.
+another renderer holds. `useMesh` draws a cooked mesh, its vertices pulled by
+index through `shaders/librhi/mesh.slang` in the layout its flags say;
+`librhi_renderer_test` matches wgpu's triangle and mesh exactly. Not yet:
+passes, UI. Not built without the Metal compiler.
 
 ## Texture ownership: the cache is the authority
 

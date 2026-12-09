@@ -614,7 +614,9 @@ assetlib::CookResult ShaderCooker::cookWgsl(const assetlib::CookContext& ctx,
 // alone), as wgpu's. librhi has no bind groups and no vertex buffers: a
 // shader reaches a resource by bindless index through librhi's own globals
 // (rhi_root, its heaps: rhi.bindless, rhi.indirect), and pulls its vertices by
-// index. Any other global is refused by name, as is a vertex input.
+// index. Any other global is refused by name, as is a vertex input: what a
+// mesh it reads must carry is the .shader's "vertexInputs", read through
+// librhi.mesh.
 assetlib::CookResult ShaderCooker::cookLibrhi(const assetlib::CookContext& ctx,
                                               const ShaderManifest& man,
                                               const std::vector<uint32_t>& profiles,
@@ -631,6 +633,10 @@ assetlib::CookResult ShaderCooker::cookLibrhi(const assetlib::CookContext& ctx,
     out.vsEntry  = man.vsEntry;
     out.fsEntry  = man.fsEntry;
     out.samplers = man.samplers;   // each one's stage is its slot (shader_manifest.h)
+    // What a mesh must carry, by attribute (the renderer refuses one that
+    // lacks any); the location is its place in the list.
+    for (uint32_t i = 0; i < uint32_t(man.vertexAttributes.size()); ++i)
+        out.vertexInputs.push_back({man.vertexAttributes[i], i});
     for (const auto& f : man.features) out.features.push_back(f.name);
 
     const uint32_t variants = man.variantCount();

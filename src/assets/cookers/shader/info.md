@@ -110,7 +110,10 @@ not librhi's own (`rhi_*`) and any vertex input (bindless, no vertex
 buffers). No `parameters` yet; `samplers` are a name and a fallback, at most
 8, each a slot in order: the cook defines `MATERIAL_<name>=<slot>` and the
 shader reads `materialTexture(MATERIAL_<name>)` (`shaders/librhi/
-material.slang`), so an undeclared name fails the cook naming it. Cooker v6.
+material.slang`), so an undeclared name fails the cook naming it. Its
+`"vertexInputs"` (semantics) define `MESH_<semantic>`, which is what gives
+`shaders/librhi/mesh.slang` that reader; the renderer refuses a mesh lacking
+one. Cooker v6.
 
 ## Known limitations
 - **Consumed for the standard forward program only.** `ForwardPipeline` loads it

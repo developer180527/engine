@@ -41,7 +41,10 @@
 // name and a fallback, as wgpu's; each is a slot among the material's
 // bindless texture indices, in declaration order (its `stage`), which the
 // shader reads as `materialTexture(MATERIAL_<name>)` (shaders/librhi/
-// material.slang; the cook defines MATERIAL_<name> to the slot).
+// material.slang; the cook defines MATERIAL_<name> to the slot). Its
+// "vertexInputs" list the cooked attributes it reads by semantic ("POSITION",
+// "NORMAL", ...); the cook defines MESH_<semantic> for each, which is what
+// makes librhi.mesh's reader for it exist (shaders/librhi/mesh.slang).
 //
 // `features` is a CLOSED list of preprocessor defines. That is the whole
 // anti-bloat policy: a material selects a combination, it cannot invent one.
@@ -78,11 +81,16 @@ struct ShaderManifest {
     std::vector<ManifestFeature>          features;
     std::vector<assetlib::ShaderParam>    params;
     std::vector<assetlib::ShaderSampler>  samplers;
+    // librhi's: the cooked attributes (assetlib::VF_*) the vertex shader
+    // reads through librhi.mesh, in the order listed. wgpu's come from
+    // Slang's reflection instead; bgfx's from its binaries.
+    std::vector<uint32_t>                 vertexAttributes;
 
     // 1 << features.size() — every feature combination.
     uint32_t variantCount() const { return 1u << features.size(); }
     // The defines active for one mask, in declaration order; for librhi,
-    // each sampler's MATERIAL_<name>=<slot> too.
+    // each sampler's MATERIAL_<name>=<slot> and each vertex input's
+    // MESH_<semantic> too.
     std::vector<std::string> definesFor(uint32_t featureMask) const;
 };
 

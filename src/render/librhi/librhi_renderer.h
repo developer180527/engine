@@ -114,6 +114,20 @@ struct LibrhiRenderer final : IRenderer {
     // this renderer's is refused, not drawn with a fallback.
     bool useMaterial(const Material& material, std::string* why = nullptr);
 
+    // Draws a cooked mesh (indexed) with the current shader, in place of the
+    // three vertices a shader reading none draws. Its buffers are the upload
+    // seam's (the runtime's loaders made them while this renderer held it);
+    // the shader reads the vertices by index through librhi.mesh
+    // (shaders/librhi/mesh.slang), the layout the mesh's own cooked flags.
+    // Refused, by name: buffers that are not librhi's, more indices than the
+    // buffer holds, a mesh lacking an attribute the shader reads (by its
+    // semantic). useShader likewise refuses a shader reading one the current
+    // mesh lacks. A mesh destroyed later is not drawn.
+    bool useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle ibh, uint32_t indexCount,
+                 std::string* why = nullptr);
+    // The built-in triangle again: no cooked shader, no mesh.
+    void useTriangle();
+
 private:
     struct Gpu;                    // librhi's objects, in the .cpp
     std::unique_ptr<Gpu> m_gpu;

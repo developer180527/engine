@@ -13,6 +13,7 @@
 #include <rhi/rhi.h>
 #include <rhi/rhi_present.h>
 
+#include <assetlib/mesh_asset.h>
 #include <assetlib/shader_asset.h>
 #include <assetlib/texture_asset.h>
 
@@ -63,6 +64,13 @@ RhiPipeline makeProgram(RhiDevice* device, RhiShaderBytes vs, RhiShaderBytes fs,
     return p;
 }
 
+// A cooked attribute's semantic ("NORMAL"), for what is refused.
+const char* semanticOf(uint32_t attribute) {
+    for (const auto& a : assetlib::kVertexAttributes)
+        if (a.flag == attribute) return a.semantic;
+    return "an unknown attribute";
+}
+
 const char* backendLabel(RhiBackend b) {
     switch (b) {
         case RHI_BACKEND_METAL: return "Metal 4";
@@ -87,7 +95,18 @@ struct LibrhiRenderer::Gpu {
     // each texture the shader declared, in its order, word 8 the sampler's.
     // Root constants, set with the pipeline every frame.
     std::vector<assetlib::ShaderSampler> samplers;   // the current shader's
-    uint32_t materialWords[9] = {};
+    std::vector<assetlib::ShaderVertexInput> inputs; // likewise: what a mesh must carry
+    // Words 0..8 the material's (above); 9 the mesh's vertex buffer's
+    // bindless index, 10 its vertex flags (shaders/librhi/mesh.slang).
+    uint32_t materialWords[11] = {};
+
+    // The mesh drawn (useMesh), as the seam's handles: looked up every
+    // frame, so one destroyed since is not drawn rather than drawn from a
+    // dead buffer. No vertex buffer: three vertices, as the triangle.
+    gpu::VertexBufferHandle meshVb{};
+    gpu::IndexBufferHandle meshIb{};
+    uint32_t meshIndices = 0;
+    bool meshGoneSaid = false;
     RhiTexture white{}, flatNormal{};     // fallbacks: the renderer's own
     RhiSampler linear{};
     TextureRegistry* textures = nullptr;
@@ -236,6 +255,12 @@ bool LibrhiRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why
     if (uint64_t(v->vsOffset) + v->vsSize > sh.blob.size() || uint64_t(v->fsOffset) + v->fsSize > sh.blob.size()
         || !v->vsSize || !v->fsSize || sh.vsEntry.empty() || sh.fsEntry.empty())
         return refuse("is malformed: a stage is missing or outside its blob");
+    if (g.meshVb.valid()) {
+        const librhigpu::VertexBuffer vb = librhigpu::vertexBuffer(g.device, g.meshVb);
+        for (const auto& in : sh.vertexInputs)
+            if (!(vb.flags & in.attribute))
+                return refuse(std::string("reads ") + semanticOf(in.attribute) + ", which the mesh drawn does not carry");
+    }
     const RhiPipeline p = makeProgram(g.device, {sh.blob.data() + v->vsOffset, v->vsSize, sh.vsEntry.c_str(), {0, 0}},
                                       {sh.blob.data() + v->fsOffset, v->fsSize, sh.fsEntry.c_str(), {0, 0}},
                                       "forward-librhi cooked shader");
@@ -249,12 +274,58 @@ bool LibrhiRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why
     g.triangle = p;
     // Its textures, each its fallback until a material names it.
     g.samplers = sh.samplers;
+    g.inputs = sh.vertexInputs;
     for (uint32_t i = 0; i < 8; ++i) g.materialWords[i] = g.white.index;
     for (const auto& smp : g.samplers)
         if (smp.stage < 8) {
             const RhiTexture f = g.fallback(smp.fallback);
             g.materialWords[smp.stage] = (valid(f) ? f : g.white).index;
         }
+    return true;
+}
+
+void LibrhiRenderer::useTriangle() {
+    if (!m_gpu || !m_gpu->device) return;
+    Gpu& g = *m_gpu;
+    const RhiPipeline p = makeProgram(g.device, {kTriangleMetallib, size_t(kTriangleMetallib_size), "vsMain", {0, 0}},
+                                      {kTriangleMetallib, size_t(kTriangleMetallib_size), "fsMain", {0, 0}},
+                                      "forward-librhi triangle");
+    if (!valid(p)) { g.error("the triangle pipeline could not be made"); return; }
+    rhiDestroyPipeline(g.device, g.triangle);
+    g.triangle = p;
+    g.samplers.clear();
+    g.inputs.clear();
+    g.meshVb = {};
+    g.meshIb = {};
+    g.meshIndices = 0;
+}
+
+bool LibrhiRenderer::useMesh(gpu::VertexBufferHandle vbh, gpu::IndexBufferHandle ibh, uint32_t indexCount,
+                             std::string* why) {
+    auto refuse = [&](std::string w) {
+        LOG_ERROR("Renderer", "forward-librhi: %s", w.c_str());
+        if (why) *why = std::move(w);
+        return false;
+    };
+    if (!m_gpu || !m_gpu->device) return refuse("useMesh before init");
+    Gpu& g = *m_gpu;
+    // The seam's handles: what the runtime's loaders made while this
+    // renderer held the seam. Another's, or a destroyed one, is not librhi's.
+    const librhigpu::VertexBuffer vb = librhigpu::vertexBuffer(g.device, vbh);
+    const librhigpu::IndexBuffer ib = librhigpu::indexBuffer(g.device, ibh);
+    if (!valid(vb.buffer) || !valid(ib.buffer))
+        return refuse("a mesh whose buffers are not librhi's (made by another renderer, or destroyed)");
+    if (indexCount == 0 || uint64_t(indexCount) * (ib.use32 ? 4 : 2) > ib.bytes)
+        return refuse("a draw of " + std::to_string(indexCount) + " indices from a buffer of "
+                      + std::to_string(ib.bytes) + " bytes");
+    for (const auto& in : g.inputs)
+        if (!(vb.flags & in.attribute))
+            return refuse(std::string("the shader reads ") + semanticOf(in.attribute)
+                          + ", which this mesh does not carry");
+    g.meshVb = vbh;
+    g.meshIb = ibh;
+    g.meshIndices = indexCount;
+    g.meshGoneSaid = false;
     return true;
 }
 
@@ -371,8 +442,26 @@ void LibrhiRenderer::frame() {
     rhiCmdBeginRendering(cl, &rd);
     rhiCmdSetPipeline(cl, g.triangle);
     // Word 0 is librhi's (the draw ID); the user words from 1.
-    rhiCmdSetRootConstants(cl, 1, g.materialWords, 9);
-    rhiCmdDraw(cl, 3, 1, 0, 0, 0);
+    bool drawn = false;
+    if (g.meshVb.valid()) {
+        const librhigpu::VertexBuffer vb = librhigpu::vertexBuffer(g.device, g.meshVb);
+        const librhigpu::IndexBuffer ib = librhigpu::indexBuffer(g.device, g.meshIb);
+        if (valid(vb.buffer) && valid(ib.buffer)) {
+            g.materialWords[9] = vb.buffer.index;
+            g.materialWords[10] = vb.flags;
+            rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
+            rhiCmdSetIndexBuffer(cl, ib.buffer, 0, ib.use32 ? RHI_INDEX_UINT32 : RHI_INDEX_UINT16);
+            rhiCmdDrawIndexed(cl, g.meshIndices, 1, 0, 0, 0, 0);
+        } else if (!g.meshGoneSaid) {
+            g.meshGoneSaid = true;
+            LOG_WARN("Renderer", "forward-librhi: the mesh drawn was destroyed; nothing is drawn until the next");
+        }
+        drawn = true;
+    }
+    if (!drawn) {
+        rhiCmdSetRootConstants(cl, 1, g.materialWords, 11);
+        rhiCmdDraw(cl, 3, 1, 0, 0, 0);
+    }
     rhiCmdEndRendering(cl);
 
     // A capture asked for, and the read-back buffer free: the copy goes in
