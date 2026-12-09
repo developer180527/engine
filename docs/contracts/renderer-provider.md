@@ -55,10 +55,10 @@ A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
 host and frame: `runtime/renderer_host.h`, `renderer_driver.h`. A surface's
 value is never reused; `destroy` frees every surface still alive.
 
-## UI
-With `CAP_UI` a renderer draws the packet's `uis` (contract 3), libgui's
-triangle form, over each surface after its views, by a port of libgui's mesh
-shader; a list from another libgui contract is not drawn, said once.
+## UI and poses
+With `CAP_UI` a renderer draws the packet's `uis` (contract 3), libgui's triangle
+form, over each surface after its views; another libgui contract is not drawn.
+A skinned mesh is drawn in `get_pose`'s palette (contract 4), else bind pose.
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets

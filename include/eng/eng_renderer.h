@@ -94,8 +94,9 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 3u   /* 2: asset ids carry their kind; the host finds by path.
-                                             3: the packet carries UI draw lists */
+#define ENG_RENDERER_CONTRACT_VERSION 4u   /* 2: asset ids carry their kind; the host finds by path.
+                                             3: the packet carries UI draw lists.
+                                             4: the host gives poses */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -298,6 +299,15 @@ typedef struct EngRendererHost {
      * Never blocks, and finding is not acquiring. ENG_ERROR_NOT_FOUND for no
      * such asset. */
     EngResult (*find_asset)(void* user, EngAssetKind kind, const char* path, EngAsset* out);
+    /* The pose a skinned mesh's entity is drawn in this frame: the engine
+     * animates, every renderer only skins (DR-0039). *matrices is the bone
+     * palette, *bone_count matrices of the whole skeleton, each laid out as
+     * EngRenderView's view, taking the mesh's bind pose to its posed place
+     * in the entity's space; a vertex's joint indices name bones of it, after
+     * its range's bone map (engine-cooked). During extract only, and valid
+     * until extract returns: ENG_ERROR_REFUSED outside it. ENG_ERROR_NOT_FOUND
+     * for an entity with no pose: drawn in its bind pose. */
+    EngResult (*get_pose)(void* user, EngEntity entity, const float** matrices, uint32_t* bone_count);
 } EngRendererHost;
 
 typedef struct EngRendererCreateDesc {

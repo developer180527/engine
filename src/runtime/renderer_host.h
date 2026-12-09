@@ -37,10 +37,12 @@ public:
         // A material with no cooked file (one made in code): its .material
         // bytes, or false for none.
         std::function<bool(uint32_t material, std::vector<uint8_t>& bytes)> materialBytes;
+        // An entity's bone palette and its matrix count, or false for no pose.
+        std::function<bool(EngEntity entity, const float*& matrices, uint32_t& bones)> pose;
     };
     explicit RendererHost(Sources sources);
-    // The runtime's: its meshes' and materials' files, and a material made in
-    // code made into a .material's bytes.
+    // The runtime's: its meshes' and materials' files, a material made in
+    // code made into a .material's bytes, and the sim world's bone palettes.
     static Sources sourcesOf(EngineRuntime& rt);
     RendererHost(const RendererHost&) = delete;
     RendererHost& operator=(const RendererHost&) = delete;
@@ -55,6 +57,9 @@ public:
     const std::vector<EngAsset>& take();
 
     int held() const;   // acquires not yet released
+    // Around the renderer's extract (RendererDriver): get_pose answers only
+    // inside it, as the contract says.
+    void setExtracting(bool on) { m_extracting = on; }
     static constexpr const char* kProfile = "engine-cooked";
 
 private:
@@ -77,4 +82,5 @@ private:
     std::unordered_map<std::string, EngAsset> m_byPath;   // found by path
     std::vector<std::filesystem::path> m_found;          // [id - 1] by kind's own counter
     std::vector<EngAsset> m_reloaded, m_taken;
+    bool m_extracting = false;
 };

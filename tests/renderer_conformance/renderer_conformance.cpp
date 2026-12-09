@@ -80,6 +80,13 @@ EngResult acquireAsset(void* user, EngAsset a, EngAssetBytes* out) {
 void releaseAsset(void* user, EngAsset a) {
     if (a == kMeshAsset) --static_cast<FakeHost*>(user)->outstanding;
 }
+// No entity of the suite's has a pose: a skinned mesh is drawn in its bind pose.
+EngResult getPose(void*, EngEntity, const float** matrices, uint32_t* bones) {
+    if (matrices) *matrices = nullptr;
+    if (bones) *bones = 0;
+    return ENG_ERROR_NOT_FOUND;
+}
+
 EngResult findAsset(void*, EngAssetKind, const char* path, EngAsset* out) {
     if (!path || !out) return ENG_ERROR_INVALID_ARGUMENT;
     return ENG_ERROR_NOT_FOUND;   // the suite's one mesh names nothing
@@ -326,6 +333,11 @@ void* checkCreate(EngWorld* w, const EngRendererHost* host) {
     d = goodDesc(w, &noFind);
     r = P->create(&d, &self, reason, sizeof reason);
     CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "a host without find_asset: INVALID_ARGUMENT (%s)", reason);
+    EngRendererHost noPose = *host;
+    noPose.get_pose = nullptr;
+    d = goodDesc(w, &noPose);
+    r = P->create(&d, &self, reason, sizeof reason);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT && self == nullptr, "a host without get_pose: INVALID_ARGUMENT (%s)", reason);
 
     char tiny[8];
     std::memset(tiny, 'x', sizeof tiny);
@@ -789,6 +801,7 @@ int runRendererConformance(const RendererConformance& c) {
     fake.host.acquire_asset = acquireAsset;
     fake.host.release_asset = releaseAsset;
     fake.host.find_asset = findAsset;
+    fake.host.get_pose = getPose;
     const Content content = addContent(c.world);
 
     void* self = checkCreate(c.world, &fake.host);

@@ -9,6 +9,10 @@
 #include "render/mesh.h"
 #include "render/primitive_library.h"
 #include "render/vertex.h"
+#include "render/skinned_vertex.h"
+#include "animation/skeleton_registry.h"
+#include "animation/skin_palette.h"
+#include "components/skinned_mesh.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/renderer_host.h"
 #include "runtime/runtime.h"
@@ -26,6 +30,7 @@
 #endif
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -69,6 +74,46 @@ void writeCube(const std::filesystem::path& p, const char* texture) {
     cm.flags = assetlib::kMatFlag_HasBaseColor;
     std::snprintf(cm.baseColorPath, sizeof cm.baseColorPath, "%s", texture);
     m.materials.push_back(cm);
+    assetlib::saveMesh(m, p);
+}
+
+// A cube skinned to one bone, every vertex on it.
+void writeSkinnedCube(const std::filesystem::path& p) {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    PrimitiveLibrary::cubeGeometry(v, idx);
+    std::vector<SkinnedVertex> sv(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        std::memcpy(sv[i].position, v[i].position, sizeof sv[i].position);
+        std::memcpy(sv[i].normal, v[i].normal, sizeof sv[i].normal);
+        std::memcpy(sv[i].tangent, v[i].tangent, sizeof sv[i].tangent);
+        std::memcpy(sv[i].uv, v[i].uv, sizeof sv[i].uv);
+        sv[i].weights[0] = 1;
+    }
+    assetlib::MeshAsset m;
+    m.header.version = 7;
+    m.header.vertexFlags = SkinnedVertex::kVertexFlags;
+    m.header.vertexStride = sizeof(SkinnedVertex);
+    m.header.vertexCount = uint32_t(sv.size());
+    m.header.indexCount = uint32_t(idx.size());
+    m.header.submeshCount = 1;
+    m.header.materialCount = 1;
+    m.header.boneCount = 1;
+    for (int i = 0; i < 3; ++i) { m.header.boundsMin[i] = -1; m.header.boundsMax[i] = 1; }
+    m.vertexData.assign(reinterpret_cast<const uint8_t*>(sv.data()), reinterpret_cast<const uint8_t*>(sv.data() + sv.size()));
+    m.indexData.assign(reinterpret_cast<const uint8_t*>(idx.data()),
+                       reinterpret_cast<const uint8_t*>(idx.data() + idx.size()));
+    assetlib::MeshSubmesh sub;
+    sub.indexCount = m.header.indexCount;
+    m.submeshes.push_back(sub);
+    m.materials.push_back(assetlib::CookedMaterial{});
+    assetlib::CookedBone bone{};
+    std::snprintf(bone.name, sizeof bone.name, "root");
+    bone.parentIndex = -1;
+    bone.bindRotation[3] = 1;
+    for (int i = 0; i < 3; ++i) bone.bindScale[i] = 1;
+    for (int i = 0; i < 4; ++i) bone.inverseBindMatrix[i * 5] = bone.localBindMatrix[i * 5] = 1;
+    m.bones.push_back(bone);
     assetlib::saveMesh(m, p);
 }
 
@@ -250,6 +295,51 @@ int main() {
         check(c[2] > c[0] + 20 && c[2] > c[1] + 20, "as an override, through the host's bytes: blue");
         mr.material_override = 0;
         engSetComponent(world, cube, cM, &mr, sizeof mr);
+    }
+    {   // A pose (WO-145): the sim world's SkinnedMesh and palette, as the
+        // animator leaves them, served by the host to the renderer.
+        std::printf("poses\n");
+        writeSkinnedCube(dir / "zombie.cmesh");
+        uint32_t zombieMesh = 0;
+        check(engLoadMesh(world, (dir / "zombie.cmesh").string().c_str(), &zombieMesh) == ENG_OK && zombieMesh,
+              "a skinned mesh loaded the engine's way");
+        engRemoveComponent(world, cube, cM);   // the cube out of the way
+        EngEntity zombie = 0;
+        engCreateEntity(world, "zombie", &zombie);
+        EngTransform zt{};
+        zt.rotation.w = 1;
+        zt.scale = {0.5f, 0.5f, 0.5f};
+        engAddComponent(world, zombie, cT, &zt, sizeof zt);
+        EngMeshRenderer zmr{zombieMesh, 0};
+        engAddComponent(world, zombie, cM, &zmr, sizeof zmr);
+        Skeleton skel;
+        skel.bones.resize(1);
+        const SkeletonHandle sh = rt->ctx().skeletons->add(std::move(skel));
+        auto& pool = anim::skinPalettes();
+        SkinnedMesh sm;
+        sm.skeleton = sh;
+        sm.paletteSlot = pool.acquire(1);
+        float* palette = pool.at(sm.paletteSlot);
+        const float moved[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 0, 1};   // bone 0, three units along x
+        std::memcpy(palette, moved, sizeof moved);
+        sm.hasSkinMatrices = true;
+        flecs::entity(rt->simWorld(), flecs::entity_t(zombie)).set<SkinnedMesh>(sm);
+        const unsigned char* right = &px[(16 * 32 + 29) * 4];
+        auto lit = [](const unsigned char* q) { return q[1] > 20 || q[0] > 20; };   // not the blue clear
+        picture();
+        check(!lit(c) && lit(right), "its pose, from the engine's palette: moved right");
+        const float* m = nullptr;
+        uint32_t n = 0;
+        check(host.table()->get_pose(host.table()->user, zombie, &m, &n) == ENG_ERROR_REFUSED && !m && !n,
+              "get_pose outside extract: REFUSED");
+        sm.hasSkinMatrices = false;
+        flecs::entity(rt->simWorld(), flecs::entity_t(zombie)).set<SkinnedMesh>(sm);
+        picture();
+        check(lit(c) && !lit(right), "no pose written yet: its bind pose, at the centre");
+        engDestroyEntity(world, zombie);
+        pool.release(sm.paletteSlot);
+        rt->ctx().skeletons->remove(sh);
+        engAddComponent(world, cube, cM, &mr, sizeof mr);
     }
     {   // The camera's grade: a LUT inside the project (here the test's folder),
         // found through the host and applied by the renderer.

@@ -15,6 +15,9 @@
 #include "runtime/runtime.h"
 #include "runtime/runtime_context.h"
 #include "runtime/services/asset_service.h"
+#include "animation/skeleton_registry.h"
+#include "animation/skin_palette.h"
+#include "components/skinned_mesh.h"
 
 RendererHost::Sources RendererHost::sourcesOf(EngineRuntime& rt) {
     Sources s;
@@ -29,6 +32,23 @@ RendererHost::Sources RendererHost::sourcesOf(EngineRuntime& rt) {
         out = assetlib::serializeMaterial(cooked::materialAsset(*m, ("material " + std::to_string(id)).c_str()));
         return true;
     };
+    // The palette the animator last wrote, never past its slot or skeleton
+    // (as the IRenderer path reads it, scene_extractor.cpp).
+    s.pose = [&rt](EngEntity e, const float*& matrices, uint32_t& bones) {
+        flecs::world& w = rt.simWorld();
+        if (!e || !w.is_alive(flecs::entity_t(e))) return false;
+        const SkinnedMesh* skin = flecs::entity(w, flecs::entity_t(e)).try_get<SkinnedMesh>();
+        if (!skin || !skin->hasSkinMatrices || !rt.ctx().skeletons) return false;
+        const Skeleton* skel = rt.ctx().skeletons->get(skin->skeleton);
+        const float* palette = anim::skinPalettes().at(skin->paletteSlot);
+        if (!skel || !palette) return false;
+        const int held = anim::SkinPalettePool::bonesAt(skin->paletteSlot);
+        const int n = skel->boneCount() < held ? skel->boneCount() : held;
+        if (n <= 0) return false;
+        matrices = palette;
+        bones = uint32_t(n);
+        return true;
+    };
     return s;
 }
 
@@ -41,6 +61,19 @@ RendererHost::RendererHost(Sources sources) : m_sources(std::move(sources)) {
     m_table.release_asset = [](void* u, EngAsset a) { static_cast<RendererHost*>(u)->release(a); };
     m_table.find_asset = [](void* u, EngAssetKind kind, const char* path, EngAsset* out) {
         return static_cast<RendererHost*>(u)->find(kind, path, out);
+    };
+    m_table.get_pose = [](void* u, EngEntity e, const float** matrices, uint32_t* bones) -> EngResult {
+        auto* h = static_cast<RendererHost*>(u);
+        if (!matrices || !bones) return ENG_ERROR_INVALID_ARGUMENT;
+        *matrices = nullptr;
+        *bones = 0;
+        if (!h->m_extracting) return ENG_ERROR_REFUSED;
+        const float* m = nullptr;
+        uint32_t n = 0;
+        if (!h->m_sources.pose || !h->m_sources.pose(e, m, n) || !m || !n) return ENG_ERROR_NOT_FOUND;
+        *matrices = m;
+        *bones = n;
+        return ENG_OK;
     };
 }
 

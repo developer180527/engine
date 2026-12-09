@@ -160,7 +160,9 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
         p.ui_images = m_imageList.data();
         p.ui_image_count = uint32_t(m_imageList.size());
     }
+    m_host->setExtracting(true);
     EngResult r = m_provider->extract(m_self, &p);
+    m_host->setExtracting(false);
     if (r != ENG_OK) { why = lastError(); return r; }
     EngPresentInfo info{};
     info.struct_size = sizeof info;

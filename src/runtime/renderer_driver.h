@@ -9,8 +9,10 @@
 // A libgui UI reaches the renderer as a draw list (prepareUi, uiDrawList),
 // with the images it draws (createUiImage), when the renderer has CAP_UI.
 //
-// Not yet the boot's: the runtime still draws through IRenderer, which has
-// skinned poses the contract does not yet (WO-145), and GameUi still draws
+// A skinned mesh's pose is the sim world's palette, which the host serves
+// during extract only (RendererHost::setExtracting, around it here).
+//
+// Not yet the boot's: the runtime still draws through IRenderer, and GameUi
 // through IRenderer's UI part. This is what
 // the boot will call when it moves, with AssetService::setUploads(false) so
 // the engine keeps its meshes on the CPU (WO-099's log).

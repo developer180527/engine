@@ -15,6 +15,8 @@
 #include "render/bgfx_renderer_provider.h"
 #include "render/material.h"
 #include "render/primitive_library.h"
+#include "render/skinned_vertex.h"
+#include "animation/skin_palette.h"
 #include <assetlib/material_asset.h>
 #include <assetlib/mesh_asset.h>
 #include <assetlib/texture_asset.h>
@@ -29,6 +31,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #ifndef ENGINE_SOURCE_DIR
@@ -50,6 +53,7 @@ uint64_t hashWorld(void* engine) {
 EngResult acquireNothing(void*, EngAsset, EngAssetBytes*) { return ENG_ERROR_NOT_FOUND; }
 void releaseNothing(void*, EngAsset) {}
 EngResult findNothing(void*, EngAssetKind, const char*, EngAsset*) { return ENG_ERROR_NOT_FOUND; }
+EngResult noPose(void*, EngEntity, const float**, uint32_t*) { return ENG_ERROR_NOT_FOUND; }
 
 int encoded(float linear) {
     const float s = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
@@ -64,6 +68,7 @@ void checkPictures(const EngRendererProvider* P, EngWorld* world) {
     host.acquire_asset = acquireNothing;
     host.release_asset = releaseNothing;
     host.find_asset = findNothing;
+    host.get_pose = noPose;
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -169,6 +174,7 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
     host.acquire_asset = acquireNothing;
     host.release_asset = releaseNothing;
     host.find_asset = findNothing;
+    host.get_pose = noPose;
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -445,6 +451,7 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
     host.acquire_asset = cookedAcquire;
     host.release_asset = cookedRelease;
     host.find_asset = cookedFind;
+    host.get_pose = noPose;
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -534,6 +541,188 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
 
 }  // namespace
 
+// ── Poses: the engine animates, the renderer skins (WO-145) ──
+// A skinned cube, every vertex on bone 0; the host's get_pose moves it.
+constexpr uint32_t kSkinnedMesh = 1002;
+struct SkinHost {
+    std::vector<uint8_t> mesh;
+    std::vector<float> pose;          // empty: no pose
+    bool inExtract = false;
+    int calls = 0, outside = 0, outstanding = 0;
+};
+EngResult skinAcquire(void* user, EngAsset a, EngAssetBytes* out) {
+    auto* h = static_cast<SkinHost*>(user);
+    if (a != ENG_ASSET(ENG_ASSET_KIND_MESH, kSkinnedMesh)) return ENG_ERROR_NOT_FOUND;
+    out->kind = ENG_ASSET_KIND_MESH;
+    out->name = "test/skinned.cmesh";
+    out->bytes = h->mesh.data();
+    out->size = h->mesh.size();
+    out->profile = "engine-cooked";
+    ++h->outstanding;
+    return ENG_OK;
+}
+void skinRelease(void* user, EngAsset) { --static_cast<SkinHost*>(user)->outstanding; }
+EngResult skinPose(void* user, EngEntity, const float** matrices, uint32_t* bones) {
+    auto* h = static_cast<SkinHost*>(user);
+    ++h->calls;
+    if (!h->inExtract) ++h->outside;
+    if (h->pose.empty()) return ENG_ERROR_NOT_FOUND;
+    *matrices = h->pose.data();
+    *bones = uint32_t(h->pose.size() / 16);
+    return ENG_OK;
+}
+
+void checkSkinned(const EngRendererProvider* P, EngEngine* engine) {
+    std::printf("forward-bgfx skins a mesh in the engine's pose\n");
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_bgfx_skinned_test";
+    std::filesystem::create_directories(dir);
+    SkinHost h;
+    {
+        std::vector<Vertex> v;
+        std::vector<uint32_t> idx;
+        PrimitiveLibrary::cubeGeometry(v, idx);
+        std::vector<SkinnedVertex> sv(v.size());
+        for (size_t i = 0; i < v.size(); ++i) {
+            std::memcpy(sv[i].position, v[i].position, sizeof sv[i].position);
+            std::memcpy(sv[i].normal, v[i].normal, sizeof sv[i].normal);
+            std::memcpy(sv[i].tangent, v[i].tangent, sizeof sv[i].tangent);
+            std::memcpy(sv[i].uv, v[i].uv, sizeof sv[i].uv);
+            sv[i].weights[0] = 1;
+        }
+        assetlib::MeshAsset m;
+        m.header.vertexFlags = SkinnedVertex::kVertexFlags;
+        m.header.vertexStride = sizeof(SkinnedVertex);
+        m.header.vertexCount = uint32_t(sv.size());
+        m.header.indexCount = uint32_t(idx.size());
+        m.header.submeshCount = 1;
+        m.header.materialCount = 1;
+        m.header.boneCount = 1;
+        m.header.version = 7;   // the cookers' current, with a skinned payload and bone maps
+        for (int i = 0; i < 3; ++i) { m.header.boundsMin[i] = -1; m.header.boundsMax[i] = 1; }
+        m.vertexData.assign(reinterpret_cast<const uint8_t*>(sv.data()),
+                            reinterpret_cast<const uint8_t*>(sv.data() + sv.size()));
+        m.indexData.assign(reinterpret_cast<const uint8_t*>(idx.data()),
+                           reinterpret_cast<const uint8_t*>(idx.data() + idx.size()));
+        assetlib::MeshSubmesh sub;
+        sub.indexCount = m.header.indexCount;
+        m.submeshes.push_back(sub);
+        m.materials.push_back(assetlib::CookedMaterial{});
+        assetlib::CookedBone bone{};
+        std::snprintf(bone.name, sizeof bone.name, "root");
+        bone.parentIndex = -1;
+        bone.bindRotation[3] = 1;
+        for (int i = 0; i < 3; ++i) bone.bindScale[i] = 1;
+        for (int i = 0; i < 4; ++i) bone.inverseBindMatrix[i * 5] = bone.localBindMatrix[i * 5] = 1;
+        m.bones.push_back(bone);
+        assetlib::saveMesh(m, dir / "skinned.cmesh");
+        h.mesh = fileBytes(dir / "skinned.cmesh");
+    }
+    check(!h.mesh.empty(), "cooked a skinned cube, one bone");
+
+    EngWorld* world = nullptr;
+    if (engCreateWorld(engine, nullptr, &world) != ENG_OK) { check(false, "a world"); return; }
+    const EngComponent cT = engFindComponent(world, "core.Transform");
+    const EngComponent cM = engFindComponent(world, "core.MeshRenderer");
+    const EngComponent cL = engFindComponent(world, "core.Light");
+    EngTransform at{};
+    at.rotation.w = 1;
+    at.scale = {0.5f, 0.5f, 0.5f};
+    EngEntity cube = 0, sun = 0;
+    engCreateEntity(world, "zombie", &cube);
+    engAddComponent(world, cube, cT, &at, sizeof at);
+    EngMeshRenderer mr{kSkinnedMesh, 0};
+    engAddComponent(world, cube, cM, &mr, sizeof mr);
+    EngTransform sunAt{};
+    sunAt.rotation.w = 1;
+    sunAt.scale = {1, 1, 1};
+    engCreateEntity(world, "sun", &sun);
+    engAddComponent(world, sun, cT, &sunAt, sizeof sunAt);
+    engAddComponent(world, sun, cL, nullptr, 0);
+
+    EngRendererHost host{};
+    host.struct_size = sizeof host;
+    host.user = &h;
+    host.acquire_asset = skinAcquire;
+    host.release_asset = skinRelease;
+    host.find_asset = findNothing;
+    host.get_pose = skinPose;
+    EngRendererCreateDesc d{};
+    d.struct_size = sizeof d;
+    d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
+    d.world = world;
+    d.host = &host;
+    void* self = nullptr;
+    char reason[256];
+    if (P->create(&d, &self, reason, sizeof reason) != ENG_OK) { check(false, reason); engDestroyWorld(world); return; }
+    auto* cap = static_cast<const EngRendererCapture*>(P->query_interface(self, ENG_RENDERER_CAPTURE, 1));
+    EngSurfaceDesc sd{};
+    sd.struct_size = sizeof sd;
+    sd.kind = ENG_SURFACE_OFFSCREEN;
+    sd.width = sd.height = 32;
+    EngSurface s = 0;
+    P->create_surface(self, &sd, &s);
+    EngRenderView v{};
+    v.surface = s;
+    v.flags = ENG_VIEW_F_CLEAR;
+    v.projection = ENG_PROJECTION_PERSPECTIVE;
+    v.fov_y_degrees = 60;
+    v.near_plane = 0.1f;
+    v.far_plane = 100;
+    v.exposure = 0.1f;
+    v.clear_color[3] = 1;
+    bx::mtxLookAt(v.view, {0, 0, 4}, {0, 0, 0}, {0, 1, 0}, bx::Handedness::Right);
+    std::vector<unsigned char> px(32 * 32 * 4);
+    uint64_t frame = 0;
+    auto picture = [&]() {
+        bool got = false;
+        for (int n = 0; n < 20 && !got; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = 1;
+            f.views = &v;
+            f.frame_index = ++frame;
+            h.inExtract = true;
+            const EngResult e = P->extract(self, &f);
+            h.inExtract = false;
+            if (e != ENG_OK || P->present(self, nullptr) != ENG_OK) return;
+            uint64_t size = px.size();
+            got = n >= 6 && cap->read_pixels(self, s, px.data(), &size) == ENG_OK;
+        }
+    };
+    const unsigned char* c = &px[(16 * 32 + 16) * 4];
+    const unsigned char* right = &px[(16 * 32 + 29) * 4];
+    auto lit = [](const unsigned char* q) { return q[0] + q[1] + q[2] > 30; };
+    auto identity = [] {
+        std::vector<float> m(16, 0.0f);
+        for (int i = 0; i < 4; ++i) m[size_t(i) * 5] = 1;
+        return m;
+    };
+
+    picture();
+    check(lit(c) && !lit(right), "no pose: drawn in its bind pose, at the centre");
+    check(h.calls > 0 && h.outside == 0, "the pose asked for during extract only");
+    h.pose = identity();
+    h.pose[12] = 3.0f;   // bone 0 three units along x, in the mesh's space (1.5 in the world's)
+    picture();
+    check(!lit(c) && lit(right), "posed: bone 0 moved right, the cube with it");
+    h.pose = identity();
+    picture();
+    check(lit(c) && !lit(right), "posed back: at the centre");
+    h.pose.assign(size_t(anim::SkinPalettePool::kMaxBones + 1) * 16, 0.0f);
+    for (int i = 0; i < 4; ++i) h.pose[size_t(i) * 5] = 1;
+    h.pose[12] = 3.0f;
+    picture();
+    check(lit(c) && !lit(right), "a pose past what a palette holds: its bind pose, not a crash");
+    engDestroyEntity(world, cube);
+    picture();
+    check(!lit(c), "the entity destroyed: gone");
+    check(h.outstanding == 0, "every acquire released");
+    P->destroy(self);
+    engDestroyWorld(world);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
     EngEngineDesc ed = ENG_INIT(EngEngineDesc);
     ed.api_version = ENG_API_VERSION;
@@ -550,6 +739,7 @@ int main() {
         host.acquire_asset = acquireNothing;
         host.release_asset = releaseNothing;
     host.find_asset = findNothing;
+    host.get_pose = noPose;
         EngRendererCreateDesc d{};
         d.struct_size = sizeof d;
         d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -576,6 +766,7 @@ int main() {
     engDestroyWorld(world);   // one world at a time: the scene's own, empty, next
     checkScene(P, engine);
     checkCookedAssets(P, engine);
+    checkSkinned(P, engine);
     engDestroyEngine(engine);
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;

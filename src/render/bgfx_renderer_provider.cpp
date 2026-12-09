@@ -21,7 +21,8 @@
 // matched to the engine's by engGetPrimitiveMesh. A loaded mesh, a material
 // override and a view's grade_lut it makes from the bytes it acquires
 // (engine-cooked); one still loading is drawn without, as a missing one is.
-// Not yet: skinned meshes (poses, WO-145) and cooked LOD levels.
+// A skinned mesh is drawn in the pose the host gives (get_pose), copied each
+// extract into a palette of its own. Not yet: cooked LOD levels.
 //
 // bgfx is one device per process: one forward-bgfx renderer at a time, and
 // none while the runtime's own bgfx renderer runs. A second create is refused
@@ -40,6 +41,8 @@
 #include <vector>
 
 #include "animation/skeleton_registry.h"
+#include "animation/skin_palette.h"
+#include "components/skinned_mesh.h"
 #include "components/light.h"
 #include "components/mesh_renderer.h"
 #include "core/transform.h"
@@ -160,7 +163,15 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::unordered_map<uint32_t, MaterialEntry> loadedMaterials;   // the engine's material id
     struct LutEntry { Got got = Got::Loading; std::shared_ptr<const CubeLut> lut; };
     std::unordered_map<EngAsset, LutEntry> loadedLuts;   // a view's grade_lut
-    struct Mirrored { flecs::entity e; EngEntity parent = 0; uint64_t seen = 0; bool mesh = false, light = false; };
+    struct Mirrored {
+        flecs::entity e;
+        EngEntity parent = 0;
+        uint64_t seen = 0;
+        bool mesh = false, light = false, posed = false;
+        uint32_t palette = anim::SkinPalettePool::kNoSlot;   // its own copy of the host's pose
+    };
+    std::unordered_map<uint32_t, SkeletonHandle> skeletonsByBones;   // a stand-in with n bones: the count is all
+    bool poseWarned = false;
     std::unordered_map<EngEntity, Mirrored> mirrored;
     uint64_t pass = 0;
 
@@ -427,8 +438,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         bool ok = assetlib::parseMesh(parsed, b.bytes, size_t(b.size), name.c_str());
         if (!ok) why = "not a cooked mesh";
         release(a);
-        // Skinned meshes wait for a skeleton read through the C API (slice 4).
-        ok = ok && cooked::buildMesh(parsed, name.c_str(), /*allowSkinned*/ false, /*upload*/ true, assets, materials,
+        ok = ok && cooked::buildMesh(parsed, name.c_str(), /*allowSkinned*/ true, /*upload*/ true, assets, materials,
                                      [&](const char* tex) { return texture(dir + tex, m.textures, pending); },
                                      m.build, why);
         if (ok && pending) {   // a texture still loading: the whole mesh again next frame
@@ -547,6 +557,50 @@ struct BgfxProvider final : rendererkit::Renderer {
     // its MeshRenderer (a mesh we have; slice 3 brings the rest) and its Light.
     // All of it each extract, for now: the change streams that make it cost
     // only what changed come with the runtime on the table (slice 4).
+    // The engine's pose for a skinned mesh's entity, copied into the mirror's
+    // own palette and SkinnedMesh, as the bgfx renderer reads a pose. None
+    // (NOT_FOUND), or past what a palette holds: drawn in its bind pose.
+    void pose(EngEntity id, Mirrored& m) {
+        const float* mats = nullptr;
+        uint32_t bones = 0;
+        const EngResult r = host.get_pose(host.user, id, &mats, &bones);
+        auto& pool = anim::skinPalettes();
+        if (r != ENG_OK || !mats || !bones || bones > uint32_t(anim::SkinPalettePool::kMaxBones)) {
+            if (r == ENG_OK && bones > uint32_t(anim::SkinPalettePool::kMaxBones) && !poseWarned) {
+                LOG_WARN("forward-bgfx", "a pose of %u bones is past the %d a palette holds: drawn in its bind pose",
+                         bones, anim::SkinPalettePool::kMaxBones);
+                poseWarned = true;
+            }
+            return;
+        }
+        if (m.palette != anim::SkinPalettePool::kNoSlot &&
+            anim::SkinPalettePool::bonesAt(m.palette) < int(bones)) {
+            pool.release(m.palette);
+            m.palette = anim::SkinPalettePool::kNoSlot;
+        }
+        if (m.palette == anim::SkinPalettePool::kNoSlot) m.palette = pool.acquire(int(bones));
+        float* dst = pool.at(m.palette);
+        if (!dst) return;   // the pool's ceiling: bind pose
+        std::memcpy(dst, mats, size_t(bones) * 16u * sizeof(float));
+        SkeletonHandle& skel = skeletonsByBones[bones];
+        if (!skel.valid()) {
+            Skeleton k;
+            k.bones.resize(bones);
+            skel = skeletons.add(std::move(k));
+        }
+        SkinnedMesh sm;
+        sm.skeleton = skel;
+        sm.paletteSlot = m.palette;
+        sm.hasSkinMatrices = true;
+        m.e.set<SkinnedMesh>(sm);
+        m.posed = true;
+    }
+
+    void unpose(Mirrored& m) {
+        if (m.palette != anim::SkinPalettePool::kNoSlot) anim::skinPalettes().release(m.palette);
+        m.palette = anim::SkinPalettePool::kNoSlot;
+    }
+
     void mirror() {
         if (!engWorld || !readyToRead()) return;
         ++pass;
@@ -576,7 +630,7 @@ struct BgfxProvider final : rendererkit::Renderer {
                 m.e.remove(flecs::ChildOf, flecs::Wildcard);
             }
         }
-        for (auto& [id, m] : mirrored) m.mesh = m.light = false;
+        for (auto& [id, m] : mirrored) m.mesh = m.light = m.posed = false;
         each(qMesh, [&](EngEntity id, void* const* cols, uint32_t i) {
             const EngMeshRenderer& emr = static_cast<const EngMeshRenderer*>(cols[1])[i];
             auto m = mirrored.find(id);
@@ -588,6 +642,8 @@ struct BgfxProvider final : rendererkit::Renderer {
             if (emr.material_override) mr.materialOverride = materialFor(emr.material_override);
             m->second.e.set<MeshRenderer>(mr);
             m->second.mesh = true;
+            auto l = loadedMeshes.find(emr.mesh);
+            if (l != loadedMeshes.end() && l->second.build.skinned) pose(id, m->second);
         });
         each(qLight, [&](EngEntity id, void* const* cols, uint32_t i) {
             const EngLight& el = static_cast<const EngLight*>(cols[1])[i];
@@ -609,11 +665,14 @@ struct BgfxProvider final : rendererkit::Renderer {
         for (auto it = mirrored.begin(); it != mirrored.end();) {
             Mirrored& m = it->second;
             if (m.seen != pass) {
+                unpose(m);
                 if (m.e.is_alive()) m.e.destruct();
                 it = mirrored.erase(it);
                 continue;
             }
             if (!m.mesh && m.e.has<MeshRenderer>()) m.e.remove<MeshRenderer>();
+            if (!m.posed && m.e.has<SkinnedMesh>()) m.e.remove<SkinnedMesh>();
+            if (!m.posed) unpose(m);
             if (!m.light && m.e.has<Light>()) m.e.remove<Light>();
             ++it;
         }
@@ -625,7 +684,9 @@ struct BgfxProvider final : rendererkit::Renderer {
                 if (q) engDestroyQuery(engWorld, q);
             qTransform = qMesh = qLight = 0;
         }
+        for (auto& [id, m] : mirrored) unpose(m);
         mirrored.clear();
+        skeletonsByBones.clear();
         meshes.clear();
         // Every acquire was released when it was uploaded; the GPU copies go
         // with the registries below.
