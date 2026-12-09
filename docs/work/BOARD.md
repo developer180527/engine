@@ -87,6 +87,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-150](WO-150-editor-ui-on-wgpu.md) | The editor's UI drawn on wgpu through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, tests | S | blocked by WO-100 | — |
 | [WO-151](WO-151-editor-ui-on-librhi.md) | The editor's UI drawn on librhi through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, shaders, tests | S | blocked by WO-100 | — |
 | [WO-152](WO-152-librhi-behind-renderer-contract.md) | The librhi renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx and wgpu | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
+| [WO-153](WO-153-game-ui-on-librhi.md) | A game's UI drawn by the librhi renderer — the screen UI and UI panels, compared with bgfx and wgpu | Renderer & RHI | render, shaders, src, tests | M | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
