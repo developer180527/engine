@@ -113,10 +113,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-84 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-148](WO-148-ui-drawn-on-wgpu.md) | The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part | 2026-12-09 | wgpu_ui_conformance_test (41 conformance scenes, windows, atlas rewrite), renderer_compare_test (UI over an empty world, over a lit scene, a panel: 0.000% differ), wgpu_renderer_test |
+85 older finished orders are listed in [DONE.md](DONE.md).

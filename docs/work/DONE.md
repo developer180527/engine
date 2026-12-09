@@ -93,3 +93,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-128 | Content read through one mount, writes only in the user folder, cooked content in packs | 2026-12-07 |
 | WO-131 | The editor's Build window runs engine_build as a separate tool process | 2026-12-07 |
 | WO-146 | The second renderer on wgpu — a provider beside bgfx, the forward pipeline ported pass by pass, each bgfx assumption removed where the port meets it | 2026-12-09 |
+| WO-148 | The UI drawn by the wgpu renderer — the game's screen UI and panels now, the editor's through WO-100's `ui` part | 2026-12-09 |
