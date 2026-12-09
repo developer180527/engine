@@ -15,7 +15,7 @@
 // in a build with no cooker, a failure.
 #include "runtime/services/async_loader.h"
 #include "core/content/content_mount.h"
-#include "runtime/services/texture_colour.h"
+#include "render/texture_colour.h"
 #include "core/logger.h"
 #include "render/vertex.h"
 #include "render/skinned_vertex.h"

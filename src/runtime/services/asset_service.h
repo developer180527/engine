@@ -132,6 +132,9 @@ public:
     // Returns the handle (as uint32_t) if the asset has finished loading
     // and been drained, 0 if still pending or failed. Poll from scripts.
 
+    // The cooked .material a material was loaded from, or empty: one made in
+    // code, or not this service's (the renderer host, WO-099).
+    std::filesystem::path cookedMaterialPath(MaterialHandle h) const;
     uint32_t queryMesh(const char* cookedPath)    const;
     uint32_t queryTexture(const char* cookedPath) const;
     bool     isLoading(const char* cookedPath)    const;

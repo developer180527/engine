@@ -22,7 +22,7 @@
 #include <assetlib/asset_registry.h>
 
 #include "render/gpu.h"
-#include "runtime/services/texture_colour.h"
+#include "render/texture_colour.h"
 #include "render/cooked_upload.h"
 #include <cstring>
 #include <algorithm>
@@ -48,25 +48,6 @@ struct TexGPU {
     uint32_t mips   = 1;
     gpu::ColourSpace cs = gpu::ColourSpace::Linear;
 };
-
-// The colour-space rule every cooked upload shares — see texture_colour.h.
-gpu::ColourSpace cookedColourSpace(const assetlib::TextureHeader& h,
-                                   const char* name) {
-    if (h.colourSpace == assetlib::kTexColourLegacy) {
-        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
-        if (!warned.test_and_set())
-            LOG_WARN("AssetService", "%s was cooked before textures recorded "
-                     "their colour space (ctex v%u) — sampling it as linear, so "
-                     "colour textures render too bright. Re-cook the project. "
-                     "(Reported once.)", name, h.version);
-        return gpu::ColourSpace::Linear;
-    }
-    if (h.colourSpace != assetlib::kTexColourSrgb) return gpu::ColourSpace::Linear;
-    if (!gpu::textureFormatSupported(h.format, gpu::ColourSpace::Srgb) &&
-        gpu::textureFormatSupported(h.format, gpu::ColourSpace::Linear))
-        return gpu::ColourSpace::Linear;
-    return gpu::ColourSpace::Srgb;
-}
 
 // Worker side: stage a cooked texture's payload for main-thread creation.
 static TexGPU stageTexGPU(const assetlib::TextureAsset& t) {
@@ -748,6 +729,13 @@ void AssetService::dropAsyncTexture(TextureHandle h) {
                                      : std::next(it);
     }
 }
+std::filesystem::path AssetService::cookedMaterialPath(MaterialHandle h) const {
+    const auto name = m_materialByHandle.find(h.id);
+    if (name == m_materialByHandle.end()) return {};
+    const auto path = m_materialByName.find(name->second);
+    return path == m_materialByName.end() ? std::filesystem::path{} : path->second;
+}
+
 bool AssetService::releasableMaterial(MaterialHandle h) const {
     return m_materials.getMaterial(h) &&
            (m_materialByHandle.count(h.id) || m_materialMadeInCode.count(h.id));

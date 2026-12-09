@@ -11,7 +11,28 @@
 #include "render/texture.h"
 #include "render/texture_registry.h"
 #include "render/vertex.h"
-#include "runtime/services/texture_colour.h"
+#include "render/texture_colour.h"
+
+#include <atomic>
+
+// ── The colour-space rule every cooked upload shares — see texture_colour.h ──
+gpu::ColourSpace cookedColourSpace(const assetlib::TextureHeader& h,
+                                   const char* name) {
+    if (h.colourSpace == assetlib::kTexColourLegacy) {
+        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
+        if (!warned.test_and_set())
+            LOG_WARN("Assets", "%s was cooked before textures recorded "
+                     "their colour space (ctex v%u) — sampling it as linear, so "
+                     "colour textures render too bright. Re-cook the project. "
+                     "(Reported once.)", name, h.version);
+        return gpu::ColourSpace::Linear;
+    }
+    if (h.colourSpace != assetlib::kTexColourSrgb) return gpu::ColourSpace::Linear;
+    if (!gpu::textureFormatSupported(h.format, gpu::ColourSpace::Srgb) &&
+        gpu::textureFormatSupported(h.format, gpu::ColourSpace::Linear))
+        return gpu::ColourSpace::Linear;
+    return gpu::ColourSpace::Srgb;
+}
 
 namespace cooked {
 

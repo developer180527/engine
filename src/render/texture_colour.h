@@ -15,7 +15,8 @@
 //     bright, which is worth a line rather than a mystery (gpu:: prints it).
 //
 // Safe from a worker thread: gpu::textureFormatSupported is a pure caps query,
-// and the once-flag is atomic. Defined in asset_service.cpp.
+// and the once-flag is atomic. Defined in render/cooked_upload.cpp, beside
+// the upload every cooked texture shares (WO-099).
 #include <assetlib/texture_asset.h>
 
 #include "render/gpu.h"

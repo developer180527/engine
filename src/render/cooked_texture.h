@@ -15,7 +15,7 @@
 // refuses. A second copy of the one rule the stage exists to centralise, one
 // caller away from being live, so it was deleted rather than fixed. Uploads go
 // through gpu::createTexture2D; colour space through cookedColourSpace
-// (runtime/services/texture_colour.h).
+// (render/texture_colour.h).
 #include <assetlib/texture_asset.h>
 #include <bgfx/bgfx.h>
 

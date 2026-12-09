@@ -602,6 +602,11 @@ engine_test(renderer_conformance_bgfx_test LIB renderer_conformance engine_runti
 target_include_directories(renderer_conformance_bgfx_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(renderer_conformance_bgfx_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 set_tests_properties(renderer_conformance_bgfx_test PROPERTIES SKIP_RETURN_CODE 77)
+# The engine's side of the contract end to end: RendererHost's cooked bytes,
+# RendererDriver's frame from the primary camera, forward-bgfx drawing (WO-099).
+engine_test(renderer_driver_test LIB engine_capi engine_runtime)
+target_include_directories(renderer_driver_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+set_tests_properties(renderer_driver_test PROPERTIES SKIP_RETURN_CODE 77)
 # librhi at its pin, built from source with the engine; its Null backend for
 # headless tests (WO-090). Absent when ENGINE_WITH_LIBRHI is off.
 if(TARGET rhi::rhi)

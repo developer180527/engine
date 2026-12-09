@@ -1,0 +1,69 @@
+#pragma once
+// ── The runtime's side of a frame, for a renderer behind the contract ───────
+// What the engine does each frame with an EngRendererProvider (DR-0039,
+// WO-099): one renderer made over the world and the host, its surfaces, and
+// a packet a frame (views, debug lines, the assets reloaded) handed to
+// extract, then present. The primary camera becomes a view as the engine
+// sees it: its place (CameraLook included), lens, clear and display transform.
+//
+// Not yet the boot's: the runtime still draws through IRenderer, which has a
+// game's UI and skinned poses the contract does not (WO-145). This is what
+// the boot will call when it moves (WO-099's log).
+#include <eng/eng_renderer.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include <flecs.h>
+
+class LutLibrary;
+class RendererHost;
+namespace dbg { class DebugDraw; }
+
+class RendererDriver {
+public:
+    RendererDriver() = default;
+    ~RendererDriver();
+    RendererDriver(const RendererDriver&) = delete;
+    RendererDriver& operator=(const RendererDriver&) = delete;
+
+    // False with why: the renderer refused (its reason), or one already made.
+    bool create(const EngRendererProvider* provider, EngWorld* world, RendererHost& host, std::string& why);
+    void destroy();   // its surfaces with it
+    bool live() const { return m_self != nullptr; }
+
+    // 0 with why when the renderer refuses.
+    EngSurface createWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h, std::string& why);
+    EngSurface createOffscreen(uint32_t w, uint32_t h, std::string& why);
+    EngResult resize(EngSurface s, uint32_t w, uint32_t h);
+    void destroySurface(EngSurface s);
+
+    // The primary camera of `world` as a view of `surface` (the whole of it),
+    // false when there is none. `luts` and `projectRoot` resolve its grading.
+    static bool primaryView(flecs::world& world, EngSurface surface, LutLibrary& luts,
+                            const std::filesystem::path& projectRoot, EngRenderView& out);
+
+    struct Frame {
+        uint64_t index = 0;
+        double time = 0;
+        float alpha = 1;
+        const dbg::DebugDraw* debug = nullptr;   // its lines, with CAP_DEBUG_DRAW
+    };
+    // extract then present, the host's reloaded assets in the packet.
+    // `presented`: a frame reached a window. The renderer's reason on failure.
+    EngResult frame(const EngRenderView* views, uint32_t viewCount, const Frame& f, bool& presented, std::string& why);
+
+    const EngRendererProvider* provider() const { return m_provider; }
+    void* self() const { return m_self; }
+    const void* part(const char* name, uint32_t version) const;
+
+private:
+    std::string lastError() const;
+
+    const EngRendererProvider* m_provider = nullptr;
+    void* m_self = nullptr;
+    RendererHost* m_host = nullptr;
+    std::vector<EngDebugLine> m_lines;
+};

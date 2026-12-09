@@ -1,0 +1,115 @@
+// renderer_host.h says what this is.
+#include "runtime/renderer_host.h"
+
+#include <algorithm>
+
+#include "core/content/content_mount.h"
+#include "core/logger.h"
+
+RendererHost::RendererHost(Sources sources) : m_sources(std::move(sources)) {
+    m_table.struct_size = sizeof m_table;
+    m_table.user = this;
+    m_table.acquire_asset = [](void* u, EngAsset a, EngAssetBytes* out) {
+        return static_cast<RendererHost*>(u)->acquire(a, out);
+    };
+    m_table.release_asset = [](void* u, EngAsset a) { static_cast<RendererHost*>(u)->release(a); };
+    m_table.find_asset = [](void* u, EngAssetKind kind, const char* path, EngAsset* out) {
+        return static_cast<RendererHost*>(u)->find(kind, path, out);
+    };
+}
+
+std::filesystem::path RendererHost::pathOf(EngAsset a) const {
+    const uint32_t id = ENG_ASSET_ID_OF(a);
+    switch (ENG_ASSET_KIND_OF(a)) {
+        case ENG_ASSET_KIND_MESH: return m_sources.meshPath ? m_sources.meshPath(id) : std::filesystem::path{};
+        case ENG_ASSET_KIND_MATERIAL:
+            return m_sources.materialPath ? m_sources.materialPath(id) : std::filesystem::path{};
+        default: return id && id <= m_found.size() ? m_found[id - 1] : std::filesystem::path{};
+    }
+}
+
+EngResult RendererHost::acquire(EngAsset a, EngAssetBytes* out) {
+    if (!out || out->struct_size < sizeof(EngAssetBytes)) return ENG_ERROR_INVALID_ARGUMENT;
+    auto it = m_entries.find(a);
+    if (it == m_entries.end() || (it->second.holds == 0 && it->second.stale)) {
+        const std::filesystem::path path = pathOf(a);
+        // A built-in mesh's "engine://primitive/cube" is no file.
+        if (path.empty() || path.string().rfind("engine://", 0) == 0) return ENG_ERROR_NOT_FOUND;
+        std::vector<uint8_t> bytes;
+        if (!content::mount().read(path, bytes)) return ENG_ERROR_NOT_FOUND;
+        Entry& e = m_entries[a];
+        e.path = path;
+        e.name = path.generic_string();
+        e.bytes = std::move(bytes);
+        e.stale = false;
+        ++e.revision;
+        it = m_entries.find(a);
+    }
+    Entry& e = it->second;
+    out->kind = ENG_ASSET_KIND_OF(a);
+    out->size = e.bytes.size();
+    out->bytes = e.bytes.data();
+    out->revision = e.revision;
+    out->profile = kProfile;
+    out->name = e.name.c_str();
+    ++e.holds;
+    return ENG_OK;
+}
+
+void RendererHost::release(EngAsset a) {
+    auto it = m_entries.find(a);
+    if (it == m_entries.end() || it->second.holds == 0) {
+        LOG_WARN("RendererHost", "release_asset(0x%08x) with no acquire held", a);
+        return;
+    }
+    Entry& e = it->second;
+    // The bytes go with the last hold: the GPU has its copy, and a later
+    // acquire reads the file as it then is.
+    if (--e.holds == 0) {
+        e.bytes.clear();
+        e.bytes.shrink_to_fit();
+        e.stale = true;
+    }
+}
+
+EngResult RendererHost::find(EngAssetKind kind, const char* path, EngAsset* out) {
+    if (!path || !*path || !out || kind > ENG_ASSET_KIND_OTHER) return ENG_ERROR_INVALID_ARGUMENT;
+    // Meshes and materials are named by the engine's own ids, never found.
+    if (kind == ENG_ASSET_KIND_MESH || kind == ENG_ASSET_KIND_MATERIAL) return ENG_ERROR_NOT_FOUND;
+    const std::filesystem::path p = std::filesystem::path(path).lexically_normal();
+    const std::string key = std::to_string(kind) + ":" + p.generic_string();
+    if (auto it = m_byPath.find(key); it != m_byPath.end()) {
+        *out = it->second;
+        return ENG_OK;
+    }
+    if (!content::mount().exists(p)) return ENG_ERROR_NOT_FOUND;
+    if (m_found.size() >= ENG_ASSET_ID_MASK) return ENG_ERROR_OUT_OF_MEMORY;
+    m_found.push_back(p);
+    const EngAsset a = ENG_ASSET(kind, uint32_t(m_found.size()));
+    m_byPath.emplace(key, a);
+    *out = a;
+    return ENG_OK;
+}
+
+void RendererHost::reloaded(EngAsset a) {
+    if (auto it = m_entries.find(a); it != m_entries.end()) it->second.stale = true;
+    if (std::find(m_reloaded.begin(), m_reloaded.end(), a) == m_reloaded.end()) m_reloaded.push_back(a);
+}
+
+void RendererHost::fileChanged(const std::filesystem::path& p) {
+    const std::string changed = p.lexically_normal().generic_string();
+    for (auto& [a, e] : m_entries)
+        if (e.path.lexically_normal().generic_string() == changed) reloaded(a);
+}
+
+const std::vector<EngAsset>& RendererHost::take() {
+    m_taken.swap(m_reloaded);
+    m_reloaded.clear();
+    return m_taken;
+}
+
+int RendererHost::held() const {
+    int n = 0;
+    for (const auto& [a, e] : m_entries) n += int(e.holds);
+    return n;
+}
