@@ -93,9 +93,9 @@ void LibguiBgfx::destroyAtlas(Atlas& atlas) {
 // changes as glyphs are added, a few dozen times while a game's text first
 // appears and rarely after, so the cost is a 4 MB copy now and then. The new
 // texture is made before the old one goes, so the handle always changes.
-void LibguiBgfx::uploadAtlas(LibguiUi* ui, Atlas& atlas) {
-    uint64_t count = 0;
-    const LibguiAtlasPage* pages = libgui_frame_atlas_pages(ui, &count);
+void LibguiBgfx::uploadAtlas(const Frame& frame, Atlas& atlas) {
+    const LibguiAtlasPage* pages = frame.pages;
+    const uint64_t count = frame.pageCount;
     if (!pages) return;
     if (atlas.size() < count) atlas.resize(count);
     for (uint64_t i = 0; i < count; ++i) {
@@ -111,31 +111,58 @@ void LibguiBgfx::uploadAtlas(LibguiUi* ui, Atlas& atlas) {
     }
 }
 
-bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight,
-                        Output output) {
-    auto found = m_atlases.find(ui);
-    if (found == m_atlases.end()) return false;
-    Atlas& atlas = found->second;
-    uploadAtlas(ui, atlas);
-
+LibguiBgfx::Frame LibguiBgfx::frameOf(LibguiUi* ui) {
+    Frame f;
     LibguiGlobals g{};
     libgui_frame_globals(ui, &g);
-    const float globals[4] = { g.screen_width, g.screen_height, g.scale,
-                               output == Output::SrgbTexture ? 1.0f : 0.0f };
+    f.width = g.screen_width;
+    f.height = g.screen_height;
+    f.scale = g.scale;
+    f.vertices = (const uint8_t*)libgui_mesh_vertices(ui, &f.vertexCount);
+    f.indices = libgui_mesh_indices(ui, &f.indexCount);
+    f.batches = libgui_mesh_batches(ui, &f.batchCount);
+    f.chunks = libgui_mesh_chunks(ui, &f.chunkCount);
+    f.pages = libgui_frame_atlas_pages(ui, &f.pageCount);
+    return f;
+}
 
-    bgfx::setViewRect(view, 0, 0, fbWidth, fbHeight);
-    bgfx::setViewMode(view, bgfx::ViewMode::Sequential);   // UI order is paint order
-    bgfx::touch(view);
+bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight,
+                        Output output) {
+    if (m_atlases.find(ui) == m_atlases.end()) return false;
+    render(ui, frameOf(ui), view, fbWidth, fbHeight, output);
+    return true;
+}
 
-    uint64_t vcount = 0, icount = 0, bcount = 0, ccount = 0;
-    const uint8_t*         verts   = (const uint8_t*)libgui_mesh_vertices(ui, &vcount);
-    const uint32_t*        indices = libgui_mesh_indices(ui, &icount);
-    const LibguiBatch*     batches = libgui_mesh_batches(ui, &bcount);
-    const LibguiMeshChunk* chunks  = libgui_mesh_chunks(ui, &ccount);
-    if (!verts || !indices || !batches || !chunks) return true;   // an empty frame
+void LibguiBgfx::releaseKey(const void* key) {
+    auto it = m_atlases.find(key);
+    if (it == m_atlases.end()) return;
+    destroyAtlas(it->second);
+    m_atlases.erase(it);
+}
+
+void LibguiBgfx::render(const void* key, const Frame& frame, bgfx::ViewId view, uint16_t fbWidth,
+                        uint16_t fbHeight, Output output) {
+    Prepared p;
+    prepare(key, frame, p);
+    submit(p, view, fbWidth, fbHeight, output);
+}
+
+void LibguiBgfx::prepare(const void* key, const Frame& frame, Prepared& out) {
+    out = Prepared{};
+    out.width = frame.width;
+    out.height = frame.height;
+    out.scale = frame.scale;
+    Atlas& atlas = m_atlases[key];
+    uploadAtlas(frame, atlas);
+
+    const uint8_t*         verts   = frame.vertices;
+    const uint32_t*        indices = frame.indices;
+    const LibguiBatch*     batches = frame.batches;
+    const LibguiMeshChunk* chunks  = frame.chunks;
+    if (!verts || !indices || !batches || !chunks) return;   // an empty frame
     const uint32_t stride = m_layout.getStride();
 
-    for (uint64_t c = 0; c < ccount; ++c) {
+    for (uint64_t c = 0; c < frame.chunkCount; ++c) {
         const LibguiMeshChunk& ch = chunks[c];
         // A frame that built nothing still has a chunk, with no vertices; bgfx
         // asserts on a zero-sized transient buffer (BUG-0242).
@@ -155,6 +182,9 @@ bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint1
         uint16_t* dst = (uint16_t*)tib.data;
         for (uint32_t i = 0; i < ch.index_count; ++i)
             dst[i] = (uint16_t)indices[ch.index_first + i];
+        const uint32_t at = (uint32_t)out.vertices.size();
+        out.vertices.push_back(tvb);
+        out.indices.push_back(tib);
 
         for (uint32_t b = 0; b < ch.batch_count; ++b) {
             const LibguiBatch& d = batches[ch.batch_first + b];
@@ -166,13 +196,22 @@ bool LibguiBgfx::render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint1
                 if (it != m_textures.end()) tex = it->second;   // unknown: skip, don't guess
             }
             if (!bgfx::isValid(tex)) continue;
-            bgfx::setVertexBuffer(0, &tvb);
-            bgfx::setIndexBuffer(&tib, d.first, d.count);
-            bgfx::setTexture(0, m_sTex, tex, kSampler);
-            bgfx::setUniform(m_uGlobals, globals);
-            bgfx::setState(kPremultipliedBlend);
-            bgfx::submit(view, m_program);
+            out.draws.push_back({at, d.first, d.count, tex});
         }
     }
-    return true;
+}
+
+void LibguiBgfx::submit(const Prepared& p, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output) {
+    const float globals[4] = { p.width, p.height, p.scale, output == Output::SrgbTexture ? 1.0f : 0.0f };
+    bgfx::setViewRect(view, 0, 0, fbWidth, fbHeight);
+    bgfx::setViewMode(view, bgfx::ViewMode::Sequential);   // UI order is paint order
+    bgfx::touch(view);
+    for (const Prepared::Draw& d : p.draws) {
+        bgfx::setVertexBuffer(0, &p.vertices[d.chunk]);
+        bgfx::setIndexBuffer(&p.indices[d.chunk], d.first, d.count);
+        bgfx::setTexture(0, m_sTex, d.tex, kSampler);
+        bgfx::setUniform(m_uGlobals, globals);
+        bgfx::setState(kPremultipliedBlend);
+        bgfx::submit(view, m_program);
+    }
 }

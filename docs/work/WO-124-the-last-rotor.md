@@ -9,11 +9,7 @@ state: active
 claimed: 2026-12-06
 owner: developer180527
 depends: [WO-067]
-touches:
-  - include/eng
-  - samples/last_rotor
-  - src/physics/jolt_provider.cpp
-  - src/runtime/input/input_manager.cpp
+touches: [include/eng/eng.hpp, include/eng/eng_anim.h, include/eng/eng_assets.h, include/eng/eng_audio.h, include/eng/eng_base.h, include/eng/eng_client.h, include/eng/eng_components.h, include/eng/eng_engine.h, include/eng/eng_input.h, include/eng/eng_nav.h, include/eng/eng_physics.h, include/eng/eng_ui.h, include/eng/eng_world.h, samples/last_rotor, src/physics/jolt_provider.cpp, src/runtime/input/input_manager.cpp]   # narrowed 2026-12-10 by the owner: not eng_renderer.h (WO-145)
 source: the owner, 2026-12-05 (first person: a third-person character needs animation blending, not built yet)
 ---
 ## Why

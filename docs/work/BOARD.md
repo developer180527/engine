@@ -29,6 +29,15 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
+- [WO-145](WO-145-renderer-contract-complete-and-judged.md) **The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means** — claude, since 2026-12-10; 0/8 done; systems: contract renderer-provider, docs, public API (eng), tests. Still open:
+  - `renderer-provider.md` gains the picture: the components every renderer draws and how (mesh renderer, light, camera, skinned mesh), light units, the BRDF, shadow expectations, the colour pipeline end to end, and what each capability bit changes
+  - a reference set: the Last Rotor's town square, a material sweep (roughness by metallic), each light kind with shadows, a skinned character, game UI; each a scene file, a set of views and a reference image with a per-feature tolerance
+  - conformance in two parts, protocol (exists) and picture (new); the picture part captures through the `capture` part and compares; a renderer without a capability skips that feature's images and says so
+  - poses: skinned meshes' bone matrices readable during extract (a world component or an optional part), or the rule that a renderer skins from clip and time itself, decided and written; the reference skinned character passes on a renderer behind the table
+  - a `ui` part: the game's UI draw lists handed to the renderer during extract; WO-100 uses the same part for the editor's
+  - the frame budget written and measured by the suite: at most N frames in flight, extract within a stated share of the frame, picking within one frame
+  - DR-0039's freeze made concrete: frozen when bgfx (WO-099), wgpu (WO-146, WebGPU's constraints) and librhi (WO-090) pass both parts; the null renderer passes the protocol and does not count
+  - growth rule: the graph, custom materials, UI and readback each arrive as an optional part with its own version; the core table changes only by its contract version until frozen, and not after
 
 ## Next up
 
@@ -51,7 +60,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **ready** | — |
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
-| [WO-145](WO-145-renderer-contract-complete-and-judged.md) | The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means | Renderer & RHI | contract renderer-provider, docs, public API (eng), tests | L | **ready** | — |
+| [WO-145](WO-145-renderer-contract-complete-and-judged.md) | The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means | Renderer & RHI | contract renderer-provider, docs, public API (eng), tests | L | **active** 0/8 | claude |
 
 ## P2 — the planned programmes, in dependency order.
 

@@ -49,8 +49,42 @@ public:
     // nothing, for a Ui prepareUi has not seen.
     bool render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output);
 
+    // A finished frame as plain data, its pointers valid while it is drawn:
+    // what a renderer behind the contract is handed (EngUiDrawList, WO-145),
+    // or a Ui's own (frameOf). Chunks hold at most 65536 vertices.
+    struct Frame {
+        float width = 0, height = 0, scale = 1;
+        const uint8_t* vertices = nullptr;   // libgui's vertex, this layout's stride
+        const uint32_t* indices = nullptr;
+        const LibguiBatch* batches = nullptr;
+        const LibguiMeshChunk* chunks = nullptr;
+        const LibguiAtlasPage* pages = nullptr;
+        uint64_t vertexCount = 0, indexCount = 0, batchCount = 0, chunkCount = 0, pageCount = 0;
+    };
+    static Frame frameOf(LibguiUi* ui);
+    uint32_t vertexStride() const { return m_layout.getStride(); }
+    // The same, for a frame whose atlas is kept under `key` (made on first
+    // use, freed by releaseKey).
+    void render(const void* key, const Frame& frame, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight,
+                Output output);
+    void releaseKey(const void* key);
+
+    // render() in two halves, for a caller whose frame is gone before it
+    // draws (a renderer behind the contract reads the packet during extract
+    // only): prepare uploads the atlas and copies the mesh into this bgfx
+    // frame's transient buffers; submit draws them, before bgfx::frame.
+    struct Prepared {
+        struct Draw { uint32_t chunk, first, count; bgfx::TextureHandle tex; };
+        std::vector<bgfx::TransientVertexBuffer> vertices;
+        std::vector<bgfx::TransientIndexBuffer> indices;
+        std::vector<Draw> draws;
+        float width = 0, height = 0, scale = 1;
+    };
+    void prepare(const void* key, const Frame& frame, Prepared& out);
+    void submit(const Prepared& p, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output);
+
     // The texture holding a Ui's atlas page, or invalid: for tests.
-    bgfx::TextureHandle atlasPage(LibguiUi* ui, size_t page) const {
+    bgfx::TextureHandle atlasPage(const void* ui, size_t page) const {
         const auto it = m_atlases.find(ui);
         return it == m_atlases.end() || page >= it->second.size() ? bgfx::TextureHandle BGFX_INVALID_HANDLE
                                                                   : it->second[page].tex;
@@ -69,13 +103,13 @@ private:
     };
     using Atlas = std::vector<AtlasPage>;
     static void destroyAtlas(Atlas& atlas);
-    static void uploadAtlas(LibguiUi* ui, Atlas& atlas);
+    static void uploadAtlas(const Frame& frame, Atlas& atlas);
 
     bgfx::VertexLayout   m_layout;
     bgfx::ProgramHandle  m_program  = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle  m_uGlobals = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle  m_sTex     = BGFX_INVALID_HANDLE;
-    std::unordered_map<LibguiUi*, Atlas> m_atlases;
+    std::unordered_map<const void*, Atlas> m_atlases;   // a LibguiUi*, or a renderer's key
     uint64_t             m_nextTexture = 1;
     std::unordered_map<uint64_t, bgfx::TextureHandle> m_textures;
 };

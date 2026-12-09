@@ -23,9 +23,9 @@
  *                and (with ENG_RENDERER_CAP_EDITOR) editor viewports. A
  *                renderer never creates a window.
  *   optional     picking, statistics, pixel capture and shader reload, each
- *                found by query_interface. The editor's UI, viewports
- *                included, is drawn by the renderer through a `ui` part
- *                (docs/plans/editor-viewport-study.md), added with WO-100.
+ *                found by query_interface.
+ *   UI           libgui's frames, as draw lists in the packet (WO-145): a
+ *                game's HUD now, the editor's with WO-100.
  *
  * ── The frame ──
  *   extract   on the frame thread, after the frame's simulation steps and
@@ -94,7 +94,8 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 2u   /* 2: asset ids carry their kind; the host finds by path */
+#define ENG_RENDERER_CONTRACT_VERSION 3u   /* 2: asset ids carry their kind; the host finds by path.
+                                             3: the packet carries UI draw lists */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -107,7 +108,8 @@ enum {
     ENG_RENDERER_CAP_HEADLESS   = 1u << 1, /* runs with no display: offscreen surfaces, servers, tests */
     ENG_RENDERER_CAP_EDITOR     = 1u << 2, /* the editor runs on it: editor-viewport surfaces */
     ENG_RENDERER_CAP_HDR_OUTPUT = 1u << 3, /* honours ENG_SURFACE_F_HDR on a window */
-    ENG_RENDERER_CAP_DEBUG_DRAW = 1u << 4  /* draws the packet's debug lines */
+    ENG_RENDERER_CAP_DEBUG_DRAW = 1u << 4, /* draws the packet's debug lines */
+    ENG_RENDERER_CAP_UI         = 1u << 5  /* draws the packet's UI draw lists */
 };
 
 /* ── Surfaces: where views are drawn, made by the engine's request ── */
@@ -173,6 +175,58 @@ typedef struct EngDebugLine {
     uint32_t reserved;       /* must be zero */
 } EngDebugLine;
 
+/* ── UI: libgui's frames, drawn over a surface (WO-145) ──
+ * libgui's triangle form (libgui.h, "The triangle form"), handed on as it
+ * is: a renderer ports libgui's mesh-path shader at one libgui render
+ * contract and draws a list whose libgui_contract differs not at all, saying
+ * so once. What it must agree with is libgui's (premultiplied blending,
+ * sRGB-encoded colour into a UNORM target, top-left origin, bilinear clamped
+ * sampling, no depth test, culling or scissor). */
+typedef struct EngUiBatch {           /* libgui's LibguiBatch, byte for byte */
+    uint64_t texture;                 /* kind 0: an atlas page's index; 1: an EngUiTexture's id */
+    uint32_t texture_kind;
+    uint32_t first;                   /* indices, from its chunk's index_first */
+    uint32_t count;
+    uint32_t reserved;                /* zero */
+} EngUiBatch;
+typedef struct EngUiChunk {           /* libgui's LibguiMeshChunk */
+    uint32_t vertex_first, vertex_count;   /* at most 65536: its indices fit 16 bits */
+    uint32_t index_first, index_count;     /* indices count from vertex_first */
+    uint32_t batch_first, batch_count;
+} EngUiChunk;
+typedef struct EngUiAtlasPage {       /* a glyph atlas page: size x size R8 */
+    const uint8_t* r8;                /* NULL with size 0: a released slot, never drawn from */
+    uint32_t size;
+    uint32_t reserved;                /* zero */
+    uint64_t version;                 /* moves when the pixels change: upload again */
+} EngUiAtlasPage;
+/* An image every UI may draw: RGBA8, sRGB-encoded, rows top first. An id is
+ * never reused while the renderer lives, and its pixels never change; one no
+ * longer listed is gone. */
+typedef struct EngUiTexture {
+    uint64_t id;                      /* never 0 */
+    const void* rgba8;
+    uint32_t width, height;
+} EngUiTexture;
+/* One UI, drawn over its surface after every view of the frame drew there,
+ * in the order listed. Its arrays, like every packet array, live during
+ * extract only. */
+typedef struct EngUiDrawList {
+    EngSurface surface;
+    uint32_t ui;                      /* which UI, the same each frame: atlases are kept per ui */
+    uint32_t libgui_contract;         /* libgui_contract_version() of the library that built it */
+    uint32_t vertex_stride;           /* bytes: libgui_vertex_stride() */
+    float width, height;              /* logical units (LibguiGlobals) */
+    float scale;                      /* pixels per logical unit */
+    uint32_t vertex_count, index_count, batch_count, chunk_count, atlas_page_count;
+    const void* vertices;
+    const uint32_t* indices;
+    const EngUiBatch* batches;
+    const EngUiChunk* chunks;
+    const EngUiAtlasPage* atlas_pages;
+    uint32_t reserved[4];             /* zero */
+} EngUiDrawList;
+
 typedef struct EngFramePacket {
     uint32_t struct_size;
     uint32_t view_count;     /* 0 is a frame that draws nothing */
@@ -185,6 +239,11 @@ typedef struct EngFramePacket {
     uint32_t reloaded_asset_count;
     float interpolation_alpha;         /* 0 to 1, between the last two fixed steps */
     uint32_t reserved;                 /* must be zero */
+    /* Drawn only with CAP_UI. Every image the lists may draw is listed. */
+    const EngUiDrawList* uis;
+    const EngUiTexture* ui_images;
+    uint32_t ui_count;
+    uint32_t ui_image_count;
 } EngFramePacket;
 
 typedef struct EngPresentInfo {

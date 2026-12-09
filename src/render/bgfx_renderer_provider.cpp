@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
@@ -56,6 +57,9 @@
 #include "render/renderer_provider_kit.h"
 #include "render/texture_registry.h"
 #include "render/view_math.h"
+#if ENGINE_WITH_GAME_UI
+#include "render/ui/libgui_bgfx.h"
+#endif
 
 namespace {
 
@@ -68,10 +72,24 @@ constexpr uint32_t kMaxViews = 32;
 constexpr bgfx::ViewId kFirstPipelineView = 5;
 constexpr bgfx::ViewId kFirstOutputView = 200;
 constexpr bgfx::ViewId kCaptureView = 254;
+// A packet's UI i draws on kFirstUiView + i, over every encode.
+constexpr uint32_t kMaxUis = 16;
+constexpr bgfx::ViewId kFirstUiView = kFirstOutputView + kMaxViews;
 static_assert(kFirstPipelineView + kMaxViews < RenderContext::kFirstOutputView, "pipeline views stay under 190");
-static_assert(kFirstOutputView + kMaxViews < kCaptureView, "every encode before the captures");
+static_assert(kFirstUiView + kMaxUis <= kCaptureView, "every encode and UI before the captures");
 
 bool g_live = false;   // one bgfx device per process
+
+#if ENGINE_WITH_GAME_UI
+// The packet's UI arrays are libgui's, byte for byte (eng_renderer.h).
+static_assert(sizeof(EngUiBatch) == sizeof(LibguiBatch) && offsetof(EngUiBatch, texture_kind) ==
+              offsetof(LibguiBatch, texture_kind) && offsetof(EngUiBatch, first) == offsetof(LibguiBatch, first));
+static_assert(sizeof(EngUiChunk) == sizeof(LibguiMeshChunk) &&
+              offsetof(EngUiChunk, batch_count) == offsetof(LibguiMeshChunk, batch_count));
+static_assert(sizeof(EngUiAtlasPage) == sizeof(LibguiAtlasPage) &&
+              offsetof(EngUiAtlasPage, size) == offsetof(LibguiAtlasPage, size) &&
+              offsetof(EngUiAtlasPage, version) == offsetof(LibguiAtlasPage, version));
+#endif
 
 struct Target {
     ::Renderer::SurfaceTarget t;
@@ -99,7 +117,11 @@ void drop(bgfx::FrameBufferHandle& f) {
 
 struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kName = "forward-bgfx";
+#if ENGINE_WITH_GAME_UI
+    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_UI;
+#else
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;
+#endif
     // The engine's cooked formats, as assetlib writes them: a mesh, a
     // texture, a .material. Every renderer that reads these bytes declares it.
     static constexpr const char* kProfileNames[1] = {"engine-cooked"};
@@ -146,6 +168,109 @@ struct BgfxProvider final : rendererkit::Renderer {
     struct View { EngSurface surface; ::Renderer::SurfaceView v; };
     std::vector<View> frame;           // extract's views, for present
     uint32_t draws = 0;
+
+#if ENGINE_WITH_GAME_UI
+    // ── UI: the packet's draw lists, through the libgui drawer the bgfx
+    // renderer uses (its own instance: atlases kept per list's ui) ──
+    std::unique_ptr<LibguiBgfx> ui;
+    bool uiRefused = false;
+    std::unordered_map<uint64_t, bgfx::TextureHandle> uiImages;   // an EngUiTexture's id
+    // Extract's lists, taken into this bgfx frame's buffers there (the
+    // packet's arrays live during extract only), drawn at present.
+    struct UiDraw { EngSurface surface; uint32_t ui; LibguiBgfx::Prepared p; };
+    std::vector<UiDraw> uiFrame;
+    uint32_t uiContractWarned = 0;
+
+    bool uiReady() {
+        if (ui) return true;
+        if (uiRefused) return false;
+        ui = std::make_unique<LibguiBgfx>();
+        std::string error;
+        if (!ui->init(error)) {
+            LOG_ERROR("forward-bgfx", "UI is not drawn: %s", error.c_str());
+            ui->shutdown();
+            ui.reset();
+            uiRefused = true;
+            return false;
+        }
+        return true;
+    }
+
+    // Every listed image uploaded once (its pixels never change), every
+    // image no longer listed freed.
+    void syncImages(const EngFramePacket& f) {
+        std::unordered_map<uint64_t, bgfx::TextureHandle> kept;
+        for (uint32_t i = 0; i < f.ui_image_count; ++i) {
+            const EngUiTexture& m = f.ui_images[i];
+            auto it = uiImages.find(m.id);
+            if (it != uiImages.end()) {
+                kept[m.id] = it->second;
+                uiImages.erase(it);
+                continue;
+            }
+            if (!uiReady()) return;
+            const bgfx::TextureHandle t = bgfx::createTexture2D(
+                uint16_t(m.width), uint16_t(m.height), false, 1, bgfx::TextureFormat::RGBA8,
+                BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, bgfx::copy(m.rgba8, m.width * m.height * 4u));
+            if (!bgfx::isValid(t)) continue;
+            kept[m.id] = t;
+            ui->setTexture(m.id, t);
+        }
+        for (auto& [id, t] : uiImages) {
+            if (ui) ui->releaseTexture(id);
+            bgfx::TextureHandle h = t;
+            drop(h);
+        }
+        uiImages = std::move(kept);
+    }
+
+    // One list, checked against this renderer's port and taken into bgfx's
+    // transient buffers now, while its arrays are alive.
+    void takeUi(const EngUiDrawList& u) {
+        if (u.libgui_contract != libguicheck::kShaderContract) {
+            if (uiContractWarned != u.libgui_contract)
+                LOG_ERROR("forward-bgfx", "UI %u not drawn: built by libgui render contract %u, and this "
+                          "renderer's shader is a port of contract %u", u.ui, u.libgui_contract,
+                          libguicheck::kShaderContract);
+            uiContractWarned = u.libgui_contract;
+            return;
+        }
+        if (!uiReady()) return;
+        if (u.vertex_count && u.vertex_stride != ui->vertexStride()) {
+            LOG_ERROR("forward-bgfx", "UI %u not drawn: its vertex is %u bytes, libgui's is %u", u.ui, u.vertex_stride,
+                      ui->vertexStride());
+            return;
+        }
+        LibguiBgfx::Frame fr;
+        fr.width = u.width;
+        fr.height = u.height;
+        fr.scale = u.scale;
+        fr.vertices = static_cast<const uint8_t*>(u.vertices);
+        fr.indices = u.indices;
+        fr.batches = reinterpret_cast<const LibguiBatch*>(u.batches);
+        fr.chunks = reinterpret_cast<const LibguiMeshChunk*>(u.chunks);
+        fr.pages = reinterpret_cast<const LibguiAtlasPage*>(u.atlas_pages);
+        fr.vertexCount = u.vertex_count;
+        fr.indexCount = u.index_count;
+        fr.batchCount = u.batch_count;
+        fr.chunkCount = u.chunk_count;
+        fr.pageCount = u.atlas_page_count;
+        UiDraw d{u.surface, u.ui, {}};
+        ui->prepare(reinterpret_cast<const void*>(uintptr_t(u.ui) + 1), fr, d.p);   // a key no pointer is
+        uiFrame.push_back(std::move(d));
+    }
+
+    void dropUi() {
+        for (auto& [id, t] : uiImages) {
+            bgfx::TextureHandle h = t;
+            drop(h);
+        }
+        uiImages.clear();
+        uiFrame.clear();
+        if (ui) ui->shutdown();
+        ui.reset();
+    }
+#endif
 
     ~BgfxProvider() override {
         if (renderer) shutdown();
@@ -508,6 +633,9 @@ struct BgfxProvider final : rendererkit::Renderer {
         loadedMaterials.clear();
         loadedLuts.clear();
         heldTextures.clear();
+#if ENGINE_WITH_GAME_UI
+        dropUi();
+#endif
         for (auto& [id, t] : targets) release(t);
         targets.clear();
         // The registries' GPU objects before the device, as the runtime does.
@@ -587,9 +715,17 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (f.view_count > kMaxViews)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u views, and forward-bgfx draws at most %u a frame",
                         f.view_count, kMaxViews);
+        if (f.ui_count > kMaxUis)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and forward-bgfx draws at most %u a frame",
+                        f.ui_count, kMaxUis);
         reloaded(f);
         mirror();
         frame.clear();
+#if ENGINE_WITH_GAME_UI
+        syncImages(f);
+        uiFrame.clear();
+        for (uint32_t i = 0; i < f.ui_count; ++i) takeUi(f.uis[i]);
+#endif
         const bool homogeneous = renderer->homogeneousDepth();
         for (uint32_t i = 0; i < f.view_count; ++i) {
             const EngRenderView& v = f.views[i];
@@ -644,6 +780,23 @@ struct BgfxProvider final : rendererkit::Renderer {
         }
         draws = uint32_t(frame.size());
         frame.clear();
+#if ENGINE_WITH_GAME_UI
+        for (size_t i = 0; i < uiFrame.size(); ++i) {
+            const UiDraw& u = uiFrame[i];
+            auto it = targets.find(u.surface);
+            if (it == targets.end() || !ensure(it->second)) continue;   // destroyed since extract
+            Target& t = it->second;
+            const bgfx::ViewId view = bgfx::ViewId(kFirstUiView + i);
+            bgfx::setViewFrameBuffer(view, gpu::toBgfx(t.t.fb));
+            // Over what the frame's views drew; over black when none drew there.
+            const bool viewed = std::find(drawn.begin(), drawn.end(), u.surface) != drawn.end();
+            bgfx::setViewClear(view, viewed ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR, 0x000000ff);
+            ui->submit(u.p, view, uint16_t(t.w), uint16_t(t.h), LibguiBgfx::Output::Screen);
+            window = window || t.window;
+            if (!viewed) drawn.push_back(u.surface);
+        }
+        uiFrame.clear();
+#endif
         for (EngSurface s : drawn) ++targets[s].presented;
         renderer->frame();   // bgfx::frame, as the bgfx renderer presents
         info.presented = window ? ENG_TRUE : ENG_FALSE;

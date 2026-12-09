@@ -27,11 +27,12 @@ The contract names no graphics API, GPU handle, mesh layout or render pass.
   version.
 - **The frame.** `extract`, then `present`, once each.
 - **Proof.** Each renderer passes `tests/renderer_conformance/`.
-- **Asset names** (amended 2026-12-09, the owner, contract 2). An `EngAsset`
-  names its kind in its top 4 bits, the engine's id among that kind in the
-  rest (`ENG_ASSET(kind, id)`; a mesh's is its own id): mesh, material and
-  texture ids overlap. The host's `find_asset(kind, path)` resolves what cooked
-  bytes name by path. assetlib's formats are the profile `engine-cooked`.
+- **Asset names** (amended 2026-12-09, the owner, contract 2). `ENG_ASSET(kind,
+  id)`: kind in the top 4 bits, the engine's id of that kind below. The host's
+  `find_asset(kind, path)` resolves paths in cooked bytes (`engine-cooked`).
+- **UI and poses** (amended 2026-12-10, the owner, contract 3). UI comes as
+  libgui's triangle form in the packet; poses as the engine's bone palettes,
+  read during extract: every renderer skins, none animates.
 
 The owner's answers to `renderer-contract.md` §6 (2026-11-30):
 1. The renderer is named in `project.json` **per target, with a default**, as
@@ -41,6 +42,8 @@ The owner's answers to `renderer-contract.md` §6 (2026-11-30):
    `CAP_EDITOR` and its manifest's `editor` capability, which must agree.
 
 ## Rejected
+- **libgui's instance path; renderers evaluating clips** (2026-12-10): each
+  port harder; each renderer re-implementing blending, and disagreeing.
 - **One asset id space** (2026-12-09), `EngMeshRenderer`'s ids becoming asset
   ids and the cooker writing ids for paths. Cleaner, but it changes what the
   components mean (a kit ABI revision) and the cooker's output, for what the

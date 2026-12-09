@@ -607,6 +607,10 @@ set_tests_properties(renderer_conformance_bgfx_test PROPERTIES SKIP_RETURN_CODE 
 engine_test(renderer_driver_test LIB engine_capi engine_runtime)
 target_include_directories(renderer_driver_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(renderer_driver_test PROPERTIES SKIP_RETURN_CODE 77)
+if(ENGINE_GAME_UI)
+    target_compile_definitions(renderer_driver_test PRIVATE ENGINE_WITH_GAME_UI=1
+                               LIBGUI_FONT_PATH="${ENGINE_LIBGUI_FONT}")
+endif()
 # librhi at its pin, built from source with the engine; its Null backend for
 # headless tests (WO-090). Absent when ENGINE_WITH_LIBRHI is off.
 if(TARGET rhi::rhi)

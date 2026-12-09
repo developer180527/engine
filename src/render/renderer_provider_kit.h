@@ -153,6 +153,51 @@ private:
                         i, v.viewport[0], v.viewport[1], v.viewport[2], v.viewport[3], s->width, s->height);
         return ENG_OK;
     }
+
+    // A UI draw list (WO-145): its surface alive, its arrays there, every
+    // chunk, batch and index inside what it was given. What a list draws
+    // from (an atlas page, an image) a renderer looks up and skips if absent.
+    EngResult checkUi(uint32_t i, const EngUiDrawList& u) {
+        if (!surface(u.surface))
+            return fail(wasMade(u.surface) ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT,
+                        "extract: UI %u draws over surface %u, which %s", i, u.surface,
+                        wasMade(u.surface) ? "was destroyed" : "was never made");
+        for (uint32_t w : u.reserved)
+            if (w) return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's reserved words are not zero", i);
+        if ((u.vertex_count && !u.vertices) || (u.index_count && !u.indices) || (u.batch_count && !u.batches) ||
+            (u.chunk_count && !u.chunks) || (u.atlas_page_count && !u.atlas_pages))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u has a count that is not zero and its array NULL", i);
+        if (u.vertex_count && u.vertex_stride == 0)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u has vertices and a vertex_stride of 0", i);
+        if (!(u.width > 0.0f) || !(u.height > 0.0f) || !(u.scale > 0.0f))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's size %gx%g at scale %g is not positive", i,
+                        (double)u.width, (double)u.height, (double)u.scale);
+        for (uint32_t c = 0; c < u.chunk_count; ++c) {
+            const EngUiChunk& k = u.chunks[c];
+            if ((uint64_t)k.vertex_first + k.vertex_count > u.vertex_count ||
+                (uint64_t)k.index_first + k.index_count > u.index_count ||
+                (uint64_t)k.batch_first + k.batch_count > u.batch_count || k.vertex_count > 65536u)
+                return fail(ENG_ERROR_INVALID_ARGUMENT,
+                            "extract: UI %u's chunk %u reaches past its arrays, or holds over 65536 vertices", i, c);
+            for (uint32_t x = 0; x < k.index_count; ++x)
+                if (u.indices[k.index_first + x] >= k.vertex_count)
+                    return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's chunk %u has an index past its %u vertices",
+                                i, c, k.vertex_count);
+            for (uint32_t b = 0; b < k.batch_count; ++b) {
+                const EngUiBatch& d = u.batches[k.batch_first + b];
+                if (d.reserved || d.texture_kind > 1 || (uint64_t)d.first + d.count > k.index_count)
+                    return fail(ENG_ERROR_INVALID_ARGUMENT,
+                                "extract: UI %u's batch %u is past its chunk's indices, of no texture kind, or has its "
+                                "reserved word set", i, k.batch_first + b);
+            }
+        }
+        for (uint32_t a = 0; a < u.atlas_page_count; ++a) {
+            const EngUiAtlasPage& g = u.atlas_pages[a];
+            if (g.reserved || (g.size && !g.r8))
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's atlas page %u has a size and no pixels", i, a);
+        }
+        return ENG_OK;
+    }
 };
 
 // The table's functions, for one renderer type.
@@ -289,6 +334,16 @@ template <class T> struct Table {
         for (uint32_t i = 0; i < f->debug_line_count; ++i)
             if (f->debug_lines[i].reserved)
                 return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: debug line %u's reserved word is not zero", i);
+        if ((f->ui_count && !f->uis) || (f->ui_image_count && !f->ui_images))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: a UI count is not zero and its array is NULL");
+        for (uint32_t i = 0; i < f->ui_count; ++i)
+            if (EngResult e = r->checkUi(i, f->uis[i])) return e;
+        for (uint32_t i = 0; i < f->ui_image_count; ++i) {
+            const EngUiTexture& m = f->ui_images[i];
+            if (!m.id || !m.rgba8 || !m.width || !m.height || m.width > 16384 || m.height > 16384)
+                return r->fail(ENG_ERROR_INVALID_ARGUMENT,
+                               "extract: UI image %u has id 0, no pixels, or a size of 0 or past 16384", i);
+        }
         if (EngResult e = r->extracted(*f)) return e;
         r->m_extracted = true;
         return ENG_OK;

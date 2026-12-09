@@ -7,6 +7,9 @@
 #include "runtime/camera_util.h"
 #include "runtime/renderer_host.h"
 #include "runtime/services/lut_library.h"
+#if ENGINE_WITH_GAME_UI
+#include <libgui.h>
+#endif
 
 RendererDriver::~RendererDriver() { destroy(); }
 
@@ -149,6 +152,14 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
     const std::vector<EngAsset>& reloaded = m_host->take();
     p.reloaded_assets = reloaded.data();
     p.reloaded_asset_count = uint32_t(reloaded.size());
+    if (m_provider->caps & ENG_RENDERER_CAP_UI) {
+        p.uis = f.uis;
+        p.ui_count = f.uis ? f.uiCount : 0;
+        m_imageList.clear();
+        for (const UiImage& m : m_images) m_imageList.push_back({m.id, m.rgba.data(), m.w, m.h});
+        p.ui_images = m_imageList.data();
+        p.ui_image_count = uint32_t(m_imageList.size());
+    }
     EngResult r = m_provider->extract(m_self, &p);
     if (r != ENG_OK) { why = lastError(); return r; }
     EngPresentInfo info{};
@@ -158,3 +169,60 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
     presented = info.presented == ENG_TRUE;
     return ENG_OK;
 }
+
+uint64_t RendererDriver::createUiImage(uint32_t width, uint32_t height, const void* rgba8) {
+    if (!width || !height || !rgba8 || width > 16384 || height > 16384) return 0;
+    const auto* b = static_cast<const uint8_t*>(rgba8);
+    m_images.push_back({m_nextImage, width, height, std::vector<uint8_t>(b, b + size_t(width) * height * 4u)});
+    return m_nextImage++;   // never reused: the contract's rule
+}
+
+void RendererDriver::destroyUiImage(uint64_t image) {
+    for (size_t i = 0; i < m_images.size(); ++i)
+        if (m_images[i].id == image) {
+            m_images.erase(m_images.begin() + ptrdiff_t(i));
+            return;
+        }
+}
+
+#if ENGINE_WITH_GAME_UI
+// The packet's UI arrays are libgui's, byte for byte (eng_renderer.h).
+static_assert(sizeof(EngUiBatch) == sizeof(LibguiBatch) && sizeof(EngUiChunk) == sizeof(LibguiMeshChunk) &&
+              sizeof(EngUiAtlasPage) == sizeof(LibguiAtlasPage));
+
+bool RendererDriver::prepareUi(LibguiUi* ui) {
+    if (!ui) return false;
+    libgui_enable_mesh(ui, 1);
+    libgui_set_mesh_limits(ui, 16384, 0);   // well inside the contract's 65536 and a transient buffer
+    return true;
+}
+
+bool RendererDriver::uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out) {
+    if (!ui) return false;
+    out = EngUiDrawList{};
+    out.surface = surface;
+    out.ui = id;
+    out.libgui_contract = libgui_contract_version();
+    out.vertex_stride = uint32_t(libgui_vertex_stride());
+    LibguiGlobals g{};
+    libgui_frame_globals(ui, &g);
+    out.width = g.screen_width;
+    out.height = g.screen_height;
+    out.scale = g.scale;
+    uint64_t vc = 0, ic = 0, bc = 0, cc = 0, pc = 0;
+    out.vertices = libgui_mesh_vertices(ui, &vc);
+    out.indices = libgui_mesh_indices(ui, &ic);
+    out.batches = reinterpret_cast<const EngUiBatch*>(libgui_mesh_batches(ui, &bc));
+    out.chunks = reinterpret_cast<const EngUiChunk*>(libgui_mesh_chunks(ui, &cc));
+    out.atlas_pages = reinterpret_cast<const EngUiAtlasPage*>(libgui_frame_atlas_pages(ui, &pc));
+    out.vertex_count = uint32_t(out.vertices ? vc : 0);
+    out.index_count = uint32_t(out.indices ? ic : 0);
+    out.batch_count = uint32_t(out.batches ? bc : 0);
+    out.chunk_count = uint32_t(out.chunks ? cc : 0);
+    out.atlas_page_count = uint32_t(out.atlas_pages ? pc : 0);
+    return true;
+}
+#else
+bool RendererDriver::prepareUi(LibguiUi*) { return false; }
+bool RendererDriver::uiDrawList(LibguiUi*, EngSurface, uint32_t, EngUiDrawList&) { return false; }
+#endif

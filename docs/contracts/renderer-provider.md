@@ -11,75 +11,59 @@ implementations:
 tests:
   - tests/renderer_conformance_test.cpp
   - tests/renderer_conformance_bgfx_test.cpp
+  - tests/renderer_driver_test.cpp
 covers:
   - include/eng/eng_renderer.h
   - src/render/renderer_provider_kit.h
   - src/render/null_renderer_provider.cpp
   - src/render/bgfx_renderer_provider.cpp
   - tests/renderer_conformance/
-verified: 2026-12-09
+verified: 2026-12-10
 ---
 
 # renderer-provider — any renderer, behind a C table
 
-`EngRendererProvider`: the table a renderer implements (DR-0039). It names no
-graphics API, no GPU handle and no mesh layout. The renderer reads the world
-through the C API, only during `extract`, and never writes it. It gets the frame
-packet the engine shares with every renderer (views, display transform, time,
-debug lines), and acquires assets as cooked bytes for its own profile. It draws
-into surfaces the engine gives.
-
-It replaces the shape of `IRenderer` (`renderer.md`), which is the bgfx
-renderer's own and stays in use until that renderer moves behind this table
-(WO-099). The null renderer implements it, and `forward-bgfx` draws the world
-through its forward passes, from acquired bytes. The rules every renderer
-keeps the same way are `src/render/renderer_provider_kit.h`'s, shared. It stays provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until
-three renderers have held it.
-
-`tests/renderer_conformance/` is the suite every renderer passes. It plays the
-engine's side using the C API alone, so a renderer in its own repository runs it
-unchanged. `renderer_conformance_test` runs it on the null renderer, with the
-engine's simulation hash added to the read-only check.
+`EngRendererProvider`: the table a renderer implements (DR-0039), naming no
+graphics API, GPU handle or mesh layout. It reads the world through the C API
+during `extract` only, gets the packet every renderer shares, acquires cooked
+bytes for its profile, and draws into surfaces the engine gives. It replaces
+`IRenderer`'s shape (`renderer.md`), in use until the boot moves (WO-099).
+The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is
+provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until three
+renderers have held it. `tests/renderer_conformance/` plays the engine's side on
+the C API alone; every renderer passes it.
 
 ## Nothing
-`engRendererNoneProvider()` ("none") draws nothing, and keeps every rule:
-- it refuses what a real renderer refuses (stale surfaces, bad packets, the
-  wrong thread, frames out of order), so code tested against it is not
-  surprised later;
-- it reads nothing from the world and acquires no asset;
-- `present` reports `presented` false, so the engine paces the frame itself;
-- it offers `stats` (all zero), and no picking, capture or reload.
+`engRendererNoneProvider()` ("none") draws nothing and keeps every rule: it
+refuses what a real renderer refuses, reads nothing, acquires nothing, reports
+`presented` false (the engine paces itself) and offers only `stats`, all zero.
 
 A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
 `ENG_ERROR_UNSUPPORTED`; the editor runs only on renderers that have it.
 
 ## Ownership
 - The table and every optional part's table are static, never freed.
-- The engine owns the world, the surfaces' windows, the frame packet and the
-  assets' bytes.
-- The renderer owns everything it uploads. It holds an asset's bytes from
-  `acquire_asset` until `release_asset`, and releases all of them by
-  `destroy` (the suite checks).
-- A packet and its arrays are valid during that `extract` only, and `create`'s
-  desc and strings during `create` only. The header lists how long every
-  pointer lasts.
-- An asset's bytes stay as they were until every acquire of it is released,
-  even when it is reloaded or deleted. A missing asset never fails a frame.
+- The engine owns the world, the windows, the packet and the assets' bytes.
+- The renderer owns what it uploads, and releases every acquire by `destroy`.
+- A packet and its arrays live during that `extract` only; `create`'s desc
+  during `create` only (the header gives every pointer's life).
+- Acquired bytes stay as they were, reloaded or deleted, until released. A
+  missing asset never fails a frame.
 
-## Assets
-An `EngAsset` is `ENG_ASSET(kind, id)` (DR-0039, contract 2); `find_asset`
-resolves a path without acquiring; another kind or profile is missing.
-`engine-cooked` is assetlib's formats; the engine's host and frame are
-`runtime/renderer_host.h` and `renderer_driver.h`.
-- A surface's value is never reused while the renderer lives.
-- `destroy` frees every surface still alive.
+## Assets and surfaces
+`ENG_ASSET(kind, id)` (contract 2); `find_asset` resolves a path. The engine's
+host and frame: `runtime/renderer_host.h`, `renderer_driver.h`. A surface's
+value is never reused; `destroy` frees every surface still alive.
+
+## UI
+With `CAP_UI` a renderer draws the packet's `uis` (contract 3), libgui's
+triangle form, over each surface after its views, by a port of libgui's mesh
+shader; a list from another libgui contract is not drawn, said once.
 
 ## Threading
-Every call is on the frame thread, the thread that called `create`; any other
-thread gets `ENG_ERROR_WRONG_THREAD` and changes nothing, `last_error`'s text
-and `destroy` included. A renderer may run its own threads or
-the engine's jobs, but never blocks the frame thread past `extract`. It may
-call into the world only during `extract`, on the frame thread.
+Every call is on the frame thread (`create`'s); any other thread gets
+`ENG_ERROR_WRONG_THREAD` and changes nothing, `destroy` included. A renderer's
+own threads never block the frame thread past `extract`, nor touch the world.
 
 ## Timing
 Once a frame: `extract` after the frame's simulation steps, then `present`.
@@ -100,7 +84,6 @@ Picking may answer a frame late (`ENG_NOT_READY`).
   writes its reason into the buffer it was given, and leaves no object.
 - A `contract_version` the renderer was not built for is
   `ENG_ERROR_ABI_MISMATCH`, naming both versions.
-- `ENG_ERROR_DEVICE_LOST` is final: every later call but `destroy` returns it.
-  The engine destroys the renderer, then falls back to the null renderer and
-  says so, or stops. The suite cannot force a device loss, so this rule is
-  checked in each real renderer's own tests.
+- `ENG_ERROR_DEVICE_LOST` is final: every later call but `destroy` returns it;
+  the engine falls back to the null renderer, saying so, or stops. Each real
+  renderer's own tests check it (the suite cannot force a loss).

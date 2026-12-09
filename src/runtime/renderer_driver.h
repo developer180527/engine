@@ -6,8 +6,12 @@
 // extract, then present. The primary camera becomes a view as the engine
 // sees it: its place (CameraLook included), lens, clear and display transform.
 //
-// Not yet the boot's: the runtime still draws through IRenderer, which has a
-// game's UI and skinned poses the contract does not (WO-145). This is what
+// A libgui UI reaches the renderer as a draw list (prepareUi, uiDrawList),
+// with the images it draws (createUiImage), when the renderer has CAP_UI.
+//
+// Not yet the boot's: the runtime still draws through IRenderer, which has
+// skinned poses the contract does not yet (WO-145), and GameUi still draws
+// through IRenderer's UI part. This is what
 // the boot will call when it moves, with AssetService::setUploads(false) so
 // the engine keeps its meshes on the CPU (WO-099's log).
 #include <eng/eng_renderer.h>
@@ -19,6 +23,7 @@
 
 #include <flecs.h>
 
+struct LibguiUi;
 class LutLibrary;
 class RendererHost;
 namespace dbg { class DebugDraw; }
@@ -53,7 +58,24 @@ public:
         double time = 0;
         float alpha = 1;
         const dbg::DebugDraw* debug = nullptr;   // its lines, with CAP_DEBUG_DRAW
+        const EngUiDrawList* uis = nullptr;      // with CAP_UI; read during frame() only
+        uint32_t uiCount = 0;
     };
+
+    // A libgui UI, made ready to be handed on: libgui's triangle form, in
+    // chunks a 16-bit index reaches. Once, before its first frame. False
+    // without game UI in this build.
+    static bool prepareUi(LibguiUi* ui);
+    // Its last finished frame (after libgui_end_frame) as a draw list over
+    // `surface`; `id` names the UI, the same each frame. Its pointers are
+    // libgui's, valid until the UI's next libgui_begin_frame. False without
+    // game UI in this build.
+    static bool uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out);
+    // An image every UI may draw (libgui's texture index for it): RGBA8,
+    // sRGB-encoded, rows top first, copied. 0 for a size of 0 or past 16384.
+    // Listed in every packet until destroyUiImage.
+    uint64_t createUiImage(uint32_t width, uint32_t height, const void* rgba8);
+    void destroyUiImage(uint64_t image);
     // extract then present, the host's reloaded assets in the packet.
     // `presented`: a frame reached a window. The renderer's reason on failure.
     EngResult frame(const EngRenderView* views, uint32_t viewCount, const Frame& f, bool& presented, std::string& why);
@@ -69,4 +91,8 @@ private:
     void* m_self = nullptr;
     RendererHost* m_host = nullptr;
     std::vector<EngDebugLine> m_lines;
+    struct UiImage { uint64_t id; uint32_t w, h; std::vector<uint8_t> rgba; };
+    std::vector<UiImage> m_images;
+    std::vector<EngUiTexture> m_imageList;
+    uint64_t m_nextImage = 1;
 };

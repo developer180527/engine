@@ -250,7 +250,7 @@ void checkTable() {
           P->contract_version, ENG_RENDERER_CONTRACT_VERSION);
     CHECK(P->name && *P->name, "it has a name (%s)", P->name ? P->name : "NULL");
     const EngRendererCaps known = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_EDITOR |
-                                  ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW;
+                                  ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW | ENG_RENDERER_CAP_UI;
     CHECK((P->caps & ~known) == 0, "no unknown capability bits (0x%x)", P->caps);
     CHECK(hasCap(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS),
           "it draws somewhere: WINDOW or HEADLESS (so offscreen surfaces work)");
@@ -529,6 +529,77 @@ void checkFrame(void* self, EngSurface s, EngEntity camera) {
     bad.debug_lines = &line;
     bad.debug_line_count = 1;
     refused(bad, "a debug line's reserved word");
+    {   // UI draw lists (contract 3): checked by every renderer, drawn by one with CAP_UI.
+        const float verts[4 * 4] = {};
+        const uint32_t idx[6] = {0, 1, 2, 2, 1, 3};
+        EngUiBatch batch{0, 0, 0, 6, 0};
+        EngUiChunk chunk{0, 4, 0, 6, 0, 1};
+        EngUiDrawList u{};
+        u.surface = v.surface;
+        u.ui = 1;
+        u.vertex_stride = 16;
+        u.width = u.height = 64;
+        u.scale = 1;
+        u.vertices = verts;
+        u.indices = idx;
+        u.batches = &batch;
+        u.chunks = &chunk;
+        u.vertex_count = 4;
+        u.index_count = 6;
+        u.batch_count = 1;
+        u.chunk_count = 1;
+        auto withUi = [&](const EngUiDrawList& l) {
+            EngFramePacket p = f;
+            p.uis = &l;
+            p.ui_count = 1;
+            return p;
+        };
+        bad = f;
+        bad.ui_count = 1;
+        refused(bad, "one UI, and uis NULL");
+        EngUiDrawList bu = u;
+        bu.surface = 0;
+        refused(withUi(bu), "a UI over surface 0");
+        bu = u;
+        bu.reserved[1] = 1;
+        refused(withUi(bu), "a UI's reserved word");
+        bu = u;
+        bu.scale = 0;
+        refused(withUi(bu), "a UI at scale 0");
+        EngUiChunk bc = chunk;
+        bc.vertex_count = 5;
+        bu = u;
+        bu.chunks = &bc;
+        refused(withUi(bu), "a chunk past the vertices");
+        const uint32_t far[6] = {0, 1, 2, 2, 1, 4};
+        bu = u;
+        bu.indices = far;
+        refused(withUi(bu), "an index past its chunk's vertices");
+        EngUiBatch bb = batch;
+        bb.count = 9;
+        bu = u;
+        bu.batches = &bb;
+        refused(withUi(bu), "a batch past its chunk's indices");
+        bb = batch;
+        bb.texture_kind = 2;
+        refused(withUi(bu), "a batch of texture kind 2");
+        const uint8_t rgba[4] = {255, 255, 255, 255};
+        EngUiTexture tex{0, rgba, 1, 1};
+        bad = f;
+        bad.ui_images = &tex;
+        bad.ui_image_count = 1;
+        refused(bad, "a UI image with id 0");
+        CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "none of them counted: present is still REFUSED");
+        EngUiDrawList empty = u;   // nothing built: no arrays
+        empty.vertices = nullptr;
+        empty.indices = nullptr;
+        empty.batches = nullptr;
+        empty.chunks = nullptr;
+        empty.vertex_count = empty.index_count = empty.batch_count = empty.chunk_count = 0;
+        EngFramePacket ok = withUi(empty);
+        CHECK(P->extract(self, &ok) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+              "an empty UI: taken, whether the renderer draws UI or not");
+    }
     CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "a refused extract does not count: present is still REFUSED");
 
     EngPresentInfo small{};

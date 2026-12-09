@@ -20,6 +20,10 @@
 #include <eng/eng_components.h>
 #include <eng/eng_engine.h>
 #include <eng/eng_world.h>
+#if ENGINE_WITH_GAME_UI
+#include <iterator>
+#include <libgui.h>
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -182,7 +186,7 @@ int main() {
     uint64_t index = 0;
     bool released = true, framesOk = true;
     std::filesystem::path projectRoot = rt->project().projectRoot;
-    auto picture = [&]() {
+    auto picture = [&](const EngUiDrawList* uis = nullptr, uint32_t uiCount = 0) {
         for (int n = 0; n < 20; ++n) {
             EngRenderView v;
             if (!RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), projectRoot, &host, v)) {
@@ -192,6 +196,8 @@ int main() {
             v.exposure *= 0.1f;   // the white light's lit face under 255
             RendererDriver::Frame f;
             f.index = ++index;
+            f.uis = uis;
+            f.uiCount = uiCount;
             bool presented = false;
             if (driver.frame(&v, 1, f, presented, why) != ENG_OK) {
                 framesOk = false;
@@ -265,6 +271,156 @@ int main() {
         check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "a LUT built for scene-linear input: refused, drawn ungraded");
         flecs::entity(rt->simWorld(), camera).remove<ColourGrading>();
     }
+#if ENGINE_WITH_GAME_UI
+    {   // A game's UI (WO-145): a libgui frame handed on as a draw list, drawn
+        // over the surface after its view.
+        std::printf("UI\n");
+        check((driver.provider()->caps & ENG_RENDERER_CAP_UI) != 0, "forward-bgfx draws UI");
+        std::ifstream ff(LIBGUI_FONT_PATH, std::ios::binary);
+        const std::vector<uint8_t> font((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
+        LibguiUi* ui = font.empty() ? nullptr : libgui_ui_new(font.data(), font.size());
+        check(ui && RendererDriver::prepareUi(ui), "a libgui UI, made ready");
+        const uint8_t green[4 * 4] = {0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
+        uint64_t image = driver.createUiImage(2, 2, green);
+        check(image != 0 && driver.createUiImage(0, 2, green) == 0, "an image; one of no size refused");
+        // A red square over the top-left quarter, the image over the top-right,
+        // a glyph in the bottom half (the atlas).
+        struct Paint {
+            uint64_t image;
+            static void paint(LibguiPainter* p, LibguiRect, void* user) {
+                libgui_painter_rect(p, LibguiRect{0, 0, 16, 16}, LibguiColor{1, 0, 0, 1}, 0.0f);
+                libgui_painter_image_tinted(p, LibguiRect{16, 0, 16, 16}, static_cast<Paint*>(user)->image, 0, 0, 1, 1,
+                                            0.0f, LibguiColor{1, 1, 1, 1});
+                libgui_painter_text(p, 2, 16, 16, LibguiColor{1, 1, 1, 1}, "M");
+            }
+        } paint{image};
+        auto build = [&]() {
+            libgui_begin_frame(ui, 32, 32, 1.0f, 1.0f / 60.0f);
+            LibguiLayout l{};
+            l.width = {LIBGUI_SIZE_FIXED, 32.0f};
+            l.height = {LIBGUI_SIZE_FIXED, 32.0f};
+            libgui_add_leaf(ui, libgui_id_from_name("hud"), l, 0, LibguiPaintFn{Paint::paint, nullptr, &paint});
+            libgui_end_frame(ui);
+        };
+        EngUiDrawList list{};
+        if (ui) {
+            build();
+            check(RendererDriver::uiDrawList(ui, s, 1, list) && list.chunk_count && list.atlas_page_count,
+                  "its frame as a draw list: chunks, an atlas");
+        }
+        const unsigned char* tl = &px[(4 * 32 + 4) * 4];
+        const unsigned char* tr = &px[(4 * 32 + 27) * 4];
+        auto red = [](const unsigned char* q) { return q[0] > 200 && q[1] < 40 && q[2] < 40; };
+        auto isGreen = [](const unsigned char* q) { return q[1] > 200 && q[0] < 40 && q[2] < 40; };
+        auto glyph = [&]() {   // a white pixel somewhere in the M's box
+            for (int y = 18; y < 31; ++y)
+                for (int x = 2; x < 14; ++x) {
+                    const unsigned char* q = &px[(y * 32 + x) * 4];
+                    if (q[0] > 150 && q[1] > 150 && q[2] > 150) return true;
+                }
+            return false;
+        };
+        picture();
+        const unsigned char before[3] = {c[0], c[1], c[2]};
+        check(picture(&list, 1) && red(tl) && isGreen(tr), "over the view: the red square, the image");
+        check(glyph(), "the glyph, from the atlas page handed on");
+        check(c[0] == before[0] && c[1] == before[1] && c[2] == before[2] && c[1] > 40,
+              "the scene still under it, where the UI draws nothing");
+
+        {   // The packet's arrays live during extract only: zeroed before present,
+            // the UI is still drawn.
+            std::vector<uint8_t> verts(static_cast<const uint8_t*>(list.vertices),
+                                       static_cast<const uint8_t*>(list.vertices) + size_t(list.vertex_count) *
+                                                                                      list.vertex_stride);
+            std::vector<uint32_t> idx(list.indices, list.indices + list.index_count);
+            std::vector<EngUiBatch> bat(list.batches, list.batches + list.batch_count);
+            std::vector<EngUiChunk> chk(list.chunks, list.chunks + list.chunk_count);
+            EngUiDrawList copy = list;
+            copy.vertices = verts.data();
+            copy.indices = idx.data();
+            copy.batches = bat.data();
+            copy.chunks = chk.data();
+            const EngRendererProvider* P = driver.provider();
+            const EngUiTexture img{image, green, 2, 2};
+            bool got = false;
+            for (int n = 0; n < 20 && !got; ++n) {
+                verts.assign(static_cast<const uint8_t*>(list.vertices),
+                             static_cast<const uint8_t*>(list.vertices) + verts.size());
+                idx.assign(list.indices, list.indices + list.index_count);
+                EngRenderView v;
+                RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), projectRoot, &host, v);
+                EngFramePacket pk{};
+                pk.struct_size = sizeof pk;
+                pk.frame_index = ++index;
+                pk.view_count = 1;
+                pk.views = &v;
+                pk.uis = &copy;
+                pk.ui_count = 1;
+                pk.ui_images = &img;
+                pk.ui_image_count = 1;
+                if (P->extract(driver.self(), &pk) != ENG_OK) break;
+                std::fill(verts.begin(), verts.end(), uint8_t(0));
+                std::fill(idx.begin(), idx.end(), 0u);
+                if (P->present(driver.self(), nullptr) != ENG_OK) break;
+                uint64_t size = px.size();
+                got = n >= 6 && cap->read_pixels(driver.self(), s, px.data(), &size) == ENG_OK;
+            }
+            check(got && red(tl), "its arrays zeroed after extract: drawn from what extract took");
+        }
+        driver.destroyUiImage(image);
+        picture(&list, 1);
+        check(red(tl) && !isGreen(tr), "the image destroyed: no longer listed, not drawn");
+
+        EngUiDrawList wrong = list;
+        wrong.libgui_contract += 1;
+        picture(&wrong, 1);
+        check(!red(tl), "a list from another libgui render contract: not drawn");
+
+        // Over a surface no view drew: over black.
+        const EngSurface bare = driver.createOffscreen(32, 32, why);
+        EngUiDrawList onBare = list;
+        onBare.surface = bare;
+        std::vector<unsigned char> bp(32 * 32 * 4, 7);
+        for (int n = 0; n < 3; ++n) {   // a frame drawn there first: the camera's blue
+            EngRenderView v;
+            RendererDriver::primaryView(rt->simWorld(), bare, rt->luts(), projectRoot, &host, v);
+            RendererDriver::Frame f;
+            f.index = ++index;
+            bool presented = false;
+            driver.frame(&v, 1, f, presented, why);
+        }
+        bool got = false;
+        for (int n = 0; n < 20 && !got; ++n) {
+            RendererDriver::Frame f;
+            f.index = ++index;
+            f.uis = &onBare;
+            f.uiCount = 1;
+            bool presented = false;
+            if (driver.frame(nullptr, 0, f, presented, why) != ENG_OK) break;
+            uint64_t size = bp.size();
+            got = n >= 6 && cap && cap->read_pixels(driver.self(), bare, bp.data(), &size) == ENG_OK;
+        }
+        const unsigned char* bottomRight = &bp[(30 * 32 + 30) * 4];
+        check(got && red(&bp[(4 * 32 + 4) * 4]) && bottomRight[0] == 0 && bottomRight[1] == 0 && bottomRight[2] == 0,
+              "a surface with no view this frame: the UI over black, not the last frame");
+
+        // Refused by name: an index past its chunk.
+        std::vector<uint32_t> idx(list.indices, list.indices + list.index_count);
+        idx[0] = list.chunks[0].vertex_count;
+        EngUiDrawList bad = list;
+        bad.indices = idx.data();
+        RendererDriver::Frame f;
+        f.index = ++index;
+        f.uis = &bad;
+        f.uiCount = 1;
+        bool presented = false;
+        check(driver.frame(nullptr, 0, f, presented, why) == ENG_ERROR_INVALID_ARGUMENT &&
+                  why.find("index past") != std::string::npos,
+              "an index past its chunk's vertices: refused by name");
+        driver.destroySurface(bare);
+        if (ui) libgui_ui_free(ui);
+    }
+#endif
     check(released, "every acquire released within its frame");
     driver.destroy();
     check(host.held() == 0, "the renderer destroyed: nothing held");

@@ -5,12 +5,13 @@ title: The renderer contract made complete and judged — the picture specified 
 program: renderer
 priority: P1
 size: L
-state: todo
+state: active
+claimed: 2026-12-10
+owner: claude
 depends: []
 contracts: [renderer-provider]
 touches:
   - include/eng/eng_renderer.h
-  - include/eng/eng_anim.h
   - docs/contracts/renderer-provider.md
   - tests/renderer_conformance/
   - docs/process/decisions/DR-0039-the-renderer-contract-is-a-versioned-c-table.md
@@ -47,3 +48,6 @@ Nothing: version 1's table and rules stay; poses and UI arrive as additions, and
 
 ## Not in scope
 The render graph itself (WO-133). Custom shaders (WO-139). Building the third renderer: this order says what it must be, not when.
+
+## Log
+- 2026-12-10 the owner decided: poses are the engine's bone palettes, read during extract (every renderer skins, none animates); UI is libgui's triangle form in the packet; UI first. WO-124's `touches` narrowed by the owner so this order holds `eng_renderer.h`; the pose call goes there, not `eng_anim.h`. The `ui` part, game half (contract 3): `EngFramePacket` carries `EngUiDrawList`s (libgui's mesh, chunks of at most 65536 vertices, atlas pages with versions, its libgui contract) and `EngUiTexture`s by id; `ENG_RENDERER_CAP_UI`. The kit refuses bad ranges by name (indices, chunks, batches, image ids); every renderer's suite checks it. forward-bgfx takes each list into bgfx's transient buffers during extract (arrays live during extract only, as every packet array) through `LibguiBgfx::prepare`/`submit`, draws it over its surface after the views (over black when none drew there), and refuses another libgui contract once by name. `RendererDriver::prepareUi`/`uiDrawList`/`createUiImage` hand a `LibguiUi` on. `renderer_driver_test` draws a libgui frame (a square, an image, a glyph) over the camera's view; twelve mutations caught. Not yet: `GameUi` hands its frames to the driver at the boot switch; world panels; the editor's UI is WO-100's.
