@@ -23,7 +23,8 @@
 //
 // Built with the librhi renderer (forward-librhi), it draws every scene too,
 // and is held to wgpu's image by the same rule, with its counters and GPU
-// time printed beside the others.
+// time printed beside the others, and one more view: the first scene graded
+// by a LUT and crossed by debug lines, on wgpu and librhi alike.
 //
 // No GPU, or no wgpu adapter: exit 77, reported as skipped.
 #include <algorithm>
@@ -54,6 +55,11 @@
 #include "render/wgpu/wgpu_forward.h"
 #include "render/wgpu/wgpu_renderer.h"
 #include "render_scenes.h"
+#if ENGINE_COMPARE_LIBRHI
+#include <memory>
+#include "core/cube_lut.h"
+#include "core/debug_draw.h"
+#endif
 #if ENGINE_COMPARE_COOKS
 #include <filesystem>
 #include <fstream>
@@ -320,6 +326,46 @@ bool runBgfx(std::vector<Result>& results) {
     return true;
 }
 
+#if ENGINE_COMPARE_LIBRHI
+// The first scene again, graded by a 5^3 LUT (wgpu_renderer_test's) and
+// crossed by two debug lines, one above the cube and one behind it: what
+// librhi's output pass and line pass are held to wgpu's by. Its line count
+// is the renderer's; the grade is shown by the image differing from the
+// ungraded one.
+struct Extra { std::vector<uint8_t> image; uint32_t lineVertices = 0; };
+Extra g_extraWgpu, g_extraLibrhi;
+template <class R> Extra gradedWithLines(R& r, flecs::world& world, const PrimitiveLibrary& prims) {
+    const renderscenes::Scene& sc = renderscenes::kScenes[0];
+    world.delete_with<Transform>();
+    sc.build(world, prims, false);
+    auto lut = std::make_shared<CubeLut>();
+    lut->size = 5;
+    for (int b = 0; b < 5; ++b)
+        for (int g = 0; g < 5; ++g)
+            for (int rr = 0; rr < 5; ++rr) lut->rgb.insert(lut->rgb.end(), {rr / 4.0f * 0.5f, g / 4.0f, 1.0f - b / 4.0f});
+    DisplayTransform graded;
+    graded.lut = lut;
+    r.setDisplayTransform(DisplayView::Backbuffer, graded);
+    dbg::DebugDraw dd;
+    const dbg::Color green{40, 220, 60, 255};
+    dd.line({-3, 1.6f, 0}, {3, 1.6f, 0}, green);
+    dd.line({-3, 0.0f, -2}, {3, 0.0f, -2}, green);
+    r.setDebugDraw(&dd);
+    float view[16], proj[16];
+    viewOf(sc, r.homogeneousDepth(), view, proj);
+    auto frame = [&] { r.renderToBackbuffer(view, proj, kClear, nullptr); r.frame(); };
+    Extra e;
+    frame();
+    if (!readBack(frame, [&](uint8_t* p, uint64_t* n) { return r.readPixels(DisplayView::Scene, p, n); }, e.image))
+        std::printf("  FAIL  the graded view did not read back\n"), ++g_failures;
+    e.lineVertices = r.forwardStats().debugLineVertices;
+    r.setDebugDraw(nullptr);
+    r.setDisplayTransform(DisplayView::Backbuffer, DisplayTransform{});
+    world.delete_with<Transform>();
+    return e;
+}
+#endif
+
 bool runWgpu(std::vector<Result>& results) {
     flecs::world world;
     AssetRegistry assets;
@@ -361,6 +407,9 @@ bool runWgpu(std::vector<Result>& results) {
             std::printf("  FAIL  wgpu: %s did not read back\n", sc.name), ++g_failures;
         results.push_back(std::move(res));
     }
+#if ENGINE_COMPARE_LIBRHI
+    g_extraWgpu = gradedWithLines(r, world, prims);
+#endif
     world.delete_with<Transform>();
     const bool clean = r.gpuErrors() == 0;
     r.shutdown();
@@ -412,6 +461,7 @@ bool runLibrhi(std::vector<Result>& results) {
             std::printf("  FAIL  librhi: %s did not read back\n", sc.name), ++g_failures;
         results.push_back(std::move(res));
     }
+    g_extraLibrhi = gradedWithLines(r, world, prims);
     world.delete_with<Transform>();
     r.shutdown();
     CHECK(r.gpuErrors() == 0, "librhi reported no validation error, shutdown included");
@@ -676,6 +726,22 @@ int main(int argc, char** argv) {
                   "%s: librhi drew wgpu's items, draws and shadow draws (%u, %u, %u)", scenes[i].name,
                   rhiR[i].items, rhiR[i].draws, rhiR[i].shadowDraws);
         }
+        int worst = 0, gradeWorst = 0;
+        const double share = compareImages("graded_lines", g_extraWgpu.image, g_extraLibrhi.image, writeImages, worst,
+                                           "wgpu", "librhi");
+        const double graded = compareImages("graded_vs_plain", rhiR[0].image, g_extraLibrhi.image, false, gradeWorst,
+                                            "plain", "graded");
+        std::printf("  %-13s %7.3f%% %8d   lines %u / %u\n", "graded_lines", share * 100.0, worst,
+                    g_extraWgpu.lineVertices, g_extraLibrhi.lineVertices);
+        // A line is a pixel thick: no share of the image would see one drawn
+        // wrongly, so this view is held to the worst pixel as well.
+        CHECK(share <= kWrongShare && worst <= kChannel, "graded_lines: the LUT and the debug lines, librhi against "
+              "wgpu, %.3f%% differ by more than %d, the worst by %d", share * 100.0, kChannel, worst);
+        CHECK(graded > 0.5, "the grade is applied: %.1f%% of librhi's pixels differ from the ungraded scene",
+              graded * 100.0);
+        CHECK(g_extraLibrhi.lineVertices == 4 && g_extraWgpu.lineVertices == 4,
+              "both drew the two debug lines' 4 vertices (%u, %u)", g_extraWgpu.lineVertices,
+              g_extraLibrhi.lineVertices);
     }
 #endif
 #if ENGINE_WITH_GAME_UI

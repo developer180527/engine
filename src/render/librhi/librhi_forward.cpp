@@ -8,12 +8,15 @@
 
 #include <bx/math.h>
 
+#include "core/cube_lut.h"
+#include "core/debug_draw.h"
 #include "core/logger.h"
 #include "core/profiler.h"
 #include "render/librhi/librhi_gpu.h"
 #include "render/material.h"
 #include "render/material_registry.h"
 #include "render/mesh.h"
+#include "render/pipeline/debug_lines.h"
 #include "render/pipeline/skin_gather.h"
 #include "render/submesh_expand.h"
 #include "render/texture.h"
@@ -29,6 +32,7 @@ namespace {
 // engine builds (engine_slang_metallib_header).
 #include "librhi/standard_metallib.h"
 #include "librhi/output_metallib.h"
+#include "librhi/lines_metallib.h"
 
 constexpr RhiFormat kHdrFormat = RHI_FORMAT_RGBA16_FLOAT;
 constexpr RhiFormat kDepthFormat = RHI_FORMAT_D32_FLOAT;
@@ -46,7 +50,8 @@ constexpr uint64_t kDisplayBytes = 64;
 constexpr uint32_t kSkinFlags = assetlib::VF_JOINTS | assetlib::VF_WEIGHTS;
 
 // The root constants' user words (standard.slang's header; output.slang's 0..4).
-enum : uint32_t { kWordFrame, kWordDraws, kWordMaterials, kWordBones, kWordShadow, kWordSampler, kSceneWords };
+enum : uint32_t { kWordFrame, kWordDraws, kWordMaterials, kWordBones, kWordShadow, kWordSampler, kWordLines,
+                  kSceneWords };
 
 template <class T> T desc() {
     T d{};
@@ -106,7 +111,21 @@ bool ForwardPass::init(RhiDevice* device, RhiFormat targetFormat, const Fallback
     od.cull = RHI_CULL_NONE;
     od.debug_name = "forward-librhi output";
     if (rhiCreateGraphicsPipeline(device, &od, &m_output) != RHI_SUCCESS) m_output = {};
-    if (!valid(m_culled) || !valid(m_doubleSided) || !valid(m_shadow) || !valid(m_output)) {
+    // Debug lines: a line list into the HDR target, depth-tested, not written.
+    RhiGraphicsPipelineDesc ld = desc<RhiGraphicsPipelineDesc>();
+    const size_t linesSize = size_t(kLinesMetallib_size);
+    ld.vertex = stage(kLinesMetallib, linesSize, "vsMain");
+    ld.fragment = stage(kLinesMetallib, linesSize, "fsMain");
+    ld.color_formats[0] = kHdrFormat;
+    ld.color_count = 1;
+    ld.depth_format = kDepthFormat;
+    ld.depth_compare = RHI_COMPARE_LESS;
+    ld.disable_depth_write = 1;
+    ld.topology = RHI_TOPOLOGY_LINE_LIST;
+    ld.cull = RHI_CULL_NONE;
+    ld.debug_name = "forward-librhi debug lines";
+    if (rhiCreateGraphicsPipeline(device, &ld, &m_lines) != RHI_SUCCESS) m_lines = {};
+    if (!valid(m_culled) || !valid(m_doubleSided) || !valid(m_shadow) || !valid(m_output) || !valid(m_lines)) {
         why = std::string("a forward pipeline was refused: ") + rhiGetLastErrorMessage();
         return false;
     }
@@ -120,7 +139,12 @@ bool ForwardPass::init(RhiDevice* device, RhiFormat targetFormat, const Fallback
     lut.format = kHdrFormat;
     lut.width = lut.height = lut.depth_or_layers = 1;
     lut.debug_name = "forward-librhi no LUT";
-    if (rhiCreateSampler(device, &smp, &m_point) != RHI_SUCCESS || rhiCreateTexture(device, &lut, &m_noLut) != RHI_SUCCESS) {
+    RhiSamplerDesc ls = desc<RhiSamplerDesc>();   // linear, clamped: the trilinear grade
+    ls.min_mag = RHI_FILTER_LINEAR;
+    ls.mip = RHI_FILTER_NEAREST;
+    ls.address = RHI_ADDRESS_CLAMP;
+    if (rhiCreateSampler(device, &smp, &m_point) != RHI_SUCCESS || rhiCreateSampler(device, &ls, &m_lutSampler) != RHI_SUCCESS
+        || rhiCreateTexture(device, &lut, &m_noLut) != RHI_SUCCESS) {
         why = std::string("the output pass's sampler or stand-in LUT: ") + rhiGetLastErrorMessage();
         return false;
     }
@@ -148,15 +172,19 @@ void ForwardPass::release() {
         releaseBuffer(s.draws);
         releaseBuffer(s.materials);
         releaseBuffer(s.bones);
+        releaseBuffer(s.lines);
         if (s.timestamps.generation) rhiDestroyTimestampHeap(m_device, s.timestamps);
         s = {};
     }
-    for (RhiPipeline* p : {&m_culled, &m_doubleSided, &m_shadow, &m_output})
+    for (RhiPipeline* p : {&m_culled, &m_doubleSided, &m_shadow, &m_output, &m_lines})
         if (valid(*p)) { rhiDestroyPipeline(m_device, *p); *p = {}; }
-    for (RhiTexture* t : {&m_noLut, &m_shadowMap, &m_hdr, &m_depth})
+    for (RhiTexture* t : {&m_noLut, &m_lut, &m_shadowMap, &m_hdr, &m_depth})
         if (valid(*t)) { rhiDestroyTexture(m_device, *t); *t = {}; }
-    if (m_point.generation) rhiDestroySampler(m_device, m_point);
-    m_point = {};
+    for (RhiSampler* smp : {&m_point, &m_lutSampler})
+        if (smp->generation) { rhiDestroySampler(m_device, *smp); *smp = {}; }
+    if (valid(m_lutStaging)) rhiDestroyBuffer(m_device, m_lutStaging);
+    m_lutStaging = {};
+    m_lutSource.reset();
     m_device = nullptr;
     m_shadowMapSize = 0;
     m_w = m_h = 0;
@@ -323,6 +351,7 @@ void ForwardPass::prepareShadow(const RenderView& v, const rworld::PackedLights&
 }
 
 void ForwardPass::prepare(const RenderView& v, const MaterialRegistry& materials, const TextureRegistry& textures) {
+    ++m_frameNo;
     m_stats = {};
     m_runs.clear();
     m_shadowRuns.clear();
@@ -482,6 +511,29 @@ void ForwardPass::prepare(const RenderView& v, const MaterialRegistry& materials
     std::memcpy(frame + kLights, lights.data, sizeof(float) * 4 * lights.vec4Count());
     prepareShadow(v, lights, frame);
 
+    // Debug lines, converted to the line layout (debug_lines.h), up to the
+    // ceiling; whole lines only, the rest dropped, counted and reported once
+    // a frame.
+    m_lineCount = 0;
+    if (m_debugDraw && !m_debugDraw->empty()) {
+        const auto& verts = m_debugDraw->vertices();
+        const uint32_t want = uint32_t(std::min<size_t>(verts.size(), UINT32_MAX));
+        const uint32_t count = std::min(want, render::kMaxDebugLineVertices) & ~1u;
+        m_stats.debugLineVertices = count;
+        m_stats.debugLineVerticesDropped = want - count;
+        if (count < want && m_linesReportedFrame != m_frameNo) {
+            m_linesReportedFrame = m_frameNo;
+            LOG_WARN("Renderer", "forward-librhi: debug lines: %u of %u vertices drawn this frame, the rest "
+                     "DROPPED (past the per-frame ceiling; something is drawing without bound)", count, want);
+        }
+        if (count) {
+            std::vector<render::LineVertex> converted(count);
+            render::toLineVertices(verts.data(), count, converted.data());
+            if (write(set.lines, converted.data(), uint64_t(count) * sizeof(render::LineVertex), "forward-librhi debug lines"))
+                m_lineCount = count;
+        }
+    }
+
     // Never empty: an index must name a buffer even when nothing reads it.
     if (m_drawData.empty()) m_drawData.assign(kDrawWords, 0);
     if (m_materialData.empty()) m_materialData.assign(kMaterialFloats, 0.0f);
@@ -535,6 +587,7 @@ void ForwardPass::encode(RhiCommandList* cl, RhiTexture target, uint32_t w, uint
     // No caster: an index the shader never reads (shadowParams.x is 0).
     words[kWordShadow] = m_shadowActive ? m_shadowMap.index : m_fallbacks.white.index;
     words[kWordSampler] = m_fallbacks.linear.index;
+    words[kWordLines] = m_lineCount ? set.lines.buffer.index : 0;
     auto draw = [&](const Run& r) {
         rhiCmdSetIndexBuffer(cl, r.indices, 0, r.use32 ? RHI_INDEX_UINT32 : RHI_INDEX_UINT16);
         // The draw ID is the run's first entry; its instances count from 0.
@@ -603,24 +656,37 @@ void ForwardPass::encode(RhiCommandList* cl, RhiTexture target, uint32_t w, uint
         draw(r);
         ++m_stats.drawCalls;
     }
+    if (m_lineCount) {
+        rhiCmdSetPipeline(cl, m_lines);
+        rhiCmdSetRootConstants(cl, 1, words, kSceneWords);
+        rhiCmdDraw(cl, m_lineCount, 1, 0, 0, 0);
+    }
     rhiCmdEndRendering(cl);
     RhiTransition read{};
     read.texture = m_hdr;
     read.layout = RHI_LAYOUT_SHADER_READ;
     rhiCmdTransition(cl, &read, 1);
 
-    // The output pass (output.slang): what this view's camera asked for. The
-    // grading LUT is not uploaded on librhi yet: said once, the image left
-    // ungraded.
-    if (display.lut && !m_warnedLut) {
-        m_warnedLut = true;
-        LOG_WARN("Renderer", "forward-librhi: a grading LUT is set; librhi does not apply one yet, so the "
-                 "image is ungraded (reported once)");
-    }
+    // The output pass (output.slang): what this view's camera asked for. A
+    // grade is not applied to an extended-range image (its domain is
+    // display-referred sRGB), and that is said once, as bgfx and wgpu say it.
     const bool extended = display.output.encoding != display::OutputEncoding::SdrSrgb;
-    const float params[16] = {display.exposure, display.toneMapper == display::ToneMapper::PbrNeutral ? 1.0f : 0.0f,
-                              0.0f, 2.0f,  0, 0, 0, 0,  1, 1, 1, 0,
-                              extended ? 1.0f : 0.0f, display.output.headroom, display.output.unitScale, 0};
+    const bool haveLut = lutFor(cl, display);
+    const bool useLut = haveLut && !extended;
+    if (haveLut && extended && !m_warnedLutOnHdr) {
+        m_warnedLutOnHdr = true;
+        LOG_WARN("Renderer", "forward-librhi: a grading LUT is set on an HDR output — skipped: a .cube is "
+                 "authored for display-referred sRGB [0,1] (reported once)");
+    }
+    float params[16] = {display.exposure, display.toneMapper == display::ToneMapper::PbrNeutral ? 1.0f : 0.0f,
+                        useLut ? 1.0f : 0.0f, useLut ? float(display.lut->size) : 2.0f,
+                        0, 0, 0, 0,  1, 1, 1, 0,
+                        extended ? 1.0f : 0.0f, display.output.headroom, display.output.unitScale, 0};
+    if (useLut)
+        for (int c = 0; c < 3; ++c) {
+            params[4 + c] = display.lut->domainMin[c];
+            params[8 + c] = 1.0f / (display.lut->domainMax[c] - display.lut->domainMin[c]);
+        }
     if (!write(set.display, params, kDisplayBytes, "forward-librhi display")) return;
     // The end mark is the output pass's start, as wgpu's: the shadow and
     // opaque passes.
@@ -642,10 +708,74 @@ void ForwardPass::encode(RhiCommandList* cl, RhiTexture target, uint32_t w, uint
     od.height = h;
     rhiCmdBeginRendering(cl, &od);
     rhiCmdSetPipeline(cl, m_output);
-    const uint32_t out[5] = {m_hdr.index, m_point.index, m_noLut.index, m_point.index, set.display.buffer.index};
+    const uint32_t out[5] = {m_hdr.index, m_point.index, (useLut ? m_lut : m_noLut).index, m_lutSampler.index,
+                             set.display.buffer.index};
     rhiCmdSetRootConstants(cl, 1, out, 5);
     rhiCmdDraw(cl, 3, 1, 0, 0, 0);
     rhiCmdEndRendering(cl);
+}
+
+// The LUT as a 3D RGBA16F texture, uploaded in this frame's list before the
+// output pass reads it: staged in upload memory, rows 256 bytes apart (any
+// backend's pitch), slices a slice's rows apart. Kept while it stays set.
+bool ForwardPass::lutFor(RhiCommandList* cl, const DisplayTransform& display) {
+    if (display.lut == m_lutSource) return valid(m_lut);
+    m_lutSource = display.lut;
+    // librhi destroys each once the GPU is done with the frames that used it.
+    if (valid(m_lut)) rhiDestroyTexture(m_device, m_lut);
+    if (valid(m_lutStaging)) rhiDestroyBuffer(m_device, m_lutStaging);
+    m_lut = {};
+    m_lutStaging = {};
+    const CubeLut* lut = display.lut.get();
+    if (!lut) return false;
+    const uint32_t n = lut->size;
+    if (n < 2 || lut->rgb.size() < size_t(n) * n * n * 3) return false;
+    const uint32_t pitch = (n * 8 + 255) & ~255u;
+    RhiBufferDesc bd = desc<RhiBufferDesc>();
+    bd.usage = RHI_BUFFER_USAGE_COPY_SRC;
+    bd.size = uint64_t(pitch) * n * n;
+    bd.memory = RHI_MEMORY_UPLOAD;
+    bd.debug_name = "forward-librhi grading LUT upload";
+    RhiTextureDesc td = desc<RhiTextureDesc>();
+    td.dimension = RHI_TEXTURE_3D;
+    td.format = kHdrFormat;
+    td.width = td.height = td.depth_or_layers = n;
+    td.usage = RHI_TEXTURE_USAGE_SAMPLED | RHI_TEXTURE_USAGE_COPY_DST;
+    td.debug_name = "forward-librhi grading LUT";
+    void* mapped = nullptr;
+    if (rhiCreateBuffer(m_device, &bd, &m_lutStaging) != RHI_SUCCESS
+        || !(mapped = rhiMapBuffer(m_device, m_lutStaging)) || rhiCreateTexture(m_device, &td, &m_lut) != RHI_SUCCESS) {
+        LOG_ERROR("Renderer", "forward-librhi: the grading LUT could not be uploaded: %s", rhiGetLastErrorMessage());
+        if (valid(m_lutStaging)) rhiDestroyBuffer(m_device, m_lutStaging);
+        m_lutStaging = {};
+        m_lut = {};
+        return false;
+    }
+    const uint16_t one = bx::halfFromFloat(1.0f);
+    auto* bytes = static_cast<unsigned char*>(mapped);
+    for (uint32_t z = 0; z < n; ++z)
+        for (uint32_t y = 0; y < n; ++y) {
+            auto* row = reinterpret_cast<uint16_t*>(bytes + (uint64_t(z) * n + y) * pitch);
+            for (uint32_t x = 0; x < n; ++x) {
+                const float* rgb = &lut->rgb[((size_t(z) * n + y) * n + x) * 3];
+                for (int c = 0; c < 3; ++c) row[x * 4 + c] = bx::halfFromFloat(rgb[c]);
+                row[x * 4 + 3] = one;
+            }
+        }
+    rhiFlushBuffer(m_device, m_lutStaging, 0, bd.size);
+    RhiTransition t{};
+    t.texture = m_lut;
+    t.layout = RHI_LAYOUT_COPY_DST;
+    t.discard = 1;
+    rhiCmdTransition(cl, &t, 1);
+    RhiTextureRegion region = desc<RhiTextureRegion>();
+    region.width = region.height = region.depth = n;
+    region.layer_count = 1;
+    rhiCmdCopyBufferToTexture(cl, m_lut, &region, m_lutStaging, 0, pitch);
+    t.layout = RHI_LAYOUT_SHADER_READ;
+    t.discard = 0;
+    rhiCmdTransition(cl, &t, 1);
+    return true;
 }
 
 void ForwardPass::submitted(RhiTimelineValue done) { m_sets[m_set].done = done; }

@@ -231,6 +231,7 @@ bool LibrhiRenderer::init(void* nwh, int width, int height, flecs::world& world,
     std::string why;
     if (!g.forward.init(g.device, kFormat, {g.white, g.flatNormal, g.linear}, why)) return fail(why);
     g.forward.setShadowResolution(m_shadowResolution);
+    g.forward.setDebugDraw(m_debugDraw);
     m_extract.attach(world, assets, &skeletons);
     m_editorWorld = &world;
     m_materials = &materials;
@@ -422,6 +423,11 @@ void LibrhiRenderer::renderToBackbuffer(const float view[16], const float proj[1
 
 void LibrhiRenderer::setDisplayTransform(DisplayView view, const DisplayTransform& t) {
     if (view == DisplayView::Backbuffer) m_display = t;
+}
+
+void LibrhiRenderer::setDebugDraw(const dbg::DebugDraw* dd) {
+    m_debugDraw = dd;
+    if (m_gpu) m_gpu->forward.setDebugDraw(dd);
 }
 
 void LibrhiRenderer::setShadowResolution(uint32_t px) {

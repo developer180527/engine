@@ -62,7 +62,7 @@ pipelines draw every layout, skinned or not; `renderer_compare_test` holds
 it to wgpu's image. Its seam backend (`librhi_gpu.cpp`): vertices a storage
 buffer, uploads through staging, RGBA8 and BC; never a seam another renderer
 holds. For tests, `useShader`/`useMaterial`/`useMesh` draw a cooked program
-in place of the scene. Not yet: UI, LUT, debug lines; needs the Metal compiler.
+in place of the scene. Not yet: UI; needs the Metal compiler.
 
 ## Texture ownership: the cache is the authority
 

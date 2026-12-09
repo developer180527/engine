@@ -50,7 +50,7 @@ struct LibrhiRenderer final : IRenderer {
     void setShadowResolution(uint32_t px) override;
     void setTransientReserve(uint32_t, uint32_t) override {}
     void setShaderCacheRoot(const std::filesystem::path&) override {}
-    void setDebugDraw(const dbg::DebugDraw*) override {}
+    void setDebugDraw(const dbg::DebugDraw* dd) override;
     void setSimAlpha(float a) override { m_extract.setSimAlpha(a); }
 
     // Records, submits and presents the frame, then ends it.
@@ -160,5 +160,6 @@ private:
     MaterialRegistry* m_materials = nullptr;
     DisplayTransform m_display;
     uint32_t m_shadowResolution = 2048;
+    const dbg::DebugDraw* m_debugDraw = nullptr;
     uint32_t m_errorsAtShutdown = 0;
 };

@@ -733,6 +733,10 @@ if(ENGINE_SLANGC AND ENGINE_LIBRHI_GPU_DIR)
         DEPENDS ${CMAKE_SOURCE_DIR}/shaders/surface.slang ${CMAKE_SOURCE_DIR}/shaders/librhi/mesh.slang
                 ${_rhi_sh}/indirect.slang ${_rhi_sh}/bindless.slang
         DEFINES MESH_POSITION MESH_NORMAL MESH_TANGENT MESH_TEXCOORD0 MESH_BLENDINDICES MESH_BLENDWEIGHT)
+    engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/librhi/lines.slang
+        ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/lines_metallib.h kLinesMetallib
+        DEPENDS ${CMAKE_SOURCE_DIR}/shaders/colour.slang ${CMAKE_SOURCE_DIR}/shaders/surface.slang
+                ${_rhi_sh}/indirect.slang ${_rhi_sh}/bindless.slang)
     engine_slang_metallib_header(${CMAKE_SOURCE_DIR}/shaders/librhi/output.slang
         ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/output_metallib.h kOutputMetallib
         DEPENDS ${CMAKE_SOURCE_DIR}/shaders/output_pass.slang ${CMAKE_SOURCE_DIR}/shaders/colour.slang
@@ -744,6 +748,7 @@ engine_provider(MANIFEST runtime/renderer-forward-librhi.provider.json
             ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/triangle_metallib.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/standard_metallib.h
             ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/output_metallib.h
+            ${CMAKE_CURRENT_BINARY_DIR}/generated/librhi/lines_metallib.h
     LINKS rhi::rhi rhi::present assetlib "-framework QuartzCore" "-framework AppKit"
     INCLUDES ${CMAKE_CURRENT_BINARY_DIR}/generated)
 engine_provider(MANIFEST runtime/renderer-none.provider.json

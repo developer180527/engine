@@ -21,14 +21,21 @@
 //     frame in flight, each waited for before it is written again.
 //   * one directional light casts (world/shadow_setup.h): its casters into a
 //     depth map made the first time a light casts (WO-050), read 3 x 3.
-//   * the output pass is output_pass.slang's, as bgfx's and wgpu's.
+//   * the output pass is output_pass.slang's, as bgfx's and wgpu's, with the
+//     grading LUT (a 3D RGBA16F texture per CubeLut, uploaded in the frame's
+//     list and kept while it is set); skipped, and said once, on an
+//     extended-range output.
+//   * the engine's debug lines (core/debug_draw.h), pulled from a buffer of
+//     the frame's, drawn into the HDR target after the opaque draws,
+//     depth-tested (shaders/librhi/lines.slang), up to
+//     render::kMaxDebugLineVertices a frame; the rest dropped and counted.
 //
-// Not yet: the grading LUT (said once, the image left ungraded), the engine's
-// debug lines, a material's own shader (drawn with the standard one, said
-// once, as wgpu does).
+// Not yet: a material's own shader (drawn with the standard one, said once,
+// as wgpu does).
 //
 // Main thread: prepare() then encode(), once per frame.
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -43,6 +50,8 @@
 
 class MaterialRegistry;
 class TextureRegistry;
+struct CubeLut;
+namespace dbg { class DebugDraw; }
 
 namespace librhifwd {
 
@@ -61,6 +70,7 @@ struct Stats {
     uint32_t materials = 0;          // material entries written this frame
     uint32_t skinnedDraws = 0, bonesUploaded = 0;
     uint32_t skippedForeign = 0;     // a mesh whose buffers are not librhi's
+    uint32_t debugLineVertices = 0, debugLineVerticesDropped = 0;
     bool shadowed = false;
     uint32_t shadowConsidered = 0, shadowCulled = 0;
     uint32_t shadowDrawCalls = 0, shadowInstances = 0;
@@ -80,6 +90,9 @@ public:
 
     // The shadow map's edge (project.json's graphics.shadowResolution): a map
     // already made is remade at the new size when next needed.
+    // The engine's debug lines, drawn each frame while set (null: none).
+    void setDebugDraw(const dbg::DebugDraw* dd) { m_debugDraw = dd; }
+
     void setShadowResolution(uint32_t px) { m_shadowSize = px < 256 ? 256 : px > 8192 ? 8192 : px; }
     uint64_t shadowMapBytes() const { return m_shadowMapSize ? uint64_t(m_shadowMapSize) * m_shadowMapSize * 4 : 0; }
 
@@ -109,7 +122,7 @@ private:
     // A frame in flight's buffers: upload memory, persistently mapped.
     struct Buffer { RhiBuffer buffer{}; uint64_t capacity = 0; void* mapped = nullptr; };
     struct FrameSet {
-        Buffer frame, display, draws, materials, bones;
+        Buffer frame, display, draws, materials, bones, lines;
         RhiTimelineValue done = 0;
         bool timed = false;
         // Its own: librhi reads a heap only once every submission writing
@@ -123,14 +136,22 @@ private:
     void prepareShadow(const RenderView& v, const rworld::PackedLights& lights, float* frame);
     bool ensureShadowMap();
     bool ensureTargets(uint32_t w, uint32_t h);
+    // The LUT `display` names, uploaded in `cl` when it changed; false: none.
+    bool lutFor(RhiCommandList* cl, const DisplayTransform& display);
     bool write(Buffer& b, const void* data, uint64_t bytes, const char* label);
     void releaseBuffer(Buffer& b);
 
     RhiDevice* m_device = nullptr;
     RhiFormat m_targetFormat = RHI_FORMAT_UNKNOWN;
     Fallbacks m_fallbacks;
-    RhiPipeline m_culled{}, m_doubleSided{}, m_shadow{}, m_output{};
-    RhiSampler m_point{};
+    RhiPipeline m_culled{}, m_doubleSided{}, m_shadow{}, m_output{}, m_lines{};
+    RhiSampler m_point{}, m_lutSampler{};
+    std::shared_ptr<const CubeLut> m_lutSource;   // the LUT m_lut holds, kept while it stays set
+    RhiTexture m_lut{};
+    RhiBuffer m_lutStaging{};           // its upload, freed with the next (the GPU done with it)
+    const dbg::DebugDraw* m_debugDraw = nullptr;
+    uint32_t m_lineCount = 0;           // vertices this frame
+    uint64_t m_frameNo = 0, m_linesReportedFrame = ~0ull;
     RhiTexture m_noLut{};               // the output pass's LUT while none is applied: never sampled
 
     uint32_t m_shadowSize = 2048, m_shadowMapSize = 0;
@@ -161,7 +182,7 @@ private:
 
     Stats m_stats;
     bool m_prepared = false;
-    bool m_warnedForeign = false, m_warnedShader = false, m_warnedLut = false;
+    bool m_warnedForeign = false, m_warnedShader = false, m_warnedLutOnHdr = false;
 };
 
 } // namespace librhifwd
