@@ -17,7 +17,7 @@ tests:
 covers:
   - include/eng/eng_ui.h
   - src/runtime/ui/game_ui.h
-verified: 2026-12-07
+verified: 2026-12-10
 ---
 
 # game-ui — a game's HUD and menus, on libgui (WO-067)
@@ -111,7 +111,7 @@ that is not `ENG_UI_NAV_*`, a panel under 1x1 units, a scale not above 0, over
 4096 pixels a side; a panel's entity fails as any entity does (destroyed:
 `ENG_ERROR_STALE_HANDLE`). `ENG_ERROR_NOT_FOUND`: a panel never made or
 destroyed. `ENG_ERROR_REFUSED`: a second begin with a frame
-open, or an end with none; destroying a panel mid-frame; a fifth panel. `ENG_ERROR_INTERNAL`: an exception reached the
+open, or an end with none; destroying a panel mid-frame; a fifth panel; any panel behind the renderer contract (WO-099). `ENG_ERROR_INTERNAL`: an exception reached the
 boundary. On any failure `out->ui` is NULL and nothing is drawn. Known gaps,
 not errors: keyboard focus uses the Windows/Linux keymap on every OS (libgui's
 C ABI has no focus policy, and on its mac keymap buttons are not Tab stops), so

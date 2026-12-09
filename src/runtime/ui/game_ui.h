@@ -35,6 +35,7 @@
 
 struct LibguiUi;
 struct IRenderer;
+class RendererDriver;
 class IPlatform;
 namespace uiin { struct Event; }
 
@@ -92,6 +93,10 @@ public:
     bool wantsKeyboard() const { return m_wantsKeyboard; }
     // The renderer draws this UI (prepareUi said yes).
     bool drawn() const { return m_drawn; }
+    // A renderer behind the contract draws it instead (WO-099): its frames
+    // and images go to `driver`, over `surface`. World panels are refused
+    // there until the contract has them.
+    void useDriver(RendererDriver* driver, uint32_t surface);
     uint64_t framesBuilt() const { return m_frames; }
     // Engine frames the UI was on screen in: each frame built, and each one
     // after it that showed it again (with a renderer, each was submitted).
@@ -153,7 +158,10 @@ public:
     bool hasImage(uint64_t image) const;
 
 private:
+    void submit();   // this frame's UI to whichever renderer draws it
     IRenderer*  m_renderer = nullptr;
+    RendererDriver* m_driver = nullptr;   // set: the renderer is behind the contract
+    uint32_t    m_surface = 0;
     IPlatform*  m_platform = nullptr;
     LibguiUi*   m_ui = nullptr;
     std::string m_error;

@@ -38,7 +38,9 @@ public:
     RendererDriver& operator=(const RendererDriver&) = delete;
 
     // False with why: the renderer refused (its reason), or one already made.
-    bool create(const EngRendererProvider* provider, EngWorld* world, RendererHost& host, std::string& why);
+    // configJson: the renderer's own block (EngRendererCreateDesc::config_json); empty: none.
+    bool create(const EngRendererProvider* provider, EngWorld* world, RendererHost& host, const std::string& configJson,
+                std::string& why);
     void destroy();   // its surfaces with it
     bool live() const { return m_self != nullptr; }
 
@@ -78,6 +80,12 @@ public:
     // Listed in every packet until destroyUiImage.
     uint64_t createUiImage(uint32_t width, uint32_t height, const void* rgba8);
     void destroyUiImage(uint64_t image);
+    // A UI to draw over `surface` in the next frame(), after Frame::uis (the
+    // runtime's GameUi, each frame). frame() takes the queue; so does
+    // dropQueuedUis() for a frame not drawn. forgetUi before libgui_ui_free.
+    void submitUi(LibguiUi* ui, EngSurface surface);
+    void forgetUi(LibguiUi* ui);
+    void dropQueuedUis() { m_queued.clear(); }
     // extract then present, the host's reloaded assets in the packet.
     // `presented`: a frame reached a window. The renderer's reason on failure.
     EngResult frame(const EngRenderView* views, uint32_t viewCount, const Frame& f, bool& presented, std::string& why);
@@ -97,4 +105,9 @@ private:
     std::vector<UiImage> m_images;
     std::vector<EngUiTexture> m_imageList;
     uint64_t m_nextImage = 1;
+    struct Queued { LibguiUi* ui; EngSurface surface; };
+    std::vector<Queued> m_queued;
+    std::vector<std::pair<LibguiUi*, uint32_t>> m_uiIds;   // a UI's id, the same each frame
+    uint32_t m_nextUiId = 1;
+    std::vector<EngUiDrawList> m_lists;
 };

@@ -23,6 +23,7 @@
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_latency_channel.h"
 #include "render/renderer_interface.h"   // IRenderer — NOT the concrete Renderer
+#include <eng/eng_renderer.h>
 #include "runtime/plugin_registry.h"
 #include "runtime/provider_registry.h"
 #include "runtime/kit_host.h"
@@ -49,6 +50,8 @@ class ScriptHost;    // runtime-owned scripting surface (scripting/script_host.h
 class MemoryChannel; // profiler memory channel (runtime/mem_channel.h)
 class FrameStatsChannel; // frame-time distribution (runtime/frame_stats_channel.h)
 class GameUi;        // a game's UI on libgui (runtime/ui/game_ui.h, WO-067)
+class RendererHost;  // runtime/renderer_host.h
+class RendererDriver;   // runtime/renderer_driver.h
 class AnimService;   // runtime/services/anim_service.h (pulls ClipLibrary/Assimp)
 class ClipLibrary;   // standalone animation clips (animation/clip_library.h) —
                      // fwd-declared: it pulls Assimp, which kits don't get
@@ -108,6 +111,14 @@ struct EngineConfig {
     // (kind, name) pairs: the C API's EngEngineDesc.providers. Checked with the
     // project's own choices at init, and refused by name (WO-076).
     std::vector<std::pair<std::string, std::string>> providerOverrides;
+
+    // forward-bgfx behind EngRendererProvider (WO-099): set, the game's
+    // frame goes through RendererDriver to this provider, and IRenderer is a
+    // NullRenderer. Null: the bgfx renderer as IRenderer, as before. The C
+    // API sets it (the provider reads the world through the C API, which the
+    // runtime is below), with ENGINE_RENDERER_CONTRACT=1 until the boot moves
+    // for good. A game's frame only: the editor stays on IRenderer (WO-105).
+    const EngRendererProvider* contractRenderer = nullptr;
 
     // Residency budget for async-loaded cooked meshes, in MB. 0 = unbounded
     // (editor default — keep everything). With a budget set, the runtime
@@ -344,6 +355,15 @@ public:
     // NullRenderer, so every diagnostic below reports "nothing" rather than the
     // caller needing to ask whether a renderer exists.
     IRenderer&       renderer()     { return *m_renderer; }
+    // The renderer behind the contract (EngineConfig::rendererBehindContract):
+    // waiting for the world it reads until attachContractRenderer, then live.
+    bool rendererBehindContract() const { return m_contractPending || m_rendererDriver; }
+    bool contractRendererPending() const { return m_contractPending; }
+    // Makes it over `world` (the C world of simWorld()) and the window: the
+    // engine's host, uploads off, the window surface, GameUi on it. False
+    // with why; the frame then draws nothing.
+    bool attachContractRenderer(EngWorld* world, std::string& why);
+    RendererDriver* rendererDriver() { return m_rendererDriver.get(); }
     IPlatform&       platform()     { return *m_platform; }
     bool             headless() const { return m_headless; }
     // A game's UI (WO-067, docs/contracts/game-ui.md), made on the first call
@@ -660,6 +680,17 @@ private:
     // longer reaches a graphics API even transitively (G1c, pinned by
     // tests/headless_include_probe.cpp).
     std::unique_ptr<IRenderer> m_renderer;
+    // ── The renderer behind the contract (WO-099) ──
+    void contractFrame(bool present);   // frameEnd's extract and present
+    bool m_contractPending = false;
+    const EngRendererProvider* m_contractProvider = nullptr;
+    std::unique_ptr<RendererHost> m_rendererHost;
+    std::unique_ptr<RendererDriver> m_rendererDriver;
+    EngSurface m_windowSurface = 0;
+    EngRenderView m_contractView{};
+    bool m_contractViewReady = false;
+    uint64_t m_contractFrames = 0;
+    bool m_contractFrameFailed = false;
 
     // Gameplay-tick query on the RENDERED world (simWorld(): the game world
     // during Snapshot play, the edit world otherwise). Cached per world and

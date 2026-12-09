@@ -31,6 +31,7 @@
 
 #include <bgfx/bgfx.h>
 #include <flecs.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,9 @@ struct Target {
     ::Renderer::SurfaceTarget t;
     bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;   // a window's, ours
     bool window = false;
+    void* nativeWindow = nullptr;      // a window's, for its swap chain
+    void* nativeDisplay = nullptr;
+    uint32_t remakeAt = 0;             // resized: the swap chain is made again at this bgfx frame
     uint32_t w = 0, h = 0;
     uint64_t presented = 0;            // frames presented with a view drawn into it
     // The read-back: a copy of the colour into a CPU-readable texture.
@@ -292,8 +296,30 @@ struct BgfxProvider final : rendererkit::Renderer {
             why = "a forward-bgfx renderer is already alive: bgfx is one device per process";
             return ENG_ERROR_REFUSED;
         }
+        // Its block (config_json): {"shadow_resolution": 256 to 8192}, the
+        // shadow map's edge. Anything else is refused by name.
+        uint32_t shadow = 2048;
+        if (desc.config_json) {
+            const nlohmann::json j = nlohmann::json::parse(desc.config_json, nullptr, false);
+            if (!j.is_object()) {
+                why = "config_json is not a JSON object";
+                return ENG_ERROR_INVALID_ARGUMENT;
+            }
+            for (const auto& [key, value] : j.items()) {
+                if (key != "shadow_resolution") {
+                    why = "config_json: unknown key '" + key + "' (forward-bgfx reads shadow_resolution)";
+                    return ENG_ERROR_INVALID_ARGUMENT;
+                }
+                if (!value.is_number_unsigned() || value.get<uint64_t>() < 256 || value.get<uint64_t>() > 8192) {
+                    why = "config_json: shadow_resolution is a whole number from 256 to 8192";
+                    return ENG_ERROR_INVALID_ARGUMENT;
+                }
+                shadow = value.get<uint32_t>();
+            }
+        }
         renderer = std::make_unique<::Renderer>();
         renderer->setOffscreen(true);
+        renderer->setShadowResolution(shadow);
         if (!renderer->init(nullptr, 64, 64, world, assets, textures, materials, skeletons)) {
             why = "no bgfx device: " + renderer->initError();
             renderer.reset();
@@ -719,15 +745,9 @@ struct BgfxProvider final : rendererkit::Renderer {
         t.w = s.width;
         t.h = s.height;
         t.window = s.kind == ENG_SURFACE_WINDOW;
-        if (t.window) {
-            // A swap chain of bgfx's own on the window (BGFX_CAPS_SWAP_CHAIN).
-            bgfx::SwapChain sc;
-            sc.nwh = s.nativeWindow;
-            sc.ndt = s.nativeDisplay;
-            sc.width = s.width;
-            sc.height = s.height;
-            if (bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN) t.swapChain = bgfx::createFrameBuffer(sc);
-        }
+        t.nativeWindow = s.nativeWindow;
+        t.nativeDisplay = s.nativeDisplay;
+        if (t.window) makeSwapChain(t);
         // The targets themselves are made when a view first draws into it
         // (ensure): a surface nothing draws costs nothing.
         if (t.window && !bgfx::isValid(t.swapChain)) {
@@ -738,8 +758,27 @@ struct BgfxProvider final : rendererkit::Renderer {
         return ENG_OK;
     }
 
+    // A swap chain of bgfx's own on the window (BGFX_CAPS_SWAP_CHAIN).
+    void makeSwapChain(Target& t) {
+        bgfx::SwapChain sc;
+        sc.nwh = t.nativeWindow;
+        sc.ndt = t.nativeDisplay;
+        sc.width = t.w;
+        sc.height = t.h;
+        if (bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN) t.swapChain = bgfx::createFrameBuffer(sc);
+    }
+
     // The surface's targets, made on its first view; false: skipped this frame.
     bool ensure(Target& t) {
+        if (t.window && !bgfx::isValid(t.swapChain)) {
+            // Resized: bgfx destroys the old swap chain at the end of the frame
+            // after the one that asked, and on Metal that destroy resets the
+            // window's layer. One made on the same window before then is left
+            // with no drawable, and the next submit crashes.
+            if (renderer->bgfxFrameNumber() < t.remakeAt) return false;
+            makeSwapChain(t);
+            if (!bgfx::isValid(t.swapChain)) return false;
+        }
         if (t.t.hdrFB.valid()) return true;
         return renderer->makeSurfaceTarget(uint16_t(t.w), uint16_t(t.h), gpu::fromBgfx(t.swapChain), t.t);
     }
@@ -762,7 +801,14 @@ struct BgfxProvider final : rendererkit::Renderer {
         const uint64_t presented = t.presented;
         t = Target{};
         t.presented = presented;
-        return make(s, t);
+        if (s.kind != ENG_SURFACE_WINDOW) return make(s, t);
+        t.w = s.width;
+        t.h = s.height;
+        t.window = true;
+        t.nativeWindow = s.nativeWindow;
+        t.nativeDisplay = s.nativeDisplay;
+        t.remakeAt = renderer->bgfxFrameNumber() + 2;   // ensure() makes it then
+        return ENG_OK;
     }
 
     void surfaceGone(EngSurface id) override {

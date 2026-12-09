@@ -421,6 +421,13 @@ endif()
 engine_test(eng_wait_events_window_test LIB engine_capi LABEL gui TIMEOUT 60)
 target_include_directories(eng_wait_events_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(eng_wait_events_window_test PROPERTIES SKIP_RETURN_CODE 77)
+# A game's frame through the renderer contract, with a window (WO-099).
+if(ENGINE_GAME_UI)
+    engine_test(eng_renderer_contract_window_test LIB engine_capi LABEL gui TIMEOUT 60)
+    target_include_directories(eng_renderer_contract_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(eng_renderer_contract_window_test PRIVATE ENGINE_WITH_GAME_UI=1)
+    set_tests_properties(eng_renderer_contract_window_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
 set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX
@@ -801,9 +808,12 @@ set_tests_properties(jobs_lifecycle_throw_inline PROPERTIES LABELS unit TIMEOUT 
 # The bgfx renderer's pixels against committed images, read back through the
 # contract's capture shape (WO-098). No GPU: exit 77, reported as skipped. The
 # two breaks must FAIL the comparison and leave the got/diff images behind.
-engine_test(render_golden_test TIMEOUT 120)
+engine_test(render_golden_test LIB engine_capi engine_runtime TIMEOUT 120)
 target_compile_definitions(render_golden_test PRIVATE GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden/render")
 set_tests_properties(render_golden_test PROPERTIES SKIP_RETURN_CODE 77)
+# The same goldens, drawn by forward-bgfx behind the contract (WO-099).
+add_test(NAME render_golden_contract COMMAND render_golden_test --contract)
+set_tests_properties(render_golden_contract PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
 foreach(_break tonemap light)
     add_test(NAME render_golden_break_${_break} COMMAND render_golden_test --break ${_break})
     set_tests_properties(render_golden_break_${_break} PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)

@@ -33,6 +33,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "engine_providers_built.h"   // ENGINE_PROVIDER_RENDERER_* (WO-085)
+#if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX
+#include "render/bgfx_renderer_provider.h"   // forward-bgfx behind the contract (WO-099)
+#endif
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -246,6 +250,12 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         return fail(code, std::move(why));
     };
     cfg.providerOverrides = e->providerChoices;
+    // forward-bgfx behind EngRendererProvider, until the boot moves for good
+    // (WO-099): a window's frame only.
+#if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX
+    if (const char* c = std::getenv("ENGINE_RENDERER_CONTRACT"); wd && c && std::strcmp(c, "1") == 0)
+        cfg.contractRenderer = engRendererForwardBgfxProvider();
+#endif
     if (!rt->init(cfg, std::move(platform))) {
         if (!rt->bootError().empty()) {
             std::string why = rt->bootError();
@@ -664,6 +674,13 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
         // the simulation; only drawing is skipped.
         rt.frameHousekeeping();
         if (!e->headless) InputSystem::get().processEvents();
+        // The renderer behind the contract reads the C world: made at the
+        // first step that has one. A refusal is the step's error, once.
+        if (rt.contractRendererPending() && e->world) {
+            std::string why;
+            if (!rt.attachContractRenderer(e->world, why))
+                return fail(ENG_ERROR_UNSUPPORTED, "the renderer behind the contract could not start: " + why);
+        }
         bool present = rt.canPresent();
         if (present) rt.tick((float)dt);
         else         rt.tickNoRender((float)dt);

@@ -1,0 +1,152 @@
+// eng_renderer_contract_window_test — a game's frame through the renderer
+// contract (WO-099 slice 5): ENGINE_RENDERER_CONTRACT=1, a window, and the
+// runtime drawing with forward-bgfx behind EngRendererProvider through
+// RendererDriver, IRenderer a NullRenderer. Label `gui`: it needs a display;
+// skips (77) without one.
+//
+//   1. before the first step the renderer waits for the world; IRenderer is
+//      the null one
+//   2. the first step makes it: the window surface, uploads off, the game's UI
+//      moved onto it (a UI made before the step is drawn after it)
+//   3. steps present, and forward-bgfx's stats count the cube's draw
+//   4. a UI image is made by it; a world panel is refused by name (REFUSED)
+//   5. a resized window and the engine's end, with no error
+#include <eng/engine.h>
+
+#include "capi/eng_internal.h"
+#include "runtime/renderer_driver.h"
+#include "runtime/runtime.h"
+#include "runtime/services/asset_service.h"
+#include "runtime/ui/game_ui.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+static int g_bad = 0;
+#define CHECK(c, ...) do { const bool ok_ = (c); std::printf(ok_ ? "  ok    " : "  FAIL  "); \
+                           std::printf(__VA_ARGS__); std::printf("\n"); if (!ok_) ++g_bad; } while (0)
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("eng_renderer_contract_window_test\n");
+    setenv("ENGINE_RENDERER_CONTRACT", "1", 1);
+    EngEngineDesc d = ENG_INIT(EngEngineDesc);
+    d.api_version = ENG_API_VERSION;
+    d.app_name = "eng_renderer_contract_window_test";
+    EngEngine* e = nullptr;
+    if (engCreateEngine(&d, &e) != ENG_OK) { std::printf("FAIL create: %s\n", engGetLastErrorMessage()); return 1; }
+    EngWindowCapabilities caps = ENG_INIT(EngWindowCapabilities);
+    engGetWindowCapabilities(e, &caps);
+    if (caps.max_windows == 0) { std::printf("SKIP no display\n"); engDestroyEngine(e); return 77; }
+    EngWindowDesc wd = ENG_INIT(EngWindowDesc);
+    wd.title = "eng_renderer_contract_window_test";
+    wd.width = 320;
+    wd.height = 200;
+    EngWindow w = 0;
+    if (engCreateWindow(e, &wd, &w) != ENG_OK) {
+        std::printf("SKIP no window: %s\n", engGetLastErrorMessage());
+        engDestroyEngine(e);
+        return 77;
+    }
+    engSetPrimaryWindow(e, w);
+    EngineRuntime* rt = engInternalRuntime(e);
+    EngWorld* world = nullptr;
+    CHECK(engCreateWorld(e, nullptr, &world) == ENG_OK, "a world");
+
+    std::printf("1. before the first step\n");
+    CHECK(rt->rendererBehindContract() && rt->contractRendererPending() && !rt->rendererDriver(),
+          "the renderer behind the contract waits for the world");
+    CHECK(rt->renderer().pipeline() == nullptr, "IRenderer is the null one: no pipeline of its own");
+
+    // A camera, a sun and a cube: the C API's components.
+    const EngComponent cT = engFindComponent(world, "core.Transform");
+    const EngComponent cM = engFindComponent(world, "core.MeshRenderer");
+    const EngComponent cL = engFindComponent(world, "core.Light");
+    const EngComponent cC = engFindComponent(world, "core.Camera");
+    uint32_t cubeMesh = 0;
+    engGetPrimitiveMesh(world, ENG_PRIMITIVE_CUBE, &cubeMesh);
+    EngEntity cube = 0, sun = 0, camera = 0, plane = 0;
+    EngTransform at{{0, 0, 0}, {0, 0, 0, 1}, {1, 1, 1}};
+    engCreateEntity(world, "cube", &cube);
+    engAddComponent(world, cube, cT, &at, sizeof at);
+    EngMeshRenderer mr{cubeMesh, 0};
+    engAddComponent(world, cube, cM, &mr, sizeof mr);
+    engCreateEntity(world, "sun", &sun);
+    engAddComponent(world, sun, cT, &at, sizeof at);
+    engAddComponent(world, sun, cL, nullptr, 0);
+    EngTransform eye{{0, 0, 5}, {0, 0, 0, 1}, {1, 1, 1}};
+    engCreateEntity(world, "camera", &camera);
+    engAddComponent(world, camera, cT, &eye, sizeof eye);
+    engAddComponent(world, camera, cC, nullptr, 0);
+    engCreateEntity(world, "plane", &plane);
+    engAddComponent(world, plane, cT, &at, sizeof at);
+
+    // The game's UI, made before the renderer is.
+    EngUiFrame f = ENG_INIT(EngUiFrame);
+    const EngResult ub = engUiBeginFrame(world, &f);
+    const bool uiBuilt = ub == ENG_OK && engUiEndFrame(world) == ENG_OK;
+    if (!uiBuilt) std::printf("  note  no UI before the first step: %d %s\n", ub, engGetLastErrorMessage());
+
+    std::printf("2. the first step makes it\n");
+    EngStepInfo info = ENG_INIT(EngStepInfo);
+    const EngResult first = engStepWithDelta(e, 1.0 / 60.0, &info);
+    CHECK(first == ENG_OK, "the first step (%s)", first == ENG_OK ? "ok" : engGetLastErrorMessage());
+    CHECK(rt->rendererDriver() && !rt->contractRendererPending(), "forward-bgfx made over the world and the window");
+    CHECK(!rt->assetService().uploads(), "the engine's uploads are off: the renderer draws from bytes");
+    if (uiBuilt) CHECK(rt->gameUi() && rt->gameUi()->drawn(), "the UI made before the step is drawn by it");
+    if (!rt->rendererDriver()) {
+        engDestroyEngine(e);
+        return 1;
+    }
+
+    std::printf("3. steps present\n");
+    uint32_t presented = info.windows_presented;
+    for (int i = 0; i < 10; ++i) {
+        eye.position.x = 0.1f * float(i);   // a change each step: a frame is drawn, not kept
+        engSetComponent(world, camera, cT, &eye, sizeof eye);
+        if (uiBuilt && engUiBeginFrame(world, &f) == ENG_OK) engUiEndFrame(world);
+        info = ENG_INIT(EngStepInfo);
+        if (engStepWithDelta(e, 1.0 / 60.0, &info) != ENG_OK) break;
+        presented += info.windows_presented;
+    }
+    CHECK(presented >= 5, "frames presented to the window (%u of 11)", presented);
+    RendererDriver& driver = *rt->rendererDriver();
+    auto* stats = static_cast<const EngRendererStats*>(driver.part(ENG_RENDERER_STATS, 1));
+    EngRendererFrameStats fs{};
+    fs.struct_size = sizeof fs;
+    CHECK(stats && stats->get(driver.self(), &fs) == ENG_OK && fs.draws >= 1,
+          "forward-bgfx drew the cube (%u draws)", fs.draws);
+
+    if (uiBuilt) {
+        std::printf("4. images and panels\n");
+        const unsigned char px[4] = {255, 0, 0, 255};
+        EngUiImageDesc id = ENG_INIT(EngUiImageDesc);
+        id.width = id.height = 1;
+        id.pixels = px;
+        EngUiImage image = 0;
+        CHECK(engUiCreateImage(world, &id, &image) == ENG_OK && image, "a UI image, made by the renderer");
+        CHECK(engUiDestroyImage(world, image) == ENG_OK, "and destroyed");
+        EngUiPanelDesc pd = ENG_INIT(EngUiPanelDesc);
+        pd.width = pd.height = 10;
+        pd.entity = plane;
+        EngUiPanel panel = 0;
+        uint32_t material = 0;
+        const EngResult pr = engUiCreatePanel(world, &pd, &panel, &material);
+        CHECK(pr == ENG_ERROR_REFUSED && !panel, "a world panel: REFUSED, not drawn behind the contract yet");
+    }
+
+    std::printf("5. resize and end\n");
+    CHECK(engSetWindowSize(e, w, 400, 260) == ENG_OK, "the window resized");
+    bool stepped = true;
+    for (int i = 0; i < 5; ++i) {
+        eye.position.y = 0.1f * float(i);
+        engSetComponent(world, camera, cT, &eye, sizeof eye);
+        stepped = stepped && engStepWithDelta(e, 1.0 / 60.0, nullptr) == ENG_OK;
+    }
+    CHECK(stepped, "steps after the resize");
+    engDestroyWorld(world);
+    engDestroyEngine(e);
+    std::printf("%s\n", g_bad ? "FAILED" : "passed");
+    return g_bad ? 1 : 0;
+}

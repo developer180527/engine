@@ -27,8 +27,8 @@ verified: 2026-12-10
 graphics API, GPU handle or mesh layout. It reads the world through the C API
 during `extract` only, gets the packet every renderer shares, acquires cooked
 bytes for its profile, and draws into surfaces the engine gives. It replaces
-`IRenderer`'s shape (`renderer.md`), in use until the boot moves (WO-099).
-The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is
+`IRenderer`'s shape (`renderer.md`), in use until the boot moves (WO-099;
+`ENGINE_RENDERER_CONTRACT=1` moves a game's window frame now). The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is
 provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until three
 renderers have held it. `tests/renderer_conformance/` plays the engine's side on
 the C API alone; every renderer passes it.
@@ -53,7 +53,9 @@ A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
 ## Assets and surfaces
 `ENG_ASSET(kind, id)` (contract 2); `find_asset` resolves a path. The engine's
 host and frame: `runtime/renderer_host.h`, `renderer_driver.h`. A surface's
-value is never reused; `destroy` frees every surface still alive.
+value is never reused; `destroy` frees every surface still alive. forward-bgfx's
+`config_json` is `{"shadow_resolution": 256 to 8192}` (else refused), composed
+from project.json's `graphics` until a project names a block per renderer.
 
 ## UI and poses
 With `CAP_UI` a renderer draws the packet's `uis` (contract 3), libgui's triangle

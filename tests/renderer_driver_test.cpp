@@ -157,7 +157,7 @@ int main() {
     RendererHost host(RendererHost::sourcesOf(*rt));
     RendererDriver driver;
     std::string why;
-    if (!driver.create(engRendererForwardBgfxProvider(), world, host, why)) {
+    if (!driver.create(engRendererForwardBgfxProvider(), world, host, "", why)) {
         std::printf("skip: %s\n", why.c_str());
         engDestroyWorld(world);
         engDestroyEngine(engine);

@@ -9,6 +9,11 @@
 //                                      comparison and leave its images behind:
 //                                      tonemap (no tone mapper) or light (the
 //                                      key light dropped)
+//   render_golden_test --contract      the same scenes in an engine's world,
+//                                      drawn by forward-bgfx behind
+//                                      EngRendererProvider through the
+//                                      engine's RendererDriver (WO-099's
+//                                      "same pixels"), held to the same goldens
 //
 // No GPU, no device: the test says so by name and exits 77, which ctest
 // reports as skipped (SKIP_RETURN_CODE), never as passed.
@@ -18,6 +23,7 @@
 // The goldens are recorded on one backend; another backend's rasteriser and
 // shadow filtering differ at edges, so it gets kOtherBackendShare, stated here
 // rather than tuned silently. Both numbers are in src/render/info.md.
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,6 +51,15 @@
 #include "render/texture_registry.h"
 #include "render/view_math.h"
 #include "render_scenes.h"
+
+#include "capi/eng_internal.h"
+#include "render/bgfx_renderer_provider.h"
+#include "runtime/renderer_driver.h"
+#include "runtime/renderer_host.h"
+#include "runtime/runtime.h"
+#include <bgfx/bgfx.h>
+#include <eng/eng_engine.h>
+#include <eng/eng_world.h>
 
 namespace {
 
@@ -100,14 +115,123 @@ bool writePng(const std::string& path, const std::vector<uint8_t>& rgba) {
     return stbi_write_png(path.c_str(), kSize, kSize, 4, rgba.data(), kSize * 4) != 0;
 }
 
+// One scene's picture through the contract: frames until `capture` hands one
+// over, three first as capture() above does.
+bool captureContract(RendererDriver& driver, const EngRenderView& v, uint64_t& index, std::vector<uint8_t>& out) {
+    auto* cap = static_cast<const EngRendererCapture*>(driver.part(ENG_RENDERER_CAPTURE, 1));
+    if (!cap) { std::printf("  FAIL  forward-bgfx has no capture part\n"); return false; }
+    out.assign((size_t)kSize * kSize * 4, 0);
+    std::string why;
+    for (int i = 0; i < 20; ++i) {
+        RendererDriver::Frame f;
+        f.index = ++index;
+        bool presented = false;
+        if (driver.frame(&v, 1, f, presented, why) != ENG_OK) {
+            std::printf("  FAIL  a frame was refused: %s\n", why.c_str());
+            return false;
+        }
+        uint64_t size = out.size();
+        if (i >= 3 && cap->read_pixels(driver.self(), v.surface, out.data(), &size) == ENG_OK) return true;
+    }
+    std::printf("  FAIL  capture still not ready after 20 frames\n");
+    return false;
+}
+
+// --contract: an engine's world, its host, RendererDriver and forward-bgfx.
+int contractMain() {
+    std::printf("render_golden_test --contract\n");
+    EngEngineDesc ed = ENG_INIT(EngEngineDesc);
+    ed.api_version = ENG_API_VERSION;
+    EngEngine* engine = nullptr;
+    EngWorld* cworld = nullptr;
+    if (engCreateEngine(&ed, &engine) != ENG_OK || engCreateWorld(engine, nullptr, &cworld) != ENG_OK) {
+        std::printf("  FAIL  no headless engine: %s\n", engGetLastErrorMessage());
+        return 1;
+    }
+    EngineRuntime* rt = engInternalRuntime(engine);
+    int result = 0;
+    {
+        RendererHost host(RendererHost::sourcesOf(*rt));
+        RendererDriver driver;
+        std::string why;
+        if (!driver.create(engRendererForwardBgfxProvider(), cworld, host, "{\"shadow_resolution\": 1024}", why)) {
+            std::printf("  skip  no GPU device here: %s\n", why.c_str());
+            result = kSkip;
+        } else {
+            rt->assetService().setUploads(false);
+            std::string backend = bgfx::getRendererName(bgfx::getRendererType());   // "Metal"
+            for (char& ch : backend) ch = (char)std::tolower((unsigned char)ch);
+            std::printf("backend: %s (goldens recorded on %s)\n", backend.c_str(), kRecordedOn);
+            const double share = backend == kRecordedOn ? kWrongShare : kOtherBackendShare;
+            const EngSurface surface = driver.createOffscreen(kSize, kSize, why);
+            CHECK(surface != 0, "a %dx%d offscreen surface%s%s", kSize, kSize, surface ? "" : ": ", why.c_str());
+            flecs::world& world = rt->simWorld();
+            const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
+            g_rowMaterial = rt->ctx().materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
+            uint64_t index = 0;
+            std::vector<uint8_t> previous;
+            for (const Scene& sc : kScenes) {
+                if (!surface) break;
+                world.delete_with<Transform>();
+                sc.build(world, rt->primitives(), false);
+                EngRenderView v{};
+                v.surface = surface;
+                v.flags = ENG_VIEW_F_CLEAR;
+                viewmath::lookAt(v.view, sc.eye, sc.at, {0, 1, 0});
+                v.projection = ENG_PROJECTION_PERSPECTIVE;
+                v.fov_y_degrees = 50.0f;
+                v.near_plane = 0.1f;
+                v.far_plane = 50.0f;
+                v.clear_color[3] = 1.0f;   // black, as the goldens were cleared
+                const DisplayTransform d;   // what the IRenderer goldens used: the defaults
+                v.exposure = d.exposure;
+                v.tone_mapper = ENG_TONE_MAPPER_PBR_NEUTRAL;
+                std::vector<uint8_t> got;
+                if (!captureContract(driver, v, index, got)) { ++g_failures; continue; }
+                if (!previous.empty() && got == previous)
+                    std::printf("  FAIL  %s is the previous scene's picture\n", sc.name), ++g_failures;
+                previous = got;
+                const std::string golden = std::string(GOLDEN_DIR) + "/" + sc.name + ".png";
+                int w = 0, h = 0, n = 0;
+                uint8_t* want = stbi_load(golden.c_str(), &w, &h, &n, 4);
+                if (!want || w != kSize || h != kSize) {
+                    std::printf("  FAIL  %s: no %dx%d golden at %s\n", sc.name, kSize, kSize, golden.c_str());
+                    if (want) stbi_image_free(want);
+                    ++g_failures;
+                    continue;
+                }
+                const Diff df = compare(got, want);
+                stbi_image_free(want);
+                const double wrongShare = (double)df.wrong / ((double)kSize * kSize);
+                if (wrongShare > share) {
+                    const std::string gotPath = std::string(sc.name) + ".contract.got.png";
+                    const std::string diffPath = std::string(sc.name) + ".contract.diff.png";
+                    writePng(gotPath, got);
+                    writePng(diffPath, df.image);
+                    std::printf("        wrote %s and %s\n", gotPath.c_str(), diffPath.c_str());
+                }
+                CHECK(wrongShare <= share, "%-13s %.3f%% of pixels off by more than %d (limit %.1f%%), worst %d at (%d,%d)",
+                      sc.name, wrongShare * 100.0, kChannel, share * 100.0, df.worst, df.wx, df.wy);
+            }
+            driver.destroy();
+        }
+    }
+    engDestroyWorld(cworld);
+    engDestroyEngine(engine);
+    if (result) return result;
+    std::printf("%s\n", g_failures ? "FAILED" : "passed");
+    return g_failures ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1 && std::strcmp(argv[1], "--contract") == 0) return contractMain();
     const bool record = argc > 1 && std::strcmp(argv[1], "--record") == 0;
     const char* brk = argc > 2 && std::strcmp(argv[1], "--break") == 0 ? argv[2] : nullptr;
     if (argc > 1 && !record && !brk) {
-        std::printf("usage: render_golden_test [--record | --break tonemap|light]\n");
+        std::printf("usage: render_golden_test [--record | --break tonemap|light | --contract]\n");
         return 2;
     }
     const bool breakTonemap = brk && std::strcmp(brk, "tonemap") == 0;

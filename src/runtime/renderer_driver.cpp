@@ -1,6 +1,7 @@
 // renderer_driver.h says what this is.
 #include "runtime/renderer_driver.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/debug_draw.h"
@@ -14,7 +15,7 @@
 RendererDriver::~RendererDriver() { destroy(); }
 
 bool RendererDriver::create(const EngRendererProvider* provider, EngWorld* world, RendererHost& host,
-                            std::string& why) {
+                            const std::string& configJson, std::string& why) {
     if (m_self) {
         why = "a renderer is already made";
         return false;
@@ -28,6 +29,7 @@ bool RendererDriver::create(const EngRendererProvider* provider, EngWorld* world
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
     d.world = world;
     d.host = host.table();
+    d.config_json = configJson.empty() ? nullptr : configJson.c_str();
     char reason[512] = {};
     void* self = nullptr;
     if (provider->create(&d, &self, reason, sizeof reason) != ENG_OK || !self) {
@@ -153,13 +155,26 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
     p.reloaded_assets = reloaded.data();
     p.reloaded_asset_count = uint32_t(reloaded.size());
     if (m_provider->caps & ENG_RENDERER_CAP_UI) {
-        p.uis = f.uis;
-        p.ui_count = f.uis ? f.uiCount : 0;
+        m_lists.assign(f.uis, f.uis + (f.uis ? f.uiCount : 0));
+        for (const Queued& q : m_queued) {
+            uint32_t id = 0;
+            for (const auto& [ui, n] : m_uiIds)
+                if (ui == q.ui) id = n;
+            if (!id) {
+                id = m_nextUiId++;
+                m_uiIds.push_back({q.ui, id});
+            }
+            EngUiDrawList l;
+            if (uiDrawList(q.ui, q.surface, id, l)) m_lists.push_back(l);
+        }
+        p.uis = m_lists.data();
+        p.ui_count = uint32_t(m_lists.size());
         m_imageList.clear();
         for (const UiImage& m : m_images) m_imageList.push_back({m.id, m.rgba.data(), m.w, m.h});
         p.ui_images = m_imageList.data();
         p.ui_image_count = uint32_t(m_imageList.size());
     }
+    m_queued.clear();   // taken into the packet, or not drawn by this renderer
     m_host->setExtracting(true);
     EngResult r = m_provider->extract(m_self, &p);
     m_host->setExtracting(false);
@@ -177,6 +192,17 @@ uint64_t RendererDriver::createUiImage(uint32_t width, uint32_t height, const vo
     const auto* b = static_cast<const uint8_t*>(rgba8);
     m_images.push_back({m_nextImage, width, height, std::vector<uint8_t>(b, b + size_t(width) * height * 4u)});
     return m_nextImage++;   // never reused: the contract's rule
+}
+
+void RendererDriver::submitUi(LibguiUi* ui, EngSurface surface) {
+    if (ui && surface) m_queued.push_back({ui, surface});
+}
+
+void RendererDriver::forgetUi(LibguiUi* ui) {
+    m_queued.erase(std::remove_if(m_queued.begin(), m_queued.end(), [&](const Queued& q) { return q.ui == ui; }),
+                   m_queued.end());
+    m_uiIds.erase(std::remove_if(m_uiIds.begin(), m_uiIds.end(), [&](const auto& p) { return p.first == ui; }),
+                  m_uiIds.end());
 }
 
 void RendererDriver::destroyUiImage(uint64_t image) {

@@ -16,6 +16,8 @@
 #include "runtime/nav_bake.h"
 #include "scene/dynamic_schema.h"   // base64
 #include "runtime/runtime.h"
+#include "runtime/renderer_driver.h"
+#include "runtime/renderer_host.h"
 
 #include "render/renderer_null.h"   // the ctor's default renderer
 #include "core/logger.h"
@@ -122,7 +124,8 @@ GameUi* EngineRuntime::gameUi() {
         m_gameUiFailed = true;
         return nullptr;
     }
-    if (!ui->drawn())
+    if (m_rendererDriver) ui->useDriver(m_rendererDriver.get(), m_windowSurface);
+    if (!ui->drawn() && !m_contractPending)   // a renderer still to attach draws it then
         LOG_WARN("UI", "game UI: this renderer draws no UI; frames are built and not shown");
     // A panel's pointer: the primary camera's ray through the window point,
     // against the panel entity's plane. Only in the world this runtime draws
@@ -399,6 +402,12 @@ void EngineRuntime::shutdown() {
 #endif
     m_gameUi = nullptr;
     m_gameUiFailed = false;
+    // The renderer behind the contract, after the UI it drew and before the
+    // registries its host reads.
+    m_rendererDriver.reset();
+    m_rendererHost.reset();
+    m_windowSurface = 0;
+    m_contractPending = false;
     // Same reason as in stopSimulation(): a queued main-thread callback may live
     // in a plugin about to be detached (and, for a kit, unloaded). Run it while
     // its code is still mapped — jobs::shutdown() below would otherwise drop

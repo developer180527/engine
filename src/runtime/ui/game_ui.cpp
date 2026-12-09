@@ -1,5 +1,6 @@
 // GameUi — see game_ui.h. Compiled only with ENGINE_WITH_GAME_UI.
 #include "runtime/ui/game_ui.h"
+#include "runtime/renderer_driver.h"
 
 #include "core/logger.h"
 #include "render/renderer_interface.h"
@@ -113,12 +114,28 @@ GameUi::GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_
     if (m_platform) m_platform->enableUiInput(true);
 }
 
+void GameUi::useDriver(RendererDriver* driver, uint32_t surface) {
+    if (!m_ui || !driver) return;
+    if (m_renderer) m_renderer->releaseUi(m_ui);   // what IRenderer prepared goes
+    m_driver = driver;
+    m_surface = surface;
+    m_drawn = RendererDriver::prepareUi(m_ui);
+}
+
+// This frame's UI to whichever renderer draws it.
+void GameUi::submit() {
+    if (!m_drawn) return;
+    if (m_driver) m_driver->submitUi(m_ui, m_surface);
+    else m_renderer->submitUi(m_ui);
+}
+
 GameUi::~GameUi() {
     while (!m_panels.empty()) destroyPanel(m_panels.back().id);
     while (!m_images.empty()) destroyImage(m_images.back());
     if (m_platform) m_platform->enableUiInput(false);
     if (!m_ui) return;
-    if (m_renderer) m_renderer->releaseUi(m_ui);   // its atlas textures, before the Ui goes
+    if (m_driver) m_driver->forgetUi(m_ui);
+    else if (m_renderer) m_renderer->releaseUi(m_ui);   // its atlas textures, before the Ui goes
     libgui_ui_free(m_ui);
 }
 
@@ -203,7 +220,7 @@ bool GameUi::endFrame() {
         m_cursor = out.cursor;
     }
     ++m_shown;
-    if (m_drawn) m_renderer->submitUi(m_ui);
+    submit();
     return true;
 }
 
@@ -230,7 +247,7 @@ void GameUi::frameDone() {
         // The last frame again: its mesh is libgui's until the next begin.
         if (m_frames) {
             ++m_shown;
-            if (m_drawn) m_renderer->submitUi(m_ui);
+            submit();
         }
     }
     m_begunThisFrame = false;
@@ -335,7 +352,9 @@ uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace 
         libgui_ui_free(ui);
         return 0;
     }
-    if (m_drawn) material = m_renderer->prepareUiPanel(ui, (uint16_t)pw, (uint16_t)ph);
+    // No material: the caller refuses it (engUiCreatePanel: REFUSED).
+    if (m_driver) LOG_WARN("UI", "a world panel is not drawn by a renderer behind the contract yet (WO-145)");
+    else if (m_drawn) material = m_renderer->prepareUiPanel(ui, (uint16_t)pw, (uint16_t)ph);
     Panel p;
     p.id = m_nextPanel++;
     p.ui = ui;
@@ -519,8 +538,9 @@ bool GameUi::routePointer(const uiin::Event& e) {
 uint64_t GameUi::createImage(uint32_t width, uint32_t height, const void* rgba, std::string& error) {
     if (!width || !height || !rgba) { error = "an image needs a width, a height and its pixels"; return 0; }
     if (width > 16384 || height > 16384) { error = "an image is at most 16384 pixels a side"; return 0; }
-    if (!m_renderer || !m_drawn) { error = "no renderer draws this UI, so it shows no image"; return 0; }
-    const uint64_t id = m_renderer->createUiImage((uint16_t)width, (uint16_t)height, rgba);
+    if ((!m_renderer && !m_driver) || !m_drawn) { error = "no renderer draws this UI, so it shows no image"; return 0; }
+    const uint64_t id = m_driver ? m_driver->createUiImage(width, height, rgba)
+                                 : m_renderer->createUiImage((uint16_t)width, (uint16_t)height, rgba);
     if (!id) { error = "the renderer refused the image (see the log)"; return 0; }
     m_images.push_back(id);
     ++m_revision;
@@ -530,7 +550,8 @@ uint64_t GameUi::createImage(uint32_t width, uint32_t height, const void* rgba, 
 bool GameUi::destroyImage(uint64_t image) {
     auto it = std::find(m_images.begin(), m_images.end(), image);
     if (it == m_images.end()) return false;
-    if (m_renderer) m_renderer->destroyUiImage(image);
+    if (m_driver) m_driver->destroyUiImage(image);
+    else if (m_renderer) m_renderer->destroyUiImage(image);
     m_images.erase(it);
     ++m_revision;
     return true;

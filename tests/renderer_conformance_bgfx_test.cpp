@@ -139,9 +139,27 @@ void checkPictures(const EngRendererProvider* P, EngWorld* world) {
     }
     if (gotB) check(near(at(pb, 16, 8), 0, 255, 0), "another surface has its own picture");
     P->destroy(self);
+    // Its block from project.json (config_json): shadow_resolution, and
+    // nothing else, each refusal by name.
+    auto refused = [&](const char* json, const char* says) {
+        void* s = nullptr;
+        d.config_json = json;
+        return P->create(&d, &s, reason, sizeof reason) == ENG_ERROR_INVALID_ARGUMENT && !s &&
+               std::strstr(reason, says) != nullptr;
+    };
+    check(refused("[1]", "not a JSON object") && refused("{", "not a JSON object"),
+          "a config block that is not a JSON object: refused");
+    check(refused("{\"shadow_res\": 1024}", "unknown key 'shadow_res'"), "an unknown key: refused by name");
+    check(refused("{\"shadow_resolution\": 100}", "256 to 8192") &&
+              refused("{\"shadow_resolution\": 9000}", "256 to 8192") &&
+              refused("{\"shadow_resolution\": \"1024\"}", "256 to 8192"),
+          "a shadow resolution outside 256 to 8192, or not a number: refused");
+    d.config_json = "{\"shadow_resolution\": 512}";
     void* again = nullptr;
-    check(P->create(&d, &again, reason, sizeof reason) == ENG_OK && again, "destroyed, a new one can be made");
+    check(P->create(&d, &again, reason, sizeof reason) == ENG_OK && again,
+          "destroyed, a new one can be made, with its block");
     if (again) P->destroy(again);
+    d.config_json = nullptr;
 }
 
 // A world read through the C API and drawn: a built-in cube, lit, in front

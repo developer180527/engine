@@ -966,6 +966,9 @@ if(ENGINE_GAME_UI)   # eng_ui.cpp reaches GameUi only where the runtime has one
     target_compile_definitions(engine_capi PRIVATE ENGINE_WITH_GAME_UI=1)
 endif()
 target_include_directories(engine_capi PUBLIC ${CMAKE_SOURCE_DIR}/include)
+# The runtime's built-providers header (WO-085): the C API names forward-bgfx's
+# contract table where engine_runtime builds it (WO-099).
+target_include_directories(engine_capi PRIVATE ${CMAKE_BINARY_DIR}/generated/providers/engine_runtime)
 target_compile_definitions(engine_capi PUBLIC ENG_STATIC)
 add_library(engine::capi ALIAS engine_capi)
 
@@ -982,6 +985,7 @@ if(APPLE)
         target_compile_definitions(eng PRIVATE ENGINE_WITH_GAME_UI=1)
     endif()
     target_include_directories(eng PUBLIC ${CMAKE_SOURCE_DIR}/include)
+    target_include_directories(eng PRIVATE ${CMAKE_BINARY_DIR}/generated/providers/engine_runtime)
     set_target_properties(eng PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
     target_link_options(eng PRIVATE "LINKER:-exported_symbol,_eng[A-Z]*")
     # The link map says which object each symbol came from: eng_global_new_owner

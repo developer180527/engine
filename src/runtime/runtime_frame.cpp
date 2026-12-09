@@ -4,6 +4,8 @@
 // resize, and the two tick entry points (editor-camera and game-camera).
 // NO <bgfx/bgfx.h> — frame flip and caps queries go through Renderer.
 #include "runtime/runtime.h"
+#include "runtime/renderer_driver.h"
+#include "runtime/renderer_host.h"
 #include "core/logger.h"
 #include "core/jobs/jobs.h"
 #include "core/memory/mem.h"
@@ -242,9 +244,34 @@ void EngineRuntime::waitWhileStill() {
 
 void EngineRuntime::frameEnd() { frameEnd(true); }
 
+// The renderer behind the contract: one extract and present, with the primary
+// camera's view (tick) and GameUi's frame (queued on the driver). A frame not
+// presented, or with no camera, hands nothing on.
+void EngineRuntime::contractFrame(bool present) {
+    if (!present || !m_contractViewReady) {
+        m_rendererDriver->dropQueuedUis();
+        m_contractViewReady = false;
+        return;
+    }
+    m_contractViewReady = false;
+    RendererDriver::Frame f;
+    f.index = ++m_contractFrames;
+    f.time = m_simElapsed;
+    f.alpha = m_simAlpha;
+    f.debug = &m_debugDraw;
+    bool presented = false;
+    std::string why;
+    if (m_rendererDriver->frame(&m_contractView, 1, f, presented, why) != ENG_OK) {
+        if (!m_contractFrameFailed)
+            LOG_ERROR("Renderer", "forward-bgfx behind the contract dropped a frame: %s", why.c_str());
+        m_contractFrameFailed = true;
+    }
+}
+
 void EngineRuntime::frameEnd(bool present) {
     finishUiFrame();   // a UI frame left open is ended, and submitted, first
     if (m_frameStill) present = false;   // the last picture stays on screen
+    if (m_rendererDriver) contractFrame(present);
     if (!present) {
         // Nothing is shown, but the frame still ends: the submission lists
         // reset (the device-free half) and the profiler frame closes.
@@ -286,6 +313,8 @@ void EngineRuntime::resize(int w, int h) {
     if (w == m_width && h == m_height) return;
     m_width = w; m_height = h;
     m_renderer->resize(w, h);
+    if (m_rendererDriver && m_windowSurface && w > 0 && h > 0)
+        m_rendererDriver->resize(m_windowSurface, uint32_t(w), uint32_t(h));
 }
 
 void EngineRuntime::tick(float dt, const float view[16],
@@ -321,6 +350,12 @@ bool EngineRuntime::tick(float dt) {
             m_frameStill = true;
             return false;
         }
+    }
+
+    if (m_rendererDriver) {   // behind the contract: the view now, the frame at frameEnd
+        m_contractViewReady = RendererDriver::primaryView(simWorld(), m_windowSurface, m_luts, m_project.projectRoot,
+                                                          m_rendererHost.get(), m_contractView);
+        return m_contractViewReady;
     }
 
     float view[16], proj[16], clear[4];
