@@ -37,10 +37,14 @@ struct Material {
         std::vector<float> values;   // vec4-aligned, COMPLETE
     };
     struct TextureBind {
-        std::string   uniform;       // "s_baseColor"
-        uint32_t      stage = 0;
+        std::string   uniform;       // bgfx's "s_baseColor"
+        uint32_t      stage = 0;     // bgfx's texture stage
         TextureHandle texture;       // invalid -> bind `fallback`
         std::string   fallback;      // "white" | "flatNormal"
+        // The shader's name for it ("baseColor"). Where it binds is the
+        // renderer's choice (WO-146): bgfx uses uniform and stage, the wgpu
+        // renderer finds the name among its shader's bindings.
+        std::string   name;
     };
 
     std::string               shaderName;      // resolved by ShaderLibrary
@@ -154,7 +158,7 @@ inline Material Material::standard(const float baseColorFactor[4],
     // the only writer that matters.
     m.blocks.push_back({ kStdParamsBlock, { 0.0f, roughness, metallic, 0.0f } });
 
-    m.textureBinds.push_back({ "s_baseColor", 0, baseColor,  "white" });
-    m.textureBinds.push_back({ "s_normalMap", 1, normalMap,  "flatNormal" });
+    m.textureBinds.push_back({ "s_baseColor", 0, baseColor,  "white",      "baseColor" });
+    m.textureBinds.push_back({ "s_normalMap", 1, normalMap,  "flatNormal", "normalMap" });
     return m;
 }

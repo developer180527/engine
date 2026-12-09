@@ -33,7 +33,12 @@ puts a CAMetalLayer on the window), frames in flight and read-back. Its shaders
 are Slang (DR-0013): `shaders/triangle.slang` compiled to WGSL as the engine
 builds (`cmake/EngineSlang.cmake`), and `useShader` takes one the shader cooker
 made, refusing by name one cooked for bgfx, as `shader/shader_select.cpp`
-refuses bgfx one cooked for wgpu (G3). So far it clears and draws one triangle;
+refuses bgfx one cooked for wgpu (G3). Its bind group layout is the cooked
+shader's bindings; `useMaterial` fills it by name, each texture binding getting
+the material's texture of that name or its fallback (white, flat normal, from
+the renderer's own 1×1 textures). The engine's loaded textures are bgfx
+objects, so a material naming one is refused until meshes and textures come
+over, as is a shader binding anything but its declared textures and samplers. So far it clears and draws one triangle;
 the forward pipeline's passes come over one at a time (WO-146's log).
 
 ## Texture ownership: the cache is the authority

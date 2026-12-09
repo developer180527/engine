@@ -9,5 +9,5 @@
   "requires": [],
   "capabilities": [],
   "files": ["../render/wgpu/"],
-  "shares": ["../render/renderer_interface.h"]
+  "shares": ["../render/renderer_interface.h", "../render/material.h"]
 }

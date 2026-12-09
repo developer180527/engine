@@ -78,12 +78,14 @@ ManifestParseResult parseShaderManifest(const std::string& text,
         if (out.vsEntry.empty() || out.fsEntry.empty()) {
             r.error = "an empty entry point name"; return r;
         }
-        // The declared interface is verified against bgfx's uniform tables
-        // today; the wgpu renderer's materials (WO-146) bring their own, so a
-        // Slang shader declaring one would go unchecked. Refused until then.
-        if (j.contains("parameters") || j.contains("samplers")) {
-            r.error = "a Slang shader declares no \"parameters\" or \"samplers\" yet: "
-                      "nothing could check them (WO-146's materials item)";
+        // Parameters pack into bgfx uniforms by offset; the wgpu renderer's
+        // per-draw data is a storage buffer (G4), whose layout comes with the
+        // opaque pass. Until then nothing could check them, so they are refused.
+        // Samplers are allowed: a name and a fallback, the binding is the
+        // shader's own (checked against Slang's reflection when it cooks).
+        if (j.contains("parameters")) {
+            r.error = "a Slang shader declares no \"parameters\" yet: nothing could check "
+                      "them until the wgpu renderer's opaque pass (WO-146)";
             return r;
         }
     } else {
@@ -206,7 +208,28 @@ ManifestParseResult parseShaderManifest(const std::string& text,
     // ── samplers ────────────────────────────────────────────────────────────
     std::set<std::string> samplerNames;
     std::set<uint32_t>    stages;
-    if (j.contains("samplers")) {
+    if (out.isSlang() && j.contains("samplers")) {
+        // A name (the shader's Texture2D) and a fallback. Where it binds is
+        // the shader's, not the manifest's: bgfx's fields are refused.
+        if (!j["samplers"].is_array()) { r.error = "\"samplers\" must be an array"; return r; }
+        for (const auto& sj : j["samplers"]) {
+            if (!sj.is_object()) { r.error = "each sampler must be an object"; return r; }
+            assetlib::ShaderSampler s;
+            s.name = sj.value("name", std::string{});
+            if (s.name.empty()) { r.error = "a sampler has no name"; return r; }
+            if (!samplerNames.insert(s.name).second) {
+                r.error = "duplicate sampler \"" + s.name + "\"";
+                return r;
+            }
+            if (sj.contains("uniform") || sj.contains("stage")) {
+                r.error = "sampler \"" + s.name + "\": \"uniform\" and \"stage\" are bgfx's; "
+                          "a Slang shader's texture binds where the shader puts it";
+                return r;
+            }
+            s.fallback = sj.value("fallback", std::string{});
+            out.samplers.push_back(std::move(s));
+        }
+    } else if (j.contains("samplers")) {
         if (!j["samplers"].is_array()) { r.error = "\"samplers\" must be an array"; return r; }
         for (const auto& sj : j["samplers"]) {
             if (!sj.is_object()) { r.error = "each sampler must be an object"; return r; }

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-07
+verified: 2026-12-09
 covers:
   - src/assets/cookers/material/
   - modules/assetlib/src/formats/material_asset.cpp
@@ -47,6 +47,14 @@ gaps — the classic "looks right alone, wrong next to another object" bug, whic
 is miserable to diagnose because each material is individually fine. Same rule
 for samplers: every declared sampler emits a binding, so an unset stage gets its
 fallback rather than the last texture bound there.
+
+## A texture is named; where it binds is the renderer's (WO-146)
+Each cooked texture carries the shader's name for it (`.cmat` version 4;
+`MaterialTexture::name`, `Material::TextureBind::name` at runtime), and a
+texture with no name does not load. bgfx binds by the `uniform` and `stage`
+beside it, as before; the wgpu renderer finds the name among its cooked
+shader's bindings (`WgpuRenderer::useMaterial`). On a Slang shader `uniform`
+is empty: the material says which texture, never where.
 
 ## Known limitations
 - **~~Mesh-EMBEDDED materials still use the fixed struct.~~ Done (Phase 5

@@ -23,6 +23,7 @@
 
 #include "animation/skeleton_registry.h"
 #include "render/asset_registry.h"
+#include "render/material.h"
 #include "render/material_registry.h"
 #include "render/wgpu/wgpu_renderer.h"
 #include "render/texture_registry.h"
@@ -224,9 +225,68 @@ int main() {
         if (filled && capture(r, px))
             check(near(at(px, 0, 0), 0, 255, 0) && near(at(px, kSize - 1, kSize - 1), 0, 255, 0),
                   "it is what draws: every corner is its green");
+
+        // Textures by name (WO-146). The shader reads baseColor only; the
+        // manifest gives baseColor the flat-normal colour and normalMap white,
+        // so the picture says which fallback went to which binding.
+        std::ofstream(dir / "tex.slang")
+            << "Texture2D normalMap;\nTexture2D baseColor;\nSamplerState linearSampler;\n"
+               "struct VsOut { float4 position : SV_Position; float2 uv : TEXCOORD0; };\n"
+               "[shader(\"vertex\")] VsOut vsMain(uint i : SV_VertexID) {\n"
+               "    float2 p[3] = { float2(-1.0, -1.0), float2(3.0, -1.0), float2(-1.0, 3.0) };\n"
+               "    VsOut o; o.position = float4(p[i], 0.0, 1.0); o.uv = p[i] * 0.5 + 0.5; return o;\n}\n"
+               "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+               "    return baseColor.Sample(linearSampler, v.uv);\n}\n";
+        assetlib::ShaderAsset tex;
+        const bool texCooked = cook("tex", R"({ "name": "tex", "slang": "tex.slang",
+            "samplers": [ { "name": "baseColor", "fallback": "flatNormal" },
+                          { "name": "normalMap", "fallback": "white" } ] })", tex)
+                               && r.useShader(tex, &why);
+        check(texCooked, "a shader with two textures and a sampler is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (texCooked && capture(r, px))
+            check(near(at(px, 0, 0), 128, 128, 255),
+                  "with no material, baseColor binds its own fallback (flat normal), not normalMap's");
+
+        // A material names its textures; the renderer finds each by name.
+        Material mat;
+        // baseColor first: a renderer taking the last-listed texture, or
+        // matching by position, would draw the flat normal.
+        mat.textureBinds.push_back({"", 0, {}, "white", "baseColor"});
+        mat.textureBinds.push_back({"", 0, {}, "flatNormal", "normalMap"});
+        check(texCooked && r.useMaterial(mat, &why), "a material naming both textures is taken");
+        r.renderToBackbuffer(identity, identity, clearA, nullptr);
+        if (texCooked && capture(r, px))
+            check(near(at(px, kSize / 2, kSize / 2), 255, 255, 255),
+                  "the material's baseColor (white) is what draws");
+
+        Material loaded = mat;
+        loaded.textureBinds[0].texture = TextureHandle{1};
+        check(!r.useMaterial(loaded, &why) && why.find("baseColor") != std::string::npos,
+              "a material naming a loaded texture is refused (textures are not on wgpu yet)");
+        Material odd = mat;
+        odd.textureBinds[0].fallback = "magenta";
+        check(!r.useMaterial(odd, &why) && why.find("magenta") != std::string::npos,
+              "an unknown fallback is refused by name");
         fs::remove_all(dir, ec);
     }
 #endif
+
+    // A shader binding a resource it did not declare for materials (the
+    // engine's own, like a shadow map) is refused by name: none is provided yet.
+    {
+        assetlib::ShaderAsset eng;
+        eng.name = "shadowed";
+        eng.renderer = "wgpu";
+        eng.vsEntry = "vsMain";
+        eng.fsEntry = "fsMain";
+        eng.blob = {'x', 'x'};
+        eng.variants.push_back({0, assetlib::kProfileWgsl, 0, 1, 1, 1});
+        eng.bindings.push_back({"shadowMap", 0, 0, assetlib::kBindTexture2D});
+        std::string why;
+        check(!r.useShader(eng, &why) && why.find("shadowMap") != std::string::npos,
+              "a texture the shader did not declare for materials is refused by name");
+    }
 
     r.shutdown();
     check(r.gpuErrors() == 0, "wgpu reported no validation error, shutdown included");

@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! u32   magic 'CMAT'
-//! u32   version (3)
+//! u32   version (4)
 //! str   name
 //! str   shaderName
 //! str   shaderPath
@@ -20,6 +20,7 @@
 //!   u32   floatCount
 //!   f32[] values
 //! u32   textureCount
+//!   str   name          (v4) the shader's name for it; never empty
 //!   str   uniform
 //!   u32   stage
 //!   str   path
@@ -30,7 +31,7 @@
 use crate::ReadError;
 
 pub const CMAT_MAGIC: u32 = 0x5441_4D43; // 'CMAT'
-pub const CMAT_VERSION: u32 = 3;
+pub const CMAT_VERSION: u32 = 4;
 
 #[derive(Debug, Clone)]
 pub struct MaterialUniform {
@@ -40,6 +41,8 @@ pub struct MaterialUniform {
 
 #[derive(Debug, Clone)]
 pub struct MaterialTexture {
+    /// The shader's name for it ("baseColor"); where it binds is the renderer's.
+    pub name: String,
     pub uniform: String,
     pub stage: u32,
     /// Project-relative SOURCE path, as authored. Empty means "use the fallback".
@@ -146,6 +149,7 @@ pub fn read_material(bytes: &[u8]) -> Result<MaterialAsset, ReadError> {
     let mut textures = Vec::with_capacity(tcount.min(1024));
     for _ in 0..tcount {
         textures.push(MaterialTexture {
+            name: c.string()?,
             uniform: c.string()?,
             stage: c.u32()?,
             path: c.string()?,

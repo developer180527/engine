@@ -27,8 +27,12 @@
 // Or, in Slang (DR-0013), one source holding both stages, cooked to WGSL for
 // the wgpu renderer (WO-146); the entry points default to vsMain and fsMain:
 //
-//   { "name": "triangle", "slang": "triangle.slang",
-//     "vertexEntry": "vsMain", "fragmentEntry": "fsMain" }
+//   { "name": "lit", "slang": "lit.slang",
+//     "vertexEntry": "vsMain", "fragmentEntry": "fsMain",
+//     "samplers": [ { "name": "baseColor", "fallback": "white" } ] }
+//
+// A Slang sampler is a name, the shader's `Texture2D baseColor`, and a
+// fallback; its binding is the shader's, read from Slang's reflection.
 //
 // The source language decides the renderer: `.sc` is bgfx's, Slang is wgpu's
 // until bgfx takes Slang's output too.

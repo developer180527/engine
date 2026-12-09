@@ -33,6 +33,7 @@ struct CompileResult {
     std::vector<uint8_t> bytecode;
     std::string diagnostics;   // shaderc's stdout+stderr, verbatim
     std::string error;         // our own failure (spawn, missing tool, ...)
+    std::string reflection;    // slangc only: its -reflection-json, verbatim
 };
 
 // Absolute path to the shaderc binary. Resolution order:

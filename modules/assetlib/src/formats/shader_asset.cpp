@@ -24,9 +24,9 @@ const ProfileInfo kProfiles[kProfileCount] = {
 };
 
 constexpr uint32_t kMagic   = 0x44485343;   // 'CSHD'
-// 2: the renderer and the entry points (WO-146). A version-1 file is refused;
-// the cooker's version moved with it, so it is cooked again.
-constexpr uint32_t kVersion = 2;
+// 2: the renderer and the entry points (WO-146). 3: the bindings. An older
+// file is refused; the cooker's version moved with it, so it is cooked again.
+constexpr uint32_t kVersion = 3;
 
 // ── binary helpers ──────────────────────────────────────────────────────────
 void wr(FILE* f, const void* p, size_t n)   { std::fwrite(p, 1, n, f); }
@@ -210,6 +210,12 @@ bool saveShader(const ShaderAsset& sh, const std::filesystem::path& outPath) {
         wrStr(f, s.fallback);
     }
 
+    wrU32(f, (uint32_t)sh.bindings.size());
+    for (const auto& b : sh.bindings) {
+        wrStr(f, b.name);
+        wrU32(f, b.group); wrU32(f, b.binding); wrU32(f, b.kind);
+    }
+
     wrU32(f, (uint32_t)sh.variants.size());
     for (const auto& v : sh.variants) {
         wrU32(f, v.featureMask); wrU32(f, v.profile);
@@ -255,6 +261,14 @@ bool loadShader(ShaderAsset& out, const std::filesystem::path& inPath) {
     for (auto& s : out.samplers) {
         if (!rdStr(f, s.name) || !rdStr(f, s.uniform) || !rdU32(f, s.stage)
             || !rdStr(f, s.fallback))
+            return fail();
+    }
+
+    if (!rdU32(f, n) || n > 256) return fail();
+    out.bindings.resize(n);
+    for (auto& b : out.bindings) {
+        if (!rdStr(f, b.name) || !rdU32(f, b.group) || !rdU32(f, b.binding)
+            || !rdU32(f, b.kind) || b.kind > kBindOther)
             return fail();
     }
 

@@ -19,6 +19,7 @@
 #include "render/renderer_interface.h"
 
 namespace assetlib { struct ShaderAsset; }
+struct Material;
 
 struct WgpuRenderer final : IRenderer {
     WgpuRenderer();
@@ -89,6 +90,14 @@ struct WgpuRenderer final : IRenderer {
     // bgfx shader's bytes never reach wgpu. Until the forward pipeline's
     // passes are ported this is the one program it draws.
     bool useShader(const assetlib::ShaderAsset& shader, std::string* why = nullptr);
+
+    // Binds the material's textures to that shader by NAME: each of the
+    // shader's texture bindings gets the material's texture of the same name,
+    // else the fallback. Where a texture lands is this renderer's business,
+    // read from the cooked shader; the material only names it (WO-146). The
+    // engine's loaded textures are bgfx's until the meshes item: a material
+    // naming one is refused, not drawn with a fallback.
+    bool useMaterial(const Material& material, std::string* why = nullptr);
 
     void setVsync(bool on) override { m_vsync = on; }
     bool vsync() const override { return m_vsync; }

@@ -27,7 +27,8 @@ public:
     // rejects a version it does not know, so every previously cooked .cmat
     // would become unreadable while the DDC happily served it as up to date.
     // Bumping the COOKER version is what invalidates those entries.
-    static constexpr uint32_t kVersion = 2;
+    // v3: the .cmat names each texture (format v4, WO-146).
+    static constexpr uint32_t kVersion = 3;
 
     std::vector<std::string> extensions() const override { return { ".material" }; }
     assetlib::CookResult     cook(const assetlib::CookContext& ctx) override;

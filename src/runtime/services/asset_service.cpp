@@ -749,6 +749,7 @@ MaterialHandle AssetService::loadMaterialAsset(const char* name) {
     mat.textureBinds.reserve(ma.textures.size());
     for (const auto& t : ma.textures) {
         Material::TextureBind bind;
+        bind.name     = t.name;
         bind.uniform  = t.uniform;
         bind.stage    = t.stage;
         bind.fallback = t.fallback;

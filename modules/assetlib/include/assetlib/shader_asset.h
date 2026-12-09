@@ -101,9 +101,25 @@ struct ShaderParam {
 
 struct ShaderSampler {
     std::string name;                 // material-facing: "baseColor"
-    std::string uniform;              // "s_baseColor"
-    uint32_t    stage    = 0;         // bgfx texture stage
+    std::string uniform;              // bgfx's "s_baseColor"; empty for wgpu
+    uint32_t    stage    = 0;         // bgfx's texture stage; wgpu's @binding
     std::string fallback;             // "white" | "flatNormal" | "" when unset
+};
+
+// A resource a wgpu shader binds, as Slang's reflection reports it (WO-146):
+// every global texture and sampler, used by a stage or not, so the renderer
+// can lay out its bind group from the shader alone. Empty for bgfx, whose
+// binaries carry their own uniform tables.
+enum ShaderBindingKind : uint32_t {
+    kBindTexture2D = 0,
+    kBindSampler   = 1,
+    kBindOther     = 2,   // a kind the wgpu renderer does not bind yet; it refuses the shader
+};
+struct ShaderBinding {
+    std::string name;                 // the Slang variable: "baseColor"
+    uint32_t    group   = 0;
+    uint32_t    binding = 0;
+    uint32_t    kind    = kBindOther;
 };
 
 // One compiled (features × profile) combination. Offsets index ShaderAsset::blob.
@@ -131,6 +147,7 @@ struct ShaderAsset {
     std::vector<std::string>   features;   // index = bit position in featureMask
     std::vector<ShaderParam>   params;
     std::vector<ShaderSampler> samplers;
+    std::vector<ShaderBinding> bindings;   // wgpu's; every variant's are these
     std::vector<ShaderVariant> variants;
     std::vector<uint8_t>       blob;       // all bytecode, concatenated
 

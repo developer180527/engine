@@ -13,7 +13,10 @@
 //     version;
 //   - a .sc shader is never given the wgsl profile, nor a Slang one bgfx's;
 //   - a Slang error fails the cook with slangc's message;
-//   - parameters on a Slang shader are refused (nothing could check them yet).
+//   - parameters on a Slang shader are refused (nothing could check them yet);
+//   - its textures are declared by name and checked against Slang's
+//     reflection; the cooked shader carries every binding, and each declared
+//     texture's binding is the shader's own; a feature may not change them.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -157,6 +160,77 @@ int main() {
         CHECK(clean, "bgfx's profiles exclude wgsl, and wgpu's is wgsl alone");
     }
 
+    // ── textures, by name, bound where the shader puts them ────────────────
+    const char* kTexSlang =
+        "Texture2D normalMap;\n"
+        "Texture2D baseColor;\n"
+        "SamplerState linearSampler;\n"
+        "#ifdef EXTRA\n"
+        "Texture2D extra;\n"
+        "#endif\n"
+        "struct VsOut { float4 position : SV_Position; float2 uv : TEXCOORD0; };\n"
+        "[shader(\"vertex\")] VsOut vsMain(uint i : SV_VertexID) {\n"
+        "    VsOut o; o.position = float4(float(i), 0.0, 0.0, 1.0); o.uv = float2(0.5); return o;\n}\n"
+        "[shader(\"fragment\")] float4 fsMain(VsOut v) : SV_Target {\n"
+        "    float4 c = baseColor.Sample(linearSampler, v.uv);\n"
+        "#ifdef EXTRA\n"
+        "    c += extra.Sample(linearSampler, v.uv);\n"
+        "#endif\n"
+        "    return c;\n}\n";
+    write(dir / "tex.slang", kTexSlang);
+    {
+        write(dir / "tex.shader", R"({ "name": "tex", "slang": "tex.slang",
+            "samplers": [ { "name": "baseColor", "fallback": "white" },
+                          { "name": "normalMap", "fallback": "flatNormal" } ] })");
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "tex.shader";
+        ctx.outputPath = dir / "tex.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(r.success, "a Slang shader declaring its textures cooks (%s)", r.error.c_str());
+        assetlib::ShaderAsset sh;
+        CHECK(assetlib::loadShader(sh, ctx.outputPath), "and loads");
+        auto bindingOf = [&](const char* n) -> const assetlib::ShaderBinding* {
+            for (const auto& b : sh.bindings) if (b.name == n) return &b;
+            return nullptr;
+        };
+        const auto* nm = bindingOf("normalMap");
+        const auto* bc = bindingOf("baseColor");
+        const auto* ls = bindingOf("linearSampler");
+        CHECK(sh.bindings.size() == 3 && nm && bc && ls, "every global resource is a binding (%zu), "
+              "the one the fragment stage never reads included", sh.bindings.size());
+        CHECK(nm && bc && ls && nm->kind == assetlib::kBindTexture2D && bc->kind == assetlib::kBindTexture2D
+              && ls->kind == assetlib::kBindSampler, "kinds read: two textures, one sampler");
+        CHECK(nm && bc && ls && nm->binding != bc->binding && bc->binding != ls->binding
+              && nm->group == 0, "distinct bindings in group 0");
+        const auto* sbc = sh.findSampler("baseColor");
+        const auto* snm = sh.findSampler("normalMap");
+        CHECK(sbc && snm && bc && nm && sbc->stage == bc->binding && snm->stage == nm->binding
+              && sbc->uniform.empty() && sbc->fallback == "white",
+              "each declared texture binds where the shader put it, not where the manifest lists it");
+    }
+    {
+        write(dir / "missing.shader", R"({ "name": "missing", "slang": "tex.slang",
+            "samplers": [ { "name": "emissive" } ] })");
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "missing.shader";
+        ctx.outputPath = dir / "missing.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(!r.success && r.error.find("emissive") != std::string::npos
+              && r.error.find("baseColor") != std::string::npos,
+              "a declared texture the shader lacks fails the cook, naming what it has: %s",
+              r.error.c_str());
+    }
+    {
+        write(dir / "moves.shader", R"({ "name": "moves", "slang": "tex.slang",
+            "features": [ { "name": "EXTRA" } ] })");
+        assetlib::CookContext ctx;
+        ctx.sourcePath = dir / "moves.shader";
+        ctx.outputPath = dir / "moves.cshader";
+        const assetlib::CookResult r = cooker.cook(ctx);
+        CHECK(!r.success && r.error.find("different resources") != std::string::npos,
+              "a feature that adds a texture fails the cook: %s", r.error.c_str());
+    }
+
     // ── failures, by name ───────────────────────────────────────────────────
     {
         write(dir / "broken.slang", "[shader(\"vertex\")] float4 vsMain() : SV_Position { return undefinedThing; }\n"
@@ -179,6 +253,12 @@ int main() {
         const auto r2 = shadercook::parseShaderManifest(
             R"({ "name": "p", "slang": "p.slang", "vertex": "vs.sc" })", dir, m);
         CHECK(!r2.ok, "a .sc field on a Slang shader is refused: %s", r2.error.c_str());
+        const auto r3 = shadercook::parseShaderManifest(
+            R"({ "name": "p", "slang": "p.slang",
+                 "samplers": [ { "name": "baseColor", "uniform": "s_baseColor", "stage": 0 } ] })",
+            dir, m);
+        CHECK(!r3.ok && r3.error.find("bgfx") != std::string::npos,
+              "bgfx's uniform and stage on a Slang sampler are refused: %s", r3.error.c_str());
     }
 
     fs::remove_all(dir, ec);

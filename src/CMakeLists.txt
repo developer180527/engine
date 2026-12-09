@@ -114,6 +114,7 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         assets/cookers/shader/shader_verify.cpp
         assets/cookers/shader/shaderc_invoke.cpp
         assets/cookers/shader/slangc_invoke.cpp
+        assets/cookers/shader/slang_reflect.cpp
         assets/cookers/shader/shader_cooker.cpp
         # Material cooking — resolves authored values against a shader's
         # declared interface (src/assets/cookers/material/info.md).

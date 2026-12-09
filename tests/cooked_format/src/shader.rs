@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! u32   magic 'CSHD'
-//! u32   version (2)
+//! u32   version (3)
 //! str   name
 //! str   renderer       ; "bgfx" | "wgpu": every variant's profile is its
 //! str   vsEntry        ; entry points, Slang's; empty for bgfx
@@ -14,6 +14,8 @@
 //!   str name ; u32 type ; str uniform ; u32 offset ; f32[4] defaults
 //! u32   samplerCount
 //!   str name ; str uniform ; u32 stage ; str fallback
+//! u32   bindingCount   ; wgpu's resources, from Slang's reflection (v3)
+//!   str name ; u32 group ; u32 binding ; u32 kind (0 texture2D, 1 sampler, 2 other)
 //! u32   variantCount
 //!   u32 featureMask ; u32 profile
 //!   u32 vsOffset ; u32 vsSize ; u32 fsOffset ; u32 fsSize
@@ -36,7 +38,7 @@
 use crate::ReadError;
 
 pub const CSHD_MAGIC: u32 = 0x4448_5343; // 'CSHD'
-pub const CSHD_VERSION: u32 = 2;
+pub const CSHD_VERSION: u32 = 3;
 
 /// `ShaderProfileId`. Transcribed, so a renumber on the C++ side surfaces here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +104,14 @@ pub struct ShaderSampler {
 }
 
 #[derive(Debug, Clone)]
+pub struct ShaderBinding {
+    pub name: String,
+    pub group: u32,
+    pub binding: u32,
+    pub kind: u32,
+}
+
+#[derive(Debug, Clone)]
 pub struct ShaderVariant {
     pub feature_mask: u32,
     pub profile: u32,
@@ -121,6 +131,7 @@ pub struct ShaderAsset {
     pub features: Vec<String>,
     pub params: Vec<ShaderParam>,
     pub samplers: Vec<ShaderSampler>,
+    pub bindings: Vec<ShaderBinding>,
     pub variants: Vec<ShaderVariant>,
     pub blob_size: usize,
 }
@@ -307,6 +318,17 @@ pub fn read_shader(bytes: &[u8]) -> Result<ShaderAsset, ReadError> {
         });
     }
 
+    let bcount = c.u32()? as usize;
+    let mut bindings = Vec::with_capacity(bcount.min(256));
+    for _ in 0..bcount {
+        let name = c.string()?;
+        let group = c.u32()?;
+        let binding = c.u32()?;
+        let kind = c.u32()?;
+        if kind > 2 { return Err(ReadError::UnknownFormat(kind)); }
+        bindings.push(ShaderBinding { name, group, binding, kind });
+    }
+
     let vcount = c.u32()? as usize;
     let mut variants = Vec::with_capacity(vcount.min(4096));
     for _ in 0..vcount {
@@ -329,7 +351,7 @@ pub fn read_shader(bytes: &[u8]) -> Result<ShaderAsset, ReadError> {
     }
 
     Ok(ShaderAsset { version, name, renderer, vs_entry, fs_entry, features, params, samplers,
-                     variants, blob_size })
+                     bindings, variants, blob_size })
 }
 
 pub fn read_shader_from(path: &std::path::Path) -> Result<ShaderAsset, ReadError> {

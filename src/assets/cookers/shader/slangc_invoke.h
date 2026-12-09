@@ -32,7 +32,8 @@ std::filesystem::path findSlangc();
 // run. It keys the cook: two versions may emit different code from one source.
 std::string slangcVersion(const std::filesystem::path& slangcExe);
 
-// WGSL text in `bytecode`, the entry point keeping its name.
+// WGSL text in `bytecode`, the entry point keeping its name; Slang's
+// reflection (JSON) in `reflection`.
 CompileResult compileSlangToWgsl(const std::filesystem::path& slangcExe,
                                  const SlangRequest& req);
 

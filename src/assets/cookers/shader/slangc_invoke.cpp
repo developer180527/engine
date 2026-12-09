@@ -86,13 +86,14 @@ CompileResult compileSlangToWgsl(const fs::path& exe, const SlangRequest& req) {
 
     const fs::path outPath = scratchPath("out.wgsl");
     const fs::path logPath = scratchPath("log.txt");
+    const fs::path reflPath = scratchPath("reflection.json");
     std::vector<std::string> args{
         req.source.string(), "-target", "wgsl",
         "-entry", req.entry,
         "-stage", req.stage == ShaderStage::Vertex ? "vertex" : "fragment",
         // A warning is a shader that is not what its author thinks it is.
         "-warnings-as-errors", "all",
-        "-o", outPath.string()};
+        "-o", outPath.string(), "-reflection-json", reflPath.string()};
     for (const auto& inc : req.includeDirs) { args.push_back("-I"); args.push_back(inc.string()); }
     for (const auto& d : req.defines) args.push_back("-D" + d);
 
@@ -115,10 +116,15 @@ CompileResult compileSlangToWgsl(const fs::path& exe, const SlangRequest& req) {
             res.error = "slangc reported success but produced no output";
         else {
             res.bytecode.assign(wgsl.begin(), wgsl.end());
-            res.ok = true;
+            res.reflection = slurp(reflPath);
+            if (res.reflection.empty())
+                res.error = "slangc reported success but wrote no reflection";
+            else
+                res.ok = true;
         }
     }
     fs::remove(outPath, ec);
+    fs::remove(reflPath, ec);
     return res;
 }
 

@@ -82,6 +82,7 @@ ResolveResult resolveMaterial(const std::vector<assetlib::ShaderParam>& params,
     // holds whatever texture the previous draw left there.
     for (const auto& s : samplers) {
         assetlib::MaterialTexture t;
+        t.name     = s.name;
         t.uniform  = s.uniform;
         t.stage    = s.stage;
         t.fallback = s.fallback;

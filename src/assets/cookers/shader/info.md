@@ -78,9 +78,20 @@ bgfx's profiles only, Slang wgpu's (`profilesFor`). The `.cshader` (version 2)
 names its renderer and its entry points; a file whose variants are another
 renderer's than the one it names does not load, and each renderer refuses the
 other's by name (G3): `WgpuRenderer::useShader`, `rshader::selectVariant`.
-A Slang `.shader` may not declare `parameters` or `samplers` yet: they are
-verified against bgfx's uniform tables, which WGSL has none of, so they would
-go unchecked; the wgpu renderer's materials bring their own.
+**Textures by name.** A Slang `.shader` declares its textures as a name and a
+fallback (`{ "name": "baseColor", "fallback": "white" }`); bgfx's `uniform`
+and `stage` are refused, because where a texture binds is the shader's. Each
+compile also writes Slang's reflection (`slang_reflect`), and the cooked
+shader (version 3) carries every global texture and sampler as a binding
+(name, group, binding, kind), used by a stage or not. The cook fails when a
+declared texture is not a `Texture2D` the shader has (listing those it has),
+when a feature would add, remove or move a binding (one layout serves every
+variant), or when a resource is outside space 0. A declared texture's `stage`
+is its WGSL `@binding`.
+
+A Slang `.shader` may not declare `parameters` yet: they pack into bgfx
+uniforms by offset, and the wgpu renderer's per-draw data is a storage buffer
+(G4) whose layout comes with its opaque pass.
 
 ## Known limitations
 - **Consumed for the standard forward program only.** `ForwardPipeline` loads it

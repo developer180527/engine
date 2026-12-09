@@ -136,6 +136,8 @@ int main() {
         const auto* norm = out.findTexture("s_normalMap");
         CHECK(norm && norm->path.empty() && norm->fallback == "flatNormal",
               "an unset sampler carries its fallback");
+        CHECK(base && base->name == "baseColor" && norm && norm->name == "normalMap",
+              "each texture carries the shader's name for it (WO-146)");
 
         CHECK(out.featureMask == 0x2, "FOG is bit 1 (mask 0x%x)", out.featureMask);
     }
@@ -216,7 +218,7 @@ int main() {
         a.featureMask = 0x3;
         a.doubleSided = true;
         a.uniforms.push_back({ "u_params", { 0.0f, 0.25f, 1.0f, 0.0f } });
-        a.textures.push_back({ "s_baseColor", 0, "textures/rust.png", "white" });
+        a.textures.push_back({ "baseColor", "s_baseColor", 0, "textures/rust.png", "white" });
 
         const fs::path out = fs::temp_directory_path() / "engine_test.cmat";
         CHECK(assetlib::saveMaterial(a, out), "saves");
@@ -227,8 +229,21 @@ int main() {
               && b.featureMask == 0x3 && b.doubleSided, "identity survives");
         CHECK(b.uniforms.size() == 1 && b.uniforms[0].values[1] == 0.25f,
               "uniform values survive");
-        CHECK(b.textures.size() == 1 && b.textures[0].fallback == "white",
-              "texture bindings survive");
+        CHECK(b.textures.size() == 1 && b.textures[0].fallback == "white"
+              && b.textures[0].name == "baseColor",
+              "texture bindings survive, each with its name");
+        {
+            // A texture with no name could be bound by no renderer that binds
+            // by name (WO-146): refused at load.
+            assetlib::MaterialAsset nameless = a;
+            nameless.textures[0].name.clear();
+            const fs::path p = fs::temp_directory_path() / "engine_test_nameless.cmat";
+            assetlib::saveMaterial(nameless, p);
+            assetlib::MaterialAsset l;
+            CHECK(!assetlib::loadMaterial(l, p), "a texture with no name is refused at load");
+            std::error_code e;
+            fs::remove(p, e);
+        }
 
         // A block that isn't a whole number of vec4s makes the register count
         // ambiguous and would read past the vector on upload.

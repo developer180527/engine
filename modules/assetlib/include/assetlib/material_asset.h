@@ -32,8 +32,12 @@ struct MaterialUniform {
 };
 
 struct MaterialTexture {
-    std::string uniform;    // "s_baseColor"
-    uint32_t    stage = 0;
+    // v4: the texture's NAME, the shader's ("baseColor"). Where it binds is
+    // the renderer's choice (WO-146): bgfx reads `uniform` and `stage` below,
+    // the wgpu renderer looks the name up in its cooked shader's bindings.
+    std::string name;
+    std::string uniform;    // bgfx's "s_baseColor"; empty on a Slang shader
+    uint32_t    stage = 0;  // bgfx's texture stage; unused on a Slang shader
     std::string path;       // project-relative SOURCE path, "" = use fallback
     std::string fallback;   // "white" | "flatNormal" — what to bind when unset
     // v3: the COOKED texture, relative to the cache root

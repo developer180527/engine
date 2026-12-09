@@ -3,6 +3,7 @@
 #include "assets/cookers/shader/shader_reflect.h"
 #include "assets/cookers/shader/shader_verify.h"
 #include "assets/cookers/shader/shaderc_invoke.h"
+#include "assets/cookers/shader/slang_reflect.h"
 #include "assets/cookers/shader/slangc_invoke.h"
 #include "core/logger.h"
 
@@ -472,7 +473,22 @@ assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
     out.renderer = "wgpu";
     out.vsEntry  = man.vsEntry;
     out.fsEntry  = man.fsEntry;
+    out.samplers = man.samplers;
     for (const auto& f : man.features) out.features.push_back(f.name);
+
+    // Every variant and both stages must bind the same resources: the
+    // renderer lays out one bind group per shader, and a feature that added or
+    // moved a texture would draw some variants with the wrong one bound.
+    bool haveBindings = false;
+    auto sameBindings = [](const std::vector<assetlib::ShaderBinding>& a,
+                           const std::vector<assetlib::ShaderBinding>& b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i].name != b[i].name || a[i].group != b[i].group
+                || a[i].binding != b[i].binding || a[i].kind != b[i].kind)
+                return false;
+        return true;
+    };
 
     const uint32_t variants = man.variantCount();
     for (uint32_t profile : profiles) {
@@ -492,6 +508,21 @@ assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
                               + (stage[s].diagnostics.empty() ? "" : "\n" + stage[s].diagnostics);
                     return res;
                 }
+                std::vector<assetlib::ShaderBinding> b;
+                std::string why;
+                if (!readSlangBindings(stage[s].reflection, b, why)) {
+                    res.error = man.name + " " + req.entry + ": " + why;
+                    return res;
+                }
+                if (!haveBindings) {
+                    out.bindings = std::move(b);
+                    haveBindings = true;
+                } else if (!sameBindings(out.bindings, b)) {
+                    res.error = man.name + " [mask " + std::to_string(mask) + "] " + req.entry
+                              + " binds different resources from the first variant: a feature "
+                                "may not add, remove or move a texture or sampler";
+                    return res;
+                }
             }
             assetlib::ShaderVariant var;
             var.featureMask = mask;
@@ -505,6 +536,30 @@ assetlib::CookResult ShaderCooker::cookSlang(const assetlib::CookContext& ctx,
             out.variants.push_back(var);
         }
     }
+    // One bind group, for now: the renderer has one per shader.
+    for (const auto& b : out.bindings)
+        if (b.group != 0) {
+            res.error = man.name + ": \"" + b.name + "\" is in space " + std::to_string(b.group)
+                      + "; a Slang shader's resources are in space 0 for now";
+            return res;
+        }
+    // Each declared sampler is a Texture2D the shader has, and binds where
+    // the shader put it: the binding is the shader's, not the material's.
+    for (auto& smp : out.samplers) {
+        const assetlib::ShaderBinding* hit = nullptr;
+        for (const auto& b : out.bindings)
+            if (b.name == smp.name) { hit = &b; break; }
+        if (!hit || hit->kind != assetlib::kBindTexture2D) {
+            std::string have;
+            for (const auto& b : out.bindings)
+                if (b.kind == assetlib::kBindTexture2D) have += (have.empty() ? "" : ", ") + b.name;
+            res.error = man.name + ": sampler \"" + smp.name + "\" is declared, but the shader has "
+                        "no Texture2D of that name (it has: " + (have.empty() ? "none" : have) + ")";
+            return res;
+        }
+        smp.stage = hit->binding;
+    }
+
     if (!assetlib::saveShader(out, ctx.outputPath)) {
         res.error = "failed to write " + ctx.outputPath.string();
         return res;

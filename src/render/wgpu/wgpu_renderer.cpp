@@ -4,12 +4,14 @@
 
 #include <cstring>
 #include <string_view>
+#include <vector>
 
 #include <assetlib/shader_asset.h>
 #include <webgpu.h>
 #include <wgpu.h>
 
 #include "core/logger.h"
+#include "render/material.h"
 #include "render/wgpu/wgpu_surface.h"
 
 namespace {
@@ -39,7 +41,29 @@ struct WgpuRenderer::Gpu {
     WGPUAdapter adapter = nullptr;
     WGPUDevice device = nullptr;
     WGPUQueue queue = nullptr;
-    WGPURenderPipeline triangle = nullptr;
+    // The one program it draws until the passes are ported: the built-in
+    // triangle, or a cooked shader (useShader). Its bind group layout is the
+    // shader's bindings; its bind group, the textures named for them.
+    struct Program {
+        std::string name;
+        WGPURenderPipeline pipeline = nullptr;
+        WGPUBindGroupLayout layout = nullptr;     // null when it binds nothing
+        WGPUBindGroup group = nullptr;
+        std::vector<assetlib::ShaderBinding> bindings;
+        std::vector<assetlib::ShaderSampler> samplers;   // its declared textures
+        void release() {
+            if (group) wgpuBindGroupRelease(group);
+            if (layout) wgpuBindGroupLayoutRelease(layout);
+            if (pipeline) wgpuRenderPipelineRelease(pipeline);
+            *this = {};
+        }
+    };
+    Program program;
+    // What a texture binding gets when no texture is named for it, by the
+    // fallback's name; and the one sampler every sampler binding gets.
+    WGPUTexture white = nullptr, flatNormal = nullptr;
+    WGPUTextureView whiteView = nullptr, flatNormalView = nullptr;
+    WGPUSampler linear = nullptr;
     WGPUTextureFormat format = WGPUTextureFormat_Undefined;
     bool surfaceCopies = false;           // the window's frames can be read back
     WGPUPresentMode presentMode = WGPUPresentMode_Fifo;
@@ -77,7 +101,8 @@ struct WgpuRenderer::Gpu {
     // stage. Null with `why`.
     WGPURenderPipeline makePipeline(std::string_view vsWgsl, const std::string& vsEntry,
                                     std::string_view fsWgsl, const std::string& fsEntry,
-                                    const std::string& name, std::string& why) {
+                                    const std::string& name, WGPUBindGroupLayout groupLayout,
+                                    std::string& why) {
         const std::string label = "forward-wgpu " + name;
         const uint32_t errorsBefore = errors.load();
         WGPUShaderModule vs = module(vsWgsl.data(), vsWgsl.size(), label.c_str());
@@ -95,12 +120,20 @@ struct WgpuRenderer::Gpu {
         fs.entryPoint = WGPUStringView{fsEntry.data(), fsEntry.size()};
         fs.targetCount = 1;
         fs.targets = &target;
+        // An explicit layout, from the shader's bindings rather than from what
+        // wgpu sees each stage use, so one bind group serves both stages.
+        WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+        pld.bindGroupLayoutCount = groupLayout ? 1 : 0;
+        pld.bindGroupLayouts = groupLayout ? &groupLayout : nullptr;
+        WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(device, &pld);
         WGPURenderPipelineDescriptor pd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
         pd.label = sv(label.c_str());
+        pd.layout = layout;
         pd.vertex.module = vs;
         pd.vertex.entryPoint = WGPUStringView{vsEntry.data(), vsEntry.size()};
         pd.fragment = &fs;
         WGPURenderPipeline p = wgpuDeviceCreateRenderPipeline(device, &pd);
+        if (layout) wgpuPipelineLayoutRelease(layout);
         wgpuShaderModuleRelease(vs);
         wgpuShaderModuleRelease(fsm);
         // wgpu hands back a pipeline object even for WGSL it rejected, and
@@ -111,6 +144,78 @@ struct WgpuRenderer::Gpu {
         }
         if (!p) why = "the " + name + " pipeline could not be made (see wgpu's error above)";
         return p;
+    }
+
+    WGPUTextureView pixel(WGPUTexture& tex, const uint8_t rgba[4], const char* label) {
+        WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+        td.label = sv(label);
+        td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+        td.size = {1, 1, 1};
+        td.format = WGPUTextureFormat_RGBA8Unorm;
+        tex = wgpuDeviceCreateTexture(device, &td);
+        if (!tex) return nullptr;
+        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dst.texture = tex;
+        WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        layout.bytesPerRow = 4;
+        layout.rowsPerImage = 1;
+        const WGPUExtent3D one = {1, 1, 1};
+        wgpuQueueWriteTexture(queue, &dst, rgba, 4, &layout, &one);
+        return wgpuTextureCreateView(tex, nullptr);
+    }
+
+    // The fallback a name stands for ("white", "flatNormal"; empty is white).
+    WGPUTextureView fallbackView(const std::string& name) const {
+        if (name.empty() || name == "white") return whiteView;
+        if (name == "flatNormal") return flatNormalView;
+        return nullptr;
+    }
+
+    // The bind group for `prog`: each texture binding gets the texture the
+    // material names for it, else its fallback; each sampler binding the
+    // linear sampler. Null with `why` when it cannot be filled.
+    WGPUBindGroup makeGroup(const Program& prog, const Material* mat, std::string& why) {
+        if (!prog.layout) return nullptr;
+        std::vector<WGPUBindGroupEntry> entries;
+        for (const auto& b : prog.bindings) {
+            WGPUBindGroupEntry e = WGPU_BIND_GROUP_ENTRY_INIT;
+            e.binding = b.binding;
+            if (b.kind == assetlib::kBindSampler) {
+                e.sampler = linear;
+            } else {
+                std::string fallback;
+                for (const auto& smp : prog.samplers)
+                    if (smp.name == b.name) fallback = smp.fallback;
+                if (mat) {
+                    for (const auto& tb : mat->textureBinds) {
+                        if (tb.name != b.name) continue;
+                        // The engine's textures are bgfx's until the meshes
+                        // item brings them over (WO-146): refused, not
+                        // silently drawn with the fallback.
+                        if (tb.texture.valid()) {
+                            why = "material texture \"" + b.name + "\" is a loaded texture; "
+                                  "forward-wgpu has none of the engine's textures yet";
+                            return nullptr;
+                        }
+                        fallback = tb.fallback;
+                    }
+                }
+                e.textureView = fallbackView(fallback);
+                if (!e.textureView) {
+                    why = "texture \"" + b.name + "\": no fallback called \"" + fallback + "\"";
+                    return nullptr;
+                }
+            }
+            entries.push_back(e);
+        }
+        WGPUBindGroupDescriptor gd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+        gd.label = sv(prog.name.c_str());
+        gd.layout = prog.layout;
+        gd.entryCount = entries.size();
+        gd.entries = entries.data();
+        WGPUBindGroup g = wgpuDeviceCreateBindGroup(device, &gd);
+        if (!g) why = "the bind group could not be made";
+        return g;
     }
 
     void configure(uint32_t w, uint32_t h) {
@@ -240,9 +345,21 @@ bool WgpuRenderer::init(void* nwh, int width, int height, flecs::world&, AssetRe
         g.offscreenView = wgpuTextureCreateView(g.offscreen, nullptr);
     }
 
+    const uint8_t whitePx[4] = {255, 255, 255, 255}, flatPx[4] = {128, 128, 255, 255};
+    g.whiteView = g.pixel(g.white, whitePx, "forward-wgpu white");
+    g.flatNormalView = g.pixel(g.flatNormal, flatPx, "forward-wgpu flat normal");
+    WGPUSamplerDescriptor sd = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    sd.magFilter = WGPUFilterMode_Linear;
+    sd.minFilter = WGPUFilterMode_Linear;
+    sd.addressModeU = sd.addressModeV = WGPUAddressMode_Repeat;
+    g.linear = wgpuDeviceCreateSampler(g.device, &sd);
+    if (!g.whiteView || !g.flatNormalView || !g.linear) return fail("the fallback textures could not be made");
+
     std::string why;
-    g.triangle = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle", why);
-    if (!g.triangle) return fail(why);
+    g.program.name = "triangle";
+    g.program.pipeline = g.makePipeline(kTriangleWgsl, "vsMain", kTriangleWgsl, "fsMain", "triangle",
+                                        nullptr, why);
+    if (!g.program.pipeline) return fail(why);
 
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
     wgpuAdapterGetInfo(g.adapter, &info);
@@ -261,7 +378,12 @@ void WgpuRenderer::shutdown() {
         if (g.mapStatus.load() == 1) wgpuBufferUnmap(g.readback);
         wgpuBufferRelease(g.readback);
     }
-    if (g.triangle) wgpuRenderPipelineRelease(g.triangle);
+    g.program.release();
+    if (g.linear) wgpuSamplerRelease(g.linear);
+    if (g.whiteView) wgpuTextureViewRelease(g.whiteView);
+    if (g.white) wgpuTextureRelease(g.white);
+    if (g.flatNormalView) wgpuTextureViewRelease(g.flatNormalView);
+    if (g.flatNormal) wgpuTextureRelease(g.flatNormal);
     if (g.offscreenView) wgpuTextureViewRelease(g.offscreenView);
     if (g.offscreen) wgpuTextureRelease(g.offscreen);
     if (g.surface) {
@@ -332,7 +454,8 @@ void WgpuRenderer::frame() {
     rp.colorAttachmentCount = 1;
     rp.colorAttachments = &ca;
     WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(enc, &rp);
-    wgpuRenderPassEncoderSetPipeline(pass, g.triangle);
+    wgpuRenderPassEncoderSetPipeline(pass, g.program.pipeline);
+    if (g.program.group) wgpuRenderPassEncoderSetBindGroup(pass, 0, g.program.group, 0, nullptr);
     wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
     wgpuRenderPassEncoderEnd(pass);
     wgpuRenderPassEncoderRelease(pass);
@@ -463,12 +586,71 @@ bool WgpuRenderer::useShader(const assetlib::ShaderAsset& sh, std::string* why) 
     if (!v) return refuse("shader \"" + sh.name + "\" has no WGSL variant for feature mask 0");
     if (!m_gpu || !m_gpu->device) return refuse("useShader before init");
     Gpu& g = *m_gpu;
+
+    // Its bindings, as its cook recorded them from Slang's reflection: a
+    // texture the shader declared for materials, or a sampler. Anything else
+    // is a resource this renderer does not provide yet, refused by name.
+    std::vector<WGPUBindGroupLayoutEntry> entries;
+    for (const auto& b : sh.bindings) {
+        WGPUBindGroupLayoutEntry e = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+        e.binding = b.binding;
+        e.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+        if (b.group != 0)
+            return refuse("shader \"" + sh.name + "\": \"" + b.name + "\" is in group "
+                          + std::to_string(b.group) + "; forward-wgpu binds group 0 only");
+        if (b.kind == assetlib::kBindSampler) {
+            e.sampler.type = WGPUSamplerBindingType_Filtering;
+        } else if (b.kind == assetlib::kBindTexture2D && sh.findSampler(b.name)) {
+            e.texture.sampleType = WGPUTextureSampleType_Float;
+            e.texture.viewDimension = WGPUTextureViewDimension_2D;
+        } else {
+            return refuse("shader \"" + sh.name + "\" binds \"" + b.name + "\", which is not a "
+                          "texture it declared for materials: forward-wgpu provides no "
+                          "engine resources yet");
+        }
+        entries.push_back(e);
+    }
+
+    Gpu::Program prog;
+    prog.name = sh.name;
+    prog.bindings = sh.bindings;
+    prog.samplers = sh.samplers;
+    if (!entries.empty()) {
+        WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+        ld.entryCount = entries.size();
+        ld.entries = entries.data();
+        prog.layout = wgpuDeviceCreateBindGroupLayout(g.device, &ld);
+    }
     const char* blob = reinterpret_cast<const char*>(sh.blob.data());
     std::string w;
-    WGPURenderPipeline p = g.makePipeline({blob + v->vsOffset, v->vsSize}, sh.vsEntry,
-                                          {blob + v->fsOffset, v->fsSize}, sh.fsEntry, sh.name, w);
-    if (!p) return refuse("shader \"" + sh.name + "\": " + w);
-    if (g.triangle) wgpuRenderPipelineRelease(g.triangle);
-    g.triangle = p;
+    prog.pipeline = g.makePipeline({blob + v->vsOffset, v->vsSize}, sh.vsEntry,
+                                   {blob + v->fsOffset, v->fsSize}, sh.fsEntry, sh.name,
+                                   prog.layout, w);
+    if (prog.pipeline && prog.layout) prog.group = g.makeGroup(prog, nullptr, w);
+    if (!prog.pipeline || (prog.layout && !prog.group)) {
+        prog.release();
+        return refuse("shader \"" + sh.name + "\": " + w);
+    }
+    g.program.release();
+    g.program = std::move(prog);
+    return true;
+}
+
+bool WgpuRenderer::useMaterial(const Material& material, std::string* why) {
+    if (!m_gpu || !m_gpu->device) {
+        if (why) *why = "useMaterial before init";
+        return false;
+    }
+    Gpu& g = *m_gpu;
+    if (!g.program.layout) return true;   // it binds nothing
+    std::string w;
+    WGPUBindGroup group = g.makeGroup(g.program, &material, w);
+    if (!group) {
+        LOG_ERROR("Renderer", "forward-wgpu: shader \"%s\": %s", g.program.name.c_str(), w.c_str());
+        if (why) *why = w;
+        return false;
+    }
+    wgpuBindGroupRelease(g.program.group);
+    g.program.group = group;
     return true;
 }

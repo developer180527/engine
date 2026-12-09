@@ -9,7 +9,7 @@ namespace assetlib {
 namespace {
 
 constexpr uint32_t kMagic   = 0x54414D43;   // 'CMAT'
-constexpr uint32_t kVersion = 3;   // v3: MaterialTexture::cooked
+constexpr uint32_t kVersion = 4;   // v3: MaterialTexture::cooked; v4: ::name
 
 void wr(FILE* f, const void* p, size_t n) { std::fwrite(p, 1, n, f); }
 void wrU32(FILE* f, uint32_t v)           { wr(f, &v, 4); }
@@ -63,6 +63,7 @@ bool saveMaterial(const MaterialAsset& m, const std::filesystem::path& outPath) 
 
     wrU32(f, (uint32_t)m.textures.size());
     for (const auto& t : m.textures) {
+        wrStr(f, t.name);
         wrStr(f, t.uniform);
         wrU32(f, t.stage);
         wrStr(f, t.path);
@@ -108,7 +109,7 @@ bool loadMaterial(MaterialAsset& out, const std::filesystem::path& inPath) {
     if (!rdU32(f, n) || n > 256) return fail();
     out.textures.resize(n);
     for (auto& t : out.textures) {
-        if (!rdStr(f, t.uniform) || !rdU32(f, t.stage) || !rdStr(f, t.path)
+        if (!rdStr(f, t.name) || t.name.empty() || !rdStr(f, t.uniform) || !rdU32(f, t.stage) || !rdStr(f, t.path)
             || !rdStr(f, t.fallback) || !rdStr(f, t.cooked))
             return fail();
     }

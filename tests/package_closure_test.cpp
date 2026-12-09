@@ -112,7 +112,7 @@ static bool writeTexturedMaterial(const fs::path& p, const std::string& name,
     assetlib::MaterialAsset m;
     m.name = name;
     m.shaderName = "standard";
-    m.textures.push_back({ "s_baseColor", 0, texSourcePath, "white", "" });
+    m.textures.push_back({ "baseColor", "s_baseColor", 0, texSourcePath, "white", "" });
     return assetlib::saveMaterial(m, p);
 }
 
