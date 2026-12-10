@@ -13,7 +13,11 @@
 //                                      drawn by forward-bgfx behind
 //                                      EngRendererProvider through the
 //                                      engine's RendererDriver (WO-099's
-//                                      "same pixels"), held to the same goldens
+//                                      "same pixels"), held to the same goldens;
+//                                      then a scene seen through a camera entity
+//                                      (the view the engine builds, its clear
+//                                      colour decoded), and into an editor
+//                                      viewport, held to the golden too
 //
 // No GPU, no device: the test says so by name and exits 77, which ctest
 // reports as skipped (SKIP_RETURN_CODE), never as passed.
@@ -23,7 +27,9 @@
 // The goldens are recorded on one backend; another backend's rasteriser and
 // shadow filtering differ at edges, so it gets kOtherBackendShare, stated here
 // rather than tuned silently. Both numbers are in src/render/info.md.
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,8 +47,11 @@
 #include <stb_image_write.h>
 
 #include "animation/skeleton_registry.h"
+#include "components/camera.h"
 #include "components/light.h"
 #include "components/mesh_renderer.h"
+#include "core/colour.h"
+#include "core/display_transform.h"
 #include "core/transform.h"
 #include "render/asset_registry.h"
 #include "render/material_registry.h"
@@ -54,6 +63,7 @@
 
 #include "capi/eng_internal.h"
 #include "render/bgfx_renderer_provider.h"
+#include "runtime/camera_util.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/renderer_host.h"
 #include "runtime/runtime.h"
@@ -169,6 +179,30 @@ int contractMain() {
             const float rowColor[4] = {0.8f, 0.35f, 0.15f, 1.0f};
             g_rowMaterial = rt->ctx().materials.addMaterial(Material::standard(rowColor, 0.6f, 0.0f), "cube_row");
             uint64_t index = 0;
+            // A picture held to a scene's golden; on failure, both written beside the test.
+            auto held = [&](const char* label, const char* scene, const std::vector<uint8_t>& got) {
+                const std::string golden = std::string(GOLDEN_DIR) + "/" + scene + ".png";
+                int w = 0, h = 0, n = 0;
+                uint8_t* want = stbi_load(golden.c_str(), &w, &h, &n, 4);
+                if (!want || w != kSize || h != kSize) {
+                    std::printf("  FAIL  %s: no %dx%d golden at %s\n", label, kSize, kSize, golden.c_str());
+                    if (want) stbi_image_free(want);
+                    ++g_failures;
+                    return;
+                }
+                const Diff df = compare(got, want);
+                stbi_image_free(want);
+                const double wrongShare = (double)df.wrong / ((double)kSize * kSize);
+                if (wrongShare > share) {
+                    const std::string gotPath = std::string(label) + ".contract.got.png";
+                    const std::string diffPath = std::string(label) + ".contract.diff.png";
+                    writePng(gotPath, got);
+                    writePng(diffPath, df.image);
+                    std::printf("        wrote %s and %s\n", gotPath.c_str(), diffPath.c_str());
+                }
+                CHECK(wrongShare <= share, "%-13s %.3f%% of pixels off by more than %d (limit %.1f%%), worst %d at (%d,%d)",
+                      label, wrongShare * 100.0, kChannel, share * 100.0, df.worst, df.wx, df.wy);
+            };
             std::vector<uint8_t> previous;
             for (const Scene& sc : kScenes) {
                 if (!surface) break;
@@ -191,27 +225,68 @@ int contractMain() {
                 if (!previous.empty() && got == previous)
                     std::printf("  FAIL  %s is the previous scene's picture\n", sc.name), ++g_failures;
                 previous = got;
-                const std::string golden = std::string(GOLDEN_DIR) + "/" + sc.name + ".png";
-                int w = 0, h = 0, n = 0;
-                uint8_t* want = stbi_load(golden.c_str(), &w, &h, &n, 4);
-                if (!want || w != kSize || h != kSize) {
-                    std::printf("  FAIL  %s: no %dx%d golden at %s\n", sc.name, kSize, kSize, golden.c_str());
-                    if (want) stbi_image_free(want);
+                held(sc.name, sc.name, got);
+            }
+
+            // Through a camera entity: the view the engine builds for a game
+            // (RendererDriver::primaryView), not one written here. Its clear
+            // colour is sRGB-encoded and decoded on the way; written as it
+            // was, 0.5 grey read back as about 188 (BUG-0300).
+            const Scene& sc = kScenes[0];
+            auto cameraAt = [&](const float clear[4]) {
+                const bx::Vec3 dir = bx::sub(sc.at, sc.eye);
+                Transform t{};
+                t.position = sc.eye;
+                t.rotation = aim(std::atan2(dir.y, std::sqrt(dir.x * dir.x + dir.z * dir.z)), std::atan2(-dir.x, -dir.z));
+                Camera c{};
+                c.fov = 50.0f;
+                c.nearPlane = 0.1f;
+                c.farPlane = 50.0f;
+                std::copy(clear, clear + 4, c.clearColor);
+                world.entity().set<Transform>(t).set<Camera>(c);
+            };
+            auto throughCamera = [&](EngSurface target, std::vector<uint8_t>& got) {
+                PrimaryCameraFinder finder;
+                EngRenderView v{};
+                if (!RendererDriver::primaryView(finder, world, target, rt->luts(), {}, &host, v)) {
+                    std::printf("  FAIL  no primary camera's view\n");
                     ++g_failures;
-                    continue;
+                    return false;
                 }
-                const Diff df = compare(got, want);
-                stbi_image_free(want);
-                const double wrongShare = (double)df.wrong / ((double)kSize * kSize);
-                if (wrongShare > share) {
-                    const std::string gotPath = std::string(sc.name) + ".contract.got.png";
-                    const std::string diffPath = std::string(sc.name) + ".contract.diff.png";
-                    writePng(gotPath, got);
-                    writePng(diffPath, df.image);
-                    std::printf("        wrote %s and %s\n", gotPath.c_str(), diffPath.c_str());
+                return captureContract(driver, v, index, got) || (++g_failures, false);
+            };
+            if (surface) {
+                std::printf("\n-- through a camera entity --\n");
+                const float black[4] = {0, 0, 0, 1};
+                world.delete_with<Transform>();
+                sc.build(world, rt->primitives(), false);
+                cameraAt(black);
+                std::vector<uint8_t> got;
+                if (throughCamera(surface, got)) held("lit_cube (camera)", sc.name, got);
+                if (driver.provider()->caps & ENG_RENDERER_CAP_EDITOR) {
+                    const EngSurface viewport = driver.createEditorViewport(kSize, kSize, why);
+                    CHECK(viewport != 0, "an editor viewport%s%s", viewport ? "" : ": ", why.c_str());
+                    if (viewport && throughCamera(viewport, got)) held("lit_cube (editor viewport)", sc.name, got);
+                    if (viewport) driver.destroySurface(viewport);
                 }
-                CHECK(wrongShare <= share, "%-13s %.3f%% of pixels off by more than %d (limit %.1f%%), worst %d at (%d,%d)",
-                      sc.name, wrongShare * 100.0, kChannel, share * 100.0, df.worst, df.wx, df.wy);
+                world.delete_with<Transform>();
+                const float grey[4] = {0.5f, 0.5f, 0.5f, 1};
+                cameraAt(grey);
+                if (throughCamera(surface, got)) {
+                    // What the pipeline makes of it: decoded, tone mapped (the
+                    // clear is in the linear scene target), encoded. 116; the
+                    // colour taken as linear would read about 181.
+                    const float lin = colour::srgbToLinear(0.5f);
+                    const int want = int(std::lround(colour::linearToSrgb(display::pbrNeutral({lin, lin, lin}).r) * 255.0f));
+                    const uint8_t* corner = &got[0];
+                    const uint8_t* mid = &got[((size_t)kSize / 2 * kSize + kSize / 2) * 4];
+                    auto near = [&](const uint8_t* q) {
+                        return std::abs(int(q[0]) - want) <= 2 && std::abs(int(q[1]) - want) <= 2 &&
+                               std::abs(int(q[2]) - want) <= 2;
+                    };
+                    CHECK(near(corner) && near(mid), "a camera's 0.5 sRGB clear reads back as %d: %u %u %u, %u %u %u",
+                          want, corner[0], corner[1], corner[2], mid[0], mid[1], mid[2]);
+                }
             }
             driver.destroy();
         }

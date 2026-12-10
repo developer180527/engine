@@ -92,6 +92,10 @@ public:
         return it == m_atlases.end() || page >= it->second.size() ? bgfx::TextureHandle BGFX_INVALID_HANDLE
                                                                   : it->second[page].tex;
     }
+    // The atlases kept (one a Ui or key) and every page uploaded so far: for
+    // tests, which hold a UI's atlas to one upload until the UI ends.
+    size_t atlasCount() const { return m_atlases.size(); }
+    uint64_t atlasPageUploads() const { return m_pageUploads; }
 
 private:
     // Atlas textures are per Ui. A page's version counts the glyphs added to
@@ -106,7 +110,7 @@ private:
     };
     using Atlas = std::vector<AtlasPage>;
     static void destroyAtlas(Atlas& atlas);
-    static void uploadAtlas(const Frame& frame, Atlas& atlas);
+    void uploadAtlas(const Frame& frame, Atlas& atlas);
 
     bgfx::VertexLayout   m_layout;
     bgfx::ProgramHandle  m_program  = BGFX_INVALID_HANDLE;
@@ -114,5 +118,6 @@ private:
     bgfx::UniformHandle  m_sTex     = BGFX_INVALID_HANDLE;
     std::unordered_map<const void*, Atlas> m_atlases;   // a LibguiUi*, or a renderer's key
     uint64_t             m_nextTexture = 1;
+    uint64_t             m_pageUploads = 0;
     std::unordered_map<uint64_t, bgfx::TextureHandle> m_textures;
 };

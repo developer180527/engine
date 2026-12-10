@@ -102,6 +102,7 @@ void LibguiBgfx::uploadAtlas(const Frame& frame, Atlas& atlas) {
         const LibguiAtlasPage& src = pages[i];
         AtlasPage& dst = atlas[i];
         if (!src.data || src.size == 0 || src.version == dst.version) continue;
+        ++m_pageUploads;
         const bgfx::TextureHandle old = dst.tex;
         dst.tex = bgfx::createTexture2D((uint16_t)src.size, (uint16_t)src.size, false, 1, bgfx::TextureFormat::R8,
                                         kSampler, bgfx::copy(src.data, src.size * src.size));

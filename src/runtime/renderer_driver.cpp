@@ -58,6 +58,7 @@ void RendererDriver::destroy() {
     m_provider = nullptr;
     m_host = nullptr;
     m_surfaceImages.clear();
+    m_ended.clear();   // the renderer that kept anything for them is gone
     m_windows.clear();
 }
 
@@ -268,14 +269,17 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
         p.ui_surface_image_count = uint32_t(m_surfaceImages.size());
     }
     m_queued.clear();   // taken into the packet, or not drawn by this renderer
+    p.ended_uis = m_ended.data();
+    p.ended_ui_count = uint32_t(m_ended.size());
     m_host->setExtracting(true);
     EngResult r = m_provider->extract(m_self, &p);
     m_host->setExtracting(false);
     if (r != ENG_OK) {
         m_host->untake();   // the renderer never read what changed: told again next frame
-        why = lastError();
+        why = lastError();   // and the ended UIs stay listed for the next
         return r;
     }
+    m_ended.clear();   // taken
     EngPresentInfo info{};
     info.struct_size = sizeof info;
     r = m_provider->present(m_self, &info);
@@ -298,8 +302,15 @@ void RendererDriver::submitUi(LibguiUi* ui, EngSurface surface, bool ownBackgrou
 void RendererDriver::forgetUi(LibguiUi* ui) {
     m_queued.erase(std::remove_if(m_queued.begin(), m_queued.end(), [&](const Queued& q) { return q.ui == ui; }),
                    m_queued.end());
-    m_uiIds.erase(std::remove_if(m_uiIds.begin(), m_uiIds.end(), [&](const auto& p) { return p.first == ui; }),
-                  m_uiIds.end());
+    // A UI the renderer was handed ends there too, at the next packet: what it
+    // keeps for it (atlases) goes then, and not before (contract 8).
+    for (auto it = m_uiIds.begin(); it != m_uiIds.end();)
+        if (it->first == ui) {
+            m_ended.push_back(it->second);
+            it = m_uiIds.erase(it);
+        } else {
+            ++it;
+        }
 }
 
 void RendererDriver::destroyUiImage(uint64_t image) {

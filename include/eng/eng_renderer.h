@@ -96,12 +96,13 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 7u   /* 2: asset ids carry their kind; the host finds by path.
+#define ENG_RENDERER_CONTRACT_VERSION 8u   /* 2: asset ids carry their kind; the host finds by path.
                                              3: the packet carries UI draw lists.
                                              4: the host gives poses.
                                              5: a material samples a surface; a UI's clear colour.
                                              6: HDR windows; a view's output headroom.
-                                             7: set_world; a UI samples a surface */
+                                             7: set_world; a UI samples a surface.
+                                             8: the packet names the UIs that ended */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -252,7 +253,8 @@ typedef struct EngUiSurfaceImage {
  * extract only. */
 typedef struct EngUiDrawList {
     EngSurface surface;
-    uint32_t ui;                      /* which UI, the same each frame: atlases are kept per ui */
+    uint32_t ui;                      /* which UI, the same each frame: what is kept for it (its
+                                       * atlases) stays until the packet names it in ended_uis */
     uint32_t libgui_contract;         /* libgui_contract_version() of the library that built it */
     uint32_t vertex_stride;           /* bytes: libgui_vertex_stride() */
     float width, height;              /* logical units (LibguiGlobals) */
@@ -290,6 +292,15 @@ typedef struct EngFramePacket {
     const EngUiSurfaceImage* ui_surface_images;
     uint32_t ui_surface_image_count;
     uint32_t reserved2;                /* must be zero */
+    /* The UIs ended since the last packet (contract 8), by EngUiDrawList.ui:
+     * what the renderer keeps for each goes now. A UI absent from `uis` is
+     * only not drawn this frame, and keeps what it has: a panel redrawn when
+     * it changes is drawn in some frames and not others. An ended id is never
+     * in this packet's `uis` nor twice in this list, and the engine never
+     * uses it again; one the renderer never saw is no error. */
+    const uint32_t* ended_uis;
+    uint32_t ended_ui_count;
+    uint32_t reserved3;                /* must be zero */
 } EngFramePacket;
 
 typedef struct EngPresentInfo {

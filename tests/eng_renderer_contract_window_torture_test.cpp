@@ -13,7 +13,9 @@
 //            libgui's background, destroyed (the surface with them)
 //   window   resized (tiny to large), moved, retitled, between any two steps
 //
-// Every step: ENG_OK and no frame dropped. Every so often the renderer's copy
+// Every step: ENG_OK and no frame dropped. A UI's atlas is uploaded once and
+// kept until the UI ends (contract 8): a panel built again uploads nothing,
+// and the renderer never holds more atlases than UIs it was given that live. Every so often the renderer's copy
 // of the world is checked against the world: k cubes added put exactly k
 // cubes' triangles into its next frames and taking them away takes them out;
 // with no camera no view is drawn. Needs a display (label gui); 77 without.
@@ -23,6 +25,7 @@
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
+#include "render/bgfx_renderer_provider.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/runtime.h"
 #include "runtime/ui/game_ui.h"
@@ -158,6 +161,18 @@ struct Torture {
         expect(engStepWithDelta(e, 1.0 / 60.0, &si), ENG_OK, "engStepWithDelta");
         if (rt->contractFrameDropped()) fail("a frame dropped");
         ++step;
+        // Atlases kept: the screen UI's and each built panel's, never more.
+        size_t built = 0;
+        for (const Panel& p : panels) built += p.built;
+        const ForwardBgfxUiAtlases a = atlases();
+        if (a.kept > built + 1) {
+            fail("the renderer keeps " + std::to_string(a.kept) + " UI atlases; " + std::to_string(built) +
+                 " panels built and the screen UI live");
+        }
+    }
+    ForwardBgfxUiAtlases atlases() {
+        RendererDriver* d = rt->rendererDriver();
+        return d ? forwardBgfxUiAtlases(d->self()) : ForwardBgfxUiAtlases{};
     }
     uint32_t lastPresented = 0;
     void settle() {
@@ -400,6 +415,8 @@ struct Torture {
         } else if (r < 60) {   // a frame, then its surface read back as libgui's background
             if (panels.empty()) return;
             Panel& p = panels[rnd(uint32_t(panels.size()))];
+            const bool again = p.built;
+            const uint64_t uploadsBefore = atlases().uploads;
             EngUiFrame pf = ENG_INIT(EngUiFrame);
             expect(engUiBeginPanelFrame(w, p.id, &pf), ENG_OK, "engUiBeginPanelFrame");
             expect(engUiEndPanelFrame(w, p.id), ENG_OK, "engUiEndPanelFrame");
@@ -414,6 +431,11 @@ struct Torture {
             for (int i = 0; i < 6 && !got; ++i) { stepOnce(); got = readSurface(surface, px, res); }
             ++g_counts["panel surfaces read"];
             if (!got) { fail("a panel's surface not read back: " + std::to_string(res)); return; }
+            if (again) {   // its glyphs unchanged: its atlas was kept between its frames
+                ++g_counts["panels built again, atlas kept"];
+                if (const uint64_t more = atlases().uploads - uploadsBefore)
+                    fail("a panel built again uploaded " + std::to_string(more) + " atlas pages");
+            }
             const float s = p.scale > 0 ? p.scale : 2;
             const size_t want = size_t(std::lround(p.w * s)) * size_t(std::lround(p.h * s)) * 4;
             if (px.size() + 4 * 4096 < want || px.size() > want + 4 * 4096 * 2)

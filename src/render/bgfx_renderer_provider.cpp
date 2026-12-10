@@ -245,10 +245,6 @@ struct BgfxProvider final : rendererkit::Renderer {
     struct UiDraw { EngSurface surface; uint32_t ui; LibguiBgfx::Prepared p; float clear[4]; };
     std::vector<UiDraw> uiFrame;
     uint32_t uiContractWarned = 0;
-    // The UIs whose atlases are kept: those in the last packet. A UI absent
-    // from one (gone, or not drawn that frame) lets its atlas go; its pages
-    // come again with it (each list carries its pages).
-    std::vector<uint32_t> uiKept, uiNow;
     // The packet's surface images (contract 7): bound at present, after the
     // frame's views drew, to the surface's colour then; black before any.
     std::vector<EngUiSurfaceImage> uiSurfaceImages;
@@ -1193,19 +1189,19 @@ struct BgfxProvider final : rendererkit::Renderer {
         uiFrame.clear();
         // A surface image's id is known while the lists are prepared (an
         // unknown id draws nothing); what it draws is bound at present.
+        // A UI the packet says ended lets its atlas go (contract 8); one only
+        // absent from `uis` keeps it: a panel redrawn when it changes is drawn
+        // in some frames and not others, and each redraw uploaded its whole
+        // atlas again while absence meant gone.
+        if (ui)
+            for (uint32_t i = 0; i < f.ended_ui_count; ++i)
+                ui->releaseKey(reinterpret_cast<const void*>(uintptr_t(f.ended_uis[i]) + 1));
         uiSurfaceImages.assign(f.ui_surface_images, f.ui_surface_images + f.ui_surface_image_count);
         if (!uiSurfaceImages.empty() && uiReady())
             for (const EngUiSurfaceImage& m : uiSurfaceImages) ui->setTexture(m.id, blackTexture());
         for (uint32_t i = 0; i < f.ui_count; ++i) takeUi(f.uis[i]);
-        if (ui) {
+        if (ui)
             for (const EngUiSurfaceImage& m : uiSurfaceImages) ui->releaseTexture(m.id);
-            uiNow.clear();
-            for (uint32_t i = 0; i < f.ui_count; ++i) uiNow.push_back(f.uis[i].ui);
-            for (uint32_t id : uiKept)
-                if (std::find(uiNow.begin(), uiNow.end(), id) == uiNow.end())
-                    ui->releaseKey(reinterpret_cast<const void*>(uintptr_t(id) + 1));
-            uiKept.swap(uiNow);
-        }
 #endif
         const bool homogeneous = renderer->homogeneousDepth();
         for (uint32_t i = 0; i < f.view_count; ++i) {
@@ -1403,4 +1399,17 @@ const void* BgfxProvider::part(const char* name, uint32_t version) {
 
 extern "C" const EngRendererProvider* engRendererForwardBgfxProvider(void) {
     return rendererkit::table<BgfxProvider>();
+}
+
+ForwardBgfxUiAtlases forwardBgfxUiAtlases(void* self) {
+    ForwardBgfxUiAtlases out;
+#if ENGINE_WITH_GAME_UI
+    if (const auto* r = static_cast<BgfxProvider*>(self); r && r->ui) {
+        out.kept = r->ui->atlasCount();
+        out.uploads = r->ui->atlasPageUploads();
+    }
+#else
+    (void)self;
+#endif
+    return out;
 }

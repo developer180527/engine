@@ -474,6 +474,19 @@ template <class T> struct Table {
             }
             for (uint32_t i = 0; i < f->ui_surface_image_count; ++i)
                 if (EngResult x = r->checkSurfaceImage(i, *f)) return x;
+            if (f->ended_ui_count && !f->ended_uis)
+                return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: ended_ui_count is not zero and ended_uis is NULL");
+            if (f->reserved3) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: the packet's reserved3 is not zero");
+            for (uint32_t i = 0; i < f->ended_ui_count; ++i) {   // a handful a frame, rarely any
+                const uint32_t id = f->ended_uis[i];
+                for (uint32_t k = 0; k < i; ++k)
+                    if (f->ended_uis[k] == id)
+                        return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u is ended twice in one packet", id);
+                for (uint32_t k = 0; k < f->ui_count; ++k)
+                    if (f->uis[k].ui == id)
+                        return r->fail(ENG_ERROR_INVALID_ARGUMENT,
+                                       "extract: UI %u is ended and drawn in one packet (UI list %u)", id, k);
+            }
             if (EngResult x = r->extracted(*f)) return x;
             r->m_extracted = true;
             return ENG_OK;

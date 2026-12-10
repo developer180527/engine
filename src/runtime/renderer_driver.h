@@ -110,7 +110,8 @@ public:
     // A UI to draw over `surface` in the next frame(), after Frame::uis (the
     // runtime's GameUi, each frame; a world panel's, into its own surface).
     // frame() takes the queue; so does dropQueuedUis() for a frame not drawn.
-    // forgetUi before libgui_ui_free.
+    // forgetUi before libgui_ui_free: it ends the UI at the renderer too, named
+    // in the next packet's ended_uis (contract 8), until one is taken.
     void submitUi(LibguiUi* ui, EngSurface surface, bool ownBackground = false);
     void forgetUi(LibguiUi* ui);
     void dropQueuedUis() { m_queued.clear(); }
@@ -138,6 +139,9 @@ private:
     struct Queued { LibguiUi* ui; EngSurface surface; bool ownBackground; };
     std::vector<Queued> m_queued;
     std::vector<std::pair<LibguiUi*, uint32_t>> m_uiIds;   // a UI's id, the same each frame
+    // Ids of UIs forgotten since the last packet the renderer took: named in
+    // the next one's ended_uis (contract 8), kept until one is taken.
+    std::vector<uint32_t> m_ended;
     uint32_t m_nextUiId = 1;
     std::vector<EngUiDrawList> m_lists;
 };

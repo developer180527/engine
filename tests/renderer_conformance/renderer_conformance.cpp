@@ -839,6 +839,52 @@ void checkSurfaceImages(const RendererConformance& c, void* self, EngSurface s, 
     refused(gone, ENG_ERROR_STALE_HANDLE, "a surface image of a destroyed surface");
 }
 
+// ── 6f. UIs that end (contract 8) ──
+void checkEndedUis(void* self, EngSurface s, EngEntity camera) {
+    std::printf("6f. UIs that end\n");
+    EngRenderView v = viewOf(s, camera);
+    EngFramePacket f = packetOf(&v, 1, 40);
+    EngUiDrawList u{};   // nothing built: no arrays
+    u.surface = s;
+    u.ui = 9;
+    u.vertex_stride = 16;
+    u.width = u.height = 32;
+    u.scale = 1;
+    bool ok = true;
+    for (int i = 0; i < 4; ++i) {   // drawn, not drawn, drawn, not drawn
+        EngFramePacket g = f;
+        if (i % 2 == 0) { g.uis = &u; g.ui_count = 1; }
+        ok = ok && P->extract(self, &g) == ENG_OK && P->present(self, nullptr) == ENG_OK;
+    }
+    CHECK(ok, "a UI drawn in some frames and not others: taken (%s)", lastError(self).c_str());
+    const uint32_t ended[2] = {9, 12345};
+    EngFramePacket e = f;
+    e.ended_uis = ended;
+    e.ended_ui_count = 2;
+    CHECK(P->extract(self, &e) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+          "it ended, with one never seen: taken (%s)", lastError(self).c_str());
+    auto refused = [&](EngFramePacket bad, const char* what) {
+        const EngResult r = P->extract(self, &bad);
+        CHECK(r == ENG_ERROR_INVALID_ARGUMENT, "%s: INVALID_ARGUMENT (%d, %s)", what, r, lastError(self).c_str());
+    };
+    EngFramePacket bad = e;
+    bad.ended_uis = nullptr;
+    refused(bad, "two ended, and the array NULL");
+    bad = e;
+    bad.reserved3 = 1;
+    refused(bad, "the packet's reserved3");
+    const uint32_t twice[2] = {9, 9};
+    bad = e;
+    bad.ended_uis = twice;
+    refused(bad, "one UI ended twice");
+    u.ui = 12345;
+    bad = e;
+    bad.uis = &u;
+    bad.ui_count = 1;
+    refused(bad, "a UI ended and drawn in one packet");
+    CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "none of them counted: present is still REFUSED");
+}
+
 // ── 6c. An asset reloaded, then deleted ──
 void checkAssets(FakeHost& h, void* self, EngSurface s, EngEntity camera) {
     std::printf("6c. assets that change and go\n");
@@ -983,6 +1029,7 @@ int runRendererConformance(const RendererConformance& c) {
     checkLifetimes(self, content.camera);
     checkWorlds(c, self, s, content);
     checkSurfaceImages(c, self, s, content.camera);
+    checkEndedUis(self, s, content.camera);
     checkAssets(fake, self, s, content.camera);
     checkReadOnly(c, self, s, content);
     checkOptional(self, s);

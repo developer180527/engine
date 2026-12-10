@@ -763,11 +763,15 @@ if(TARGET engine_provider_renderer_forward_wgpu)
 endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
-# A 50 000-object frame through IRenderer and behind the renderer contract
-# (WO-099): numbers, not a test. Run in build-inst.
+# A 50 000-object frame behind the renderer contract (WO-099): numbers, and
+# WO-099's budget, the frame IRenderer drew in 4.6 ms (perf lane: run on
+# purpose, in build-inst; any build not optimised skips it, 77).
 add_executable(eng_renderer_contract_bench eng_renderer_contract_bench.cpp)
 target_link_libraries(eng_renderer_contract_bench PRIVATE engine_capi)
+target_include_directories(eng_renderer_contract_bench PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(eng_renderer_contract_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME eng_renderer_contract_budget COMMAND eng_renderer_contract_bench --budget 4.6)
+set_tests_properties(eng_renderer_contract_budget PROPERTIES LABELS perf TIMEOUT 300 SKIP_RETURN_CODE 77)
 add_executable(eng_query_bench eng_query_bench.cpp)
 target_link_libraries(eng_query_bench PRIVATE engine_capi)
 target_include_directories(eng_query_bench PRIVATE ${CMAKE_SOURCE_DIR}/src)

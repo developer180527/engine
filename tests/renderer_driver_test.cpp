@@ -472,6 +472,9 @@ int main() {
         check((driver.provider()->caps & ENG_RENDERER_CAP_UI) != 0, "forward-bgfx draws UI");
         std::ifstream ff(LIBGUI_FONT_PATH, std::ios::binary);
         const std::vector<uint8_t> font((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
+        // Lists built here name their UI past the driver's own ids (from 1),
+        // which a UI handed to submitUi gets: each UI its own atlas.
+        constexpr uint32_t kOwnUi = 1u << 30;
         LibguiUi* ui = font.empty() ? nullptr : libgui_ui_new(font.data(), font.size());
         check(ui && RendererDriver::prepareUi(ui), "a libgui UI, made ready");
         const uint8_t green[4 * 4] = {0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
@@ -499,7 +502,7 @@ int main() {
         EngUiDrawList list{};
         if (ui) {
             build();
-            check(RendererDriver::uiDrawList(ui, s, 1, list) && list.chunk_count && list.atlas_page_count,
+            check(RendererDriver::uiDrawList(ui, s, kOwnUi, list) && list.chunk_count && list.atlas_page_count,
                   "its frame as a draw list: chunks, an atlas");
         }
         const unsigned char* tl = &px[(4 * 32 + 4) * 4];
@@ -518,10 +521,66 @@ int main() {
         const unsigned char before[3] = {c[0], c[1], c[2]};
         check(picture(&list, 1) && red(tl) && isGreen(tr), "over the view: the red square, the image");
         check(glyph(), "the glyph, from the atlas page handed on");
-        // Frames without it: the renderer lets its atlas go; listed again, its
-        // pages come with it and the glyph is drawn again.
+        // Frames without it, then listed again: its atlas kept, the glyph drawn.
         picture();
         check(picture(&list, 1) && glyph(), "listed again after frames without it: the glyph again");
+
+        {   // Contract 8: a UI drawn in some frames and not others (a panel
+            // redrawn when it changes) keeps its atlas, uploaded once; it goes
+            // when the UI ends, named in the next packet the renderer takes.
+            LibguiUi* panel = libgui_ui_new(font.data(), font.size());
+            check(panel && RendererDriver::prepareUi(panel), "a UI drawn now and then");
+            auto step = [&](bool drawn, EngSurface viewed) {
+                if (drawn) {
+                    libgui_begin_frame(panel, 32, 32, 1.0f, 1.0f / 60.0f);
+                    LibguiLayout l{};
+                    l.width = {LIBGUI_SIZE_FIXED, 32.0f};
+                    l.height = {LIBGUI_SIZE_FIXED, 32.0f};
+                    libgui_add_leaf(panel, libgui_id_from_name("hud"), l, 0, LibguiPaintFn{Paint::paint, nullptr, &paint});
+                    libgui_end_frame(panel);
+                    driver.submitUi(panel, s);
+                }
+                EngRenderView v;
+                PrimaryCameraFinder finder;
+                if (!RendererDriver::primaryView(finder, rt->simWorld(), s, rt->luts(), projectRoot, &host, v)) return false;
+                v.surface = viewed;
+                RendererDriver::Frame f;
+                f.index = ++index;
+                bool presented = false;
+                return driver.frame(&v, 1, f, presented, why) == ENG_OK;
+            };
+            const ForwardBgfxUiAtlases before = forwardBgfxUiAtlases(driver.self());
+            bool ok = panel && step(true, s);
+            const ForwardBgfxUiAtlases first = forwardBgfxUiAtlases(driver.self());
+            check(ok && first.kept == before.kept + 1 && first.uploads > before.uploads, "drawn: its atlas made");
+            for (int n = 1; ok && n < 12; ++n) ok = step(n % 2 == 0, s);
+            const ForwardBgfxUiAtlases later = forwardBgfxUiAtlases(driver.self());
+            if (later.uploads != first.uploads)
+                std::printf("  %llu more pages uploaded\n", (unsigned long long)(later.uploads - first.uploads));
+            check(ok && later.kept == first.kept && later.uploads == first.uploads,
+                  "drawn every other frame for 12: kept, never uploaded again");
+            driver.forgetUi(panel);
+            // A refused frame never took the packet: the end is told again.
+            const EngSurface dead = driver.createOffscreen(8, 8, why);
+            driver.destroySurface(dead);
+            check(!step(false, dead) && forwardBgfxUiAtlases(driver.self()).kept == first.kept,
+                  "ended, and the next frame refused (a destroyed surface): its atlas still kept");
+            check(step(false, s) && forwardBgfxUiAtlases(driver.self()).kept == before.kept,
+                  "the frame after: the end taken, its atlas gone");
+            check(step(false, s) && forwardBgfxUiAtlases(driver.self()).kept == before.kept,
+                  "and told once: nothing more goes");
+            libgui_ui_free(panel);
+            // Another UI: an atlas of its own, uploaded for it.
+            LibguiUi* again = libgui_ui_new(font.data(), font.size());
+            check(again && RendererDriver::prepareUi(again), "another UI");
+            panel = again;
+            check(step(true, s) && forwardBgfxUiAtlases(driver.self()).kept == before.kept + 1 &&
+                      forwardBgfxUiAtlases(driver.self()).uploads > later.uploads,
+                  "drawn: its own atlas, uploaded");
+            driver.forgetUi(again);
+            check(step(false, s) && forwardBgfxUiAtlases(driver.self()).kept == before.kept, "ended: gone");
+            libgui_ui_free(again);
+        }
         check(c[0] == before[0] && c[1] == before[1] && c[2] == before[2] && c[1] > 40,
               "the scene still under it, where the UI draws nothing");
 
@@ -617,7 +676,7 @@ int main() {
             paint.image = id;
             build();
             EngUiDrawList shows{};
-            check(RendererDriver::uiDrawList(ui, bare, 1, shows), "a UI showing it, over the bare surface");
+            check(RendererDriver::uiDrawList(ui, bare, kOwnUi, shows), "a UI showing it, over the bare surface");
             EngRenderView cleared{};
             cleared.surface = shown;
             cleared.flags = ENG_VIEW_F_CLEAR;
@@ -702,8 +761,8 @@ int main() {
                     l.height = {LIBGUI_SIZE_FIXED, 32.0f};
                     libgui_add_leaf(over, libgui_id_from_name("red"), l, 0, LibguiPaintFn{Red::paint, nullptr, nullptr});
                     libgui_end_frame(over);
-                    RendererDriver::uiDrawList(ui, bare, 1, lists[0]);
-                    RendererDriver::uiDrawList(over, shown, 2, lists[1]);
+                    RendererDriver::uiDrawList(ui, bare, kOwnUi, lists[0]);
+                    RendererDriver::uiDrawList(over, shown, kOwnUi + 1, lists[1]);
                     RendererDriver::Frame f;
                     f.index = ++index;
                     f.uis = lists;
