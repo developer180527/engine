@@ -173,6 +173,7 @@ static int toolMain(int argc, char** argv) {
     cfg.hdrOutput    = hdrOutput;
     // The game's frame behind EngRendererProvider (WO-099), as engine_player's:
     // made over the world once the simulation runs, below.
+    cfg.rendererContract = true;
     cfg.contractRenderer = engInternalGameRenderer();
     auto  platform = makeDefaultPlatform();
     auto* plat     = platform.get();

@@ -441,6 +441,9 @@ if(ENGINE_GAME_UI)
     target_include_directories(eng_renderer_contract_hdr_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_tests_properties(eng_renderer_contract_hdr_window_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+# A headless engine's frame through `none` behind the contract (WO-099 slice 11).
+engine_test(eng_renderer_none_test LIB engine_capi LABEL unit TIMEOUT 60)
+target_include_directories(eng_renderer_none_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
 set_target_properties(eng_window_test PROPERTIES LINKER_LANGUAGE CXX

@@ -266,7 +266,7 @@ void EngineRuntime::contractFrame(bool present) {
     // Logged once for each run of dropped frames: a frame drawn again ends it.
     if (m_rendererDriver->frame(viewed ? &m_contractView : nullptr, viewed ? 1u : 0u, f, presented, why) != ENG_OK) {
         if (!m_contractFrameFailed)
-            LOG_ERROR("Renderer", "forward-bgfx behind the contract dropped a frame: %s", why.c_str());
+            LOG_ERROR("Renderer", "the renderer behind the contract dropped a frame: %s", why.c_str());
         m_contractFrameFailed = true;
     } else {
         m_contractFrameFailed = false;

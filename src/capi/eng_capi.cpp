@@ -251,9 +251,11 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         return fail(code, std::move(why));
     };
     cfg.providerOverrides = e->providerChoices;
-    // A window's frame is drawn by forward-bgfx behind EngRendererProvider
-    // (WO-099), whenever the project's renderer is forward-bgfx.
-    if (wd) cfg.contractRenderer = engInternalGameRenderer();
+    // The frame goes behind EngRendererProvider (WO-099): forward-bgfx draws
+    // a window's when the project chooses it, and a headless engine's goes to
+    // `none`, which draws nothing.
+    cfg.rendererContract = true;
+    cfg.contractRenderer = engInternalGameRenderer();
     if (!rt->init(cfg, std::move(platform))) {
         if (!rt->bootError().empty()) {
             std::string why = rt->bootError();

@@ -112,13 +112,15 @@ struct EngineConfig {
     // project's own choices at init, and refused by name (WO-076).
     std::vector<std::pair<std::string, std::string>> providerOverrides;
 
-    // forward-bgfx behind EngRendererProvider (WO-099): set, the game's
-    // frame goes through RendererDriver to this provider, and IRenderer is a
-    // NullRenderer. Null: the bgfx renderer as IRenderer, as before. The C
-    // API sets it (the provider reads the world through the C API, which the
-    // runtime is below): the C API's window boot gives it, and engine_host.
-    // A game's frame only: the editor stays on IRenderer (WO-105).
-    const EngRendererProvider* contractRenderer = nullptr;
+    // A game's frame behind EngRendererProvider (WO-099), made over the C
+    // world at attachContractRenderer: forward-bgfx's table when the project
+    // chooses it (`contractRenderer`; the provider reads the world through the
+    // C API, which the runtime is below), engRendererNoneProvider when it
+    // chooses `none`; IRenderer is a NullRenderer either way. Unset: the
+    // renderer as IRenderer, as before. The C API boot and engine_host set it;
+    // the editor stays on IRenderer (WO-105).
+    bool rendererContract = false;
+    const EngRendererProvider* contractRenderer = nullptr;   // forward-bgfx's, when the build has it
 
     // Residency budget for async-loaded cooked meshes, in MB. 0 = unbounded
     // (editor default — keep everything). With a budget set, the runtime
@@ -355,7 +357,7 @@ public:
     // NullRenderer, so every diagnostic below reports "nothing" rather than the
     // caller needing to ask whether a renderer exists.
     IRenderer&       renderer()     { return *m_renderer; }
-    // The renderer behind the contract (EngineConfig::rendererBehindContract):
+    // The renderer behind the contract (EngineConfig::rendererContract):
     // waiting for the world it reads until attachContractRenderer, then live.
     bool rendererBehindContract() const { return m_contractPending || m_rendererDriver; }
     bool contractRendererPending() const { return m_contractPending; }
@@ -366,6 +368,7 @@ public:
     RendererDriver* rendererDriver() { return m_rendererDriver.get(); }
     // The last frame behind the contract was refused by the renderer (logged).
     bool contractFrameDropped() const { return m_contractFrameFailed; }
+    uint64_t contractFrames() const { return m_contractFrames; }   // handed to it, presented or not
     IPlatform&       platform()     { return *m_platform; }
     bool             headless() const { return m_headless; }
     // A game's UI (WO-067, docs/contracts/game-ui.md), made on the first call

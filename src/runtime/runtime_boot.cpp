@@ -19,6 +19,7 @@
 #if !ENGINE_SERVER_BUILD
 #include "render/renderer.h"
 #endif
+#include "render/null_renderer_provider.h"
 #include "render/renderer_null.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/renderer_host.h"
@@ -343,6 +344,17 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
     // The engine's loads upload nothing (set at boot, AssetService::setUploads).
     m_rendererHost = std::make_unique<RendererHost>(RendererHost::sourcesOf(*this));
     m_rendererDriver = std::make_unique<RendererDriver>();
+    if (m_headless) {
+        // `none`: no window, no surface, no block; each frame an empty packet.
+        if (!m_rendererDriver->create(m_contractProvider, world, *m_rendererHost, "", why)) {
+            m_rendererDriver.reset();
+            m_rendererHost.reset();
+            LOG_ERROR("Renderer", "the renderer 'none' behind the contract: %s", why.c_str());
+            return false;
+        }
+        m_contractPending = false;
+        return true;
+    }
     // forward-bgfx's block, from project.json's graphics until a project
     // names a block per renderer.
     const std::string config =
@@ -399,7 +411,7 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
         return false;
     }
     m_rendererName = name;
-    if (cfg.contractRenderer && name == "forward-bgfx") {
+    if (cfg.rendererContract && cfg.contractRenderer && name == "forward-bgfx") {
         // The renderer is made over the C world at the first frame that has
         // one (attachContractRenderer); IRenderer answers "nothing" meanwhile
         // and after. No bgfx here: forward-bgfx makes its own device.
@@ -440,8 +452,14 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
     m_renderer = entry->makeRenderer(pc);
     if (name == "none") {
         // No GPU work. ECS, assets, animation, physics and scripting still
-        // run; render entry points do nothing, correctly.
+        // run; render entry points do nothing, correctly. Behind the contract
+        // the frame still goes to a renderer, the one that draws nothing and
+        // keeps every rule, made with the world as a drawing one is.
         m_headless = true;
+        if (cfg.rendererContract) {
+            m_contractPending = true;
+            m_contractProvider = engRendererNoneProvider();
+        }
         return true;
     }
 #if ENGINE_SERVER_BUILD

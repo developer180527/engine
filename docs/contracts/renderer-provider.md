@@ -51,11 +51,10 @@ editor-viewport surfaces are `ENG_ERROR_UNSUPPORTED`; the editor runs only on re
   missing asset never fails a frame.
 
 ## Assets and surfaces
-`ENG_ASSET(kind, id)` (contract 2); `find_asset` resolves a path. The engine's
-host and frame: `runtime/renderer_host.h`, `renderer_driver.h`. A surface's
-value is never reused; `destroy` frees every surface still alive. forward-bgfx's
-`config_json` is `{"shadow_resolution": 256 to 8192}` (else refused), composed
-from project.json's `graphics` until a project names a block per renderer.
+`ENG_ASSET(kind, id)` (contract 2); `find_asset` resolves a path. The engine's host and frame: `runtime/renderer_host.h`,
+`renderer_driver.h`; a `none` project's frame goes to `engRendererNoneProvider` there. A surface's value is never reused;
+`destroy` frees every surface still alive. forward-bgfx's `config_json` is `{"shadow_resolution": 256 to 8192}` (else
+refused), composed from project.json's `graphics` until a project names a block per renderer.
 
 ## UI, poses, surfaces as textures, HDR
 `CAP_UI`: the packet's `uis` (libgui's triangle form) over each surface after its views, else over `clear_color`.
