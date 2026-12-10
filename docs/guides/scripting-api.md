@@ -15,12 +15,12 @@ its own instance (state lives on `self`); `self.entity` is its entity.
 
 ```lua
 local M = {}
-function M:onStart()    end              -- once, when the Play starts
+function M:onStart()    end              -- once: at Play, or when it gets the script (a spawn)
 function M:onUpdate(dt) end              -- every frame (dt in seconds)
 function M:onPostPhysics(dt) end         -- after the physics step
 function M:onCollisionEnter(other) end   -- other: an entity
 function M:onCollisionExit(other)  end
-function M:onDestroy()  end              -- removed, or the Play stops
+function M:onDestroy()  end              -- script or entity removed, or the Play stops
 return M
 ```
 
@@ -82,7 +82,7 @@ checked against the headers (`gen_lua_eng.py --check`, ctest `lua_eng_current`).
 | Queries, changes | `createQuery{{"core.Camera"}, {"x", eng.ACCESS_WITH}}`, `queryEntities` (Lua only), `destroyQuery`, `subscribeChanges`, `readChanges`, `unsubscribeChanges` |
 | Input (actions only) | `getActionState(action)` → `{held, pressed, released, x, y}`, `readLookDelta`, `getLookTotal`, `declareIntentAction`, `setLocalController`, `getIntent`, `setCursorCaptured`, `isCursorCaptured` |
 | Physics | `raycast{origin, direction, max_distance}`, `getContacts`, `getEntityContacts`, `setVelocity`, `applyImpulse`, `teleport`, `moveCharacter(e, vx, vz)`, `jumpCharacter(e, speed)` |
-| Time, timers | `getTime()` → `{delta_seconds, elapsed_seconds, frame}`; `createTimer(seconds, repeat)`, `takeTimerFires(timer)` → fires since last asked, `getTimerRemaining`, `destroyTimer`: simulation time, paused with it |
+| Time, timers | `getTime()` → `{delta_seconds, elapsed_seconds, frame}`; `createTimer(seconds, repeat)`, `takeTimerFires(timer)` → fires since last asked, `getTimerRemaining`, `destroyTimer`: simulation time, paused with it; a one-shot ends once its fire is taken |
 | Assets | `loadMesh`, `loadTexture`, `unloadMesh`, `unloadTexture`, `requestMesh`/`requestTexture` then `getLoadedMesh`/`getLoadedTexture` (0 while loading), `isAssetLoading`, `getAssetCounts`, `loadMaterial`, `createMaterial`, `unloadMaterial`, `getPrimitiveMesh` |
 | Scenes | `loadScene`, `unloadScene`, `changeScene`, `preloadScene`, `isSceneReady`, `getSceneEntityCount`, `getLoadedSceneCount`, `getPlayStart` |
 | Audio, animation | `playSound`, `playSoundAt(path, at)`, `stopSound`, `playAnimation(e, clip, fade)`, `setAnimationLooping`, `getAnimationDuration` |

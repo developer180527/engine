@@ -166,6 +166,15 @@ struct BgfxProvider final : rendererkit::Renderer {
     // costs what changed, and a still world costs nothing to read.
     EngChangeStream sTransform = 0, sMesh = 0, sLight = 0;
     std::vector<EngChange> changeBuf;
+    // A read of the engine's world failed, so what it told is lost: the next
+    // extract drops the copy and subscribes again, which tells every entity
+    // as ADDED, and copies the world whole, as the first extract does.
+    bool resync = false;
+    void resyncLater(const char* what) {
+        if (!resync) LOG_WARN("forward-bgfx", "%s failed (%s): the world is copied again whole", what,
+                              engGetLastErrorMessage());
+        resync = true;
+    }
     std::unordered_map<uint32_t, MeshHandle> meshes;   // the built-in meshes: the engine's id, ours
 
     // ── Assets, from acquired bytes ──
@@ -400,7 +409,10 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (changeBuf.empty()) changeBuf.resize(4096);
         for (;;) {
             uint32_t n = uint32_t(changeBuf.size());
-            if (engReadChanges(engWorld, st, changeBuf.data(), &n) != ENG_OK) return;
+            if (engReadChanges(engWorld, st, changeBuf.data(), &n) != ENG_OK) {
+                resyncLater("reading the world's changes");
+                return;
+            }
             for (uint32_t i = 0; i < n; ++i) f(changeBuf[i].entity, changeBuf[i].kind);
             if (n < changeBuf.size()) return;
         }
@@ -721,7 +733,18 @@ struct BgfxProvider final : rendererkit::Renderer {
     // Transform, its parent, its MeshRenderer and its Light. A Transform's
     // stream also tells a new parent (eng_world.h).
     void mirror(bool reloadedAny) {
-        if (!engWorld || !readyToRead()) return;
+        if (!engWorld) return;
+        if (resync) {
+            resync = false;
+            for (EngChangeStream st : {sTransform, sMesh, sLight})
+                if (st) engUnsubscribeChanges(engWorld, st);
+            sTransform = sMesh = sLight = 0;
+            std::vector<EngEntity> all;
+            all.reserve(mirrored.size());
+            for (const auto& [id, m] : mirrored) all.push_back(id);
+            for (EngEntity id : all) forget(id);
+        }
+        if (!readyToRead()) return;
         touched.clear();
         bool added = false;
         // What the stream told, then every Transform of it in one read.
@@ -736,8 +759,10 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (!told.empty() &&
             (engGetComponents(engWorld, told.data(), uint32_t(told.size()), cTransform, toldAt.data(),
                               uint32_t(sizeof(EngTransform)), toldFound.data()) != ENG_OK ||
-             engGetEntityParents(engWorld, told.data(), uint32_t(told.size()), toldParent.data()) != ENG_OK))
+             engGetEntityParents(engWorld, told.data(), uint32_t(told.size()), toldParent.data()) != ENG_OK)) {
             told.clear();
+            resyncLater("reading the changed transforms");
+        }
         const flecs::id_t transformId = world.id<Transform>();
         for (size_t n = 0; n < told.size(); ++n) {
             const EngEntity id = told[n];

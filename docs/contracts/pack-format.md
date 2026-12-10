@@ -32,10 +32,11 @@ the player mounts them at boot (`src/core/content/info.md`).
 
 - Little-endian. Entries are sorted by path in byte order, so lookup is a
   binary search and two writes of the same files are the same bytes.
-- A blob is zstd only when that saves 1/32 of it, else raw. A `Stream` entry
-  (audio) is always raw. A raw blob of 64 KiB or more starts on 16 KiB (it can
+- Format v2. A blob is zstd only when that saves 1/32 of it, else raw. A
+  `Stream` entry (audio) is always raw, followed by one XXH64 per 64 KiB block
+  of it (`storedSize` = raw + 8 per block). A raw blob of 64 KiB or more starts on 16 KiB (it can
   be mapped); others on 16 bytes.
-- `hash`: XXH64 (seed 0) of the raw bytes, checked on every read (a range read: the whole entry once, on its first).
+- `hash`: XXH64 (seed 0) of the raw bytes, checked on every read. A range read checks each block it touches against its block hash, once per block: a range costs its blocks, never the whole entry.
   `tocHash` covers the strings and entries, checked at mount.
 - Keys pass `pack::validKey` (non-empty `/` segments, none `.` or `..`, no `\`
   or NUL), shared by writer and reader.
@@ -56,7 +57,7 @@ reads of one pack take turns. Decompressing and hashing happen outside it.
 
 ## Timing
 Mounting reads and checks every table, synchronously. A read is synchronous
-and decompresses the whole entry; `readRange` is for raw entries.
+and decompresses the whole entry; `readRange` is for `Stream` entries and reads (and, the first time, hashes) only the 64 KiB blocks the range covers.
 
 ## Errors
 - **At mount** (`mountRoot` false, nothing mounted, the reason named): bad
@@ -65,4 +66,5 @@ and decompresses the whole entry; `readRange` is for raw entries.
   many entries, an entry too large, or two packs holding one path. The game
   refuses to open its project rather than half-load.
 - **At read** (false, with a reason): raw bytes that do not match `hash`, or
-  that do not decompress to `rawSize`.
+  that do not decompress to `rawSize`; a range (-1) over a block that does not
+  match its block hash, then every range touching that block.

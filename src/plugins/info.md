@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-07
+verified: 2026-12-10
 covers:
   - src/plugins/
 tests:
@@ -81,6 +81,8 @@ Both run through the same `PluginRegistry` broadcasts.
   stop. It is the only API: the hand-written tables (`World`, `Input`, `self.entity:`…) were retired
   on 2026-12-05. Entities are integers, so each Play gets a fresh Lua state (closed and reopened at
   the stop): no handle outlives its Play, as the old entities' epoch stamps ensured.
+- A script given mid-Play (a spawned template, a clone) starts at the next update, and one
+  removed gets `onDestroy`: an observer on `ScriptComponent` notes it (BUG-0286).
 - `eng.setEntityParent` checks cycles against the parents the scripts queued in this scope
   (`ScriptHost::pendingParents`), as kits' calls do against the world's own (BUG-0236).
 - Lua scripts load as text only: Lua does not check bytecode (BUG-0164; WO-068

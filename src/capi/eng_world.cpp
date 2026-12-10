@@ -30,6 +30,7 @@
 #include "capi/eng_live.h"
 #include "components/camera.h"
 #include "components/change_stream.h"
+#include "components/timers.h"
 #include "components/character_controller.h"
 #include "components/character_state.h"
 #include "components/collision_events.h"
@@ -1239,6 +1240,8 @@ const void* engInternalSetOwner(EngWorld* w, const void* owner) {
     return was;
 }
 
+const void* engInternalOwner(EngWorld* w) { return w ? w->owner : nullptr; }
+
 void engInternalNameOwner(EngWorld* w, const void* owner, const std::string& name) {
     if (w && owner) w->ownerNames[owner] = name;
 }
@@ -1252,6 +1255,8 @@ uint32_t engInternalDropOwned(EngWorld* w, const void* owner) {
     }
     for (QueryEntry& q : w->queries)
         if (q.q && q.owner == owner && !q.open) { ecs_query_fini(q.q); q.q = nullptr; ++n; }
+    if (flecs::world* fw = engInternalWorldFlecs(w))
+        if (Timers* t = fw->try_get_mut<Timers>()) n += t->dropOwned(owner);
     w->ownerNames.erase(owner);
     return n;
 }

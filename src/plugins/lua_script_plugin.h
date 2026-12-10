@@ -61,6 +61,7 @@ public:
     }
 
     void onDetach() override {
+        endScriptStream();   // detached mid-Play: its observer calls into this plugin
         if (m_L && m_host) m_host->setStartScripts(nullptr);
         closeState();
     }
@@ -128,10 +129,23 @@ public:
         endScope(gw);
         LOG_INFO("Script", "Play: %zu script instance(s) (%zu autorun)",
                  m_instances.size(), m_autorunEntities.size());
+        // Scripts given later (a template spawned, an entity cloned, one set
+        // by a kit) start, and removed ones end: an observer notes which
+        // entity, and the next update looks at what it holds then. An
+        // observer, not a change stream: a game with no such event pays
+        // nothing, and an empty game keeps no stream (empty_game_budget_test).
+        m_scriptEvents.clear();
+        m_scriptObserver = gw.observer<const ScriptComponent>("LuaScripts.given")
+            .event(flecs::OnAdd).event(flecs::OnSet).event(flecs::OnRemove)
+            .each([this](flecs::iter& it, size_t row, const ScriptComponent&) {
+                m_scriptEvents.push_back(it.entity(row).id());
+            });
+        m_observedWorld = gw.c_ptr();
     }
 
     void onSimulationStop() override {
         if (!m_host) return;
+        endScriptStream();
         for (auto& inst : m_instances)
             if (!inst.errored) dispatch(inst, "onDestroy", false, 0.0f);
         clearInstances();
@@ -161,6 +175,7 @@ public:
         }
 
         gw.defer_begin();        // defer spawn/destroy issued from scripts
+        adoptScripts(gw);        // before the loop: it grows and shrinks m_instances
         for (auto& inst : m_instances) {
             if (inst.errored) continue;
             if (!gw.entity(inst.id).is_alive()) continue;
@@ -195,7 +210,7 @@ public:
 
 private:
     struct Init { flecs::entity e; std::string path; };
-    struct Instance { flecs::entity_t id; int ref; int moduleRef; bool errored = false; };
+    struct Instance { flecs::entity_t id; int ref; int moduleRef; bool errored = false; std::string path; };
 
     double timeLimit() const { return m_host ? m_host->timeLimit() : 0.0; }
 
@@ -369,7 +384,7 @@ private:
         lua_pushinteger(m_L, (lua_Integer)e.id());      // its EngEntity
         lua_setfield(m_L, -2, "entity");
         int instRef = luaL_ref(m_L, LUA_REGISTRYINDEX); // pop instance
-        m_instances.push_back({ (flecs::entity_t)e.id(), instRef, moduleRef, false });
+        m_instances.push_back({ (flecs::entity_t)e.id(), instRef, moduleRef, false, path });
         dispatch(m_instances.back(), "onStart", false, 0.0f);
     }
 
@@ -447,6 +462,43 @@ private:
         lua_pushlightuserdata(m_L, const_cast<char*>(method));
         lua_pushinteger(m_L, (lua_Integer)otherId);    // its EngEntity
         finishDispatch(inst, method, 3);
+    }
+
+    // What the observer noted since the last frame, each entity looked at
+    // as it is now: a script given starts (onStart), one taken or whose
+    // entity died ends (onDestroy), one given another path ends and starts
+    // again; noted twice, the second finds it done. A quiet frame has none.
+    // Called inside the frame's script scope, before the loop.
+    void adoptScripts(flecs::world& gw) {
+        if (m_scriptEvents.empty() || gw.c_ptr() != m_observedWorld) return;
+        std::vector<flecs::entity_t> noted;
+        noted.swap(m_scriptEvents);   // an onStart that gives a script notes it for the next frame
+        for (const flecs::entity_t id : noted) {
+            size_t at = 0;
+            while (at < m_instances.size() && m_instances[at].id != id) ++at;
+            const flecs::entity e(gw, id);
+            const ScriptComponent* sc = e.is_alive() ? e.try_get<ScriptComponent>() : nullptr;
+            const std::string path = sc ? sc->scriptPath : std::string();
+            if (at < m_instances.size()) {
+                if (path == m_instances[at].path) continue;   // still the same script
+                endInstance(at);
+            }
+            if (!path.empty()) instantiate(e, path);
+        }
+    }
+    // Its onDestroy, then gone.
+    void endInstance(size_t at) {
+        Instance inst = std::move(m_instances[at]);
+        m_instances.erase(m_instances.begin() + (std::ptrdiff_t)at);
+        if (!inst.errored) dispatch(inst, "onDestroy", false, 0.0f);
+        if (m_L) luaL_unref(m_L, LUA_REGISTRYINDEX, inst.ref);
+    }
+    void endScriptStream() {
+        if (m_observedWorld && !ecs_is_fini(m_observedWorld) && m_scriptObserver.is_alive())
+            m_scriptObserver.destruct();
+        m_scriptObserver = flecs::entity();
+        m_observedWorld = nullptr;
+        m_scriptEvents.clear();
     }
 
     Instance* findInstance(flecs::entity_t id) {
@@ -552,4 +604,7 @@ private:
     std::unordered_set<std::string> m_stoppedPaths;  // scripts that ran too long, until the next reload
     ScriptWatchdog m_watchdog{&lua_requestinterrupt};
     float m_reloadTimer = 0.0f;
+    flecs::entity                m_scriptObserver;    // ScriptComponent, while a Play runs
+    flecs::world_t*              m_observedWorld = nullptr;
+    std::vector<flecs::entity_t> m_scriptEvents;      // entities it noted since the last update
 };

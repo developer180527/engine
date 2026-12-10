@@ -37,6 +37,9 @@ struct SceneAssets {
     // into `skin` (both optional). Invalid handle on failure.
     std::function<MeshHandle(const char* cookedPath, std::vector<MeshHandle>* lods,
                              StreamedMesh* skin)> loadCookedMesh;
+    // Set by loadCookedMesh, with an invalid handle, when this failure was
+    // already said (a template's copies share its meshes): not said again.
+    mutable bool failureSaid = false;
 
     // A standalone animation clip (an Animator's clipPath), bound by bone name to
     // `skeleton`. Invalid if it does not load or does not fit.

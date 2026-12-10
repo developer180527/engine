@@ -406,6 +406,7 @@ inline void loadMeshDisk(flecs::entity e, const V& j, const Dump& authored, Serd
         // (WO-091); only the import path and the player's own loader wired one.
         std::vector<MeshHandle> lods;
         StreamedMesh skin;
+        sa->failureSaid = false;
         MeshHandle h = sa->loadCookedMesh(cookedPath.c_str(), &lods, &skin);
         if (h.valid()) {
             resolved({h, matOverride});
@@ -422,8 +423,8 @@ inline void loadMeshDisk(flecs::entity e, const V& j, const Dump& authored, Serd
             }
             return;
         }
-        LOG_WARN("Scene", "Cooked mesh load failed, falling back to source: %s",
-                 cookedPath.c_str());
+        if (!sa->failureSaid)
+            LOG_WARN("Scene", "Cooked mesh load failed, falling back to source: %s", cookedPath.c_str());
     }
 
     // ── Source path: AssetRef (uuid + relative) or legacy absolute ─────
@@ -1362,25 +1363,28 @@ inline PackedSchemas matchPackedSchemas(const packed::View& view, const SchemaRe
 
 // An entity from a packed scene. False, having created what it created, on
 // bytes that do not fit: the caller rolls the load back and refuses the file.
+// A packed entity's entity, made in its final table (WO-092): EntityId and
+// every component a record unpacks are known from the record headers, so the
+// table is found through flecs' cached graph and each set writes in place.
+// Before, each set moved the entity to a new table, four or five times per
+// entity. Only for the packed path: there the list is free, and for CBOR it
+// needed a walk that cost more than the moves (2026-11-26, this order's log).
+inline flecs::entity newEntityPacked(flecs::world& w, const packed::Entity& pe, const PackedSchemas& match) {
+    if (match.component.empty()) return w.entity();
+    ecs_table_t* table = ecs_table_add_id(w.c_ptr(), nullptr, match.entityId);
+    for (const packed::Record& rec : pe.records)
+        if (rec.schema < match.component.size() && match.component[rec.schema] != 0)
+            table = ecs_table_add_id(w.c_ptr(), table, match.component[rec.schema]);
+    return flecs::entity(w, ecs_new_w_table(w.c_ptr(), table));
+}
+
+// `existing`: the entity newEntityPacked made for `pe` beforehand (a template's
+// copy makes every entity first, so a reference between them is written as it
+// is read); none: made here.
 inline bool createEntityPacked(flecs::world& w, const packed::View& view, const packed::Entity& pe,
                                const PackedSchemas& match, SerdeContext& ctx, IdPolicy policy,
-                               flecs::entity& out) {
-    // Made in its final table (WO-092): EntityId and every component a record
-    // unpacks are known from the record headers, so the table is found through
-    // flecs' cached graph and each set below writes in place. Before, each set
-    // moved the entity to a new table, four or five times per entity. Only for
-    // the packed path: there the list is free, and for CBOR it needed a walk
-    // that cost more than the moves (2026-11-26, this order's log).
-    flecs::entity e;
-    if (!match.component.empty()) {
-        ecs_table_t* table = ecs_table_add_id(w.c_ptr(), nullptr, match.entityId);
-        for (const packed::Record& rec : pe.records)
-            if (rec.schema < match.component.size() && match.component[rec.schema] != 0)
-                table = ecs_table_add_id(w.c_ptr(), table, match.component[rec.schema]);
-        e = flecs::entity(w, ecs_new_w_table(w.c_ptr(), table));
-    } else {
-        e = w.entity();
-    }
+                               flecs::entity& out, flecs::entity existing = flecs::entity()) {
+    const flecs::entity e = existing ? existing : newEntityPacked(w, pe, match);
     out = e;
     const bool ownRefs = beginEntityRefs(ctx);
     struct EndRefs { SerdeContext& c; flecs::world w; bool own;

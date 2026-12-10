@@ -34,6 +34,7 @@
 // code streamed it too, but only because miniaudio was reading the file itself.
 #include "runtime/plugin.h"
 #include "core/content/content_mount.h"
+#include "core/content/pack_reader.h"   // seek64
 #include "core/logger.h"
 #include "runtime/provider_registry.h"  // ProviderContext (WO-087)
 #include "runtime/runtime_context.h"   // only for the SDK's direct form, below
@@ -249,7 +250,7 @@ private:
             if (!f || !f->fp) return -1;
             // Absolute seek every read: the provider may loop or scrub, and the
             // ABI's read is offset-based precisely so it can.
-            if (std::fseek(f->fp, (long)offset, SEEK_SET) != 0) return -1;
+            if (!content::seek64(f->fp, offset)) return -1;   // fseek's long is 32 bits on Windows
             return (int64_t)std::fread(dst, 1, (size_t)count, f->fp);
         };
 

@@ -51,8 +51,17 @@ void prepare(const PackInput& in, int level, Prepared& p) {
     p.rawSize = raw.size();
     p.hash = XXH64(raw.data(), raw.size(), 0);
     if (in.stream) {
+        // Raw, then a hash per block: a range is checked by its blocks alone.
         p.flags = content::pack::Stream;
+        const uint64_t blocks = content::pack::streamBlocks(raw.size());
         p.stored = std::move(raw);
+        p.stored.resize((size_t)(p.rawSize + blocks * 8));
+        for (uint64_t b = 0; b < blocks; ++b) {
+            const uint64_t at = b * content::pack::kStreamBlock;
+            const uint64_t h = XXH64(p.stored.data() + at,
+                                     (size_t)std::min<uint64_t>(content::pack::kStreamBlock, p.rawSize - at), 0);
+            for (int k = 0; k < 8; ++k) p.stored[(size_t)(p.rawSize + b * 8 + k)] = (uint8_t)(h >> (8 * k));
+        }
         return;
     }
     std::vector<uint8_t> z(ZSTD_compressBound(raw.size()));

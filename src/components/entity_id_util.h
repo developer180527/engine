@@ -158,11 +158,18 @@ struct EntityIdIndex {
     }
 };
 
-// Resolve an entity by stable id. O(n) — fine for a ONE-OFF lookup (undo, an
-// editor click). NEVER call it in a loop over entities: use EntityIdIndex, or the
-// loop is quadratic. See the note above.
+// Resolve an entity by stable id. Through the world's StableIdIndex when it
+// names a live holder of the id (O(1)); else a scan, O(n) — fine for a ONE-OFF
+// lookup (undo, an editor click, an id no one holds). NEVER call it in a loop
+// over entities: use EntityIdIndex, or the loop is quadratic. See the note above.
 inline flecs::entity findById(flecs::world& w, uint64_t id) {
     if (id == 0) return flecs::entity{};
+    if (const StableIdIndex* ix = w.try_get<StableIdIndex>())
+        if (auto it = ix->holder.find(id); it != ix->holder.end()) {
+            const flecs::entity e(w, it->second);
+            if (e.is_alive())
+                if (const EntityId* held = e.try_get<EntityId>(); held && held->value == id) return e;
+        }
     flecs::entity found{};
     w.query_builder<const EntityId>().build()
         .each([&](flecs::entity e, const EntityId& eid) {

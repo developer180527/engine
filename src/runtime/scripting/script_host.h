@@ -32,6 +32,7 @@
 #include "runtime/sim_command.h"
 #include "runtime/sim_intent.h"
 #include "components/entity_id.h"
+#include "components/timers.h"
 
 struct lua_State;
 
@@ -98,9 +99,11 @@ public:
         // spawners exist). Observers keep it fresh. Primed with pre-existing
         // names.
         m_nameIndex.clear();
-        m_timers.clear();   // a timer is its Play's (WO-110)
         m_pendingParents.clear();
         if (!w) return;
+        // The world's timers (components/timers.h): made here, outside any
+        // deferred scope, so a timer made inside one is there at once.
+        if (!w->has<Timers>()) w->set<Timers>({});
         std::weak_ptr<char> alive = m_aliveToken;
         m_nameObsSet = w->observer<const Name>().event(flecs::OnSet)
             .each([this, alive](flecs::entity e, const Name& n) {
@@ -592,43 +595,6 @@ public:
     size_t assetTextureCount()  const { return m_assetService ? m_assetService->textureCount()  : 0; }
     size_t assetMaterialCount() const { return m_assetService ? m_assetService->materialCount() : 0; }
 
-    // ── Timers (WO-110) ─────────────────────────────────────────────────
-    // Lazy: a timer is its start and period, and an ask works out from the
-    // simulation's elapsed time how many times it has fired. Nothing ticks
-    // them, so they cost nothing between asks. Ids are never reused, so a
-    // handle from an earlier Play is refused, not aliased.
-    // The shortest repeating period: a millisecond, far under a step and far
-    // over kTimerSlack, so a timer never fires as it is made and a count never
-    // outgrows its integer (engCreateTimer refuses less).
-    static constexpr double kTimerMinPeriod = 1e-3;
-    uint32_t timerCreate(double seconds, bool repeat) {
-        if (!m_nextTimer) return 0;   // every id handed out: refused from then on, never wrapped
-        const uint32_t id = m_nextTimer++;
-        m_timers[id] = Timer{m_elapsed, seconds, repeat, 0};
-        return id;
-    }
-    bool timerDestroy(uint32_t id) { return m_timers.erase(id) != 0; }
-    bool timerTake(uint32_t id, uint32_t* fires) {
-        auto it = m_timers.find(id);
-        if (it == m_timers.end()) return false;
-        Timer& t = it->second;
-        const uint64_t n = timerCount(t);
-        *fires = (uint32_t)std::min<uint64_t>(n - t.taken, UINT32_MAX);
-        t.taken = n;
-        return true;
-    }
-    bool timerRemaining(uint32_t id, double* out) const {
-        auto it = m_timers.find(id);
-        if (it == m_timers.end()) return false;
-        const Timer& t = it->second;
-        const double since = m_elapsed - t.start;
-        if (!t.repeat) *out = since >= t.period - kTimerSlack ? 0.0 : t.period - since;
-        // Within kTimerSlack of a fire it has fired: never more than a period.
-        else           *out = std::clamp(t.period - (since - (double)timerCount(t) * t.period), 0.0, t.period);
-        return true;
-    }
-    size_t timerCount() const { return m_timers.size(); }
-
     // ── Scenes (binary scene loading via SceneService) ────────────────
     void setSceneService(SceneService* s) { m_sceneService = s; }
 
@@ -726,20 +692,6 @@ private:
     std::shared_ptr<char> m_aliveToken = std::make_shared<char>();
     float    m_dt      = 0.0f;
     double   m_elapsed = 0.0;
-    struct Timer { double start, period; bool repeat; uint64_t taken; };
-    // Elapsed time is a sum of fixed steps, and the step is a float
-    // (0.016666668): thirty of them are not exactly 0.5, and a timer of 0.5 s
-    // must fire on the 30th step, not the 31st. A microsecond, far under a step.
-    static constexpr double kTimerSlack = 1e-6;
-    uint64_t timerCount(const Timer& t) const {
-        const double since = m_elapsed - t.start;
-        if (!t.repeat) return since >= t.period - kTimerSlack ? 1 : 0;
-        if (since < 0) return 0;
-        const double n = (since + kTimerSlack) / t.period;
-        return n < 1.8e19 ? (uint64_t)n : UINT64_MAX;   // a cast past uint64_t is undefined
-    }
-    std::unordered_map<uint32_t, Timer> m_timers;
-    uint32_t m_nextTimer = 1;
     uint64_t m_frame   = 0;
     uint32_t m_epoch   = 0;
     std::function<void(flecs::world&)> m_startScripts;

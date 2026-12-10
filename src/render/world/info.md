@@ -111,7 +111,3 @@ prerequisite for treating "byte-identical submit counters" as evidence of anythi
   return "invisible": a max-draw-distance rule is a separate feature, and merging
   the two is how objects vanish unaccountably. It also does not cross-fade —
   switching levels is a hard pop today.
-- ~~**No instancing yet.**~~ Live since R5: `ForwardPipeline` walks
-  `batchRunLength` and collapses runs into one instanced submit.
-- ~~**Single-threaded.**~~ `buildVisibleSet` takes an injected `ParallelForFn` and
-  runs over ranges on the job pool (R16); `sortDraws` is a stable radix sort.

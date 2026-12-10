@@ -381,7 +381,18 @@ void SceneService::leaveWorld() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 struct SceneService::Template {
-    nlohmann::json file;   // the cooked prefab, decoded once
+    // The template expanded once, as an instance with a stand-in id, and
+    // packed as a cooked scene is: a spawn reads it with no JSON (a spawn
+    // that expanded the JSON tree per copy cost a tree per bullet).
+    std::vector<uint8_t> packed;
+    std::vector<uint64_t> sources;   // per packed entity: the template entity it copies
+    packed::View view;               // opened once over `packed`, rewound per spawn
+    bool reading = false;            // a spawn of it is reading `view` (one inside it opens its own)
+    // The schema match, kept while the registry (add-only) and world are these.
+    EntitySerde::PackedSchemas match;
+    const void* matchRegistry = nullptr;
+    size_t matchSchemas = 0;
+    const void* matchWorld = nullptr;
     std::string name;      // as the game named it: the copies' PrefabLink
     struct Mesh {
         MeshHandle mesh;
@@ -400,19 +411,58 @@ void SceneService::dropTemplates() {
     m_templates.clear();
 }
 
+// The template at `absPath`, expanded and packed once; null with `why`.
+static bool makeTemplate(const std::string& absPath, const char* name, const EntitySerde::SerdeContext& ctx,
+                         std::vector<uint8_t>& packedOut, std::vector<uint64_t>& sources, std::string& why) {
+    assetlib::SceneAsset file;
+    nlohmann::json tree;
+    std::string err;
+    if (!assetlib::loadScene(file, absPath, &err) || !cooked_scene::decode(file, tree, err) ||
+        !prefab::entitiesOf(tree, &err)) {
+        why = std::string("'") + name + "' is not a cooked template: " + err;
+        return false;
+    }
+    // Expanded as a scene's instances are (overrides none, nested files
+    // none), under a stand-in instance id each spawn replaces.
+    const nlohmann::json entry = {{"id", prefab::freshId()}, {"prefab", {{"path", name}}}};
+    nlohmann::json scene = {{"entities", nlohmann::json::array()}};
+    const nlohmann::json* t = &tree;
+    if (!prefab::expandOne(entry, [t](const std::string&) { return t; }, scene["entities"]) ||
+        scene["entities"].empty()) {
+        why = std::string("'") + name + "' did not expand (see the log)";
+        return false;
+    }
+    for (const nlohmann::json& je : scene["entities"]) {
+        const auto part = je.find(prefab::kPart);
+        sources.push_back(part != je.end() ? jsonread::readU64(*part, "source", 0) : 0);
+    }
+    assetlib::SceneAsset packedScene;
+    if (!EntitySerde::packScene(scene, packedScene, err, EntitySerde::schemasOf(ctx))) {
+        why = std::string("'") + name + "' cannot be packed: " + err;
+        return false;
+    }
+    packedOut = std::move(packedScene.payload);
+    return true;
+}
+
 uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
     if (!cookedPath || !*cookedPath) { why = "no path"; return 0; }
     if (!m_world) { why = "no world"; return 0; }
+
+    EntitySerde::SerdeContext ctx;
+    ctx.mode        = EntitySerde::SerdeMode::Disk;
+    ctx.primitives  = m_primitives;
+
     const std::string absPath = resolvePath(cookedPath);
     std::shared_ptr<Template>& slot = m_templates[absPath];
     if (!slot) {
         auto t = std::make_shared<Template>();
-        assetlib::SceneAsset file;
-        std::string err;
-        if (!assetlib::loadScene(file, absPath, &err) || !cooked_scene::decode(file, t->file, err) ||
-            !prefab::entitiesOf(t->file, &err)) {
+        if (!makeTemplate(absPath, cookedPath, ctx, t->packed, t->sources, why)) {
             m_templates.erase(absPath);
-            why = std::string("'") + cookedPath + "' is not a cooked template: " + err;
+            return 0;
+        }
+        if (!t->view.open(t->packed.data(), t->packed.size(), why)) {
+            m_templates.erase(absPath);
             return 0;
         }
         t->name = cookedPath;
@@ -420,20 +470,8 @@ uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
     }
     std::shared_ptr<Template> tp = slot;   // a mesh load cannot drop it under us
 
-    // The copy: the template as an instance with a fresh id, expanded as a
-    // scene's are, so each copy's ids are its own and its references point
-    // into itself (prefab::expandOne).
-    const uint64_t instance = prefab::freshId();
-    const nlohmann::json entry = {{"id", instance}, {"prefab", {{"path", tp->name}}}};
-    nlohmann::json copy = nlohmann::json::array();
-    const nlohmann::json* file = &tp->file;
-    if (!prefab::expandOne(entry, [file](const std::string&) { return file; }, copy) || copy.empty()) {
-        why = std::string("'") + cookedPath + "' did not expand (see the log)";
-        return 0;
-    }
-
     SceneAssets hooks;
-    hooks.loadCookedMesh = [this, tp](const char* path, std::vector<MeshHandle>* lods, StreamedMesh* skin) {
+    hooks.loadCookedMesh = [this, tp, &hooks](const char* path, std::vector<MeshHandle>* lods, StreamedMesh* skin) {
         auto [it, fresh] = tp->meshes.try_emplace(path);
         Template::Mesh& m = it->second;
         if (fresh) {
@@ -444,6 +482,8 @@ uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
             m.skin.mesh = m.mesh;
             m.skin.skeleton = s.skeleton;
             m.skin.clips = s.clips;
+        } else if (!m.mesh.valid()) {
+            hooks.failureSaid = true;   // said at the first copy, not at every one
         }
         if (lods) *lods = m.lods;
         if (skin) *skin = m.skin;
@@ -451,13 +491,10 @@ uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
     };
     hooks.loadMaterial = [this](const char* name) { return m_assets.loadMaterialAsset(name); };
     hooks.bindClip = clipBinder(m_clipLibrary, m_skeletons, m_clips);
-
-    EntitySerde::SerdeContext ctx;
-    ctx.mode        = EntitySerde::SerdeMode::Disk;
     ctx.sceneAssets = &hooks;
-    ctx.primitives  = m_primitives;
-    // The copy's own ids only: they are fresh 64-bit numbers, so indexing the
-    // whole world to look for a clash would make every spawn cost the world.
+    // The copy's own ids only: indexing the whole world to look for a clash
+    // would make every spawn cost the world. They are the template's stand-in
+    // ids while it is read, and the copy's fresh ones after.
     EntityIdIndex ids;
     ctx.idIndex = &ids;
     std::vector<EntitySerde::SerdeContext::EntityRef> refs;
@@ -476,32 +513,83 @@ uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
         ~Undeferred() { if (was) ecs_defer_resume(w); }
     } undeferred(m_world->c_ptr());
 
-    // Every entity of the copy made first, so a reference between them is
-    // written as it is read. A reference out of the copy (an entity of the
-    // world, by its stable id) is looked up in the world.
+    flecs::world& world = *m_world;
+    const EntitySerde::SchemaRegistry& registry = EntitySerde::schemasOf(ctx);
+    if (tp->matchRegistry != &registry || tp->matchSchemas != registry.all().size() ||
+        tp->matchWorld != world.c_ptr()) {
+        tp->match = EntitySerde::matchPackedSchemas(tp->view, registry);
+        EntitySerde::withComponentIds(tp->match, world);
+        tp->matchRegistry = &registry;
+        tp->matchSchemas = registry.all().size();
+        tp->matchWorld = world.c_ptr();
+    }
+    const EntitySerde::PackedSchemas& match = tp->match;
+    // The template's own view, rewound; a spawn of it from inside this one
+    // (a kit's observer) reads its own.
+    packed::View own;
+    packed::View* vp = &tp->view;
+    if (tp->reading) {
+        own = tp->view;
+        vp = &own;
+    }
+    struct Reading {
+        bool& flag; bool was;
+        explicit Reading(bool& f) : flag(f), was(f) { flag = true; }
+        ~Reading() { flag = was; }
+    } reading(tp->reading);
+    packed::View& view = *vp;
+    view.rewind();
+
+    // Every entity of the copy made first, in its final table, so a reference
+    // between them is written as it is read. A reference out of the copy (an
+    // entity of the world, by its stable id) is looked up in the world.
     struct Created { flecs::entity entity; uint64_t fileId, parentId; };
     std::vector<Created> created;
-    created.reserve(copy.size());
+    created.reserve(view.entityCount());
     std::unordered_map<uint64_t, flecs::entity> byFileId;
-    byFileId.reserve(copy.size());
-    for (const nlohmann::json& je : copy) {
-        const flecs::entity e = m_world->entity();
-        const uint64_t fileId = jsonread::readU64(je, "id", 0);
-        created.push_back({e, fileId, jsonread::readU64(je, "parentId", 0)});
-        if (fileId) byFileId.emplace(fileId, e);
+    byFileId.reserve(view.entityCount());
+    packed::Entity pe;
+    while (view.next(pe)) {
+        const flecs::entity e = EntitySerde::newEntityPacked(world, pe, match);
+        created.push_back({e, pe.fileId, pe.parentId});
+        if (pe.fileId) byFileId.emplace(pe.fileId, e);
     }
-    flecs::world& world = *m_world;
     ctx.resolveNow = [&byFileId, &world](uint64_t sid) -> flecs::entity_t {
         if (auto it = byFileId.find(sid); it != byFileId.end()) return it->second.id();
-        const flecs::entity out = findById(world, sid);
+        const flecs::entity out = findById(world, sid);   // the stable-id index: O(1)
         return out.is_alive() ? out.id() : 0;
     };
-    for (size_t i = 0; i < copy.size(); ++i)
-        EntitySerde::createEntity(world, copy[i], ctx, EntitySerde::IdPolicy::Preserve, created[i].entity);
+    bool bad = !view.complete() || created.empty() || created.size() != tp->sources.size();
+    // The copy's own ids, as expanding it under a fresh instance id makes
+    // them, set as each entity is read (an id set twice is the stable-id
+    // index's work twice). References are resolved by the template's ids.
+    const uint64_t instance = prefab::freshId();
+    if (!bad) {
+        view.rewind();
+        for (size_t k = 0; !bad && view.next(pe); ++k) {
+            pe.wantedId = k == 0 ? instance : prefab::partId(instance, tp->sources[k]);
+            flecs::entity e;
+            bad = !EntitySerde::createEntityPacked(world, view, pe, match, ctx, EntitySerde::IdPolicy::Preserve, e,
+                                                   created[k].entity);
+        }
+    }
+    if (bad) {
+        for (const Created& c : created) if (c.entity.is_alive()) c.entity.destruct();
+        why = std::string("'") + cookedPath + "' did not read back (see the log)";
+        return 0;
+    }
     for (size_t i = 1; i < created.size(); ++i)
         if (auto it = byFileId.find(created[i].parentId); it != byFileId.end())
             safeReparent(created[i].entity, it->second);
     EntitySerde::resolveEntityRefs(world, ctx);   // what resolveNow did not know: loaded as none, with a warning
+
+    for (const Created& c : created) {
+        const flecs::entity e = c.entity;
+        if (PrefabPart* part = e.try_get_mut<PrefabPart>()) {
+            part->root = instance;
+            e.modified<PrefabPart>();
+        }
+    }
     return created.front().entity.id();
 }
 

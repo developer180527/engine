@@ -83,6 +83,12 @@ ENG_API EngResult engChangeScene(EngWorld* world, const char* path, EngScene* ou
  * The copy is the game's, like an entity it makes: destroy its root and its
  * children go too; a scene change leaves it. The template is read at the first
  * copy, and its meshes loaded once for every copy, until the simulation ends.
+ * The copy is made at once even inside a script's or a system's deferred
+ * scope, so its root is usable at once; what that scope queued before it (a
+ * destroy, a component set) still waits for the scope's end. A copy's
+ * reference to an entity whose destroy is queued is to that entity, and is
+ * dead once the destroy runs, as any reference to a destroyed entity is.
+ * A copy's ScriptComponent starts its script at the next update.
  * ENG_ERROR_NOT_FOUND when it is not there or is not a template;
  * ENG_ERROR_REFUSED between engQueryBegin and engQueryEnd. */
 ENG_API EngResult engSpawnPrefab(EngWorld* world, const char* path, EngEntity* out_root);

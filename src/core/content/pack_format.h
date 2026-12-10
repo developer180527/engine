@@ -1,5 +1,5 @@
 #pragma once
-// ── The pack file, v1 (WO-128; docs/contracts/pack-format.md) ───────────────
+// ── The pack file, v2 (WO-128; docs/contracts/pack-format.md) ───────────────
 // A shipped game's cooked content: one shared pack and one per level. Read by
 // core/content/pack_reader (every player), written by
 // tools/packaging/pack_writer (engine_build only).
@@ -15,6 +15,11 @@
 // Integrity: each entry's `hash` is XXH64 of its RAW bytes (seed 0), checked
 // on every read; the header's `tocHash` is XXH64 of the strings and entries.
 // A pack that fails either is refused, never half-read.
+//
+// v2: a Stream entry is read in ranges, so its whole-entry hash cannot be
+// checked without reading all of it (a first play that read a whole track).
+// Its blob is the raw bytes followed by one XXH64 per kStreamBlock of them
+// (the last block short), so a range checks only the blocks it touches.
 
 #include <cstdint>
 #include <string_view>
@@ -22,11 +27,16 @@
 namespace content::pack {
 
 constexpr uint32_t kMagic   = 0x4B415045;   // "EPAK"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 constexpr uint64_t kMapAlign     = 16384;
 constexpr uint64_t kBlobAlign    = 16;
 constexpr uint64_t kMapThreshold = 64 * 1024;
+constexpr uint64_t kStreamBlock  = 64 * 1024;   // a Stream entry's hashed block
+
+// The block-hash table after a Stream entry's raw bytes.
+constexpr uint64_t streamBlocks(uint64_t rawSize) { return (rawSize + kStreamBlock - 1) / kStreamBlock; }
+constexpr uint64_t streamTableBytes(uint64_t rawSize) { return streamBlocks(rawSize) * 8; }
 
 // A reader's refusals: what no honest writer produces, bounded so a hostile
 // pack costs nothing to reject.
@@ -53,7 +63,7 @@ inline bool validKey(std::string_view k) {
 
 enum Codec : uint32_t { Raw = 0, Zstd = 1 };
 enum EntryFlags : uint32_t {
-    Stream = 1u << 0,   // read in ranges while playing (audio): always stored raw
+    Stream = 1u << 0,   // read in ranges while playing (audio): raw, then its block hashes
 };
 
 #pragma pack(push, 1)
@@ -72,7 +82,7 @@ struct Entry {
     uint32_t pathOffset;     // into strings; not NUL-terminated
     uint32_t pathSize;
     uint64_t offset;         // of the blob, from the start of the file
-    uint64_t storedSize;
+    uint64_t storedSize;     // a Stream entry: rawSize + streamTableBytes(rawSize)
     uint64_t rawSize;
     uint32_t codec;
     uint32_t flags;

@@ -818,26 +818,36 @@ EngResult engGetTime(EngWorld* w, EngTime* out) {
     });
 }
 
-// ── Timers (eng_world.h, WO-110) ─────────────────────────────────────────────
+// ── Timers (eng_world.h, WO-110; components/timers.h) ───────────────────────
 namespace {
 EngResult timerStale(EngTimer t) {
     return fail(ENG_ERROR_STALE_HANDLE, "timer " + std::to_string(t) +
-                " is not one of this simulation's (destroyed, or made in an earlier Play)");
+                " is not one of yours in this simulation (destroyed, a one-shot whose fire was taken, "
+                "another kit's, or made in an earlier Play)");
+}
+// The simulation's timers, its world's (made when the simulation's world was
+// given to the script host, outside any deferred scope).
+EngResult timersOf(EngWorld* w, ScriptHost** h, Timers** out) {
+    if (EngResult r = running(w, h); r != ENG_OK) return r;
+    flecs::world* fw = engInternalWorldFlecs(w);
+    *out = fw ? fw->try_get_mut<Timers>() : nullptr;
+    return *out ? ENG_OK : fail(ENG_ERROR_INTERNAL, "this simulation's world has no timer table");
 }
 }  // namespace
 EngResult engCreateTimer(EngWorld* w, double seconds, EngBool repeat, EngTimer* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
         ScriptHost* h = nullptr;
-        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        Timers* t = nullptr;
+        if (EngResult r = timersOf(w, &h, &t); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         if (!std::isfinite(seconds) || seconds < 0)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "seconds is " + std::to_string(seconds) +
                         ", and it is a finite number, 0 or more");
-        if (repeat && seconds < ScriptHost::kTimerMinPeriod)
+        if (repeat && seconds < Timers::kMinPeriod)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "seconds is " + std::to_string(seconds) +
                         ", and a repeating timer's is 0.001 or more");
-        const uint32_t id = h->timerCreate(seconds, repeat != ENG_FALSE);
+        const uint32_t id = t->create(engInternalOwner(w), h->elapsed(), seconds, repeat != ENG_FALSE);
         if (!id) return fail(ENG_ERROR_OUT_OF_MEMORY, "every timer id has been used");
         *out = id;
         return ENG_OK;
@@ -846,26 +856,29 @@ EngResult engCreateTimer(EngWorld* w, double seconds, EngBool repeat, EngTimer* 
 EngResult engDestroyTimer(EngWorld* w, EngTimer timer) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         ScriptHost* h = nullptr;
-        if (EngResult r = running(w, &h); r != ENG_OK) return r;
-        return h->timerDestroy(timer) ? ENG_OK : timerStale(timer);
+        Timers* t = nullptr;
+        if (EngResult r = timersOf(w, &h, &t); r != ENG_OK) return r;
+        return t->destroy(engInternalOwner(w), timer) ? ENG_OK : timerStale(timer);
     });
 }
 EngResult engTakeTimerFires(EngWorld* w, EngTimer timer, uint32_t* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
         ScriptHost* h = nullptr;
-        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        Timers* t = nullptr;
+        if (EngResult r = timersOf(w, &h, &t); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_fires is NULL");
-        return h->timerTake(timer, out) ? ENG_OK : timerStale(timer);
+        return t->take(engInternalOwner(w), timer, h->elapsed(), out) ? ENG_OK : timerStale(timer);
     });
 }
 EngResult engGetTimerRemaining(EngWorld* w, EngTimer timer, double* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
         ScriptHost* h = nullptr;
-        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        Timers* t = nullptr;
+        if (EngResult r = timersOf(w, &h, &t); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_seconds is NULL");
-        return h->timerRemaining(timer, out) ? ENG_OK : timerStale(timer);
+        return t->remaining(engInternalOwner(w), timer, h->elapsed(), out) ? ENG_OK : timerStale(timer);
     });
 }
 

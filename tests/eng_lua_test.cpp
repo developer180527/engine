@@ -189,8 +189,8 @@ int main() {
         "  ok('findEntity', eng.findEntity('Alpha') == a)\n"
         "  ok('getEntityParent', eng.getEntityParent(b) == a)\n"
         "  ok('destroyed is not alive', not eng.isEntityAlive(d))\n"
-        "  ok('takeTimerFires', eng.takeTimerFires(tm) == 1 and eng.takeTimerFires(tm) == 0\n"
-        "     and eng.getTimerRemaining(tm) == 0 and eng.destroyTimer(tm) == true and eng.takeTimerFires(tm) == nil)\n"
+        "  ok('takeTimerFires', eng.getTimerRemaining(tm) == 0 and eng.takeTimerFires(tm) == 1\n"
+        "     and eng.takeTimerFires(tm) == nil and eng.destroyTimer(tm) == nil)\n"
         "  local c = eng.getComponent(a, 'core.Camera')\n"
         "  ok('a camera, with its colour a list', c and c.clear_color[1] == 0.25 and c.clear_color[2] == 0.5)\n"
         "  local h = eng.getComponent(a, hp)\n"
@@ -397,14 +397,27 @@ int main() {
         cooked_scene::encode(crate, cooked);
         fs::create_directories(root / ".cache/prefabs");
         CHECK(assetlib::saveScene(cooked, root / ".cache/prefabs/Crate.cooked"), "a cooked template written");
+        // A template with a script: a copy's script starts, runs and ends.
+        const nlohmann::json guard = {{"prefab", 1}, {"entities", {
+            {{"id", 0x5eed000000000021ull}, {"name", "Guard"}, {"transform", nlohmann::json::object()},
+             {"script", {{"path", "assets/scripts/guard.lua"}}}}}}};
+        assetlib::SceneAsset guardCooked;
+        cooked_scene::encode(guard, guardCooked);
+        CHECK(assetlib::saveScene(guardCooked, root / ".cache/prefabs/Guard.cooked"), "a scripted template written");
         assetlib::SceneAsset plain;
         cooked_scene::encode({{"entities", nlohmann::json::array()}}, plain);
         fs::create_directories(root / ".cache/scenes");
         assetlib::saveScene(plain, root / ".cache/scenes/Plain.cooked");
     }
+    write(root / "assets/scripts/guard.lua",
+        "local M = {}\n"
+        "function M:onStart() eng.createEntity('guard:started') end\n"
+        "function M:onUpdate(dt) if not self.ran then self.ran = true; eng.createEntity('guard:updated') end end\n"
+        "function M:onDestroy() eng.createEntity('guard:destroyed') end\n"
+        "return M\n");
     write(root / "assets/scripts/spawn.lua", std::string(kPrelude) +
         "local M = {}\n"
-        "local a, b, n = 0, 0, 0\n"
+        "local a, b, n, g = 0, 0, 0, 0\n"
         "function M:onStart()\n"
         "  eng.registerComponent{name = 'test.Link', fields = {{name = 'target', type = eng.FIELD_ENTITY}}}\n"
         "end\n"
@@ -412,6 +425,7 @@ int main() {
         "  n = n + 1\n"
         "  if n == 1 then\n"
         "    a = eng.spawnPrefab('prefabs/Crate.cooked'); b = eng.spawnPrefab('prefabs/Crate.cooked')\n"
+        "    g = eng.spawnPrefab('prefabs/Guard.cooked')\n"
         "    ok('spawnPrefab gives a root', math.type(a) == 'integer' and a ~= 0 and math.type(b) == 'integer' and a ~= b)\n"
         "    local r, why, code = eng.spawnPrefab('scenes/Plain.cooked')\n"
         "    ok('a scene is not a template', r == nil and code == eng.ERROR_NOT_FOUND and why:find('not a cooked template') ~= nil)\n"
@@ -429,14 +443,20 @@ int main() {
         "  elseif n == 3 then\n"
         "    local lb = eng.getComponent(b, 'test.Link')\n"
         "    ok('the other copy stays', eng.isEntityAlive(b) and eng.isEntityAlive(lb.target))\n"
+        "    eng.destroyEntity(g)\n"
         "  end\n"
         "end\n"
         "return M\n");
     e.ctx().ecs.each([](flecs::entity en, ScriptComponent& sc) { sc.scriptPath = "assets/scripts/spawn.lua"; (void)en; });
     e.startSimulation(EngineRuntime::SimMode::Snapshot);
-    for (int i = 0; i < 4; ++i) e.tick(1.0f / 60.0f);
+    for (int i = 0; i < 6; ++i) e.tick(1.0f / 60.0f);
     {
         const std::set<std::string> made = names(e);
+        int started = 0;
+        e.simWorld().each([&](const Name& nm) { started += nm.value == "guard:started"; });
+        CHECK(started == 1, "a spawned copy's script starts once (%d)", started);
+        CHECK(made.count("guard:updated"), "a spawned copy's script updates");
+        CHECK(made.count("guard:destroyed"), "a destroyed copy's script gets onDestroy");
         for (const char* l : {"spawnPrefab gives a root", "a scene is not a template", "a template not there",
                               "a template out of the project raises", "a copy is the template", "its child is its own",
                               "each copy has its own ids", "a template is not a scene",
@@ -461,6 +481,15 @@ int main() {
         CHECK(skinned && !pendingLeft, "a spawned copy's skinned mesh is wired (skinned %d, pending left %d)",
               skinned, pendingLeft);
         CHECK(unresolved, "a spawned copy's missing mesh is kept unresolved");
+        // Each part names its own copy's root, by the copy's fresh id.
+        int parts = 0, rooted = 0;
+        e.simWorld().each([&](flecs::entity en, const PrefabPart& pp) {
+            if (pp.root == en.get<EntityId>().value) return;   // a root
+            ++parts;
+            const flecs::entity up = en.parent();
+            rooted += up.is_alive() && up.has<EntityId>() && up.get<EntityId>().value == pp.root;
+        });
+        CHECK(parts > 0 && rooted == parts, "a copy's parts name their own root's id (%d of %d)", rooted, parts);
     }
     e.stopSimulation();
     e.shutdown();

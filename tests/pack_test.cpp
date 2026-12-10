@@ -219,18 +219,42 @@ static void damage() {
     b[probe.entry((size_t)j).offset + 7] ^= 0x10;
     content::PackReader r2;
     CHECK(r2.openBytes(b, why) && !r2.read((size_t)j, out, why), "a damaged raw entry is refused when read");
-    // A streamed entry damaged far from the range asked: refused all the same
-    // (the review of 1d8e52f: ranges skipped the hash), every range after too.
+    // A streamed entry is checked by block: damage refuses every range that
+    // touches its block, and costs nothing to ranges that do not (a first
+    // play once read the whole track to check it).
     const int k = probe.find("assets/audio/theme.wav");
+    const content::pack::Entry& ke = probe.entry((size_t)k);
+    CHECK(ke.storedSize == ke.rawSize + content::pack::streamTableBytes(ke.rawSize),
+          "a streamed entry carries a hash per %u-byte block", (unsigned)content::pack::kStreamBlock);
     b = good;
-    b[probe.entry((size_t)k).offset + 140000] ^= 0x10;
+    b[ke.offset + 140000] ^= 0x10;   // block 2
     content::PackReader r3;
     uint8_t buf[100];
     std::string rangeWhy;
-    CHECK(r3.openBytes(b, why) && r3.readRange((size_t)k, 0, buf, sizeof buf, &rangeWhy) < 0 &&
+    CHECK(r3.openBytes(b, why) && r3.readRange((size_t)k, 0, buf, sizeof buf, &rangeWhy) == (int64_t)sizeof buf,
+          "a damaged streamed entry still reads a range far from the damage (%s)", rangeWhy.c_str());
+    CHECK(r3.readRange((size_t)k, 140000 - 50, buf, sizeof buf, &rangeWhy) < 0 &&
               rangeWhy.find("corrupt") != std::string::npos,
-          "a damaged streamed entry refuses a range far from the damage (%s)", rangeWhy.c_str());
-    CHECK(r3.readRange((size_t)k, 500, buf, sizeof buf) < 0, "and every range after it");
+          "a range over the damage is refused (%s)", rangeWhy.c_str());
+    CHECK(r3.readRange((size_t)k, 2 * content::pack::kStreamBlock + 10, buf, sizeof buf) < 0,
+          "and every range in that block after it");
+    CHECK(r3.readRange((size_t)k, 0, buf, sizeof buf) == (int64_t)sizeof buf, "the good block stays readable");
+    // A damaged block hash refuses its block, as damaged data does.
+    b = good;
+    b[ke.offset + ke.rawSize + 8] ^= 0x01;   // block 1's hash
+    content::PackReader r4;
+    CHECK(r4.openBytes(b, why) && r4.readRange((size_t)k, content::pack::kStreamBlock + 5, buf, sizeof buf) < 0,
+          "a damaged block hash refuses its block");
+    // A range across blocks reads them both, byte for byte.
+    content::PackReader r5;
+    std::vector<uint8_t> across(300);
+    CHECK(r5.openBytes(good, why) &&
+              r5.readRange((size_t)k, content::pack::kStreamBlock - 150, across.data(), across.size()) == 300,
+          "a range across two blocks reads");
+    Bytes whole;
+    CHECK(r5.read((size_t)k, whole, why) && whole.size() == ke.rawSize &&
+              std::memcmp(across.data(), whole.data() + content::pack::kStreamBlock - 150, 300) == 0,
+          "...and matches the whole entry read (which is the raw bytes, not the table)");
 }
 
 // A worker that throws: a packaging failure, never std::terminate (the review

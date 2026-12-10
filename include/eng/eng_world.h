@@ -391,14 +391,20 @@ ENG_API EngResult engGetTime(EngWorld* world, EngTime* out);
  * paused. Asked, not called back: engTakeTimerFires says how many times it
  * fired since it was last asked (a repeating timer can fire more than once
  * between two asks; a one-shot fires once). A timer costs nothing between
- * asks. Timers end with the simulation that made them: after it, a handle
- * is ENG_ERROR_STALE_HANDLE. ENG_ERROR_UNSUPPORTED with no simulation running.
+ * asks. It is world state, and its creator's: a kit's timers are its own
+ * (another kit's handle is ENG_ERROR_STALE_HANDLE to it) and end when the kit
+ * stops or reloads; scripts and the program share theirs. A one-shot ends
+ * when engTakeTimerFires returns its fire; a timer ends with engDestroyTimer
+ * or with the simulation that made it. After its end, its handle is
+ * ENG_ERROR_STALE_HANDLE, never another timer's. ENG_ERROR_UNSUPPORTED with
+ * no simulation running.
  * `seconds` is finite, 0 or more, and 0.001 or more for a repeating timer. */
 typedef uint32_t EngTimer;
 ENG_API EngResult engCreateTimer(EngWorld* world, double seconds, EngBool repeat, EngTimer* out);
 ENG_API EngResult engDestroyTimer(EngWorld* world, EngTimer timer);
 ENG_API EngResult engTakeTimerFires(EngWorld* world, EngTimer timer, uint32_t* out_fires);
-/* Seconds until it next fires; 0 for a one-shot that has fired. */
+/* Seconds until it next fires; 0 for a one-shot that has fired (and not
+ * yet been taken). */
 ENG_API EngResult engGetTimerRemaining(EngWorld* world, EngTimer timer, double* out_seconds);
 
 ENG_EXTERN_C_END

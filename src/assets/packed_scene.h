@@ -146,8 +146,12 @@ public:
         m_count = m_r.u32();
         if (!m_r.ok() || m_count > m_r.remaining() / 32) { why = "entity count larger than the file"; return false; }
         m_left = m_count;
+        m_first = m_r;
         return true;
     }
+    // Back to the first entity of an opened view, to read them all again
+    // (a template's copies): no second parse of the schema table.
+    void rewind() { m_r = m_first; m_left = m_count; }
     const std::vector<Schema>& schemas() const { return m_schemas; }
     uint32_t entityCount() const { return m_count; }
 
@@ -176,6 +180,7 @@ public:
 
 private:
     Reader              m_r{nullptr, 0};
+    Reader              m_first{nullptr, 0};   // at the first entity, once opened
     std::vector<Schema> m_schemas;
     uint32_t            m_count = 0, m_left = 0;
 };

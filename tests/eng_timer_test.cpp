@@ -4,6 +4,7 @@
 // step on every machine, and not while the simulation is paused. It is asked,
 // not called back, and costs nothing between asks.
 #include <eng/engine.h>
+#include "components/timers.h"
 
 #include <cmath>
 #include <cstdio>
@@ -40,12 +41,12 @@ int main() {
     engTakeTimerFires(world, once, &fires);
     CHECK(fires == 0, "29 steps in, the one-shot has not fired (%u)", fires);
     steps(engine, 1);
-    engTakeTimerFires(world, once, &fires);
-    CHECK(fires == 1, "on the 30th step it has, exactly then (%u)", fires);
-    engTakeTimerFires(world, once, &fires);
-    CHECK(fires == 0, "and it is said once (%u)", fires);
     double left = -1;
     CHECK(engGetTimerRemaining(world, once, &left) == ENG_OK && left == 0, "a fired one-shot has 0 s left (%g)", left);
+    engTakeTimerFires(world, once, &fires);
+    CHECK(fires == 1, "on the 30th step it has, exactly then (%u)", fires);
+    CHECK(engTakeTimerFires(world, once, &fires) == ENG_ERROR_STALE_HANDLE,
+          "and it is said once: its fire taken, it is reclaimed (%s)", engGetLastErrorMessage());
 
     engTakeTimerFires(world, every, &fires);
     CHECK(fires == 2, "the repeating one fired twice in 0.5 s, both said at one ask (%u)", fires);
@@ -76,13 +77,45 @@ int main() {
     engTakeTimerFires(world, bad, &fires);
     CHECK(fires == 1, "and fires at once (%u)", fires);
     CHECK(engTakeTimerFires(world, every, nullptr) == ENG_ERROR_INVALID_ARGUMENT, "no out is refused");
-    CHECK(engDestroyTimer(world, once) == ENG_OK, "destroyed");
-    CHECK(engTakeTimerFires(world, once, &fires) == ENG_ERROR_STALE_HANDLE, "then stale: %s", engGetLastErrorMessage());
-    CHECK(engDestroyTimer(world, once) == ENG_ERROR_STALE_HANDLE, "and not destroyed twice");
+    CHECK(engDestroyTimer(world, every) == ENG_OK, "destroyed");
+    CHECK(engTakeTimerFires(world, every, &fires) == ENG_ERROR_STALE_HANDLE, "then stale: %s", engGetLastErrorMessage());
+    CHECK(engDestroyTimer(world, every) == ENG_ERROR_STALE_HANDLE, "and not destroyed twice");
     CHECK(engTakeTimerFires(world, 123456, &fires) == ENG_ERROR_STALE_HANDLE, "one never made is refused");
 
     engDestroyWorld(world);
     engDestroyEngine(engine);
+
+    // The table itself: owners, reclaiming, ids.
+    {
+        Timers t;
+        int kitA = 0, kitB = 0;
+        const uint32_t a = t.create(&kitA, 0.0, 1.0, true), b = t.create(&kitB, 0.0, 1.0, true),
+                       s = t.create(nullptr, 0.0, 1.0, false);
+        uint32_t n = 0;
+        double r = 0;
+        CHECK(a && b && s && a != b && b != s, "three timers, three ids");
+        CHECK(!t.take(&kitB, a, 2.0, &n) && !t.remaining(&kitB, a, 2.0, &r) && !t.destroy(&kitB, a),
+              "another owner's timer is not one of yours");
+        CHECK(!t.take(nullptr, a, 2.0, &n), "nor a script's, of a kit's");
+        CHECK(t.take(&kitA, a, 2.0, &n) && n == 2, "its owner's it is (%u)", n);
+        CHECK(t.dropOwned(&kitA) == 1 && !t.take(&kitA, a, 3.0, &n) && t.take(&kitB, b, 3.0, &n),
+              "an owner stopping takes its timers, and only its");
+        CHECK(t.take(nullptr, s, 0.5, &n) && n == 0 && t.live.size() == 2, "a one-shot not yet fired stays");
+        CHECK(t.take(nullptr, s, 1.0, &n) && n == 1 && t.live.size() == 1, "taken fired, it is reclaimed");
+        // A game making a one-shot per event and taking each: the table stays small.
+        for (int i = 0; i < 10000; ++i) {
+            const uint32_t id = t.create(nullptr, (double)i, 0.0, false);
+            t.take(nullptr, id, (double)i, &n);
+        }
+        CHECK(t.live.size() == 1, "ten thousand one-shots taken leave nothing behind (%zu)", t.live.size());
+        Timers other;   // another world (a later Play): its ids are never an earlier one's
+        const uint32_t later = other.create(nullptr, 0.0, 1.0, false);
+        CHECK(later > s && !other.take(nullptr, s, 0.0, &n), "a later world's ids are new; an old handle is stale");
+        Timers::useIdsUpTo(0xFFFFFFFFu);
+        const uint32_t last = other.create(nullptr, 0.0, 1.0, false);
+        CHECK(last == 0xFFFFFFFFu && other.create(nullptr, 0.0, 1.0, false) == 0,
+              "the last id is handed out once, then creating is refused, never wrapped");
+    }
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

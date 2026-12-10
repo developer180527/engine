@@ -100,17 +100,6 @@ The lane is `determinism`, **non-gating on purpose**: it reports divergences the
 engine currently has. It exits non-zero only on an *unexpected* one, so a red
 step means something new rather than the same known state.
 
-### What it found on the first run
-
-| | |
-|---|---|
-| ~~`Spinner` at frame rate~~ **FIXED** | `tickSystems()` ran the spinner query with FRAME dt, so `Transform` — a hashed component — advanced at render rate, and `m_animatorSystem.tick(dt)` two lines below had the identical defect. Both clocks now advance in the fixed step at `kSimDt`; see below. |
-| ~~Collision order is a thread race~~ **FIXED** | contacts arrived from Jolt workers and became the order of `CollisionEvents`, which scripts iterate — divergent run-to-run in the same process. Sorted at the source, and the maps whose iteration drives body destruction and character stepping are now ordered (BUG-0054). |
-| ~~`m_ecs.progress()` takes no `delta_time`~~ **FIXED** | flecs documents `0` as "automatically measure the time passed since the last frame", so the ECS pipeline advanced on wall time. It now takes an explicit `dt`, and the sim world's `progress` moved into the fixed step. |
-| ~~`hid::nowNs()` inside the fixed step~~ **FIXED (WO-043)** | the tick boundary was wall-clock, read inside the step, and a catch-up frame folded every event into its first tick (a press and release in one frame lost the release). Each step's input window now ends where the frame's pump time and the accumulator put it (`runtime/sim_clock.h`); the step reads no clock. `sim_clock_test`; audit DET-01 holds with no debt. |
-
-None of these are fixed here. Recording them is what the instrument is for.
-
 ### Clocks advance in the fixed step; poses are sampled on the frame
 
 The fix for what the gate found, and the shape is worth stating because it is

@@ -9,7 +9,6 @@
 
 namespace content {
 
-namespace {
 bool seek64(std::FILE* f, uint64_t at) {
 #if defined(_WIN32)
     return _fseeki64(f, (long long)at, SEEK_SET) == 0;
@@ -19,7 +18,6 @@ bool seek64(std::FILE* f, uint64_t at) {
 #error "port: a 64-bit seek for this OS"
 #endif
 }
-}  // namespace
 
 PackReader::~PackReader() {
     if (m_fp) std::fclose(m_fp);
@@ -81,13 +79,15 @@ bool PackReader::parse(uint64_t fileSize, std::string& why) {
     }
     m_strings.resize((size_t)h.stringsSize);
     m_entries.resize(h.entryCount);
-    m_checked.reset(new std::atomic<uint8_t>[h.entryCount]());
+    m_blocks.clear();
+    m_blocks.resize(h.entryCount);
     if (!readAt(h.stringsOffset, m_strings.data(), h.stringsSize) ||
         !readAt(h.entriesOffset, m_entries.data(), entriesBytes)) {
         why = "pack table cannot be read";
         return false;
     }
     XXH64_state_t* st = XXH64_createState();
+    if (!st) { why = "no memory to check the pack table"; return false; }
     XXH64_reset(st, 0);
     XXH64_update(st, m_strings.data(), m_strings.size());
     XXH64_update(st, m_entries.data(), (size_t)entriesBytes);
@@ -104,8 +104,9 @@ bool PackReader::parse(uint64_t fileSize, std::string& why) {
         }
         if (!validKey(path(i))) { why = "pack entry " + std::to_string(i) + " has a path no runtime asks for"; return false; }
         if (e.codec != Raw && e.codec != Zstd) { why = "pack entry " + std::string(path(i)) + ": unknown codec"; return false; }
+        const uint64_t rawStored = e.rawSize + ((e.flags & Stream) ? streamTableBytes(e.rawSize) : 0);
         if (e.rawSize > kMaxEntryBytes || e.offset > fileSize || e.storedSize > fileSize - e.offset ||
-            (e.codec == Raw && e.storedSize != e.rawSize)) {
+            (e.codec == Raw && e.storedSize != rawStored)) {
             why = "pack entry " + std::string(path(i)) + " is outside the file";
             return false;
         }
@@ -166,48 +167,72 @@ bool PackReader::read(size_t i, std::vector<uint8_t>& out, std::string& why) con
     return true;
 }
 
-bool PackReader::verified(size_t i, std::string* why) const {
-    const uint8_t was = m_checked[i].load(std::memory_order_acquire);
-    if (was == 0) {
-        // Through the whole entry in pieces, hashed as read() hashes it. Two
-        // threads may both check an entry first; they agree.
-        const pack::Entry& e = m_entries[i];
-        XXH64_state_t* st = XXH64_createState();
-        bool ok = st != nullptr;
-        if (ok) XXH64_reset(st, 0);
-        std::vector<uint8_t> piece((size_t)std::min<uint64_t>(e.rawSize, 1u << 20));
-        for (uint64_t at = 0; ok && at < e.rawSize; at += piece.size()) {
-            const uint64_t n = std::min<uint64_t>(piece.size(), e.rawSize - at);
-            ok = readAt(e.offset + at, piece.data(), n);
-            if (ok) XXH64_update(st, piece.data(), (size_t)n);
+std::atomic<uint8_t>* PackReader::blockStates(size_t i) const {
+    std::lock_guard<std::mutex> lk(m_blocksMu);
+    if (!m_blocks[i]) {
+        const uint64_t n = pack::streamBlocks(m_entries[i].rawSize);
+        try {
+            m_blocks[i].reset(new std::atomic<uint8_t>[(size_t)n]());
+        } catch (const std::bad_alloc&) {
+            return nullptr;
         }
-        if (ok) {
-            ok = XXH64_digest(st) == e.hash;
-            m_checked[i].store(ok ? 1 : 2, std::memory_order_release);
-        } else if (why) {
-            *why = "cannot read " + std::string(path(i));
-        }
-        if (st) XXH64_freeState(st);
-        if (!ok && m_checked[i].load() != 2) return false;   // unread: asked again next time
     }
-    if (m_checked[i].load(std::memory_order_acquire) == 2) {
-        if (why) *why = std::string(path(i)) + ": content is corrupt (hash mismatch)";
-        return false;
-    }
-    return true;
+    return m_blocks[i].get();
 }
 
 int64_t PackReader::readRange(size_t i, uint64_t offset, void* dst, uint64_t count, std::string* why) const {
-    const pack::Entry& e = m_entries[i];
-    if (e.codec != pack::Raw || offset > e.rawSize) {
-        if (why) *why = std::string(path(i)) + ": a range of a compressed entry, or past its end";
+    using namespace pack;
+    const Entry& e = m_entries[i];
+    if (!(e.flags & Stream) || offset > e.rawSize) {
+        if (why) *why = std::string(path(i)) + ": a range of an entry not stored for streaming, or past its end";
         return -1;
     }
-    if (!verified(i, why)) return -1;
     const uint64_t n = std::min(count, e.rawSize - offset);
-    if (!readAt(e.offset + offset, dst, n)) {
-        if (why) *why = "cannot read " + std::string(path(i));
+    if (n == 0) return 0;
+    std::atomic<uint8_t>* state = blockStates(i);
+    if (!state) {
+        if (why) *why = std::string(path(i)) + ": no memory for its block checks";
         return -1;
+    }
+    auto* out = static_cast<uint8_t*>(dst);
+    std::vector<uint8_t> block;   // a block read to check it, then copied from
+    for (uint64_t at = offset; at < offset + n;) {
+        const uint64_t b = at / kStreamBlock, start = b * kStreamBlock;
+        const uint64_t len = std::min(kStreamBlock, e.rawSize - start);
+        const uint64_t take = std::min(offset + n, start + len) - at;
+        const uint8_t was = state[b].load(std::memory_order_acquire);
+        if (was == 1) {
+            if (!readAt(e.offset + at, out + (at - offset), take)) {
+                if (why) *why = "cannot read " + std::string(path(i));
+                return -1;
+            }
+        } else if (was == 0) {
+            // Two threads may both check a block first; they agree.
+            uint8_t le[8];
+            try {
+                block.resize((size_t)len);
+            } catch (const std::bad_alloc&) {
+                if (why) *why = std::string(path(i)) + ": no memory for a block";
+                return -1;
+            }
+            if (!readAt(e.offset + start, block.data(), len) || !readAt(e.offset + e.rawSize + b * 8, le, 8)) {
+                if (why) *why = "cannot read " + std::string(path(i));   // unread: asked again next time
+                return -1;
+            }
+            uint64_t want = 0;
+            for (int k = 0; k < 8; ++k) want |= (uint64_t)le[k] << (8 * k);
+            const bool ok = XXH64(block.data(), (size_t)len, 0) == want;
+            state[b].store(ok ? 1 : 2, std::memory_order_release);
+            if (!ok) {
+                if (why) *why = std::string(path(i)) + ": content is corrupt (block hash mismatch)";
+                return -1;
+            }
+            std::memcpy(out + (at - offset), block.data() + (at - start), (size_t)take);
+        } else {
+            if (why) *why = std::string(path(i)) + ": content is corrupt (block hash mismatch)";
+            return -1;
+        }
+        at += take;
     }
     return (int64_t)n;
 }
