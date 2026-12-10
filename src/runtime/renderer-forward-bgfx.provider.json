@@ -7,7 +7,7 @@
   "needs": ["display"],
   "sdk": [],
   "requires": [],
-  "capabilities": ["forward", "shadows", "skinning"],
+  "capabilities": ["forward", "shadows", "skinning", "editor"],
   "cook_profiles": ["engine-cooked"],
   "device": {
     "needs": ["index32", "depth_d32f"],

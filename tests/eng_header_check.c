@@ -70,7 +70,7 @@ int eng_header_check_anchor(void) {
         + sizeof(EngRenderView)
         + sizeof(EngDebugLine)
         + sizeof(EngFramePacket) + sizeof(EngUiBatch) + sizeof(EngUiChunk) + sizeof(EngUiAtlasPage)
-        + sizeof(EngUiTexture) + sizeof(EngUiDrawList)
+        + sizeof(EngUiTexture) + sizeof(EngUiSurfaceImage) + sizeof(EngUiDrawList)
         + sizeof(EngPresentInfo)
         + sizeof(EngAssetBytes)
         + sizeof(EngRendererHost)

@@ -93,6 +93,10 @@ public:
     // An optional part by name and version, or null (the kit refuses a null
     // name and the wrong thread first).
     virtual const void* part(const char* /*name*/, uint32_t /*version*/) { return nullptr; }
+    // Another world, between frames and not the one it reads (contract 7):
+    // end what was made through the old (still alive now), and read the new
+    // from the next extract on. A failure keeps the old world.
+    virtual EngResult worldChanged(EngWorld* /*world*/) { return ENG_OK; }
     // Before destroy deletes it, every surface already gone.
     virtual void shutdown() {}
 
@@ -103,6 +107,7 @@ public:
         return it == m_surfaces.end() ? nullptr : &it->second;
     }
     const char* name() const { return m_name; }
+    EngWorld* world() const { return m_world; }
 #if defined(__GNUC__)
     __attribute__((format(printf, 3, 4)))
 #endif
@@ -134,6 +139,7 @@ private:
     std::string m_error;
     const char* m_name = "";
     EngRendererCaps m_caps = 0;
+    EngWorld* m_world = nullptr;    // create's, then set_world's
 
     bool supports(EngSurfaceKind k) const {
         switch (k) {
@@ -220,6 +226,33 @@ private:
         }
         return ENG_OK;
     }
+
+    // A surface's picture as a UI image (contract 7): an id of its own, a live
+    // surface that is not a window, and no UI of the packet drawing over it
+    // (it would sample what it is drawing).
+    EngResult checkSurfaceImage(uint32_t i, const EngFramePacket& f) {
+        const EngUiSurfaceImage& m = f.ui_surface_images[i];
+        if (!m.id || m.reserved)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI surface image %u has id 0 or its reserved word set", i);
+        const Surface* s = surface(m.surface);
+        if (!s)
+            return fail(wasMade(m.surface) ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT,
+                        "extract: UI surface image %u shows surface %u, which %s", i, m.surface,
+                        wasMade(m.surface) ? "was destroyed" : "was never made");
+        if (s->kind == ENG_SURFACE_WINDOW)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI surface image %u shows window surface %u", i, m.surface);
+        for (uint32_t k = 0; k < f.ui_image_count; ++k)
+            if (f.ui_images[k].id == m.id)
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI surface image %u's id is UI image %u's too", i, k);
+        for (uint32_t k = 0; k < i; ++k)
+            if (f.ui_surface_images[k].id == m.id)
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI surface images %u and %u share an id", k, i);
+        for (uint32_t k = 0; k < f.ui_count; ++k)
+            if (f.uis[k].surface == m.surface)
+                return fail(ENG_ERROR_INVALID_ARGUMENT,
+                            "extract: UI surface image %u shows surface %u, which UI %u draws over", i, m.surface, k);
+        return ENG_OK;
+    }
 };
 
 // The table's functions, for one renderer type.
@@ -281,6 +314,7 @@ template <class T> struct Table {
             r->m_frameThread = std::this_thread::get_id();
             r->m_name = T::kName;
             r->m_caps = T::kCaps;
+            r->m_world = d->world;
             std::string why;
             e = r->init(*d, why);
             if (e != ENG_OK) {
@@ -421,8 +455,10 @@ template <class T> struct Table {
             for (uint32_t i = 0; i < f->debug_line_count; ++i)
                 if (f->debug_lines[i].reserved)
                     return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: debug line %u's reserved word is not zero", i);
-            if ((f->ui_count && !f->uis) || (f->ui_image_count && !f->ui_images))
+            if ((f->ui_count && !f->uis) || (f->ui_image_count && !f->ui_images) ||
+                (f->ui_surface_image_count && !f->ui_surface_images))
                 return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: a UI count is not zero and its array is NULL");
+            if (f->reserved2) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: the packet's reserved2 is not zero");
             for (uint32_t i = 0; i < f->ui_count; ++i)
                 if (EngResult u = r->checkUi(i, f->uis[i])) return u;
             for (uint32_t i = 0; i < f->ui_image_count; ++i) {
@@ -431,6 +467,8 @@ template <class T> struct Table {
                     return r->fail(ENG_ERROR_INVALID_ARGUMENT,
                                    "extract: UI image %u has id 0, no pixels, or a size of 0 or past 16384", i);
             }
+            for (uint32_t i = 0; i < f->ui_surface_image_count; ++i)
+                if (EngResult x = r->checkSurfaceImage(i, *f)) return x;
             if (EngResult x = r->extracted(*f)) return x;
             r->m_extracted = true;
             return ENG_OK;
@@ -459,6 +497,21 @@ template <class T> struct Table {
         return e;
     }
 
+    static EngResult setWorld(void* p, EngWorld* w) noexcept {
+        EngResult e;
+        T* r = enter(p, e);
+        if (!r) return e;
+        return barrier(r, "set_world", [&]() -> EngResult {
+            if (!w) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "set_world: world is NULL");
+            if (r->m_extracted)
+                return r->fail(ENG_ERROR_REFUSED, "set_world: between a present and the next extract only");
+            if (w == r->m_world) return ENG_OK;
+            if (EngResult x = r->worldChanged(w)) return x;
+            r->m_world = w;
+            return ENG_OK;
+        });
+    }
+
     static const void* queryInterface(void* p, const char* name, uint32_t version) noexcept {
         if (!p || !name || !self(p)->onFrameThread()) return nullptr;
         const void* part = nullptr;
@@ -477,6 +530,7 @@ const EngRendererProvider Table<T>::kTable = {
     (uint32_t)sizeof(EngRendererProvider), ENG_RENDERER_CONTRACT_VERSION, T::kName, T::kCaps,
     T::kProfileCount, T::kProfiles,
     create, destroy, lastError, createSurface, resizeSurface, destroySurface, extract, present, queryInterface,
+    setWorld,
 };
 
 template <class T> const EngRendererProvider* table() { return &Table<T>::kTable; }

@@ -56,8 +56,14 @@ public:
     EngSurface createGameWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h, bool wantHdr,
                                 bool& hdr, std::string& note, std::string& why);
     EngSurface createOffscreen(uint32_t w, uint32_t h, std::string& why);
+    // An editor's scene or game view (CAP_EDITOR): drawn as an offscreen
+    // surface is, and shown by a UI through surfaceImage.
+    EngSurface createEditorViewport(uint32_t w, uint32_t h, std::string& why);
     EngResult resize(EngSurface s, uint32_t w, uint32_t h);
-    void destroySurface(EngSurface s);
+    void destroySurface(EngSurface s);   // and its surfaceImage
+    // Another world for the renderer to read, between frames (contract 7):
+    // the editor's Play and Stop. The renderer's reason on failure.
+    EngResult setWorld(EngWorld* world, std::string& why);
 
     // The primary camera of `world` as a view of `surface` (the whole of it),
     // false when there is none. `luts` and `projectRoot` resolve its grading;
@@ -94,6 +100,12 @@ public:
     // Listed in every packet until destroyUiImage.
     uint64_t createUiImage(uint32_t width, uint32_t height, const void* rgba8);
     void destroyUiImage(uint64_t image);
+    // A surface's picture as an image every UI may draw (contract 7): the
+    // same id each call while the surface lives, listed in every packet;
+    // 0 with no renderer, no CAP_UI, or a window surface. No UI may draw over
+    // that surface while it is shown (the renderer refuses the frame).
+    uint64_t surfaceImage(EngSurface s);
+    void forgetSurfaceImage(EngSurface s);
     // A UI to draw over `surface` in the next frame(), after Frame::uis (the
     // runtime's GameUi, each frame; a world panel's, into its own surface).
     // frame() takes the queue; so does dropQueuedUis() for a frame not drawn.
@@ -119,6 +131,8 @@ private:
     struct UiImage { uint64_t id; uint32_t w, h; std::vector<uint8_t> rgba; };
     std::vector<UiImage> m_images;
     std::vector<EngUiTexture> m_imageList;
+    std::vector<EngUiSurfaceImage> m_surfaceImages;   // listed in every packet with CAP_UI
+    std::vector<EngSurface> m_windows;                // never shown as an image
     uint64_t m_nextImage = 1;
     struct Queued { LibguiUi* ui; EngSurface surface; bool ownBackground; };
     std::vector<Queued> m_queued;

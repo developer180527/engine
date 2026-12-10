@@ -582,6 +582,99 @@ int main() {
         check(got && red(&bp[(4 * 32 + 4) * 4]) && bottomRight[0] == 0 && bottomRight[1] == 0 && bottomRight[2] == 0,
               "a surface with no view this frame: the UI over black, not the last frame");
 
+        {   // A surface's picture in a UI (contract 7): the editor's scene and
+            // game views. An editor viewport cleared to a colour by its view,
+            // shown in the top-right square of the UI over `bare`.
+            std::printf("surface images\n");
+            const EngSurface shown = driver.createEditorViewport(32, 32, why);
+            const uint64_t id = driver.surfaceImage(shown);
+            check(shown && id && driver.surfaceImage(shown) == id, "an editor viewport, shown: the same id each time");
+            check(driver.surfaceImage(s) != id && driver.surfaceImage(s) == driver.surfaceImage(s),
+                  "another surface: another id");
+            driver.forgetSurfaceImage(s);
+            paint.image = id;
+            build();
+            EngUiDrawList shows{};
+            check(RendererDriver::uiDrawList(ui, bare, 1, shows), "a UI showing it, over the bare surface");
+            EngRenderView cleared{};
+            cleared.surface = shown;
+            cleared.flags = ENG_VIEW_F_CLEAR;
+            for (int i = 0; i < 16; ++i) cleared.view[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+            cleared.projection = ENG_PROJECTION_PERSPECTIVE;
+            cleared.fov_y_degrees = 60;
+            cleared.near_plane = 0.1f;
+            cleared.far_plane = 0.2f;   // nothing of the world in so thin a slice
+            cleared.exposure = 1;
+            cleared.tone_mapper = ENG_TONE_MAPPER_NONE;
+            auto show = [&](const float rgb[3], bool viewed) {
+                for (int i = 0; i < 3; ++i) cleared.clear_color[i] = rgb[i];
+                cleared.clear_color[3] = 1;
+                bool got = false;
+                for (int n = 0; n < 20 && !got; ++n) {
+                    RendererDriver::Frame f;
+                    f.index = ++index;
+                    f.uis = &shows;
+                    f.uiCount = 1;
+                    bool presented = false;
+                    if (driver.frame(viewed ? &cleared : nullptr, viewed ? 1 : 0, f, presented, why) != ENG_OK) {
+                        std::printf("  (%s)\n", why.c_str());
+                        return false;
+                    }
+                    uint64_t size = bp.size();
+                    got = n >= 6 && cap->read_pixels(driver.self(), bare, bp.data(), &size) == ENG_OK;
+                }
+                return got;
+            };
+            const unsigned char* shownAt = &bp[(4 * 32 + 27) * 4];
+            const float r[3] = {1, 0, 0}, g[3] = {0, 1, 0};
+            check(show(g, true) && isGreen(shownAt), "its view clears it green: the UI shows green");
+            check(show(r, true) && red(shownAt), "red: the UI shows red");
+            check(show(g, false) && red(shownAt), "no view of it: its last picture, red");
+            driver.resize(shown, 24, 24);
+            check(show(g, false) && shownAt[0] < 10 && shownAt[1] < 10 && shownAt[2] < 10,
+                  "resized, and not drawn since: black");
+            {   // The frame that first draws it shows it: the read asked for
+                // before that frame copies that frame's picture.
+                auto once = [&](bool viewed) {
+                    RendererDriver::Frame f;
+                    f.index = ++index;
+                    f.uis = &shows;
+                    f.uiCount = 1;
+                    bool presented = false;
+                    return driver.frame(viewed ? &cleared : nullptr, viewed ? 1 : 0, f, presented, why) == ENG_OK;
+                };
+                driver.resize(shown, 32, 32);
+                bool ok = once(false);
+                uint64_t size = bp.size();
+                ok = ok && cap->read_pixels(driver.self(), bare, bp.data(), &size) == ENG_NOT_READY;
+                for (int i = 0; i < 3; ++i) cleared.clear_color[i] = g[i];
+                ok = ok && once(true);
+                EngResult got = ENG_NOT_READY;
+                for (int n = 0; n < 20 && ok && got == ENG_NOT_READY; ++n) {
+                    ok = once(false);
+                    size = bp.size();
+                    got = cap->read_pixels(driver.self(), bare, bp.data(), &size);
+                }
+                check(ok && got == ENG_OK && isGreen(shownAt),
+                      "the frame that first draws it: green that frame, not black until the next");
+            }
+            check(show(g, true) && isGreen(shownAt), "drawn at its new size: green");
+            // A UI drawing over the surface it shows: refused.
+            EngUiDrawList over = shows;
+            over.surface = shown;
+            RendererDriver::Frame f;
+            f.index = ++index;
+            f.uis = &over;
+            f.uiCount = 1;
+            bool presented = false;
+            check(driver.frame(nullptr, 0, f, presented, why) == ENG_ERROR_INVALID_ARGUMENT &&
+                      why.find("draws over") != std::string::npos,
+                  "a UI over the surface it shows: refused by name");
+            driver.destroySurface(shown);
+            check(show(g, false) && !isGreen(shownAt) && !red(shownAt), "destroyed: no longer listed, not drawn");
+            paint.image = 0;
+        }
+
         // Refused by name: an index past its chunk.
         std::vector<uint32_t> idx(list.indices, list.indices + list.index_count);
         idx[0] = list.chunks[0].vertex_count;

@@ -57,6 +57,7 @@
 #include "core/colour.h"
 #include "render/asset_registry.h"
 #include "core/cube_lut.h"
+#include "core/debug_draw.h"
 #include "core/logger.h"
 #include "render/cooked_upload.h"
 #include "render/material.h"
@@ -136,12 +137,15 @@ void drop(bgfx::FrameBufferHandle& f) {
 
 struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kName = "forward-bgfx";
+    // EDITOR: an editor viewport is an offscreen surface here (contract 7).
 #if ENGINE_WITH_GAME_UI
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_UI |
-                                                 ENG_RENDERER_CAP_SURFACE_TEXTURE | ENG_RENDERER_CAP_HDR_OUTPUT;
+                                                 ENG_RENDERER_CAP_SURFACE_TEXTURE | ENG_RENDERER_CAP_HDR_OUTPUT |
+                                                 ENG_RENDERER_CAP_EDITOR | ENG_RENDERER_CAP_DEBUG_DRAW;
 #else
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS |
-                                                 ENG_RENDERER_CAP_HDR_OUTPUT;
+                                                 ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_EDITOR |
+                                                 ENG_RENDERER_CAP_DEBUG_DRAW;
 #endif
     // The engine's cooked formats, as assetlib writes them: a mesh, a
     // texture, a .material. Every renderer that reads these bytes declares it.
@@ -228,6 +232,7 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::vector<View> frame;           // extract's views, for present
     uint32_t draws = 0;
     uint64_t triangles = 0;
+    dbg::DebugDraw lines;   // the packet's debug lines, drawn into every view (the opaque pass)
 
 #if ENGINE_WITH_GAME_UI
     // ── UI: the packet's draw lists, through the libgui drawer the bgfx
@@ -240,6 +245,38 @@ struct BgfxProvider final : rendererkit::Renderer {
     struct UiDraw { EngSurface surface; uint32_t ui; LibguiBgfx::Prepared p; float clear[4]; };
     std::vector<UiDraw> uiFrame;
     uint32_t uiContractWarned = 0;
+    // The packet's surface images (contract 7): bound at present, after the
+    // frame's views drew, to the surface's colour then; black before any.
+    std::vector<EngUiSurfaceImage> uiSurfaceImages;
+    bgfx::TextureHandle black = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle blackTexture() {
+        if (!bgfx::isValid(black)) {
+            const uint8_t px[4] = {0, 0, 0, 255};
+            black = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8,
+                                          BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, bgfx::copy(px, sizeof px));
+        }
+        return black;
+    }
+    // Binds a frame's surface images to what they draw now: the surface's
+    // colour if a view drew there this frame or a frame was presented into it
+    // at its size, else black. A surface gone since extract: not drawn.
+    void bindSurfaceImages(LibguiBgfx::Prepared& p, const std::vector<EngSurface>& drawn) {
+        for (LibguiBgfx::Prepared::Draw& d : p.draws) {
+            if (!d.image) continue;
+            const EngUiSurfaceImage* m = nullptr;
+            for (const EngUiSurfaceImage& x : uiSurfaceImages)
+                if (x.id == d.image) m = &x;
+            if (!m) continue;   // an EngUiTexture
+            auto it = targets.find(m->surface);
+            if (it == targets.end()) { d.tex = BGFX_INVALID_HANDLE; continue; }
+            const Target& t = it->second;
+            const bool drew = t.presented || std::find(drawn.begin(), drawn.end(), m->surface) != drawn.end();
+            d.tex = drew && t.t.colorTex.valid() ? gpu::toBgfx(t.t.colorTex) : blackTexture();
+        }
+        p.draws.erase(std::remove_if(p.draws.begin(), p.draws.end(),
+                                     [](const LibguiBgfx::Prepared::Draw& d) { return !bgfx::isValid(d.tex); }),
+                      p.draws.end());
+    }
 
     bool uiReady() {
         if (ui) return true;
@@ -328,6 +365,8 @@ struct BgfxProvider final : rendererkit::Renderer {
         }
         uiImages.clear();
         uiFrame.clear();
+        uiSurfaceImages.clear();
+        drop(black);
         if (ui) ui->shutdown();
         ui.reset();
     }
@@ -372,6 +411,7 @@ struct BgfxProvider final : rendererkit::Renderer {
             return ENG_ERROR_UNSUPPORTED;
         }
         primitives.init(assets);
+        renderer->setDebugDraw(&lines);
         engWorld = desc.world;
         host = *desc.host;
         g_live = true;
@@ -937,6 +977,27 @@ struct BgfxProvider final : rendererkit::Renderer {
         m.e.set<Light>(l);
     }
 
+    // Another world (contract 7): the old one's streams end and its copy goes;
+    // the new one is read whole at the next extract, as the first world was.
+    // The assets uploaded stay: their ids are the engine's, not a world's.
+    EngResult worldChanged(EngWorld* w) override {
+        if (engWorld)
+            for (EngChangeStream st : {sTransform, sMesh, sLight})
+                if (st) engUnsubscribeChanges(engWorld, st);
+        sTransform = sMesh = sLight = 0;
+        cTransform = cMesh = cLight = 0;
+        std::vector<EngEntity> all;
+        all.reserve(mirrored.size());
+        for (const auto& [id, m] : mirrored) all.push_back(id);
+        for (EngEntity id : all) forget(id);
+        loading.clear();
+        orphans.clear();
+        meshes.clear();   // the built-in meshes' ids, asked of the new world
+        resync = false;
+        engWorld = w;
+        return ENG_OK;
+    }
+
     void shutdown() override {
         if (engWorld) {
             for (EngChangeStream st : {sTransform, sMesh, sLight})
@@ -1114,13 +1175,26 @@ struct BgfxProvider final : rendererkit::Renderer {
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and forward-bgfx draws at most %u a frame",
                         f.ui_count, kMaxUis);
         reloaded(f);
+        lines.clear();
+        for (uint32_t i = 0; i < f.debug_line_count; ++i) {
+            const EngDebugLine& l = f.debug_lines[i];
+            lines.line({l.from.x, l.from.y, l.from.z}, {l.to.x, l.to.y, l.to.z},
+                       dbg::packRGBA(l.color.x, l.color.y, l.color.z));
+        }
         mirror(f.reloaded_asset_count != 0 || surfaceChanged);
         surfaceChanged = false;
         frame.clear();
 #if ENGINE_WITH_GAME_UI
         syncImages(f);
         uiFrame.clear();
+        // A surface image's id is known while the lists are prepared (an
+        // unknown id draws nothing); what it draws is bound at present.
+        uiSurfaceImages.assign(f.ui_surface_images, f.ui_surface_images + f.ui_surface_image_count);
+        if (!uiSurfaceImages.empty() && uiReady())
+            for (const EngUiSurfaceImage& m : uiSurfaceImages) ui->setTexture(m.id, blackTexture());
         for (uint32_t i = 0; i < f.ui_count; ++i) takeUi(f.uis[i]);
+        if (ui)
+            for (const EngUiSurfaceImage& m : uiSurfaceImages) ui->releaseTexture(m.id);
 #endif
         const bool homogeneous = renderer->homogeneousDepth();
         for (uint32_t i = 0; i < f.view_count; ++i) {
@@ -1199,12 +1273,14 @@ struct BgfxProvider final : rendererkit::Renderer {
             const uint32_t rgba = (u8(lin(u.clear[0])) << 24) | (u8(lin(u.clear[1])) << 16) |
                                   (u8(lin(u.clear[2])) << 8) | u8(u.clear[3]);
             bgfx::setViewClear(view, viewed ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR, rgba);
+            if (!uiSurfaceImages.empty()) bindSurfaceImages(uiFrame[i].p, drawn);
             ui->submit(u.p, view, uint16_t(t.w), uint16_t(t.h),
                        t.hdr ? LibguiBgfx::Output::SrgbTexture : LibguiBgfx::Output::Screen);
             window = window || t.window;
             if (!viewed) drawn.push_back(u.surface);
         }
         uiFrame.clear();
+        uiSurfaceImages.clear();
 #endif
         for (EngSurface s : drawn) ++targets[s].presented;
         // What a material samples: this frame's picture, copied after every

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-10
+verified: 2026-12-11
 covers:
   - src/render/
 tests:
@@ -27,7 +27,8 @@ with bgfx: the editor's (WO-105) and a game's (WO-067, `renderer/ui.cpp`, the
 views 194–197; `docs/contracts/game-ui.md`). With `setScreenUiOnGameView` (the
 editor's Play) the screen UI goes over the Game View's display target instead
 of the backbuffer, and that target is `setGameViewSize`'s size (the game's
-screen, letterboxed by the editor), no longer the Scene View's.
+screen, letterboxed by the editor), no longer the Scene View's. Behind the contract a prepared draw keeps its
+image id, so forward-bgfx binds a surface's picture at present (`ui_surface_images`, contract 7).
 
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
 this one and chosen per project; the third is librhi's (`librhi/`, below). What both

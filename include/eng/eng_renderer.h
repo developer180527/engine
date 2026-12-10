@@ -49,7 +49,9 @@
  *
  * ── How long a pointer lasts ──
  *   create's desc, cache_dir, config_json    that call: copy what you keep
- *   its world and host, and their contents   until destroy returns
+ *   its world, and its contents              until destroy returns, or set_world
+ *                                            names another
+ *   its host, and its contents               until destroy returns
  *   extract's packet and its arrays          that call: present must not read them
  *   create_surface's desc                    that call
  *   its native window and display            until destroy_surface returns
@@ -94,11 +96,12 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 6u   /* 2: asset ids carry their kind; the host finds by path.
+#define ENG_RENDERER_CONTRACT_VERSION 7u   /* 2: asset ids carry their kind; the host finds by path.
                                              3: the packet carries UI draw lists.
                                              4: the host gives poses.
                                              5: a material samples a surface; a UI's clear colour.
-                                             6: HDR windows; a view's output headroom */
+                                             6: HDR windows; a view's output headroom.
+                                             7: set_world; a UI samples a surface */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -122,7 +125,8 @@ typedef uint32_t EngSurfaceKind;
 enum {
     ENG_SURFACE_WINDOW = 0,          /* needs ENG_RENDERER_CAP_WINDOW */
     ENG_SURFACE_OFFSCREEN = 1,       /* needs WINDOW or HEADLESS: tests, thumbnails, servers */
-    ENG_SURFACE_EDITOR_VIEWPORT = 2  /* needs ENG_RENDERER_CAP_EDITOR */
+    ENG_SURFACE_EDITOR_VIEWPORT = 2  /* needs ENG_RENDERER_CAP_EDITOR: the editor's scene and game
+                                      * views, drawn and sampled as an offscreen surface is */
 };
 /* A kind the renderer's caps do not include is ENG_ERROR_UNSUPPORTED.
  *
@@ -230,6 +234,19 @@ typedef struct EngUiTexture {
     const void* rgba8;
     uint32_t width, height;
 } EngUiTexture;
+/* A UI image that is a surface's picture (contract 7): a batch of texture
+ * kind 1 naming `id` draws the OFFSCREEN or EDITOR_VIEWPORT `surface`, its
+ * picture from this frame if a view of it drew there, else its last at its
+ * size; black before any (a resize starts it again). Sampled as sRGB-encoded colour, as an EngUiTexture is. It is how
+ * the editor shows its scene and game views, and how a HUD shows a surface (a
+ * minimap). Its id is never 0 and no EngUiTexture's in the same packet; its
+ * surface is alive, not a window, and no UI of the packet draws over it.
+ * Passed as an array, so it can never grow. */
+typedef struct EngUiSurfaceImage {
+    uint64_t id;
+    EngSurface surface;
+    uint32_t reserved;                /* zero */
+} EngUiSurfaceImage;
 /* One UI, drawn over its surface after every view of the frame drew there,
  * in the order listed. Its arrays, like every packet array, live during
  * extract only. */
@@ -269,6 +286,10 @@ typedef struct EngFramePacket {
     const EngUiTexture* ui_images;
     uint32_t ui_count;
     uint32_t ui_image_count;
+    /* Drawn only with CAP_UI (contract 7). */
+    const EngUiSurfaceImage* ui_surface_images;
+    uint32_t ui_surface_image_count;
+    uint32_t reserved2;                /* must be zero */
 } EngFramePacket;
 
 typedef struct EngPresentInfo {
@@ -376,6 +397,16 @@ typedef struct EngRendererProvider {
     /* An optional part by name and version, or NULL when the renderer does
      * not offer that version of it. The table is static, like this one. */
     const void* (*query_interface)(void* self, const char* name, uint32_t version);
+
+    /* Another world to read from the next extract on (contract 7): the
+     * editor's Play shows the simulation's copy, and its Stop the authored
+     * world again. Between a present and the next extract only (else
+     * ENG_ERROR_REFUSED); NULL is ENG_ERROR_INVALID_ARGUMENT. The old world
+     * is still alive during the call and never read after it returns: end what
+     * was made through it (change streams) here. What the renderer uploaded
+     * from assets stays: the assets are the engine's, whichever world names
+     * them. Its surfaces stay too. The same world again: nothing happens. */
+    EngResult (*set_world)(void* self, EngWorld* world);
 } EngRendererProvider;
 
 /* ── Optional parts ── */

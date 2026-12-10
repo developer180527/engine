@@ -366,6 +366,71 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
         check(got && blue(62, 16), "a view that does not clear draws over the last one's picture");
         P->destroy_surface(self, wide);
     }
+    {   // Debug lines (CAP_DEBUG_DRAW): drawn into the view the frame they are
+        // in, and gone the next. A red line across the top third.
+        check((P->caps & ENG_RENDERER_CAP_DEBUG_DRAW) != 0, "forward-bgfx draws debug lines");
+        EngDebugLine line{{-3, 0.9f, 0}, {3, 0.9f, 0}, {1, 0, 0}, 0};
+        auto redRow = [&]() {
+            for (int y = 6; y < 14; ++y) {
+                const unsigned char* q = &px[size_t(y * 32 + 16) * 4];
+                if (q[0] > q[1] + 20 && q[0] > q[2] + 20) return true;
+            }
+            return false;
+        };
+        bool got = false;
+        for (int n = 0; n < 20 && !got; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = 1;
+            f.views = &v;
+            f.debug_lines = &line;
+            f.debug_line_count = 1;
+            f.frame_index = ++frame;
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) break;
+            uint64_t size = px.size();
+            got = n >= 6 && cap->read_pixels(self, s, px.data(), &size) == ENG_OK;
+        }
+        check(got && redRow() && centre() == lit, "a debug line in the packet: drawn, red, over the scene");
+        picture();
+        check(!redRow(), "the next frame without it: gone");
+    }
+    {   // Another world (contract 7): the editor's Play shows the simulation's
+        // copy, and Stop the authored world again. A second engine's world: an
+        // engine holds one.
+        EngEngineDesc ed = ENG_INIT(EngEngineDesc);
+        ed.api_version = ENG_API_VERSION;
+        EngEngine* engine2 = nullptr;
+        EngWorld* other = nullptr;
+        if (engCreateEngine(&ed, &engine2) != ENG_OK || engCreateWorld(engine2, nullptr, &other) != ENG_OK) {
+            check(false, "a second engine and world");
+        } else {
+            check(P->set_world(self, other) == ENG_OK, "set_world(an empty world)");
+            picture();
+            check(centre() == 0 && corner() == 0, "nothing of the first world drawn");
+            const EngComponent oT = engFindComponent(other, "core.Transform");
+            const EngComponent oM = engFindComponent(other, "core.MeshRenderer");
+            EngMeshRenderer omr{};
+            engGetPrimitiveMesh(other, ENG_PRIMITIVE_CUBE, &omr.mesh);
+            EngEntity ocube = 0;
+            engCreateEntity(other, "cube", &ocube);
+            engAddComponent(other, ocube, oT, &at, sizeof at);
+            engAddComponent(other, ocube, oM, &omr, sizeof omr);
+            picture();
+            check(centre() > 30, "a cube made in it while it is read: drawn (no light: the default one)");
+            // The first world changes while the other is read: seen on return.
+            engSetComponent(world, cube, cT, &away, sizeof away);
+            check(P->set_world(self, world) == ENG_OK, "back to the first world");
+            picture();
+            check(centre() == 0, "its change while unread: seen, the cube away");
+            engSetComponent(world, cube, cT, &at, sizeof at);
+            picture();
+            check(centre() == lit, "and its changes read again from there: back, lit as before");
+            engDestroyWorld(other);   // never read again: nothing of it is touched
+            engDestroyEngine(engine2);
+            picture();
+            check(centre() == lit, "the other world ended: frames go on");
+        }
+    }
     engDestroyEntity(world, cube);
     picture();
     check(centre() == 0, "destroyed: not drawn");
@@ -937,13 +1002,23 @@ int main() {
         }
         P->destroy(self);
     }
+    // A second engine's world for set_world: an engine holds one world.
+    EngEngine* engine2 = nullptr;
+    EngWorld* other = nullptr;
+    if (engCreateEngine(&ed, &engine2) != ENG_OK || engCreateWorld(engine2, nullptr, &other) != ENG_OK) {
+        std::printf("FAIL: no second headless engine: %s\n", engGetLastErrorMessage());
+        return 1;
+    }
     RendererConformance c;
     c.provider = P;
     c.world = world;
+    c.other_world = other;
     c.manifest_path = ENGINE_SOURCE_DIR "/src/runtime/renderer-forward-bgfx.provider.json";
     c.hash_world = hashWorld;
     c.hash_user = engine;
     g_failures += runRendererConformance(c);
+    engDestroyWorld(other);
+    engDestroyEngine(engine2);
     checkPictures(P, world);
     engDestroyWorld(world);   // one world at a time: the scene's own, empty, next
     checkScene(P, engine);

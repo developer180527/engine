@@ -33,6 +33,8 @@ The contract names no graphics API, GPU handle, mesh layout or render pass.
 - **UI and poses** (amended 2026-12-10, the owner, contract 3). UI comes as
   libgui's triangle form in the packet; poses as the engine's bone palettes,
   read during extract: every renderer skins, none animates.
+- **The editor** (amended 2026-12-11, the owner, contract 7). `set_world` between frames (Play, Stop); a UI
+  samples a surface by an image id (`ui_surface_images`, WO-100's design): the editor's views are surfaces.
 
 The owner's answers to `renderer-contract.md` §6 (2026-11-30):
 1. The renderer is named in `project.json` **per target, with a default**, as

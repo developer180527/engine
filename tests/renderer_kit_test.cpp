@@ -45,7 +45,8 @@ struct Rig final : rendererkit::Renderer {
     static constexpr uint32_t kProfileCount = 0;
 
     Throw onMade = Throw::None, onResized = Throw::None, onExtracted = Throw::None, onPresented = Throw::None,
-          onPart = Throw::None;
+          onPart = Throw::None, onWorld = Throw::None;
+    EngWorld* worldSeen = nullptr;
     EngResult madeResult = ENG_OK, resizedResult = ENG_OK, extractedResult = ENG_OK, presentedResult = ENG_OK;
     uint32_t resizedTo = 0, oldWhileResizing = 0;
     int hooks = 0, gone = 0, shutdowns = 0;
@@ -83,6 +84,11 @@ struct Rig final : rendererkit::Renderer {
         return presentedResult == ENG_OK ? ENG_OK : fail(presentedResult, "present: the rig said so");
     }
     const void* part(const char*, uint32_t) override;
+    EngResult worldChanged(EngWorld* w) override {
+        worldSeen = world();   // the old one, still the kit's during the hook
+        if (onWorld != Throw::None) raise(onWorld);
+        return ENG_OK;
+    }
     void shutdown() override { ++shutdowns; }
 };
 
@@ -255,6 +261,20 @@ int main() {
     rig->onResized = Throw::None;
     CHECK(P->resize_surface(self, s, 64, 16) == ENG_OK && rig->surface(s)->width == 64, "accepted: 64 wide");
 
+    std::printf("3b. a refused world keeps the old one\n");
+    int otherStandIn = 0;
+    EngWorld* const first = rig->world();
+    EngWorld* const other = reinterpret_cast<EngWorld*>(&otherStandIn);
+    rig->onWorld = Throw::Std;
+    CHECK(P->set_world(self, other) == ENG_ERROR_INTERNAL && rig->world() == first,
+          "set_world's hook throwing: INTERNAL, the old world kept (%s)", lastError(self).c_str());
+    rig->onWorld = Throw::None;
+    CHECK(P->set_world(self, other) == ENG_OK && rig->world() == other && rig->worldSeen == first,
+          "accepted: the hook saw the old world, the kit holds the new");
+    rig->worldSeen = nullptr;
+    CHECK(P->set_world(self, other) == ENG_OK && rig->worldSeen == nullptr, "the same world: no hook");
+    CHECK(P->set_world(self, first) == ENG_OK && rig->world() == first, "and back");
+
     std::printf("4. DEVICE_LOST latches\n");
     rig->extractedResult = ENG_ERROR_DEVICE_LOST;
     f = packet();
@@ -269,6 +289,8 @@ int main() {
     CHECK(P->extract(self, &f) == ENG_ERROR_DEVICE_LOST, "extract: DEVICE_LOST");
     CHECK(P->present(self, nullptr) == ENG_ERROR_DEVICE_LOST, "present: DEVICE_LOST");
     CHECK(stats && stats->get(self, &fs) == ENG_ERROR_DEVICE_LOST, "a part's function: DEVICE_LOST");
+    CHECK(P->set_world(self, reinterpret_cast<EngWorld*>(&g_worldStandIn)) == ENG_ERROR_DEVICE_LOST,
+          "set_world: DEVICE_LOST");
     CHECK(rig->hooks == hooksBefore, "and no hook ran (%d)", rig->hooks - hooksBefore);
     const int goneBefore = rig->gone;
     P->destroy_surface(self, s);

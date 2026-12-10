@@ -74,7 +74,10 @@ public:
     // only): prepare uploads the atlas and copies the mesh into this bgfx
     // frame's transient buffers; submit draws them, before bgfx::frame.
     struct Prepared {
-        struct Draw { uint32_t chunk, first, count; bgfx::TextureHandle tex; };
+        // `image`: the registered texture id it drew from (0: an atlas page),
+        // for a caller that binds it again at submit (a surface's picture,
+        // remade by a resize between prepare and submit).
+        struct Draw { uint32_t chunk, first, count; bgfx::TextureHandle tex; uint64_t image; };
         std::vector<bgfx::TransientVertexBuffer> vertices;
         std::vector<bgfx::TransientIndexBuffer> indices;
         std::vector<Draw> draws;

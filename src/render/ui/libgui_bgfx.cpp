@@ -196,7 +196,7 @@ void LibguiBgfx::prepare(const void* key, const Frame& frame, Prepared& out) {
                 if (it != m_textures.end()) tex = it->second;   // unknown: skip, don't guess
             }
             if (!bgfx::isValid(tex)) continue;
-            out.draws.push_back({at, d.first, d.count, tex});
+            out.draws.push_back({at, d.first, d.count, tex, d.texture_kind == 0 ? 0 : d.texture_index});
         }
     }
 }

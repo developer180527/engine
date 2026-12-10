@@ -26,6 +26,10 @@ struct RendererConformance {
     // need one (a renderer without CAP_WINDOW is still checked to refuse).
     void* native_window = nullptr;
     void* native_display = nullptr;
+    // Optional: another world (contract 7's set_world), with nothing of the
+    // suite's in it. NULL checks set_world's refusals only. The suite leaves
+    // the renderer on `world` again.
+    EngWorld* other_world = nullptr;
     // Optional: a hash of the world's whole simulation state, checked
     // unchanged across the frames as well as the suite's own byte compare.
     uint64_t (*hash_world)(void* user) = nullptr;

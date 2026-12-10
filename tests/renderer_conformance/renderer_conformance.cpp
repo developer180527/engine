@@ -268,7 +268,7 @@ void checkTable() {
     for (uint32_t i = 0; profiles && i < P->cook_profile_count; ++i) profiles = P->cook_profiles[i] && *P->cook_profiles[i];
     CHECK(profiles, "%u cook profile(s), each named", P->cook_profile_count);
     CHECK(P->create && P->destroy && P->last_error && P->create_surface && P->resize_surface && P->destroy_surface &&
-              P->extract && P->present && P->query_interface,
+              P->extract && P->present && P->query_interface && P->set_world,
           "every function is present");
 }
 
@@ -696,6 +696,124 @@ void checkLifetimes(void* self, EngEntity camera) {
     P->destroy_surface(self, a);
 }
 
+// ── 6d. Another world (contract 7) ──
+void checkWorlds(const RendererConformance& c, void* self, EngSurface s, const Content& k) {
+    const EngEntity camera = k.camera;
+    std::printf("6d. another world\n");
+    CHECK(P->set_world(self, nullptr) == ENG_ERROR_INVALID_ARGUMENT, "set_world(NULL): INVALID_ARGUMENT");
+    EngRenderView v = viewOf(s, camera);
+    EngFramePacket f = packetOf(&v, 1, 20);
+    CHECK(P->extract(self, &f) == ENG_OK, "extract");
+    CHECK(P->set_world(self, c.other_world ? c.other_world : c.world) == ENG_ERROR_REFUSED,
+          "set_world between extract and present: REFUSED (%s)", lastError(self).c_str());
+    CHECK(P->present(self, nullptr) == ENG_OK, "and that frame still presents");
+    CHECK(P->set_world(self, c.world) == ENG_OK, "the world it reads, again: OK, nothing happens");
+    CHECK(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK, "a frame after it");
+    if (!c.other_world) {
+        if (g_verbose) std::printf("  skip  switching worlds: no other world given\n");
+        return;
+    }
+    const Snapshot before = snapshot(c, k);
+    CHECK(P->set_world(self, c.other_world) == ENG_OK, "set_world(another): OK (%s)", lastError(self).c_str());
+    EngRenderView none = viewOf(s, 0);   // the suite's camera is not in that world
+    EngFramePacket g = packetOf(&none, 1, 21);
+    bool frames = true;
+    for (int i = 0; i < 4; ++i) frames = frames && P->extract(self, &g) == ENG_OK && P->present(self, nullptr) == ENG_OK;
+    CHECK(frames, "frames of the other world (%s)", lastError(self).c_str());
+    CHECK(P->set_world(self, c.world) == ENG_OK, "and back (%s)", lastError(self).c_str());
+    frames = true;
+    for (int i = 0; i < 4; ++i) frames = frames && P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK;
+    CHECK(frames, "frames of the first world again (%s)", lastError(self).c_str());
+    CHECK(snapshot(c, k) == before, "the first world is as it was: read, never written");
+}
+
+// ── 6e. A surface's picture in a UI (contract 7) ──
+void checkSurfaceImages(const RendererConformance& c, void* self, EngSurface s, EngEntity camera) {
+    std::printf("6e. surface images\n");
+    EngSurfaceDesc d = offscreen(32, 32);
+    if (hasCap(ENG_RENDERER_CAP_EDITOR)) d.kind = ENG_SURFACE_EDITOR_VIEWPORT;
+    EngSurface shown = 0;
+    CHECK(P->create_surface(self, &d, &shown) == ENG_OK && shown, "an %s surface to show",
+          d.kind == ENG_SURFACE_EDITOR_VIEWPORT ? "editor viewport" : "offscreen");
+    EngRenderView views[2] = {viewOf(shown, camera), viewOf(s, camera)};
+    EngFramePacket f = packetOf(views, 2, 30);
+    EngUiDrawList u{};   // nothing built: no arrays, over s
+    u.surface = s;
+    u.ui = 7;
+    u.vertex_stride = 16;
+    u.width = u.height = 32;
+    u.scale = 1;
+    f.uis = &u;
+    f.ui_count = 1;
+    EngUiSurfaceImage m{40, shown, 0};
+    f.ui_surface_images = &m;
+    f.ui_surface_image_count = 1;
+    CHECK(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+          "a surface shown as UI image 40: taken, whether the renderer draws UI or not (%s)", lastError(self).c_str());
+    auto refused = [&](EngFramePacket bad, EngResult want, const char* what) {
+        const EngResult r = P->extract(self, &bad);
+        CHECK(r == want, "%s: %d (%d, %s)", what, want, r, lastError(self).c_str());
+    };
+    EngFramePacket bad = f;
+    bad.ui_surface_images = nullptr;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "one surface image, and the array NULL");
+    bad = f;
+    bad.reserved2 = 1;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "the packet's reserved2");
+    EngUiSurfaceImage bm = m;
+    bad = f;
+    bad.ui_surface_images = &bm;
+    bm.id = 0;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image with id 0");
+    bm = m;
+    bm.reserved = 1;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image's reserved word");
+    bm = m;
+    bm.surface = 0;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image of surface 0");
+    bm = m;
+    bm.surface = s;   // the UI draws over it
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image of the surface a UI draws over");
+    EngUiSurfaceImage twice[2] = {m, m};
+    twice[1].surface = shown;
+    bad = f;
+    bad.ui_surface_images = twice;
+    bad.ui_surface_image_count = 2;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "two surface images with one id");
+    const uint8_t rgba[4] = {255, 255, 255, 255};
+    EngUiTexture tex{40, rgba, 1, 1};
+    bad = f;
+    bad.ui_images = &tex;
+    bad.ui_image_count = 1;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image with a UI image's id");
+    if (c.native_window && hasCap(ENG_RENDERER_CAP_WINDOW)) {
+        EngSurfaceDesc wd = offscreen();
+        wd.kind = ENG_SURFACE_WINDOW;
+        wd.native_window = c.native_window;
+        wd.native_display = c.native_display;
+        EngSurface win = 0;
+        if (P->create_surface(self, &wd, &win) == ENG_OK) {
+            bm = m;
+            bm.surface = win;
+            bad = f;
+            bad.ui_surface_images = &bm;
+            refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image of a window");
+            P->destroy_surface(self, win);
+        }
+    }
+    CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "none of them counted: present is still REFUSED");
+    // Shown in a frame and destroyed before its present: drawn without it.
+    CHECK(P->extract(self, &f) == ENG_OK, "extract, showing it");
+    P->destroy_surface(self, shown);
+    CHECK(P->present(self, nullptr) == ENG_OK, "destroyed before present: the frame still presents");
+    EngFramePacket gone = packetOf(&views[1], 1, 31);
+    gone.uis = &u;
+    gone.ui_count = 1;
+    gone.ui_surface_images = &m;
+    gone.ui_surface_image_count = 1;
+    refused(gone, ENG_ERROR_STALE_HANDLE, "a surface image of a destroyed surface");
+}
+
 // ── 6c. An asset reloaded, then deleted ──
 void checkAssets(FakeHost& h, void* self, EngSurface s, EngEntity camera) {
     std::printf("6c. assets that change and go\n");
@@ -835,6 +953,8 @@ int runRendererConformance(const RendererConformance& c) {
     const EngSurface s = checkSurfaces(c, self);
     checkFrame(self, s, content.camera);
     checkLifetimes(self, content.camera);
+    checkWorlds(c, self, s, content);
+    checkSurfaceImages(c, self, s, content.camera);
     checkAssets(fake, self, s, content.camera);
     checkReadOnly(c, self, s, content);
     checkOptional(self, s);

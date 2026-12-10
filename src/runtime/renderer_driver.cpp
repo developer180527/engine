@@ -24,6 +24,15 @@ bool RendererDriver::create(const EngRendererProvider* provider, EngWorld* world
         why = "no renderer";
         return false;
     }
+    // The table this engine calls: a renderer built for another contract
+    // has another table (contract 7 added set_world at its end).
+    if (provider->struct_size < sizeof(EngRendererProvider) ||
+        provider->contract_version != ENG_RENDERER_CONTRACT_VERSION) {
+        why = std::string(provider->name ? provider->name : "the renderer") + ": built for renderer contract " +
+              std::to_string(provider->contract_version) + ", and the engine speaks " +
+              std::to_string(ENG_RENDERER_CONTRACT_VERSION);
+        return false;
+    }
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;
@@ -47,6 +56,8 @@ void RendererDriver::destroy() {
     m_self = nullptr;
     m_provider = nullptr;
     m_host = nullptr;
+    m_surfaceImages.clear();
+    m_windows.clear();
 }
 
 std::string RendererDriver::lastError() const {
@@ -72,6 +83,7 @@ EngSurface RendererDriver::createWindow(void* nativeWindow, void* nativeDisplay,
     const EngResult e = m_provider->create_surface(m_self, &d, &s);
     if (result) *result = e;
     if (e != ENG_OK) { why = lastError(); return 0; }
+    m_windows.push_back(s);
     return s;
 }
 
@@ -107,12 +119,48 @@ EngSurface RendererDriver::createOffscreen(uint32_t w, uint32_t h, std::string& 
     return s;
 }
 
+EngSurface RendererDriver::createEditorViewport(uint32_t w, uint32_t h, std::string& why) {
+    if (!m_self) { why = "no renderer"; return 0; }
+    EngSurfaceDesc d{};
+    d.struct_size = sizeof d;
+    d.kind = ENG_SURFACE_EDITOR_VIEWPORT;
+    d.width = w;
+    d.height = h;
+    EngSurface s = 0;
+    if (m_provider->create_surface(m_self, &d, &s) != ENG_OK) { why = lastError(); return 0; }
+    return s;
+}
+
 EngResult RendererDriver::resize(EngSurface s, uint32_t w, uint32_t h) {
     return m_self ? m_provider->resize_surface(m_self, s, w, h) : ENG_ERROR_INVALID_ARGUMENT;
 }
 
 void RendererDriver::destroySurface(EngSurface s) {
+    forgetSurfaceImage(s);
+    m_windows.erase(std::remove(m_windows.begin(), m_windows.end(), s), m_windows.end());
     if (m_self) m_provider->destroy_surface(m_self, s);
+}
+
+EngResult RendererDriver::setWorld(EngWorld* world, std::string& why) {
+    if (!m_self) { why = "no renderer"; return ENG_ERROR_INVALID_ARGUMENT; }
+    const EngResult r = m_provider->set_world(m_self, world);
+    if (r != ENG_OK) why = lastError();
+    return r;
+}
+
+uint64_t RendererDriver::surfaceImage(EngSurface s) {
+    if (!m_self || !s || !(m_provider->caps & ENG_RENDERER_CAP_UI)) return 0;
+    if (std::find(m_windows.begin(), m_windows.end(), s) != m_windows.end()) return 0;
+    for (const EngUiSurfaceImage& m : m_surfaceImages)
+        if (m.surface == s) return m.id;
+    m_surfaceImages.push_back({m_nextImage, s, 0});
+    return m_nextImage++;   // the UI images' counter: no id is both
+}
+
+void RendererDriver::forgetSurfaceImage(EngSurface s) {
+    m_surfaceImages.erase(std::remove_if(m_surfaceImages.begin(), m_surfaceImages.end(),
+                                         [&](const EngUiSurfaceImage& m) { return m.surface == s; }),
+                          m_surfaceImages.end());
 }
 
 const void* RendererDriver::part(const char* name, uint32_t version) const {
@@ -202,6 +250,8 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
         for (const UiImage& m : m_images) m_imageList.push_back({m.id, m.rgba.data(), m.w, m.h});
         p.ui_images = m_imageList.data();
         p.ui_image_count = uint32_t(m_imageList.size());
+        p.ui_surface_images = m_surfaceImages.data();
+        p.ui_surface_image_count = uint32_t(m_surfaceImages.size());
     }
     m_queued.clear();   // taken into the packet, or not drawn by this renderer
     m_host->setExtracting(true);

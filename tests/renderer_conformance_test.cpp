@@ -33,13 +33,23 @@ int main() {
         std::printf("FAIL: no headless engine: %s\n", engGetLastErrorMessage());
         return 1;
     }
+    // A second engine's world for set_world: an engine holds one world.
+    EngEngine* engine2 = nullptr;
+    EngWorld* other = nullptr;
+    if (engCreateEngine(&ed, &engine2) != ENG_OK || engCreateWorld(engine2, nullptr, &other) != ENG_OK) {
+        std::printf("FAIL: no second headless engine: %s\n", engGetLastErrorMessage());
+        return 1;
+    }
     RendererConformance c;
     c.provider = engRendererNoneProvider();
     c.world = world;
+    c.other_world = other;
     c.manifest_path = ENGINE_SOURCE_DIR "/src/runtime/renderer-none.provider.json";
     c.hash_world = hashWorld;
     c.hash_user = engine;
     const int failures = runRendererConformance(c);
+    engDestroyWorld(other);
+    engDestroyEngine(engine2);
     engDestroyWorld(world);
     engDestroyEngine(engine);
     std::printf(failures ? "\nFAILED: %d\n" : "\nall passed\n", failures);
