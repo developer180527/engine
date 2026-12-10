@@ -97,7 +97,12 @@ struct ReadyAsset {
     enum Type { kMesh, kTexture } type;
     std::string key;         // normalized path (cache key)
     bool        success = false;
+    bool        upload  = true;   // false: nothing staged; see `parsed`
     std::string error;
+
+    // ── Uploads off (setUploads): the parsed mesh, installed at the drain as
+    // the sync load installs it; a texture its size in texData, no `mem`.
+    std::shared_ptr<assetlib::MeshAsset> parsed;
 
     // ── Mesh fields (type == kMesh) ──
     gpu::Blob* vertexMem  = nullptr;
@@ -124,6 +129,7 @@ struct AssetService::AsyncState {
         ReadyAsset::Type type;
         std::string      key;
         std::string      absPath;
+        bool             upload = true;   // uploading(), read on the main thread at the request
     };
     std::mutex              pendingMtx;
     std::condition_variable pendingCV;
@@ -367,7 +373,15 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
         LOG_ERROR("AssetService", "Failed to load cooked mesh: %s", cookedPath);
         return {};
     }
+    return installMesh(key, absPath, asset, outSkin, outLods);
+}
 
+// A parsed cooked mesh into the registries, under `key` in the residency map:
+// the sync load's, and the background load's with uploads off (drainUploads).
+MeshHandle AssetService::installMesh(const std::string& key, const std::filesystem::path& absPath,
+                                     const assetlib::MeshAsset& asset, MeshSkin* outSkin, MeshLods* outLods) {
+    const std::string cookedPathStr = absPath.string();
+    const char* cookedPath = cookedPathStr.c_str();
     const auto& hdr = asset.header;
     const bool wouldSkin = hdr.version >= 3 && hdr.boneCount > 0
                         && hdr.vertexFlags == SkinnedVertex::kVertexFlags;
@@ -381,7 +395,7 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     // each so unloadMesh can release exactly them — see MeshResidency::textureKeys.
     // Uploads only with a device and a renderer that draws from them: one
     // behind the contract draws from the bytes itself (setUploads).
-    const bool upload = m_uploads && gpu::deviceAvailable();
+    const bool upload = uploading();
     const auto sourceDir = absPath.parent_path();
     std::vector<std::string> texKeys;
     const cooked::ResolveTexture resolve = [&](const char* texName) {
@@ -455,6 +469,8 @@ TextureHandle AssetService::loadTexture(const char* cookedPath) {
         absPath = m_cacheRoot / absPath;
     return loadTextureFromCooked(absPath);
 }
+
+bool AssetService::uploading() const { return m_uploads && gpu::deviceAvailable(); }
 
 void AssetService::buildMaterialIndex() {
     if (m_materialIndexBuilt) return;
@@ -804,6 +820,11 @@ TextureHandle AssetService::loadTextureFromCooked(
             // uploads them (render/cooked_upload.h).
             const std::string texName = absPath.filename().string();
             std::string why;
+            if (!uploading()) {   // its size kept, no GPU texture (setUploads)
+                created = m_textures.addTexture(Texture({}, texAsset.header.width, texAsset.header.height));
+                bytes = 0;
+                return created.valid();
+            }
             created = cooked::uploadTexture(texAsset, texName.c_str(), m_textures, why);
             if (!created.valid()) {
                 LOG_ERROR("AssetService", "%s: %s", why.c_str(), absPath.string().c_str());
@@ -896,14 +917,22 @@ void AssetService::workerLoop() {
         }
 
         ReadyAsset result;
-        result.type = req.type;
-        result.key  = req.key;
+        result.type   = req.type;
+        result.key    = req.key;
+        result.upload = req.upload;
 
         if (req.type == ReadyAsset::kMesh) {
             // ── Parse cooked mesh on worker thread ──────────────────
             assetlib::MeshAsset asset;
             if (!assetlib::loadMesh(asset, req.absPath)) {
                 result.error = "Failed to load cooked mesh";
+            } else if (!req.upload) {
+                // Nothing staged: no device of the engine's to stage for. The
+                // drain installs it as the sync load does (installMesh), which
+                // checks its format, skin and materials there.
+                result.sourcePath = req.absPath;
+                result.parsed = std::make_shared<assetlib::MeshAsset>(std::move(asset));
+                result.success = true;
             } else if (asset.header.vertexFlags != Vertex::kVertexFlags) {
                 result.error = "Stride mismatch — re-cook needed";
             } else {
@@ -981,7 +1010,9 @@ void AssetService::workerLoop() {
             if (!assetlib::loadTexture(texAsset, req.absPath)) {
                 result.error = "Failed to load cooked texture";
             } else {
-                result.texData = stageTexGPU(texAsset);
+                if (req.upload) result.texData = stageTexGPU(texAsset);
+                result.texData.w = texAsset.header.width;
+                result.texData.h = texAsset.header.height;
                 result.success = true;
                 LOG_INFO("AssetService", "Worker parsed texture: %s (%ux%u)",
                          req.key.c_str(), texAsset.header.width, texAsset.header.height);
@@ -1025,7 +1056,7 @@ void AssetService::loadMeshAsync(const char* cookedPath) {
         std::lock_guard<std::mutex> lk(m_async->pendingMtx);
         if (m_async->inFlight.count(key)) return;
         m_async->inFlight.insert(key);
-        m_async->pending.push({ReadyAsset::kMesh, key, key});
+        m_async->pending.push({ReadyAsset::kMesh, key, key, uploading()});
     }
     m_async->pendingCV.notify_one();
 }
@@ -1045,7 +1076,7 @@ void AssetService::loadTextureAsync(const char* cookedPath) {
         std::lock_guard<std::mutex> lk(m_async->pendingMtx);
         if (m_async->inFlight.count(key)) return;
         m_async->inFlight.insert(key);
-        m_async->pending.push({ReadyAsset::kTexture, key, key});
+        m_async->pending.push({ReadyAsset::kTexture, key, key, uploading()});
     }
     m_async->pendingCV.notify_one();
 }
@@ -1247,7 +1278,17 @@ bool AssetService::drainUploads() {
         return true; // consumed an item even on failure
     }
 
-    if (item.type == ReadyAsset::kMesh) {
+    if (item.type == ReadyAsset::kMesh && item.parsed) {
+        // ── Uploads off: installed as the sync load installs it ─────
+        const MeshHandle h = installMesh(item.key, item.sourcePath, *item.parsed, nullptr, nullptr);
+        if (!h.valid()) {
+            std::lock_guard<std::mutex> lk(m_loadedMtx);
+            m_async->failedKeys.insert(item.key);
+            return true;
+        }
+        LOG_SUCCESS("AssetService", "Async mesh ready: %s (handle=%u, no buffers of the engine's)",
+                    item.key.c_str(), h.id);
+    } else if (item.type == ReadyAsset::kMesh) {
         // ── Finalize mesh ───────────────────────────────────────────
         gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
             item.vertexMem, item.vertexFlags);
@@ -1355,9 +1396,10 @@ bool AssetService::drainUploads() {
 
     } else {
         // ── Finalize texture ────────────────────────────────────────
-        gpu::TextureHandle th = createTexFromGPU(item.texData);
+        // Uploads off: its size, no GPU texture (Texture::live).
+        gpu::TextureHandle th = item.upload ? createTexFromGPU(item.texData) : gpu::TextureHandle{};
 
-        if (!th.valid()) {
+        if (item.upload && !th.valid()) {
             LOG_ERROR("AssetService", "Async GPU texture creation failed: %s",
                       item.key.c_str());
             return true;

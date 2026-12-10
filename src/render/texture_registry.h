@@ -25,12 +25,19 @@ public:
     // The Texture destructor handles GPU resource cleanup via RAII.
     bool removeTexture(TextureHandle h) {
         if (!h.valid() || h.id >= m_textures.size()) return false;
-        if (!m_textures[h.id].valid()) return false;  // already removed
+        if (!m_textures[h.id].live()) return false;  // already removed
         m_textures[h.id] = Texture{};   // RAII releases bgfx texture
         m_freeSlots.push_back(h.id);
         return true;
     }
 
+    // A held texture's record, a GPU texture or not (Texture::live).
+    const Texture* textureRecord(TextureHandle h) const {
+        if (!h.valid() || h.id >= m_textures.size()) return nullptr;
+        return m_textures[h.id].live() ? &m_textures[h.id] : nullptr;
+    }
+
+    // For drawing: null without a GPU texture.
     const Texture* getTexture(TextureHandle h) const {
         if (!h.valid() || h.id >= m_textures.size()) return nullptr;
         return m_textures[h.id].valid() ? &m_textures[h.id] : nullptr;

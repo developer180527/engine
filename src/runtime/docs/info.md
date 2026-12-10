@@ -72,7 +72,10 @@ can be shown), then `frameEnd(present)` (`present=false` resets the frame's
 lists without presenting). `simulationTicks()` counts fixed steps. `setSimulationPaused` stops them (`engSetSimulationPaused`): the frame goes on, input is folded per frame as with no simulation, and the look the step would take is dropped.
 `primitiveMesh(name)` hands the C API a built-in mesh's handle (its
 `engGetPrimitiveMesh`) without it including `src/render`; headless too, where a
-primitive has its bounds and no GPU buffers. `assetService().addStandardMaterial`
+primitive has its bounds and no GPU buffers. Behind the renderer contract the boot turns `AssetService`
+uploads off before the first load: every load keeps a record and no GPU object (`Texture::live`), and a
+scene's streamed mesh is its cooked file loaded through the service (`sceneAssetsFor`).
+`assetService().addStandardMaterial`
 is `engCreateMaterial`'s: a material from a colour, no project, no simulation.
 Display modes cross the C API in pixels: the platform's `MonitorDesc::modePixelScale`
 says what one of its modes is measured in (`platform.h`).

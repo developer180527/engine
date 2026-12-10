@@ -15,7 +15,7 @@ class TextureRegistry;
 class MaterialRegistry;
 class SkeletonRegistry;
 class AnimClipRegistry;
-namespace assetlib { class AssetRegistry; }
+namespace assetlib { class AssetRegistry; struct MeshAsset; }
 
 #include <vector>
 #include <unordered_map>
@@ -135,12 +135,15 @@ public:
     // The cooked .material a material was loaded from, or empty: one made in
     // code, or not this service's (the renderer host, WO-099).
     std::filesystem::path cookedMaterialPath(MaterialHandle h) const;
-    // False: a mesh loaded from now on keeps no GPU buffers of the engine's
-    // (bounds, ranges, materials and its file only), because a renderer behind
-    // the contract draws it from its bytes (WO-099). With no device it never
-    // uploads, whatever this says.
+    // False: what is loaded from now on, now or in the background, keeps no
+    // GPU object of the engine's: a mesh its bounds, ranges, materials and
+    // file, a texture its size. A renderer behind the contract draws from the
+    // bytes, in a device that is not the engine's (WO-099). Set before the
+    // first load: the boot does. With no device it never uploads, whatever
+    // this says.
     void setUploads(bool on) { m_uploads = on; }
     bool uploads() const { return m_uploads; }
+    bool uploading() const;   // uploads() and a device
     uint32_t queryMesh(const char* cookedPath)    const;
     uint32_t queryTexture(const char* cookedPath) const;
     bool     isLoading(const char* cookedPath)    const;
@@ -263,6 +266,8 @@ public:
     size_t evictOverBudget(const std::unordered_set<uint32_t>& inUse);
 
 private:
+    MeshHandle installMesh(const std::string& key, const std::filesystem::path& absPath,
+                           const assetlib::MeshAsset& asset, MeshSkin* outSkin, MeshLods* outLods);
     AssetRegistry&    m_meshes;
     TextureRegistry&  m_textures;
     MaterialRegistry& m_materials;

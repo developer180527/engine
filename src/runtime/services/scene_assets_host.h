@@ -25,7 +25,25 @@ inline SceneAssets sceneAssetsFor(AssetService* service, AsyncLoader* loader) {
         a.loadMaterial = [service](const char* name) { return service->loadMaterialAsset(name); };
         a.materialName = [service](MaterialHandle h) { return service->materialNameOf(h); };
     }
-    if (loader)
+    if (loader && service && !service->uploads())
+        // Behind the renderer contract (AssetService::setUploads): the loader
+        // would upload into the renderer's device, and record the source file,
+        // whose bytes the renderer cannot draw. The cooked file instead,
+        // loaded now as the C API's scene load does; a source not cooked is
+        // Failed at once, as with no cooker (cook-request.md). The loader's
+        // worker gets no job here, so this lookup is the registry's one reader.
+        a.streamMesh = [loader, service](const std::string& path, const std::string&,
+                                         std::function<void(const StreamedMesh&)> done) {
+            const std::filesystem::path cooked = loader->cookedPathFor(path);
+            if (cooked.empty()) {
+                done({{}, {}, {}, "not cooked: " + path + " (this build has no cooker; run engine_cook)"});
+                return;
+            }
+            AssetService::MeshSkin s;
+            const MeshHandle h = service->loadMesh(cooked.string().c_str(), &s);
+            done({h, s.skeleton, std::move(s.clips), h.valid() ? std::string{} : "the cooked mesh did not load: " + path});
+        };
+    else if (loader)
         a.streamMesh = [loader](const std::string& path, const std::string& label,
                                 std::function<void(const StreamedMesh&)> done) {
             loader->load(path, label, [done = std::move(done)](const AsyncLoadResult& r, const std::string&) {

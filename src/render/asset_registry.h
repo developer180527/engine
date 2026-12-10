@@ -61,7 +61,9 @@ public:
     // was invalid or already removed.
     bool removeMesh(MeshHandle h) {
         if (!h.valid() || h.id >= m_meshes.size()) return false;
-        if (!m_meshes[h.id].valid()) return false;  // already removed
+        // Already removed: a mesh behind the renderer contract has no buffers,
+        // only its record (meshRecord), and is let go all the same.
+        if (!m_meshes[h.id].valid() && !m_meshes[h.id].hasBounds()) return false;
         ++m_revision;
         m_meshes[h.id] = Mesh{};   // RAII releases the GPU buffers
         m_freeSlots.push_back(h.id);

@@ -341,9 +341,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
         return false;
     }
     m_contractPending = false;
-    // The engine keeps its meshes on the CPU: the renderer draws them from
-    // their bytes, and its device is not the engine's to upload into.
-    m_assetService->setUploads(false);
+    // The engine's loads upload nothing (set at boot, AssetService::setUploads).
     engineDrawSubmitNotDrawn(true);   // the packet has no immediate draws
     m_rendererHost = std::make_unique<RendererHost>(RendererHost::sourcesOf(*this));
     m_rendererDriver = std::make_unique<RendererDriver>();
@@ -520,6 +518,10 @@ bool EngineRuntime::initSystems(const EngineConfig& cfg) {
         m_assets, m_textures, m_materials,
         /*assetLib*/ nullptr, /*projectRoot*/ {},
         &m_skeletons, &m_clips});
+    // Behind the contract the renderer draws from the bytes, in a device of
+    // its own: nothing loaded uploads, from the first load on (the cooked
+    // scene is requested before the renderer is made, at engCreateWorld).
+    if (m_contractPending) m_assetService->setUploads(false);
     if (cfg.meshBudgetMB > 0)
         m_assetService->setResidencyBudget(
             (uint64_t)cfg.meshBudgetMB * 1024 * 1024);

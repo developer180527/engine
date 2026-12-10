@@ -24,6 +24,9 @@
 #include "gpu_test_device.h"
 
 #include "runtime/services/async_loader.h"
+#include "runtime/services/asset_service.h"
+#include "runtime/services/scene_assets_host.h"
+#include "render/mesh.h"
 #include "core/jobs/jobs.h"
 #include "assets/asset_storage.h"
 #include "assets/cookers/mesh/mesh_cooker.h"
@@ -194,6 +197,29 @@ int main() {
         CHECK(done && got.mesh.valid() && got.skeleton.valid() && got.clips.size() == 1,
               "the cooked load returns the mesh, its skeleton and its clip (skeleton %d, %zu clip(s))",
               got.skeleton.valid(), got.clips.size());
+
+        // ── 4. Uploads off (a renderer behind the contract, WO-099): a streamed
+        // mesh is the cooked file's, loaded through AssetService with no buffers
+        // of the engine's, skin included, and names that file, not the source.
+        {
+            AssetRegistry m2; TextureRegistry t2; MaterialRegistry mat2;
+            SkeletonRegistry sk2; AnimClipRegistry cl2;
+            AssetService service(AssetService::Config{m2, t2, mat2, nullptr, {}, &sk2, &cl2});
+            service.setUploads(false);
+            const SceneAssets a = sceneAssetsFor(&service, &loader);
+            StreamedMesh sm; bool called = false;
+            a.streamMesh(src.string(), "column", [&](const StreamedMesh& r) { sm = r; called = true; });
+            const Mesh* rec = m2.meshRecord(sm.mesh);
+            CHECK(called && rec && !rec->vbh.valid() && !rec->ibh.valid() && rec->hasBounds(),
+                  "uploads off: the mesh at once, no buffers, its bounds (%s)", sm.error.c_str());
+            CHECK(rec && fs::path(rec->sourcePath) == loader.cookedPathFor(src.string()),
+                  "it names the cooked file, whose bytes the renderer reads");
+            CHECK(sm.skeleton.valid() && sm.clips.size() == 1, "its skeleton and clip");
+            bool missing = false;
+            a.streamMesh((root / "assets" / "nope.gltf").string(), "nope",
+                         [&](const StreamedMesh& r) { missing = !r.mesh.valid() && !r.error.empty(); });
+            CHECK(missing, "a source not cooked: no mesh, and why");
+        }
         // Close the registry first: Windows cannot delete registry.db while it
         // is open, and the throwing remove_all terminated a test that had passed
         // (0xc0000409, Windows CI, WO-038). Cleanup cannot fail the test.

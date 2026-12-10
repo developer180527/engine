@@ -27,7 +27,10 @@ struct Texture {
         return *this;
     }
     ~Texture() { destroy(); }
-    bool valid() const { return handle.valid(); }
+    bool valid() const { return handle.valid(); }   // drawable: a GPU texture
+    // Held, a GPU texture or not: behind the renderer contract the engine
+    // keeps a texture's size and no GPU object (AssetService::setUploads).
+    bool live() const { return handle.valid() || width != 0; }
 private:
     void destroy() { gpu::destroy(handle); }
 };

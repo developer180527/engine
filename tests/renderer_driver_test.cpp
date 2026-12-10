@@ -599,6 +599,43 @@ int main() {
         if (ui) libgui_ui_free(ui);
     }
 #endif
+    {   // Every load, uploads off: nothing in the renderer's device is the engine's,
+        // and what is loaded can be let go.
+        writeTexture(dir / "blue.ctex", 0, 0, 255);
+        writeCube(dir / "cube3.cmesh", "blue.ctex");
+        uint32_t tex = 0;
+        check(engLoadTexture(world, (dir / "blue.ctex").string().c_str(), &tex) == ENG_OK && tex,
+              "a texture loaded now, uploads off");
+        const Texture* t = rt->ctx().textures.textureRecord(TextureHandle{tex});
+        check(t && !t->handle.valid() && t->width == 2 && t->height == 2, "its size kept, no GPU texture");
+        const std::string asyncMesh = (dir / "cube3.cmesh").string(), asyncTex = (dir / "green.ctex").string();
+        writeTexture(dir / "green.ctex", 0, 255, 0);
+        check(engRequestMesh(world, asyncMesh.c_str()) == ENG_OK && engRequestTexture(world, asyncTex.c_str()) == ENG_OK,
+              "a mesh and a texture requested in the background");
+        uint32_t am = 0, at = 0;
+        for (int i = 0; i < 500 && (!am || !at); ++i) {
+            engStepWithDelta(engine, 1.0 / 60.0, nullptr);
+            engGetLoadedMesh(world, asyncMesh.c_str(), &am);
+            engGetLoadedTexture(world, asyncTex.c_str(), &at);
+        }
+        check(am && cpuOnly(am), "the background mesh: no buffers of the engine's, its bounds and file kept");
+        const Mesh* m3 = rt->ctx().assets.meshRecord(MeshHandle{am});
+        const Material* mat = m3 ? rt->ctx().materials.getMaterial(m3->material) : nullptr;
+        check(mat != nullptr, "its material made");
+        const Texture* t2 = rt->ctx().textures.textureRecord(TextureHandle{at});
+        check(at && t2 && !t2->handle.valid() && t2->width == 2, "the background texture: its size, no GPU texture");
+        EngAssetCounts before = ENG_INIT(EngAssetCounts), after = ENG_INIT(EngAssetCounts);
+        engGetAssetCounts(world, &before);
+        // The one loaded now is the cache's, kept until a budget evicts it
+        // (AssetService::unloadTexture); the background one goes.
+        check(engUnloadTexture(world, tex) == ENG_OK && engUnloadTexture(world, at) == ENG_OK, "the textures let go");
+        uint32_t second3 = 0;
+        check(engLoadMesh(world, asyncMesh.c_str(), &second3) == ENG_OK && second3 == am, "the loaded mesh shared");
+        check(engUnloadMesh(world, second3) == ENG_OK && engUnloadMesh(world, am) == ENG_OK, "and let go by both");
+        engGetAssetCounts(world, &after);
+        check(after.textures + 1 == before.textures && after.meshes + 1 == before.meshes,
+              "the mesh and the texture gone from the registries");
+    }
     check(released, "every acquire released within its frame");
     driver.destroy();
     check(host.held() == 0, "the renderer destroyed: nothing held");

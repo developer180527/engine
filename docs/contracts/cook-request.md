@@ -14,7 +14,7 @@ tests:
 covers:
   - src/assets/cook_requests.h
   - src/runtime/services/async_loader.h
-verified: 2026-12-09
+verified: 2026-12-10
 ---
 
 # cook-request — a missing cooked asset is a job
@@ -34,11 +34,11 @@ A request's lifetime, as `AsyncLoader::state(path)` reports it:
 one shows the placeholder mesh (`MeshPlaceholder`), never nothing.
 
 ## Nothing
-The null provider (`NullCookRequests`, or no provider set) is a build with no
-cooker: the player, a server, `engine_host`, `scene_resave`. A missing cook
-is **Failed at once**, "not cooked: <path> (this build has no cooker; run
-engine_cook)", logged once per path, and a scene entity keeps the placeholder
-and its authored reference (so a save writes it back unchanged).
+The null provider (`NullCookRequests`, or no provider set) is a build with no cooker: the player, a
+server, `engine_host`, `scene_resave`. A missing cook is **Failed at once**, "not cooked: <path> (this
+build has no cooker; run engine_cook)", logged once per path, and a scene entity keeps the placeholder and
+its authored reference (so a save writes it back unchanged). Behind the renderer contract (uploads off,
+WO-099) `streamMesh` skips the loader: a Ready cook loads at once through `AssetService`, else this Failed.
 
 ## Ownership
 The provider is not owned by the loader (`setCookRequests` takes a pointer)
