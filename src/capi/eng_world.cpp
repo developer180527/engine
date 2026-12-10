@@ -1483,6 +1483,20 @@ EngEntity engGetEntityParent(EngWorld* w, EngEntity child) {
     });
 }
 
+EngResult engGetEntityParents(EngWorld* w, const EngEntity* children, uint32_t count, EngEntity* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        if (count && (!children || !out))
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "count is not zero but children or out_parents is NULL");
+        flecs::world_t* fw = raw(w);
+        for (uint32_t i = 0; i < count; ++i) {
+            const EngEntity e = children[i];
+            out[i] = e && ecs_is_valid(fw, e) && ecs_is_alive(fw, e) ? ecs_get_target(fw, e, EcsChildOf, 0) : 0;
+        }
+        return ENG_OK;
+    });
+}
+
 EngResult engGetEntityStableId(EngWorld* w, EngEntity e, uint64_t out[2]) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
@@ -1670,6 +1684,29 @@ EngResult engGetComponent(EngWorld* w, EngEntity e, EngComponent c, void* out, u
         const void* p = ecs_get_id(raw(w), e, ce->id);
         if (!p) return fail(ENG_ERROR_NOT_FOUND, "entity has no " + ce->name);
         std::memcpy(out, p, size);
+        return ENG_OK;
+    });
+}
+
+EngResult engGetComponents(EngWorld* w, const EngEntity* es, uint32_t count, EngComponent c, void* out,
+                           uint32_t size, EngBool* found) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (EngResult r = checkWorld(w); r != ENG_OK) return r;
+        const CompEntry* ce;
+        if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
+        if (EngResult r = checkSize(*ce, size); r != ENG_OK) return r;
+        if (count && (!es || !out)) return fail(ENG_ERROR_INVALID_ARGUMENT, "count is not zero but entities or out is NULL");
+        // The checks once, then one lookup an entity: what a renderer reading
+        // a frame's changes pays for each (WO-099).
+        flecs::world_t* fw = raw(w);
+        auto* dst = static_cast<uint8_t*>(out);
+        for (uint32_t i = 0; i < count; ++i, dst += size) {
+            const EngEntity e = es[i];
+            const void* p = e && ecs_is_valid(fw, e) && ecs_is_alive(fw, e) ? ecs_get_id(fw, e, ce->id) : nullptr;
+            if (p) std::memcpy(dst, p, size);
+            else std::memset(dst, 0, size);
+            if (found) found[i] = p ? ENG_TRUE : ENG_FALSE;
+        }
         return ENG_OK;
     });
 }

@@ -152,6 +152,7 @@ typedef EngResult (*EngClientFn_engGetEntityName)(EngWorld* world, EngEntity ent
 typedef EngResult (*EngClientFn_engSetEntityName)(EngWorld* world, EngEntity entity, const char* name_or_null);
 typedef EngResult (*EngClientFn_engSetEntityParent)(EngWorld* world, EngEntity child, EngEntity parent_or_0);
 typedef EngEntity (*EngClientFn_engGetEntityParent)(EngWorld* world, EngEntity child);
+typedef EngResult (*EngClientFn_engGetEntityParents)(EngWorld* world, const EngEntity* children, uint32_t count, EngEntity* out_parents);
 typedef EngResult (*EngClientFn_engGetEntityStableId)(EngWorld* world, EngEntity entity, uint64_t out[2]);
 typedef EngEntity (*EngClientFn_engFindEntityByStableId)(EngWorld* world, const uint64_t id[2]);
 typedef EngResult (*EngClientFn_engRegisterComponent)(EngWorld* world, const EngComponentDesc* desc, EngComponent* out);
@@ -162,6 +163,7 @@ typedef EngResult (*EngClientFn_engAddComponent)(EngWorld* world, EngEntity enti
 typedef EngResult (*EngClientFn_engRemoveComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngBool (*EngClientFn_engHasComponent)(EngWorld* world, EngEntity entity, EngComponent component);
 typedef EngResult (*EngClientFn_engGetComponent)(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size);
+typedef EngResult (*EngClientFn_engGetComponents)(EngWorld* world, const EngEntity* entities, uint32_t count, EngComponent component, void* out, uint32_t size, EngBool* found_or_null);
 typedef EngResult (*EngClientFn_engSetComponent)(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size);
 typedef EngResult (*EngClientFn_engCreateQuery)(EngWorld* world, const EngQueryDesc* desc, EngQuery* out);
 typedef EngResult (*EngClientFn_engDestroyQuery)(EngWorld* world, EngQuery query);
@@ -299,6 +301,7 @@ static struct {
     EngClientFn_engSetEntityName engSetEntityName;
     EngClientFn_engSetEntityParent engSetEntityParent;
     EngClientFn_engGetEntityParent engGetEntityParent;
+    EngClientFn_engGetEntityParents engGetEntityParents;
     EngClientFn_engGetEntityStableId engGetEntityStableId;
     EngClientFn_engFindEntityByStableId engFindEntityByStableId;
     EngClientFn_engRegisterComponent engRegisterComponent;
@@ -309,6 +312,7 @@ static struct {
     EngClientFn_engRemoveComponent engRemoveComponent;
     EngClientFn_engHasComponent engHasComponent;
     EngClientFn_engGetComponent engGetComponent;
+    EngClientFn_engGetComponents engGetComponents;
     EngClientFn_engSetComponent engSetComponent;
     EngClientFn_engCreateQuery engCreateQuery;
     EngClientFn_engDestroyQuery engDestroyQuery;
@@ -504,6 +508,7 @@ ENG_API EngResult engGetEntityName(EngWorld* world, EngEntity entity, char* buff
 ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char* name_or_null) { ENG_CLIENT_ABSENT(engSetEntityName, absent) return eng_client_procs.engSetEntityName(world, entity, name_or_null); }
 ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0) { ENG_CLIENT_ABSENT(engSetEntityParent, absent) return eng_client_procs.engSetEntityParent(world, child, parent_or_0); }
 ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child) { ENG_CLIENT_ABSENT(engGetEntityParent, 0) return eng_client_procs.engGetEntityParent(world, child); }
+ENG_API EngResult engGetEntityParents(EngWorld* world, const EngEntity* children, uint32_t count, EngEntity* out_parents) { ENG_CLIENT_ABSENT(engGetEntityParents, absent) return eng_client_procs.engGetEntityParents(world, children, count, out_parents); }
 ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64_t out[2]) { ENG_CLIENT_ABSENT(engGetEntityStableId, absent) return eng_client_procs.engGetEntityStableId(world, entity, out); }
 ENG_API EngEntity engFindEntityByStableId(EngWorld* world, const uint64_t id[2]) { ENG_CLIENT_ABSENT(engFindEntityByStableId, 0) return eng_client_procs.engFindEntityByStableId(world, id); }
 ENG_API EngResult engRegisterComponent(EngWorld* world, const EngComponentDesc* desc, EngComponent* out) { ENG_CLIENT_ABSENT(engRegisterComponent, absent) return eng_client_procs.engRegisterComponent(world, desc, out); }
@@ -514,6 +519,7 @@ ENG_API EngResult engAddComponent(EngWorld* world, EngEntity entity, EngComponen
 ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engRemoveComponent, absent) return eng_client_procs.engRemoveComponent(world, entity, component); }
 ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component) { ENG_CLIENT_ABSENT(engHasComponent, 0) return eng_client_procs.engHasComponent(world, entity, component); }
 ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component, void* out, uint32_t size) { ENG_CLIENT_ABSENT(engGetComponent, absent) return eng_client_procs.engGetComponent(world, entity, component, out, size); }
+ENG_API EngResult engGetComponents(EngWorld* world, const EngEntity* entities, uint32_t count, EngComponent component, void* out, uint32_t size, EngBool* found_or_null) { ENG_CLIENT_ABSENT(engGetComponents, absent) return eng_client_procs.engGetComponents(world, entities, count, component, out, size, found_or_null); }
 ENG_API EngResult engSetComponent(EngWorld* world, EngEntity entity, EngComponent component, const void* bytes, uint32_t size) { ENG_CLIENT_ABSENT(engSetComponent, absent) return eng_client_procs.engSetComponent(world, entity, component, bytes, size); }
 ENG_API EngResult engCreateQuery(EngWorld* world, const EngQueryDesc* desc, EngQuery* out) { ENG_CLIENT_ABSENT(engCreateQuery, absent) return eng_client_procs.engCreateQuery(world, desc, out); }
 ENG_API EngResult engDestroyQuery(EngWorld* world, EngQuery query) { ENG_CLIENT_ABSENT(engDestroyQuery, absent) return eng_client_procs.engDestroyQuery(world, query); }
@@ -659,6 +665,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engSetEntityName)
     ENG_CLIENT_LOAD(engSetEntityParent)
     ENG_CLIENT_LOAD(engGetEntityParent)
+    ENG_CLIENT_LOAD(engGetEntityParents)
     ENG_CLIENT_LOAD(engGetEntityStableId)
     ENG_CLIENT_LOAD(engFindEntityByStableId)
     ENG_CLIENT_LOAD(engRegisterComponent)
@@ -669,6 +676,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engRemoveComponent)
     ENG_CLIENT_LOAD(engHasComponent)
     ENG_CLIENT_LOAD(engGetComponent)
+    ENG_CLIENT_LOAD(engGetComponents)
     ENG_CLIENT_LOAD(engSetComponent)
     ENG_CLIENT_LOAD(engCreateQuery)
     ENG_CLIENT_LOAD(engDestroyQuery)

@@ -68,6 +68,11 @@ ENG_API EngResult engSetEntityName(EngWorld* world, EngEntity entity, const char
  * parent_or_0 = 0 clears the parent. A cycle, or a chain too deep, is refused. */
 ENG_API EngResult engSetEntityParent(EngWorld* world, EngEntity child, EngEntity parent_or_0);
 ENG_API EngEntity engGetEntityParent(EngWorld* world, EngEntity child);
+/* Many entities' parents in one call, as engGetEntityParent each: parent i in
+ * out_parents[i], 0 for none or for a child that is 0 or destroyed. Fails,
+ * writing nothing, only for a bad world or array. */
+ENG_API EngResult engGetEntityParents(EngWorld* world, const EngEntity* children, uint32_t count,
+                                      EngEntity* out_parents);
 /* What save files refer to. It survives sessions; an EngEntity does not.
  * id[1] is zero in this version (the stable id is 64 bits). */
 ENG_API EngResult engGetEntityStableId(EngWorld* world, EngEntity entity, uint64_t out[2]);
@@ -163,6 +168,15 @@ ENG_API EngResult engRemoveComponent(EngWorld* world, EngEntity entity, EngCompo
 ENG_API EngBool engHasComponent(EngWorld* world, EngEntity entity, EngComponent component);
 ENG_API EngResult engGetComponent(EngWorld* world, EngEntity entity, EngComponent component,
                                   void* out, uint32_t size);
+/* Many entities' copies of one component in one call, as engGetComponent
+ * each: what a change stream told, read at once. `out` holds count * size
+ * bytes, entity i's at out + i * size. One that is 0, destroyed or without
+ * the component is not an error: its bytes are zeroed and found[i] is
+ * ENG_FALSE (`found_or_null` may be NULL). The call fails, writing nothing,
+ * only for a bad world, component, size or array. */
+ENG_API EngResult engGetComponents(EngWorld* world, const EngEntity* entities, uint32_t count,
+                                   EngComponent component, void* out, uint32_t size,
+                                   EngBool* found_or_null);
 ENG_API EngResult engSetComponent(EngWorld* world, EngEntity entity, EngComponent component,
                                   const void* bytes, uint32_t size);
 

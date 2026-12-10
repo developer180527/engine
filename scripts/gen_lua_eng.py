@@ -78,6 +78,8 @@ EXCLUDED = {
     "engGetWorldEngine": "a raw pointer; the script's engine is implied in every engine call",
     "engGetProc": "C function pointers, for modules built as shared libraries",
     "engQueryBegin": "raw column pointers; eng.queryEntities iterates for a script",
+    "engGetComponents": "raw arrays for a renderer's batch read; a script reads each with eng.getComponent",
+    "engGetEntityParents": "raw arrays for a renderer's batch read; a script reads each with eng.getEntityParent",
     "engQueryNext": "raw column pointers; eng.queryEntities iterates for a script",
     "engQueryEnd": "raw column pointers; eng.queryEntities iterates for a script",
     "engMarkChanged": "rows of a raw batch; eng.setComponent marks what it writes",

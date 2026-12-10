@@ -187,7 +187,10 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::unordered_set<EngEntity> loading;
     std::unordered_set<EngEntity> posing;    // skinned: their pose is read every extract
     std::unordered_set<EngEntity> orphans;   // a parent with no Transform (yet): drawn unparented
-    std::vector<EngEntity> touched, meshDirty, lightDirty;
+    std::vector<EngEntity> touched, meshDirty, lightDirty, told;
+    std::vector<EngTransform> toldAt;   // told's Transforms, read at once (engGetComponents)
+    std::vector<EngBool> toldFound;
+    std::vector<EngEntity> toldParent;
 
     std::unordered_map<EngSurface, Target> targets;
     // A read-back's pixels, kept past their target (resized or destroyed with
@@ -644,16 +647,31 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (!engWorld || !readyToRead()) return;
         touched.clear();
         bool added = false;
+        // What the stream told, then every Transform of it in one read.
+        told.clear();
         readChanges(sTransform, [&](EngEntity id, EngChangeKind k) {
-            EngTransform et;
-            if (k == ENG_CHANGE_REMOVED ||
-                engGetComponent(engWorld, id, cTransform, &et, uint32_t(sizeof et)) != ENG_OK) {
+            if (k == ENG_CHANGE_REMOVED) forget(id);
+            else told.push_back(id);
+        });
+        toldAt.resize(told.size());
+        toldFound.resize(told.size());
+        toldParent.resize(told.size());
+        if (!told.empty() &&
+            (engGetComponents(engWorld, told.data(), uint32_t(told.size()), cTransform, toldAt.data(),
+                              uint32_t(sizeof(EngTransform)), toldFound.data()) != ENG_OK ||
+             engGetEntityParents(engWorld, told.data(), uint32_t(told.size()), toldParent.data()) != ENG_OK))
+            told.clear();
+        const flecs::id_t transformId = world.id<Transform>();
+        for (size_t n = 0; n < told.size(); ++n) {
+            const EngEntity id = told[n];
+            if (!toldFound[n]) {   // gone since it was told
                 forget(id);
-                return;
+                continue;
             }
+            const EngTransform& et = toldAt[n];
             auto [it, fresh] = mirrored.try_emplace(id);
             Mirrored& m = it->second;
-            if (!m.e.is_alive()) {
+            if (fresh) {   // a copy dies only in forget(), which erases it
                 m.e = world.entity();
                 mirrorOf[m.e.id()] = id;
             }
@@ -664,9 +682,9 @@ struct BgfxProvider final : rendererkit::Renderer {
             // In place when it has one: nothing in our world watches a
             // Transform (no observer, no hook), and a set's notification was
             // a third of the copy's cost at 12 500 moves a frame.
-            if (Transform* cur = m.e.try_get_mut<Transform>()) *cur = t;
+            if (auto* cur = static_cast<Transform*>(ecs_get_mut_id(world.c_ptr(), m.e.id(), transformId))) *cur = t;
             else m.e.set<Transform>(t);
-            const EngEntity parent = engGetEntityParent(engWorld, id);
+            const EngEntity parent = toldParent[n];
             if (fresh || parent != m.parent) {
                 m.parent = parent;
                 touched.push_back(id);
@@ -676,7 +694,7 @@ struct BgfxProvider final : rendererkit::Renderer {
                 lightDirty.push_back(id);
                 added = true;
             }
-        });
+        }
         // Parents once every entity told is here; a child waiting for its
         // parent's Transform is linked when one arrives.
         for (EngEntity id : touched) link(id);

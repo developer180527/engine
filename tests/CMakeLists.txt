@@ -415,6 +415,8 @@ set_tests_properties(cli_contract_test PROPERTIES LABELS unit TIMEOUT 300)
 engine_test(eng_play_test LIB engine_capi)
 # Timers (WO-110): counted in simulation time, asked not called back.
 engine_test(eng_timer_test LIB engine_capi)
+# Many entities read in one call (WO-099): what a renderer's copy reads a frame.
+engine_test(eng_batch_read_test LIB engine_capi)
 target_include_directories(eng_play_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # The owner's FPS game played headless through its real kits (WO-096). The
 # project and its kits are local (gitignored), so it exists only where they do;
