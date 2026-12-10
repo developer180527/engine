@@ -718,6 +718,12 @@ private:
     // stopSimulation with the others — a query outliving its world is a crash.
     WorldQueryCache<const Transform, PrevTransform> m_prevSnapQuery;   // overwrite
     WorldQueryCache<const Transform>                m_prevSnapAddQuery; // first step
+    // A camera keeps no history: one given a Camera has it taken, so when the
+    // Camera goes it is a newcomer above and starts from its pose. Kept, it
+    // stayed what it was before the Camera until the entity next moved, and a
+    // mesh on it was lerped from there every frame (BUG-0297). Matches
+    // nothing in a game whose cameras stay cameras.
+    WorldQueryCache<const Camera, const PrevTransform> m_prevCameraQuery;
     // What moved since the last step: the copy above visits only these once
     // the world has something to copy (frame-graph.md stage 0). 0: not yet,
     // and each step copies every Transform, which in an empty game is none.

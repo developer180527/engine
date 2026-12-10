@@ -7,6 +7,7 @@ covers:
 tests:
   - tests/gpu_cache_test.cpp
   - tests/render_registry_test.cpp
+  - tests/render_list_torture_test.cpp      # the kept render list against a fresh one; stress lane
   - tests/render_pipeline_test.cpp
   - tests/render_golden_test.cpp
   - tests/libgui_bgfx_render_test.cpp       # ui/: libgui's renderer agrees with the linked libgui

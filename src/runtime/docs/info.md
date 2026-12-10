@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-10
+verified: 2026-12-11
 parses-external-input: true
 covers:
   - src/runtime/
@@ -32,6 +32,8 @@ tests:
   - tests/prev_snapshot_test.cpp
   - tests/sim_purity_check.cpp
   - tests/soak_engine.cpp
+  - tests/runtime_headless_torture_test.cpp   # staging counted, PrevTransform under random writes; stress
+  - tests/capi_headless_torture_test.cpp      # a headless C API engine abused; stress lane
 ---
 # Runtime Core
 
@@ -194,24 +196,10 @@ platform down. Physics, scripting and audio come from the build's list in
 them and checks the resolved names. The runtime never includes `src/plugins/`
 (audit LAYER-06).
 
-**Destroying the engine shuts it down** (BUG-0103): `~EngineRuntime()` calls
-`shutdown()`, which is idempotent. It was `= default`, so a host that returned
-early without `shutdown()` left the job pool running into static destruction
-and ended in std::terminate. `runtime_raii_exit_test` holds it.
+**Destroying the engine shuts it down** (BUG-0103): `~EngineRuntime()` calls `shutdown()`, which is idempotent. It was `= default`, so a host that returned early without `shutdown()` left the job pool running into static destruction and ended in std::terminate. `runtime_raii_exit_test` holds it.
 
 ## Simulation Lifecycle
-`startSimulation(InPlace|Snapshot)` / `stopSimulation()` / `tickSimulation(dt)`.
-InPlace simulates the runtime's own world (game: boot = play). Snapshot
-serializes the world and simulates a fresh copy (editor Play; Stop restores
-the editing world untouched). `simWorld()` returns whichever is active.
-The game-facing `tick(dt)` overload runs systems + simulation + a primary-
-camera render to the backbuffer (`renderToBackbuffer`, invalid FB target).
-Each fixed sim step opens with `EventSweeper::sweep` (`event_sweeper.h`) —
-ages every `events::declare`'d component so a message is observable for a
-full tick regardless of plugin order — then the interpolation snapshot,
-`beginTick`, and the update/physics/post broadcasts. `stopSimulation` calls
-`m_eventSweeper.reset()` alongside the other cached-query releases before the
-sim world is destroyed (query-outlives-world crash class).
+`startSimulation(InPlace|Snapshot)` / `stopSimulation()` / `tickSimulation(dt)`. InPlace simulates the runtime's own world (game: boot = play). Snapshot serializes the world and simulates a fresh copy (editor Play; Stop restores the editing world untouched). `simWorld()` returns whichever is active. The game-facing `tick(dt)` overload runs systems + simulation + a primary- camera render to the backbuffer (`renderToBackbuffer`, invalid FB target). Each fixed sim step opens with `EventSweeper::sweep` (`event_sweeper.h`) — ages every `events::declare`'d component so a message is observable for a full tick regardless of plugin order — then the interpolation snapshot (a camera keeps no PrevTransform, BUG-0297), `beginTick`, and the update/physics/post broadcasts. `stopSimulation` calls `m_eventSweeper.reset()` alongside the other cached-query releases before the sim world is destroyed (query-outlives-world crash class).
 
 Scenes loaded while a snapshot runs go into its world: `SceneService::
 enterWorld` at the start sets the edited world's scenes aside, and the

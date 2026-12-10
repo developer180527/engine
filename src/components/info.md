@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-10
+verified: 2026-12-11
 covers:
   - src/components/
 tests:
@@ -12,6 +12,7 @@ tests:
   - tests/sim_purity_check.cpp
   - tests/stress_churn.cpp
   - tests/change_stream_test.cpp   # the change stream (WO-072)
+  - tests/change_stream_torture_test.cpp   # random writes and reads against a model; stress lane
 ---
 # Components
 
@@ -127,7 +128,8 @@ asks what a divergence would be observable in.
   what it wrote and marks after the join (the animator does).
 - **A Transform stream can follow parents** (WO-099): `subscribe(id, true)`
   also reports an entity with `id` as CHANGED when its parent is set, cleared
-  or moved, as its Transform is relative to the parent. The C API asks it for
+  or moved, as its Transform is relative to the parent; not when the parent
+  goes with the entity or `id` (BUG-0296). The C API asks it for
   `core.Transform`; forward-bgfx's copy relies on it.
 - Asset references serialize as registry ids/UUIDs, never raw `Handle`
   values (handles are session-local).

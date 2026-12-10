@@ -332,10 +332,17 @@ private:
         wt.observer = ecs_observer_init(m_world, &d);
     }
     // A parent given, taken or changed: CHANGED for an entity that has the
-    // watched id (one that has not is not this stream's to report).
+    // watched id, and keeps it (one that has not is not this stream's to
+    // report). A parent taken fires while the entity still has everything:
+    // when it is going where the id is not (deleted: flecs moves it to the
+    // root table; or the id removed with it), its REMOVED says so, and a
+    // CHANGED after it would report a dead entity that, added and deleted
+    // between two reads, no reader ever saw (BUG-0296).
     static void onParent(ecs_iter_t* it) {
         Watch& wt = *static_cast<Watch*>(it->ctx);
         if (ecs_is_fini(it->real_world) || wt.subscribers == 0) return;
+        if (it->event == EcsOnRemove && (!it->other_table || !ecs_table_has_id(it->real_world, it->other_table, wt.id)))
+            return;
         for (int32_t i = 0; i < it->count; ++i)
             if (ecs_has_id(it->real_world, it->entities[i], wt.id))
                 wt.owner->record(wt, it->entities[i], Kind::Changed);

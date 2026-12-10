@@ -333,7 +333,18 @@ engine_test(physics_conformance_test)
 # render scene written incrementally from the streams, with the rebuild-and-
 # diff check catching a write that did not mark.
 engine_test(change_stream_test)
+# Change streams against a provider's copy: random writes of every kind,
+# subscribers joining and leaving, partial reads with writes between them.
+# Quick in the unit lane; 200 seeds x 20 000 and generation retirement in stress.
+engine_test(change_stream_torture_test TIMEOUT 300 ARGS quick)
+add_test(NAME change_stream_torture_full COMMAND change_stream_torture_test 200 20000)
+set_tests_properties(change_stream_torture_full PROPERTIES LABELS stress TIMEOUT 1800)
 engine_test(render_list_test)
+# The retained render list against a fresh extraction, frame after frame:
+# random writes of every kind, two worlds, two cameras. Quick in the unit lane.
+engine_test(render_list_torture_test TIMEOUT 300 ARGS quick)
+add_test(NAME render_list_torture_full COMMAND render_list_torture_test 40 2000)
+set_tests_properties(render_list_torture_full PROPERTIES LABELS stress TIMEOUT 3600)
 # The still-frame check: a program's frame is drawn only for a reason (idle
 # screens cost nothing); each reason, and what is not one.
 engine_test(still_frame_test)
@@ -443,6 +454,13 @@ if(ENGINE_GAME_UI)
 endif()
 # A headless engine's frame through `none` behind the contract (WO-099 slice 11).
 engine_test(eng_renderer_none_test LIB engine_capi LABEL unit TIMEOUT 60)
+# A headless C API engine abused: assets good and bad (one rewritten while it
+# loads), timers, UTF-8 names, a Transform stream, garbage arguments, lives
+# ended with work in flight. Quick in the unit lane.
+engine_test(capi_headless_torture_test LIB engine_capi engine_runtime TIMEOUT 300 ARGS quick)
+target_include_directories(capi_headless_torture_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME capi_headless_torture_full COMMAND capi_headless_torture_test 30 20000)
+set_tests_properties(capi_headless_torture_full PROPERTIES LABELS stress TIMEOUT 3600)
 target_include_directories(eng_renderer_none_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_executable(eng_window_test eng_window_test.c)
 target_link_libraries(eng_window_test PRIVATE engine_capi)
@@ -1104,6 +1122,12 @@ engine_test(rotation_convention_test)
 # post-step value makes the lerp interpolate from the wrong end, and a camera that
 # acquires one makes look direction lag.
 engine_test(prev_snapshot_test)
+# The runtime's own paths abused: staging on a counting device (random loads,
+# drains, unloads, services dropped in flight) and PrevTransform under random
+# writes across in-place and snapshot Plays. Quick in the unit lane.
+engine_test(runtime_headless_torture_test TIMEOUT 300 ARGS quick)
+add_test(NAME runtime_headless_torture_full COMMAND runtime_headless_torture_test 120 20 600)
+set_tests_properties(runtime_headless_torture_full PROPERTIES LABELS stress TIMEOUT 3600)
 # Shader cooking: manifest validation, bgfx uniform-table reflection, interface
 # verification and the .cshader container — all pure functions over bytes, so
 # none of it needs shaderc or a GPU. The subprocess path is covered by actually

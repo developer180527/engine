@@ -239,6 +239,7 @@ void EngineRuntime::stopSimulation() {
     endPrevStream(simWorld());       // before the world dies, or the editor's keeps paying
     m_prevSnapQuery.reset();         // ditto: PrevTransform snapshot queries
     m_prevSnapAddQuery.reset();
+    m_prevCameraQuery.reset();
     m_scriptHost->setPhysicsService(nullptr);
     m_scriptHost->setAudioService(nullptr);
     m_scriptHost->setCommandBuffer(nullptr);   // no fixed step, no composition
@@ -312,11 +313,13 @@ void EngineRuntime::snapshotPrevTransforms(flecs::world& w) {
     // none costs nothing however many Transform tables exist.
     auto& addQ = m_prevSnapAddQuery.get(w, [](auto& b) {
         b.template without<PrevTransform>().template without<Camera>(); });
+    auto& camQ = m_prevCameraQuery.get(w);
     w.defer_begin();
     addQ.each([&any](flecs::entity e, const Transform& t) {
         any = true;
         e.set<PrevTransform>({ t.position, t.rotation, t.scale });
     });
+    camQ.each([](flecs::entity e, const Camera&, const PrevTransform&) { e.remove<PrevTransform>(); });
     w.defer_end();
     if (any && !m_prevStream) {
         // From now on, what moved. Its first read is every Transform (ADDED),
