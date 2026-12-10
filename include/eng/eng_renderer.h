@@ -96,13 +96,14 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 8u   /* 2: asset ids carry their kind; the host finds by path.
+#define ENG_RENDERER_CONTRACT_VERSION 9u   /* 2: asset ids carry their kind; the host finds by path.
                                              3: the packet carries UI draw lists.
                                              4: the host gives poses.
                                              5: a material samples a surface; a UI's clear colour.
                                              6: HDR windows; a view's output headroom.
                                              7: set_world; a UI samples a surface.
-                                             8: the packet names the UIs that ended */
+                                             8: the packet names the UIs that ended.
+                                             9: the table says how many UIs a packet may carry */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -418,6 +419,13 @@ typedef struct EngRendererProvider {
      * from assets stays: the assets are the engine's, whichever world names
      * them. Its surfaces stay too. The same world again: nothing happens. */
     EngResult (*set_world)(void* self, EngWorld* world);
+
+    /* With CAP_UI, the most UI draw lists one packet may carry, at least 1
+     * (contract 9); a packet with more is ENG_ERROR_INVALID_ARGUMENT. The
+     * engine sizes what it hands on by it (the editor's tool windows). 0
+     * without CAP_UI, whose packets' lists are checked and not drawn. */
+    uint32_t max_ui_count;
+    uint32_t reserved;             /* zero */
 } EngRendererProvider;
 
 /* ── Optional parts ── */

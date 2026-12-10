@@ -24,6 +24,7 @@ struct NullRenderer final : rendererkit::Renderer {
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;
     static constexpr const char* const* kProfiles = nullptr;   // it loads nothing, so it reads no cook profile
     static constexpr uint32_t kProfileCount = 0;
+    static constexpr uint32_t kMaxUiCount = 0;   // no CAP_UI
 
     const void* part(const char* name, uint32_t version) override;   // stats (all zero); no picking, capture or reload
 };

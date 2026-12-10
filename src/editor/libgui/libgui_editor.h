@@ -48,6 +48,7 @@
 #include "components/mesh_renderer.h"
 #include "editor/libgui/editor_views.h"
 #include "editor/libgui/ui_draw.h"
+#include "runtime/ui/game_ui.h"
 
 #include <libgui.hpp>
 
@@ -172,6 +173,9 @@ public:
         check(frames(30) && !m_poisoned, "the libgui editor runs its first 30 frames");
         check(m_s.editor().simState == SimState::Editing && !m_rt.simulating(), "it opens editing");
         check(m_sceneRect.w > 16 && m_sceneRect.h > 16, "the Scene View is drawn, in the default layout");
+        if (const RendererDriver* d = m_rt.rendererDriver())   // contract 9: 16 on forward-bgfx, 10 of them
+            check(m_draw.maxWindows() + 2 + GameUi::kMaxPanels == d->provider()->max_ui_count,
+                  "tool windows: the renderer's UI limit less the main window's, the game's and its panels'");
         {
             LibguiDock* d = libgui_dock_new();
             check(libgui_dock_restore_from_toml(d, defaultLayoutToml().c_str()) == 0,
@@ -1135,8 +1139,15 @@ private:
             const uint32_t slot = m_draw.addWindow();
             LibguiUi* u = slot ? makeToolUi() : nullptr;
             if (!u) {
+                // Its tabs go back into the main window: left floating with no
+                // window, it was shown nowhere and asked for one every frame.
                 if (slot) m_draw.removeWindow(slot);
-                LOG_WARN("Editor", "no room for another tool window");
+                libgui_dock_close_surface(m_dock, s.id);
+                const RendererDriver* d = m_rt.rendererDriver();
+                LOG_WARN("Editor", "no room for another tool window: '%s' draws %u UIs a frame, %u of them tool windows; "
+                         "the panel is back in the main window",
+                         d ? d->provider()->name : "the renderer", d ? d->provider()->max_ui_count : 0u,
+                         m_draw.maxWindows());
                 continue;
             }
             auto w = std::make_unique<Win>();

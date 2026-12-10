@@ -152,6 +152,11 @@ struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kProfileNames[1] = {"engine-cooked"};
     static constexpr const char* const* kProfiles = kProfileNames;
     static constexpr uint32_t kProfileCount = 1;
+#if ENGINE_WITH_GAME_UI
+    static constexpr uint32_t kMaxUiCount = kMaxUis;   // a view each (kFirstUiView)
+#else
+    static constexpr uint32_t kMaxUiCount = 0;
+#endif
 
     // Its own world, the engine's mirrored into it through the C API at each
     // extract (mirror()), and its own registries: the built-in meshes now,
@@ -1171,9 +1176,6 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (f.view_count > kMaxViews)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u views, and forward-bgfx draws at most %u a frame",
                         f.view_count, kMaxViews);
-        if (f.ui_count > kMaxUis)
-            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and forward-bgfx draws at most %u a frame",
-                        f.ui_count, kMaxUis);
         reloaded(f);
         lines.clear();
         for (uint32_t i = 0; i < f.debug_line_count; ++i) {

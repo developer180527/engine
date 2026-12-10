@@ -64,6 +64,7 @@ in the call, uploads and surfaces stay. `CAP_EDITOR` (the editor runs only with 
 offscreen; `ui_surface_images` shows one as a UI image after the views and earlier UIs, black before any; a UI showing
 what it draws over is refused (the driver lists UIs over shown surfaces first). `CAP_DEBUG_DRAW`: lines in every view.
 Contract 8: what a renderer keeps for a UI goes when `ended_uis` names it, never on a frame without it (BUG-0301).
+Contract 9: the table's `max_ui_count` (CAP_UI) caps a packet's UIs; the editor's tool windows are what it leaves.
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets `ENG_ERROR_WRONG_THREAD` and changes nothing,

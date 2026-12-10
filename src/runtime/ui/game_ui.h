@@ -48,7 +48,8 @@ enum class UiNav : uint8_t { Next, Previous, Accept, Back };
 class GameUi {
 public:
     // font: a TrueType/OpenType file's bytes, copied by libgui. renderer and
-    // platform may be null (a test): nothing is drawn, no event is taken.
+    // platform may be null: nothing is drawn (until useDriver, behind the
+    // contract, where renderer is always null), no event is taken.
     GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_t fontSize);
     ~GameUi();
     GameUi(const GameUi&) = delete;
@@ -56,6 +57,8 @@ public:
 
     // False when libgui refused the font; error() says why.
     bool ok() const { return m_ui != nullptr; }
+    // It holds an IRenderer: never behind the contract (for tests).
+    bool holdsIRenderer() const { return m_renderer != nullptr; }
     const std::string& error() const { return m_error; }
 
     // Begin a frame of width x height logical units at `scale` pixels per

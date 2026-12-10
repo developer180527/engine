@@ -34,6 +34,10 @@ public:
     // colour. Call after libgui_end_frame.
     void drawMain(LibguiUi* ui);
 
+    // How many tool windows the renderer can draw: the UIs it takes a frame
+    // (its table's max_ui_count) less the main window's, the game's and the
+    // game's world panels'. Set by init.
+    uint32_t maxWindows() const { return m_maxWindows; }
     // A tool window's surface: a slot, 0 when no more can be drawn. Its
     // surface is made at its first draw and sized to the window's pixels.
     // Remove it before the OS window goes, and keep the window a few frames
@@ -44,9 +48,7 @@ public:
     void removeWindow(uint32_t slot);
 
 private:
-    // forward-bgfx draws 16 UIs a frame: the main window, the game's, its
-    // world panels (4), and these.
-    static constexpr uint32_t kMaxWindows = 8;
+    uint32_t m_maxWindows = 0;
     struct Window { uint32_t surface = 0, w = 0, h = 0; };
     EngineRuntime* m_rt = nullptr;
     RendererDriver* driver() const;

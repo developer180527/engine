@@ -34,6 +34,13 @@ bool RendererDriver::create(const EngRendererProvider* provider, EngWorld* world
               std::to_string(ENG_RENDERER_CONTRACT_VERSION);
         return false;
     }
+    if (provider->reserved || ((provider->caps & ENG_RENDERER_CAP_UI) != 0) != (provider->max_ui_count != 0)) {
+        why = std::string(provider->name ? provider->name : "the renderer") +
+              ": its table's max_ui_count is " + std::to_string(provider->max_ui_count) +
+              ((provider->caps & ENG_RENDERER_CAP_UI) ? " with CAP_UI (at least 1)" : " without CAP_UI (0)") +
+              (provider->reserved ? ", or its reserved word is not zero" : "");
+        return false;
+    }
     EngRendererCreateDesc d{};
     d.struct_size = sizeof d;
     d.contract_version = ENG_RENDERER_CONTRACT_VERSION;

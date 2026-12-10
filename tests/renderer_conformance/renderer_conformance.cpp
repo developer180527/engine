@@ -261,6 +261,9 @@ void checkTable() {
                                   ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW | ENG_RENDERER_CAP_UI |
                                   ENG_RENDERER_CAP_SURFACE_TEXTURE;
     CHECK((P->caps & ~known) == 0, "no unknown capability bits (0x%x)", P->caps);
+    CHECK(hasCap(ENG_RENDERER_CAP_UI) ? P->max_ui_count >= 1 : P->max_ui_count == 0,
+          "max_ui_count %u: at least 1 with CAP_UI, 0 without", P->max_ui_count);
+    CHECK(P->reserved == 0, "the table's reserved word is zero");
     CHECK(hasCap(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS),
           "it draws somewhere: WINDOW or HEADLESS (so offscreen surfaces work)");
     CHECK(!hasCap(ENG_RENDERER_CAP_HDR_OUTPUT) || hasCap(ENG_RENDERER_CAP_WINDOW), "HDR output only with windows");
@@ -885,6 +888,39 @@ void checkEndedUis(void* self, EngSurface s, EngEntity camera) {
     CHECK(P->present(self, nullptr) == ENG_ERROR_REFUSED, "none of them counted: present is still REFUSED");
 }
 
+// ── 6g. As many UIs as the table says (contract 9) ──
+void checkUiLimit(void* self, EngSurface s, EngEntity camera) {
+    std::printf("6g. the UI limit\n");
+    if (!hasCap(ENG_RENDERER_CAP_UI)) {
+        if (g_verbose) std::printf("  skip  no CAP_UI: its lists are not counted\n");
+        return;
+    }
+    std::vector<EngUiDrawList> lists(size_t(P->max_ui_count) + 1);
+    for (size_t i = 0; i < lists.size(); ++i) {   // nothing built: no arrays
+        EngUiDrawList& u = lists[i];
+        u.surface = s;
+        u.ui = uint32_t(100 + i);
+        u.vertex_stride = 16;
+        u.width = u.height = 32;
+        u.scale = 1;
+    }
+    EngRenderView v = viewOf(s, camera);
+    EngFramePacket f = packetOf(&v, 1, 45);
+    f.uis = lists.data();
+    f.ui_count = P->max_ui_count;
+    CHECK(P->extract(self, &f) == ENG_OK && P->present(self, nullptr) == ENG_OK, "%u UIs, its max_ui_count: taken (%s)",
+          P->max_ui_count, lastError(self).c_str());
+    f.ui_count = P->max_ui_count + 1;
+    const EngResult r = P->extract(self, &f);
+    CHECK(r == ENG_ERROR_INVALID_ARGUMENT, "one more: INVALID_ARGUMENT (%d, %s)", r, lastError(self).c_str());
+    std::vector<uint32_t> ended;
+    for (const EngUiDrawList& u : lists) ended.push_back(u.ui);
+    EngFramePacket e = packetOf(&v, 1, 46);
+    e.ended_uis = ended.data();
+    e.ended_ui_count = uint32_t(ended.size());
+    CHECK(P->extract(self, &e) == ENG_OK && P->present(self, nullptr) == ENG_OK, "and ended (%s)", lastError(self).c_str());
+}
+
 // ── 6c. An asset reloaded, then deleted ──
 void checkAssets(FakeHost& h, void* self, EngSurface s, EngEntity camera) {
     std::printf("6c. assets that change and go\n");
@@ -1030,6 +1066,7 @@ int runRendererConformance(const RendererConformance& c) {
     checkWorlds(c, self, s, content);
     checkSurfaceImages(c, self, s, content.camera);
     checkEndedUis(self, s, content.camera);
+    checkUiLimit(self, s, content.camera);
     checkAssets(fake, self, s, content.camera);
     checkReadOnly(c, self, s, content);
     checkOptional(self, s);

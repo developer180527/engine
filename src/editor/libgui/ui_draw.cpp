@@ -4,6 +4,7 @@
 #include "core/logger.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/runtime.h"
+#include "runtime/ui/game_ui.h"
 
 EditorUiDraw::~EditorUiDraw() { shutdown(); }
 
@@ -19,6 +20,11 @@ bool EditorUiDraw::init(EngineRuntime& rt, std::string& error) {
         error = std::string("the renderer '") + d->provider()->name + "' draws no UI";
         return false;
     }
+    // A frame carries the main window's UI, the game's over the Game View and
+    // its world panels: what is left of the renderer's limit is for these.
+    const uint32_t others = 2 + uint32_t(GameUi::kMaxPanels);
+    const uint32_t limit = d->provider()->max_ui_count;
+    m_maxWindows = limit > others ? limit - others : 0;
     m_rt = &rt;
     return true;
 }
@@ -39,7 +45,7 @@ void EditorUiDraw::drawMain(LibguiUi* ui) {
 }
 
 uint32_t EditorUiDraw::addWindow() {
-    for (uint32_t slot = 1; slot <= kMaxWindows; ++slot)
+    for (uint32_t slot = 1; slot <= m_maxWindows; ++slot)
         if (!m_windows.count(slot)) {
             m_windows[slot] = {};
             return slot;

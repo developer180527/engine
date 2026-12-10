@@ -43,6 +43,7 @@ struct Rig final : rendererkit::Renderer {
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;   // no HDR
     static constexpr const char* const* kProfiles = nullptr;
     static constexpr uint32_t kProfileCount = 0;
+    static constexpr uint32_t kMaxUiCount = 0;
 
     Throw onMade = Throw::None, onResized = Throw::None, onExtracted = Throw::None, onPresented = Throw::None,
           onPart = Throw::None, onWorld = Throw::None;

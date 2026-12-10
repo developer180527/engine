@@ -112,6 +112,8 @@ struct Torture {
         if (!rt->rendererBehindContract() || !rt->rendererDriver() || rt->assetService().uploads())
             fail("a world with a window, and forward-bgfx not made over it, or uploads on");
         if (!rt->rendererDriver()) return false;
+        if (GameUi* ui = rt->gameUi(); !ui || ui->holdsIRenderer())
+            fail("the game UI behind the contract holds an IRenderer, or there is none");
         cT = engFindComponent(w, "core.Transform");
         cM = engFindComponent(w, "core.MeshRenderer");
         cL = engFindComponent(w, "core.Light");

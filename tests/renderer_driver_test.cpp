@@ -241,8 +241,19 @@ int main() {
     check(cpuOnly(mesh), "no GPU buffers, its bounds, index count and file kept");
 
     RendererHost host(RendererHost::sourcesOf(*rt));
-    RendererDriver driver;
     std::string why;
+    {   // Contract 9: a table whose UI limit disagrees with its caps is refused, by name.
+        EngRendererProvider odd = *engRendererForwardBgfxProvider();
+        odd.max_ui_count = (odd.caps & ENG_RENDERER_CAP_UI) ? 0 : 1;
+        RendererDriver refused;
+        check(!refused.create(&odd, world, host, "", why) && why.find("max_ui_count") != std::string::npos,
+              "a table's UI limit at odds with CAP_UI: refused by name");
+        odd = *engRendererForwardBgfxProvider();
+        odd.reserved = 1;
+        check(!refused.create(&odd, world, host, "", why) && why.find("reserved") != std::string::npos,
+              "its reserved word set: refused");
+    }
+    RendererDriver driver;
     if (!driver.create(engRendererForwardBgfxProvider(), world, host, "", why)) {
         std::printf("skip: %s\n", why.c_str());
         engDestroyWorld(world);

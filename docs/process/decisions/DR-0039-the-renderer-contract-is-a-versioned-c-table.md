@@ -36,7 +36,7 @@ The contract names no graphics API, GPU handle, mesh layout or render pass.
 - **The editor** (amended 2026-12-11, the owner, contract 7). `set_world` between frames (Play, Stop); a UI
   samples a surface by an image id (`ui_surface_images`, WO-100's design): the editor's views are surfaces.
 - **Ended UIs** (amended 2026-12-11, the owner, contract 8). `ended_uis` names the UIs that ended; a renderer
-  frees what it keeps for one then, never on a frame without it (BUG-0301).
+  frees what it keeps for one then, never on a frame without it (BUG-0301). Contract 9: `max_ui_count`.
 
 The owner's answers to `renderer-contract.md` §6 (2026-11-30):
 1. The renderer is named in `project.json` **per target, with a default**, as

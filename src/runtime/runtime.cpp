@@ -115,8 +115,11 @@ GameUi* EngineRuntime::gameUi() {
     if (m_gameUi) return m_gameUi;
     if (!m_initialized || m_headless || !m_platform || m_gameUiFailed || m_gameUiStopping) return nullptr;
     // With the host's input there is no platform to take events from (nor
-    // to set the cursor of): the host routes them in.
-    auto* ui = new GameUi(m_renderer.get(), m_uiInputFromHost ? nullptr : m_platform.get(),
+    // to set the cursor of): the host routes them in. Behind the contract it
+    // draws through the driver alone (useDriver, now or at the attach): the
+    // runtime's IRenderer there is a NullRenderer, never handed to it.
+    auto* ui = new GameUi(rendererBehindContract() ? nullptr : m_renderer.get(),
+                          m_uiInputFromHost ? nullptr : m_platform.get(),
                           engine_game_ui_font, (size_t)engine_game_ui_font_size);
     if (!ui->ok()) {
         LOG_ERROR("UI", "no game UI: %s", ui->error().c_str());

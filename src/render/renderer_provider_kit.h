@@ -16,6 +16,7 @@
 //     static constexpr EngRendererCaps kCaps;
 //     static constexpr const char* const* kProfiles;   // its cook profiles (may be null)
 //     static constexpr uint32_t kProfileCount;
+//     static constexpr uint32_t kMaxUiCount;           // with CAP_UI, >= 1; else 0
 // An optional part's function is rendererkit::call<T>(self, "part.fn", body):
 // the thread, a lost device and the exception barrier, as every table
 // function has.
@@ -464,6 +465,9 @@ template <class T> struct Table {
                 (f->ui_surface_image_count && !f->ui_surface_images))
                 return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: a UI count is not zero and its array is NULL");
             if (f->reserved2) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: the packet's reserved2 is not zero");
+            if ((T::kCaps & ENG_RENDERER_CAP_UI) && f->ui_count > T::kMaxUiCount)
+                return r->fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and '%s' draws at most %u a frame",
+                               f->ui_count, T::kName, T::kMaxUiCount);
             for (uint32_t i = 0; i < f->ui_count; ++i)
                 if (EngResult u = r->checkUi(i, f->uis[i])) return u;
             for (uint32_t i = 0; i < f->ui_image_count; ++i) {
@@ -541,6 +545,8 @@ template <class T> struct Table {
     }
 
     static const EngRendererProvider kTable;
+    static_assert((T::kCaps & ENG_RENDERER_CAP_UI) ? T::kMaxUiCount >= 1 : T::kMaxUiCount == 0,
+                  "kMaxUiCount: at least 1 with CAP_UI, 0 without (contract 9)");
 };
 
 template <class T>
@@ -548,7 +554,7 @@ const EngRendererProvider Table<T>::kTable = {
     (uint32_t)sizeof(EngRendererProvider), ENG_RENDERER_CONTRACT_VERSION, T::kName, T::kCaps,
     T::kProfileCount, T::kProfiles,
     create, destroy, lastError, createSurface, resizeSurface, destroySurface, extract, present, queryInterface,
-    setWorld,
+    setWorld, T::kMaxUiCount, 0,
 };
 
 template <class T> const EngRendererProvider* table() { return &Table<T>::kTable; }
