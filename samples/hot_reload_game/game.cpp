@@ -17,6 +17,7 @@
 #include "core/logger.h"
 #include "core/transform.h"
 #include "components/mesh_renderer.h"
+#include "components/change_stream.h"   // an in-place write is declared
 #include <flecs.h>
 #include <bx/math.h>
 #include <cstdio>
@@ -63,9 +64,13 @@ public:
                                                    : kSpinSpeed;
         const bx::Quaternion spin =
             bx::fromAxisAngle({0.0f, 1.0f, 0.0f}, speed * dt);
+        // Written in place, so declared (change_stream.h): the interpolation
+        // history and a renderer's copy see only declared writes.
+        const changes::Marks<Transform> marks(w);
         w.query_builder<Transform, const MeshRenderer>().build()
-            .each([&](flecs::entity, Transform& t, const MeshRenderer&) {
+            .each([&](flecs::entity e, Transform& t, const MeshRenderer&) {
                 t.rotation = bx::normalize(bx::mul(spin, t.rotation));
+                if (marks.on()) marks.entity(e.id());
             });
     }
 };

@@ -358,7 +358,7 @@ bool EngineRuntime::tick(float dt) {
     }
 
     if (m_rendererDriver) {   // behind the contract: the view now, the frame at frameEnd
-        m_contractViewReady = RendererDriver::primaryView(simWorld(), m_windowSurface, m_luts, m_project.projectRoot,
+        m_contractViewReady = RendererDriver::primaryView(m_cameraFinder, simWorld(), m_windowSurface, m_luts, m_project.projectRoot,
                                                           m_rendererHost.get(), m_contractView);
         // Stage C on an HDR window: the headroom, read each frame as the
         // IRenderer path's is (it moves with the screen's brightness).

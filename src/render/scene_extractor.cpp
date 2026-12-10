@@ -661,13 +661,14 @@ void SceneExtractor::attach(flecs::world& editorWorld, AssetRegistry& assets,
                                             const PrevTransform*,
                                             const SkinnedMesh*,
                                             const LodMesh*>()
-                      .without(flecs::ChildOf, flecs::Wildcard).build();
+                      .without(flecs::ChildOf, flecs::Wildcard).cached().build();
     m_childItemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
                                                  const PrevTransform*,
                                                  const SkinnedMesh*,
                                                  const LodMesh*>()
-                      .with(flecs::ChildOf, flecs::Wildcard).build();
-    m_lightQuery = editorWorld.query_builder<const Transform, const Light>().build();
+                      .with(flecs::ChildOf, flecs::Wildcard).cached().build();
+    // Cached, as WorldQueryCache's are (world_query_cache.h): used every frame.
+    m_lightQuery = editorWorld.query_builder<const Transform, const Light>().cached().build();
 }
 
 // EVERY per-world query cache must be listed here. A missed one does not leak,

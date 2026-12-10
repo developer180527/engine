@@ -715,6 +715,14 @@ private:
     // stopSimulation with the others — a query outliving its world is a crash.
     WorldQueryCache<const Transform, PrevTransform> m_prevSnapQuery;   // overwrite
     WorldQueryCache<const Transform>                m_prevSnapAddQuery; // first step
+    // What moved since the last step: the copy above visits only these once
+    // the world has something to copy (frame-graph.md stage 0). 0: not yet,
+    // and each step copies every Transform, which in an empty game is none.
+    changes::StreamId m_prevStream = 0;
+    uint64_t          m_prevStreamEpoch = 0;
+    std::vector<changes::Change> m_prevChanges;
+    void snapshotPrevTransforms(flecs::world& w);
+    void endPrevStream(flecs::world& w);
     AnimatorSystem m_animatorSystem;
     PluginRegistry m_plugins;
     providers::Registry m_providers;

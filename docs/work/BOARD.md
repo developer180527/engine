@@ -60,7 +60,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
 | [WO-145](WO-145-renderer-contract-complete-and-judged.md) | The renderer contract made complete and judged — the picture specified and checked against reference images, poses and UI in the table, a frame budget, and what "three renderers" means | Renderer & RHI | contract renderer-provider, docs, public API (eng), tests | L | **active** 0/8 | claude |
-| [WO-155](WO-155-frame-as-a-job-graph.md) | The frame as a job graph, and the renderer off the main thread — a design first | Providers & modules | core/jobs, public API (eng), render, runtime | L | blocked by WO-099 | — |
+| [WO-155](WO-155-frame-as-a-job-graph.md) | The frame as a job graph, and the renderer off the main thread — a design first | Providers & modules | core/jobs, public API (eng), render, runtime | L | **ready** | — |
 
 ## P2 — the planned programmes, in dependency order.
 

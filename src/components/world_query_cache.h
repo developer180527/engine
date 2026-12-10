@@ -7,6 +7,14 @@
 // the kind of overhead that hides in profiles. This caches by world pointer
 // and rebuilds only when the world changes.
 //
+// AND IT IS A CACHED QUERY, which flecs does not make by default: a query
+// built without an entity or a system is uncached, and every iteration then
+// searches every table holding its first term. With a tenth of 50 000 objects
+// parented (a table per parent) that search was most of the frame's
+// extraction and of the PrevTransform copy (frame-graph.md, stage 0). A cached
+// query keeps its matched tables, updated as tables are made: the price is
+// paid once per new table, which is what a query reused every frame wants.
+//
 // LIFETIME RULE: call reset() when a world you've queried gets destroyed
 // (e.g. the play-mode snapshot world on simulation stop). A new world can be
 // allocated at the SAME address, which would otherwise false-match against a
@@ -28,6 +36,7 @@ public:
         if (ptr != m_world) {
             auto b = w.template query_builder<Comps...>();
             customize(b);
+            b.cached();
             m_query = b.build();
             m_world = ptr;
         }

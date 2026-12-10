@@ -116,8 +116,8 @@ public:
 
         // Cached for the per-step write-backs: building one each step was 12 % of
         // The Last Rotor's physics step (Instruments, 2026-12-06).
-        m_bodyBackQ = ecs.query_builder<Transform, const RigidBody>().build();
-        m_charBackQ = ecs.query_builder<Transform, const CharacterController, CharacterState*>().build();
+        m_bodyBackQ = ecs.query_builder<Transform, const RigidBody>().cached().build();   // every step: cached (world_query_cache.h)
+        m_charBackQ = ecs.query_builder<Transform, const CharacterController, CharacterState*>().cached().build();
         subscribeOnContent(ecs);
         LOG_SUCCESS("Physics", "Simulation start — %d bodies%s", (int)m_bodies.size(),
                     m_hasContent ? "" : " (no physics content: nothing allocated)");

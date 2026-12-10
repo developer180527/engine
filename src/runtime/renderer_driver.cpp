@@ -119,9 +119,8 @@ const void* RendererDriver::part(const char* name, uint32_t version) const {
     return m_self ? m_provider->query_interface(m_self, name, version) : nullptr;
 }
 
-bool RendererDriver::primaryView(flecs::world& world, EngSurface surface, LutLibrary& luts,
+bool RendererDriver::primaryView(PrimaryCameraFinder& finder, flecs::world& world, EngSurface surface, LutLibrary& luts,
                                  const std::filesystem::path& projectRoot, RendererHost* host, EngRenderView& out) {
-    PrimaryCameraFinder finder;
     PrimaryCameraFinder::View v;
     if (!finder.findView(world, v)) return false;
     out = EngRenderView{};

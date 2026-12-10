@@ -30,6 +30,7 @@
 #include "runtime/platform/headless_platform.h"
 #include "components/prev_transform.h"
 #include "components/camera.h"
+#include "components/change_stream.h"
 
 namespace { int g_failures = 0; }
 #define CHECK(cond, ...) do {                                       \
@@ -167,7 +168,34 @@ int main() {
           "and the in-place overwrite pass updates all 500 correctly (%d wrong)",
           wrong);
 
+    // ── 6. Only what moved is visited (frame-graph.md stage 0) ─────────────
+    // Once there is something to copy, a Transform stream says what moved, and
+    // the copy visits only that. A declared in-place write is seen; one not
+    // declared is not (change_stream.h: declaring it is the writer's rule),
+    // which is what tells this pass from the one that copied everything.
+    auto* streams = changes::Streams::of(w.c_ptr());
+    CHECK(streams && streams->watching(w.id<Transform>()), "with something to copy, the step watches Transform");
+    many[0].get_mut<Transform>().position = {-7.0f, 0.0f, 0.0f};
+    changes::markChanged<Transform>(many[0]);          // declared
+    many[1].get_mut<Transform>().position = {-9.0f, 0.0f, 0.0f};   // not declared
+    stepSim(engine);
+    CHECK(near3(many[0].try_get<PrevTransform>()->position, -7.0f, 0.0f, 0.0f),
+          "a declared in-place write reaches PrevTransform");
+    CHECK(near3(many[1].try_get<PrevTransform>()->position, 2.5f, 1.0f, 0.0f),
+          "an undeclared one does not: the step visits only what moved");
+    stepSim(engine, 2);
+    CHECK(near3(many[0].try_get<PrevTransform>()->position, -7.0f, 0.0f, 0.0f),
+          "moved once then still, its history stays equal to it");
+    flecs::entity late = w.entity().set<Transform>(at(3.0f, 3.0f, 3.0f));
+    stepSim(engine);
+    late.set<Transform>(at(5.0f, 5.0f, 5.0f));
+    stepSim(engine);
+    CHECK(near3(late.try_get<PrevTransform>()->position, 5.0f, 5.0f, 5.0f),
+          "an entity made after the stream began is followed too");
+
     engine.stopSimulation();
+    CHECK(!changes::Streams::of(w.c_ptr()) || !changes::Streams::of(w.c_ptr())->watching(w.id<Transform>()),
+          "after the Play the edited world watches nothing: its writes pay nothing");
 
     // ── 5. The caches must not outlive the world they were built on ────────
     // Both snapshot queries are WorldQueryCache entries against simWorld(). In

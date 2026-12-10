@@ -65,7 +65,7 @@ public:
         m_skeletons = &skeletons;
         m_clips     = &clips;
 
-        m_query = ecs.query_builder<Animator, SkinnedMesh>().build();
+        m_query = ecs.query_builder<Animator, SkinnedMesh>().cached().build();   // every frame: cached (world_query_cache.h)
         m_initWorld = ecs.c_ptr();
         installReleaseHook(ecs);
     }

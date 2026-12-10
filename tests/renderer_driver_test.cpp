@@ -15,6 +15,7 @@
 #include "animation/skin_palette.h"
 #include "components/skinned_mesh.h"
 #include "runtime/renderer_driver.h"
+#include "runtime/camera_util.h"
 #include "runtime/renderer_host.h"
 #include "runtime/runtime.h"
 #include "runtime/services/asset_service.h"
@@ -318,7 +319,8 @@ int main() {
     auto picture = [&](const EngUiDrawList* uis = nullptr, uint32_t uiCount = 0) {
         for (int n = 0; n < 20; ++n) {
             EngRenderView v;
-            if (!RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), projectRoot, &host, v)) {
+            PrimaryCameraFinder finder;   // per call: the sim world may be a new one
+            if (!RendererDriver::primaryView(finder, rt->simWorld(), s, rt->luts(), projectRoot, &host, v)) {
                 framesOk = false;
                 return false;
             }
@@ -522,7 +524,8 @@ int main() {
                              static_cast<const uint8_t*>(list.vertices) + verts.size());
                 idx.assign(list.indices, list.indices + list.index_count);
                 EngRenderView v;
-                RendererDriver::primaryView(rt->simWorld(), s, rt->luts(), projectRoot, &host, v);
+                PrimaryCameraFinder finder;   // per call: the sim world may be a new one
+                RendererDriver::primaryView(finder, rt->simWorld(), s, rt->luts(), projectRoot, &host, v);
                 EngFramePacket pk{};
                 pk.struct_size = sizeof pk;
                 pk.frame_index = ++index;
@@ -557,7 +560,8 @@ int main() {
         std::vector<unsigned char> bp(32 * 32 * 4, 7);
         for (int n = 0; n < 3; ++n) {   // a frame drawn there first: the camera's blue
             EngRenderView v;
-            RendererDriver::primaryView(rt->simWorld(), bare, rt->luts(), projectRoot, &host, v);
+            PrimaryCameraFinder finder;   // per call: the sim world may be a new one
+            RendererDriver::primaryView(finder, rt->simWorld(), bare, rt->luts(), projectRoot, &host, v);
             RendererDriver::Frame f;
             f.index = ++index;
             bool presented = false;

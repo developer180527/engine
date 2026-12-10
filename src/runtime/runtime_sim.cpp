@@ -236,6 +236,7 @@ void EngineRuntime::stopSimulation() {
     m_animatorSystem.resetWorldCache();
     m_renderer->resetWorldCaches();
     m_spinnerQuery.reset();          // sim-world query — world dies below
+    endPrevStream(simWorld());       // before the world dies, or the editor's keeps paying
     m_prevSnapQuery.reset();         // ditto: PrevTransform snapshot queries
     m_prevSnapAddQuery.reset();
     m_scriptHost->setPhysicsService(nullptr);
@@ -266,6 +267,71 @@ void EngineRuntime::setSimulationPaused(bool paused) {
     if (!m_simulating || paused == m_simPaused) return;
     m_simPaused = paused;
     m_simAccumulator = 0.0f;
+}
+
+// The top of a step: each moving entity's Transform into its PrevTransform,
+// what the renderer interpolates from. An entity that did not move since the
+// last step has the two equal already, so once anything exists to copy, a
+// Transform stream says which moved and only those are visited: a 50 000-entity
+// world with a quarter moving copied all 50 000 every step (frame-graph.md,
+// stage 0). Until then every Transform is visited, which in an empty game is
+// none and makes no stream (empty_game_budget_test). The copy is in place, and
+// a MARKED write (WO-072): only rows whose history moves are reported.
+void EngineRuntime::snapshotPrevTransforms(flecs::world& w) {
+    changes::Streams* streams = changes::Streams::of(w.c_ptr());
+    if (m_prevStream && (!streams || streams->epoch() != m_prevStreamEpoch)) m_prevStream = 0;   // another world
+    const changes::Marks<PrevTransform> prevMarks(w);
+    auto copy = [&prevMarks](flecs::entity e, const Transform& t, PrevTransform& p) {
+        if (prevMarks.on() && !samePose(t, p)) prevMarks.entity(e.id());
+        p.position = t.position;
+        p.rotation = t.rotation;
+        p.scale    = t.scale;
+    };
+    bool any = false;
+    if (m_prevStream) {
+        if (m_prevChanges.size() < 1024) m_prevChanges.resize(1024);
+        const flecs::id_t camera = w.id<Camera>();
+        for (;;) {
+            const uint32_t n = streams->read(m_prevStream, m_prevChanges.data(), (uint32_t)m_prevChanges.size());
+            for (uint32_t i = 0; i < n; ++i) {
+                if (m_prevChanges[i].kind == changes::Kind::Removed) continue;
+                const flecs::entity e(w, m_prevChanges[i].entity);
+                if (!e.is_alive() || e.has(camera)) continue;
+                const Transform* t = e.try_get<Transform>();
+                PrevTransform* p = t ? e.try_get_mut<PrevTransform>() : nullptr;
+                if (p) copy(e, *t, *p);   // none yet: given one below
+            }
+            if (n < m_prevChanges.size()) break;
+        }
+    } else {
+        m_prevSnapQuery.get(w, [](auto& b) { b.template without<Camera>(); })
+            .each([&](flecs::entity e, const Transform& t, PrevTransform& p) { any = true; copy(e, t, p); });
+    }
+    // Newcomers: the only structural add, and normally none. Deferred: set<>
+    // during iteration is structural. Cached (WorldQueryCache), so finding
+    // none costs nothing however many Transform tables exist.
+    auto& addQ = m_prevSnapAddQuery.get(w, [](auto& b) {
+        b.template without<PrevTransform>().template without<Camera>(); });
+    w.defer_begin();
+    addQ.each([&any](flecs::entity e, const Transform& t) {
+        any = true;
+        e.set<PrevTransform>({ t.position, t.rotation, t.scale });
+    });
+    w.defer_end();
+    if (any && !m_prevStream) {
+        // From now on, what moved. Its first read is every Transform (ADDED),
+        // copied again next step: once, and equal.
+        changes::Streams& st = changes::Streams::ensure(w.c_ptr());
+        m_prevStream = st.subscribe(w.id<Transform>());
+        m_prevStreamEpoch = st.epoch();
+    }
+}
+
+void EngineRuntime::endPrevStream(flecs::world& w) {
+    if (!m_prevStream) return;
+    if (changes::Streams* st = changes::Streams::of(w.c_ptr()); st && st->epoch() == m_prevStreamEpoch)
+        st->unsubscribe(m_prevStream);
+    m_prevStream = 0;
 }
 
 void EngineRuntime::tickSimulation(float dt) {
@@ -308,30 +374,7 @@ void EngineRuntime::tickSimulation(float dt) {
         // Interpolation snapshot: remember where everything WAS before this
         // step so rendering can lerp. Cameras are excluded — their rotation
         // is late-latched at render rate (onFrame) and must not lag.
-        { ENGINE_PROFILE_SCOPE("Sim.prevSnapshot");
-        // Entities that already have a PrevTransform — everything, after its
-        // first step. Overwriting fields in place: no defer, no command buffer,
-        // no per-entity lookup. This is the pass that runs 60 times a second.
-        // A MARKED write (WO-072): only the rows whose history actually moves
-        // are reported, so a scene of resting objects reports nothing here.
-        // Off, and free, when nothing subscribes to PrevTransform.
-        const changes::Marks<PrevTransform> prevMarks(w);
-        m_prevSnapQuery.get(w, [](auto& b) { b.template without<Camera>(); })
-            .each([&prevMarks](flecs::entity e, const Transform& t, PrevTransform& p) {
-                if (prevMarks.on() && !samePose(t, p)) prevMarks.entity(e.id());
-                p.position = t.position;
-                p.rotation = t.rotation;
-                p.scale    = t.scale;
-            });
-        // Newcomers: the ONLY case that needs a structural add, and normally
-        // empty. Deferred because set<> during iteration is a structural op.
-        auto& addQ = m_prevSnapAddQuery.get(w, [](auto& b) {
-            b.template without<PrevTransform>().template without<Camera>(); });
-        w.defer_begin();
-        addQ.each([](flecs::entity e, const Transform& t) {
-            e.set<PrevTransform>({ t.position, t.rotation, t.scale });
-        });
-        w.defer_end(); }
+        { ENGINE_PROFILE_SCOPE("Sim.prevSnapshot"); snapshotPrevTransforms(w); }
         m_input.beginTick(m_inputTickEndNs);   // fold staged events -> snapshot
         m_simElapsed += kSimDt;
         ++m_simFrame;

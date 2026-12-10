@@ -30,6 +30,8 @@ class LutLibrary;
 class RendererHost;
 namespace dbg { class DebugDraw; }
 
+class PrimaryCameraFinder;
+
 class RendererDriver {
 public:
     RendererDriver() = default;
@@ -60,8 +62,10 @@ public:
     // The primary camera of `world` as a view of `surface` (the whole of it),
     // false when there is none. `luts` and `projectRoot` resolve its grading;
     // a LUT it grades with is found through `host` as grade_lut (kind OTHER,
-    // the .cube's text), and read by the renderer.
-    static bool primaryView(flecs::world& world, EngSurface surface, LutLibrary& luts,
+    // the .cube's text), and read by the renderer. `finder` is the caller's,
+    // kept across frames: it holds a cached query against `world`, so one made
+    // per call rebuilt that query every frame.
+    static bool primaryView(PrimaryCameraFinder& finder, flecs::world& world, EngSurface surface, LutLibrary& luts,
                             const std::filesystem::path& projectRoot, RendererHost* host, EngRenderView& out);
 
     struct Frame {
