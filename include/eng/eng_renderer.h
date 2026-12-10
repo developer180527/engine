@@ -94,10 +94,11 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 5u   /* 2: asset ids carry their kind; the host finds by path.
+#define ENG_RENDERER_CONTRACT_VERSION 6u   /* 2: asset ids carry their kind; the host finds by path.
                                              3: the packet carries UI draw lists.
                                              4: the host gives poses.
-                                             5: a material samples a surface; a UI's clear colour */
+                                             5: a material samples a surface; a UI's clear colour.
+                                             6: HDR windows; a view's output headroom */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -109,7 +110,7 @@ enum {
     ENG_RENDERER_CAP_WINDOW     = 1u << 0, /* draws into window surfaces */
     ENG_RENDERER_CAP_HEADLESS   = 1u << 1, /* runs with no display: offscreen surfaces, servers, tests */
     ENG_RENDERER_CAP_EDITOR     = 1u << 2, /* the editor runs on it: editor-viewport surfaces */
-    ENG_RENDERER_CAP_HDR_OUTPUT = 1u << 3, /* honours ENG_SURFACE_F_HDR on a window */
+    ENG_RENDERER_CAP_HDR_OUTPUT = 1u << 3, /* makes HDR windows (ENG_SURFACE_F_HDR, below) */
     ENG_RENDERER_CAP_DEBUG_DRAW = 1u << 4, /* draws the packet's debug lines */
     ENG_RENDERER_CAP_UI         = 1u << 5, /* draws the packet's UI draw lists */
     ENG_RENDERER_CAP_SURFACE_TEXTURE = 1u << 6 /* a material may sample an offscreen surface (below) */
@@ -135,8 +136,14 @@ enum {
  * naming it is resolved again. */
 typedef uint32_t EngSurfaceFlags;
 enum {
-    ENG_SURFACE_F_HDR = 1u << 0      /* ask for extended range; honoured only with CAP_HDR_OUTPUT */
+    ENG_SURFACE_F_HDR = 1u << 0      /* an extended-range window (below) */
 };
+/* ENG_SURFACE_F_HDR, on a WINDOW only (else ENG_ERROR_INVALID_ARGUMENT): its
+ * picture is extended linear sRGB, 1.0 SDR white and above it brighter, as
+ * far as each view's output_headroom. Made or refused, never quietly SDR: a
+ * renderer without CAP_HDR_OUTPUT, or a device or display that cannot show
+ * it, is ENG_ERROR_UNSUPPORTED naming why, and the engine asks again without
+ * the flag. A resize keeps it. */
 typedef struct EngSurfaceDesc {
     uint32_t struct_size;
     EngSurfaceKind kind;
@@ -176,7 +183,10 @@ typedef struct EngRenderView {
     float exposure;          /* linear gain, already resolved from the camera */
     EngToneMapper tone_mapper;
     EngAsset grade_lut;      /* applied after tone mapping, to display-encoded colour; 0: none */
-    uint32_t reserved[4];    /* must be zero */
+    float output_headroom;   /* an HDR window's: the brightest its display shows now, in SDR whites
+                              * (>= 1; 0 is 1); it moves with the screen's brightness, so each frame.
+                              * Ignored on any other surface. Never negative or NaN */
+    uint32_t reserved[3];    /* must be zero */
 } EngRenderView;
 
 /* One line for one frame. Passed as an array, so it can never grow. */

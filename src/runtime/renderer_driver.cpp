@@ -57,18 +57,42 @@ std::string RendererDriver::lastError() const {
 }
 
 EngSurface RendererDriver::createWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h,
-                                        std::string& why) {
+                                        std::string& why, EngSurfaceFlags flags, EngResult* result) {
+    if (result) *result = ENG_ERROR_INVALID_ARGUMENT;
     if (!m_self) { why = "no renderer"; return 0; }
     EngSurfaceDesc d{};
     d.struct_size = sizeof d;
     d.kind = ENG_SURFACE_WINDOW;
     d.width = w;
     d.height = h;
+    d.flags = flags;
     d.native_window = nativeWindow;
     d.native_display = nativeDisplay;
     EngSurface s = 0;
-    if (m_provider->create_surface(m_self, &d, &s) != ENG_OK) { why = lastError(); return 0; }
+    const EngResult e = m_provider->create_surface(m_self, &d, &s);
+    if (result) *result = e;
+    if (e != ENG_OK) { why = lastError(); return 0; }
     return s;
+}
+
+EngSurface RendererDriver::createGameWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h,
+                                            bool wantHdr, bool& hdr, std::string& note, std::string& why) {
+    hdr = false;
+    note.clear();
+    if (!m_self) { why = "no renderer"; return 0; }
+    if (wantHdr && !(m_provider->caps & ENG_RENDERER_CAP_HDR_OUTPUT)) {
+        note = std::string("the '") + m_provider->name + "' renderer makes no HDR windows";
+    } else if (wantHdr) {
+        EngResult made = ENG_OK;
+        if (EngSurface s = createWindow(nativeWindow, nativeDisplay, w, h, why, ENG_SURFACE_F_HDR, &made)) {
+            hdr = true;
+            return s;
+        }
+        if (made != ENG_ERROR_UNSUPPORTED) return 0;   // not about HDR: the SDR window would fail as well
+        note = why;
+        why.clear();
+    }
+    return createWindow(nativeWindow, nativeDisplay, w, h, why);
 }
 
 EngSurface RendererDriver::createOffscreen(uint32_t w, uint32_t h, std::string& why) {

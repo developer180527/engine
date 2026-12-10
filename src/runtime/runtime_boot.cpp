@@ -350,10 +350,15 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
     // names a block per renderer.
     const std::string config =
         "{\"shadow_resolution\": " + std::to_string(m_project.graphics.shadowResolution) + "}";
-    if (m_rendererDriver->create(m_contractProvider, world, *m_rendererHost, config, why))
-        m_windowSurface = m_rendererDriver->createWindow(m_platform->nativeWindowHandle(),
-                                                         m_platform->nativeDisplayHandle(), uint32_t(m_width),
-                                                         uint32_t(m_height), why);
+    if (m_rendererDriver->create(m_contractProvider, world, *m_rendererHost, config, why)) {
+        // Colour stage C: an HDR window when the game asked and the renderer
+        // makes one; refused, said by name, and the SDR window instead.
+        std::string note;
+        m_windowSurface = m_rendererDriver->createGameWindow(m_platform->nativeWindowHandle(),
+                                                             m_platform->nativeDisplayHandle(), uint32_t(m_width),
+                                                             uint32_t(m_height), m_contractHdr, m_hdrOutput, note, why);
+        if (!note.empty()) LOG_WARN("Renderer", "HDR output requested: %s; SDR", note.c_str());
+    }
     if (!m_windowSurface) {
         m_rendererDriver.reset();
         m_rendererHost.reset();
@@ -401,8 +406,7 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
         m_contractPending = true;
         m_contractProvider = cfg.contractRenderer;
         setFrameCap(m_project.graphics.maxFps, m_project.graphics.unfocusedMaxFps);
-        if (cfg.hdrOutput)
-            LOG_WARN("Renderer", "HDR output is not behind the renderer contract yet: SDR");
+        m_contractHdr = cfg.hdrOutput;   // asked of the window surface when it is made
         LOG_INFO("Renderer", "forward-bgfx behind EngRendererProvider (WO-099)");
         return true;
     }

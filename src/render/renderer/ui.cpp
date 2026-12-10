@@ -212,8 +212,10 @@ void Renderer::drawUi() {
     // picture the swap chain held.
     if (m_viewRendered) bgfx::setViewClear(kUiView, BGFX_CLEAR_NONE);
     else                bgfx::setViewClear(kUiView, BGFX_CLEAR_COLOR, 0x000000ff);
+    // An HDR back buffer holds linear colour (1.0 SDR white): the UI's shader
+    // writes linear there, as forward-bgfx's HDR window does.
     if (m_ui->render(ui, kUiView, (uint16_t)m_backW, (uint16_t)m_backH,
-                     LibguiBgfx::Output::Screen))
+                     m_hdrBackbuffer ? LibguiBgfx::Output::SrgbTexture : LibguiBgfx::Output::Screen))
         m_viewRendered = true;   // the back buffer holds a picture: not blanked
 }
 

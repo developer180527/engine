@@ -686,6 +686,7 @@ private:
     void contractFrame(bool present);   // frameEnd's extract and present
     bool m_contractPending = false;
     const EngRendererProvider* m_contractProvider = nullptr;
+    bool m_contractHdr = false;   // the game asked for an HDR window (EngineConfig::hdrOutput)
     std::unique_ptr<RendererHost> m_rendererHost;
     std::unique_ptr<RendererDriver> m_rendererDriver;
     EngSurface m_windowSurface = 0;

@@ -12,7 +12,8 @@
 // window, a bgfx swap chain. Each view of a packet is drawn there through the
 // bgfx renderer's own passes: its view matrix, a projection from its lens in
 // bgfx's depth convention, its clear, its viewport, its exposure and tone
-// mapper. `capture` reads a surface's display half back as the bgfx renderer
+// mapper. An HDR window (contract 6) is an RGBA16F swap chain in extended
+// linear sRGB, its views encoded to it with their headroom. `capture` reads a surface's display half back as the bgfx renderer
 // reads its views (a blit, then bgfx::read, a few frames later).
 //
 // The world it draws is the engine's, copied through the C API at each extract
@@ -52,6 +53,7 @@
 #include "core/transform.h"
 #include "eng/eng_components.h"
 #include "eng/eng_world.h"
+#include "core/colour.h"
 #include "render/asset_registry.h"
 #include "core/cube_lut.h"
 #include "core/logger.h"
@@ -102,6 +104,7 @@ struct Target {
     ::Renderer::SurfaceTarget t;
     bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;   // a window's, ours
     bool window = false;
+    bool hdr = false;                  // an HDR window: RGBA16F, extended linear sRGB
     void* nativeWindow = nullptr;      // a window's, for its swap chain
     void* nativeDisplay = nullptr;
     uint32_t remakeAt = 0;             // resized: the swap chain is made again at this bgfx frame
@@ -134,9 +137,10 @@ struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kName = "forward-bgfx";
 #if ENGINE_WITH_GAME_UI
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_UI |
-                                                 ENG_RENDERER_CAP_SURFACE_TEXTURE;
+                                                 ENG_RENDERER_CAP_SURFACE_TEXTURE | ENG_RENDERER_CAP_HDR_OUTPUT;
 #else
-    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;
+    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS |
+                                                 ENG_RENDERER_CAP_HDR_OUTPUT;
 #endif
     // The engine's cooked formats, as assetlib writes them: a mesh, a
     // texture, a .material. Every renderer that reads these bytes declares it.
@@ -951,8 +955,20 @@ struct BgfxProvider final : rendererkit::Renderer {
         t.w = s.width;
         t.h = s.height;
         t.window = s.kind == ENG_SURFACE_WINDOW;
+        t.hdr = (s.flags & ENG_SURFACE_F_HDR) != 0;
         t.nativeWindow = s.nativeWindow;
         t.nativeDisplay = s.nativeDisplay;
+        if (t.hdr) {   // made or refused, never quietly SDR (contract 6)
+            const bgfx::Caps& c = *bgfx::getCaps();
+            if (!(c.formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_BACKBUFFER))
+                return fail(ENG_ERROR_UNSUPPORTED, "create_surface: HDR: %s cannot present RGBA16F",
+                            bgfx::getRendererName(c.rendererType));
+            // bgfx's HDR10 cap: the display shows extended range (Metal: the
+            // main screen's EDR potential; D3D: an HDR output; Vulkan: an HDR
+            // colour space).
+            if (!(c.supported & BGFX_CAPS_HDR10))
+                return fail(ENG_ERROR_UNSUPPORTED, "create_surface: HDR: the display shows no extended range");
+        }
         if (t.window) makeSwapChain(t);
         // The targets themselves are made when a view first draws into it
         // (ensure): a surface nothing draws costs nothing.
@@ -971,6 +987,13 @@ struct BgfxProvider final : rendererkit::Renderer {
         sc.ndt = t.nativeDisplay;
         sc.width = t.w;
         sc.height = t.h;
+        if (t.hdr) {
+            // Extended linear sRGB: the engine's primaries, 1.0 SDR white.
+            // HDR10 with RGBA16F is that colour space on each backend: Metal's
+            // layer ExtendedLinearSRGB with EDR, D3D's scRGB (G10 P709).
+            sc.formatColor = bgfx::TextureFormat::RGBA16F;
+            sc.flags |= BGFX_SWAP_CHAIN_HDR10;
+        }
         if (bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN) t.swapChain = bgfx::createFrameBuffer(sc);
     }
 
@@ -1031,10 +1054,12 @@ struct BgfxProvider final : rendererkit::Renderer {
         // frame until bgfx makes it. Nothing here can fail.
         unsample(id, t);
         release(t);
+        const bool hdr = t.hdr;
         t = Target{};
         t.w = s.width;
         t.h = s.height;
         t.window = true;
+        t.hdr = hdr;
         t.nativeWindow = s.nativeWindow;
         t.nativeDisplay = s.nativeDisplay;
         t.remakeAt = renderer->bgfxFrameNumber() + 2;   // ensure() makes it then
@@ -1093,6 +1118,11 @@ struct BgfxProvider final : rendererkit::Renderer {
             sv.display.toneMapper = v.tone_mapper == ENG_TONE_MAPPER_NONE ? display::ToneMapper::None
                                                                            : display::ToneMapper::PbrNeutral;
             if (v.grade_lut) sv.display.lut = lutFor(v.grade_lut);
+            if (t.hdr) {   // stage C: what the window shows, this frame
+                sv.display.output.encoding = display::OutputEncoding::ExtendedLinear;
+                sv.display.output.headroom = std::max(1.0f, v.output_headroom);
+                sv.display.output.unitScale = 1.0f;   // 1.0 is SDR white already
+            }
             frame.push_back(out);
         }
         return ENG_OK;
@@ -1130,10 +1160,15 @@ struct BgfxProvider final : rendererkit::Renderer {
             // Over what the frame's views drew; over its clear colour when none
             // drew there (sRGB-encoded, as the target holds it).
             const bool viewed = std::find(drawn.begin(), drawn.end(), u.surface) != drawn.end();
-            auto u8 = [](float c) { return uint32_t(std::lround(c * 255.0f)); };
-            const uint32_t rgba = (u8(u.clear[0]) << 24) | (u8(u.clear[1]) << 16) | (u8(u.clear[2]) << 8) | u8(u.clear[3]);
+            // An HDR window holds linear colour: the clear decoded, and the
+            // UI's shader writes linear (SDR white is 1.0 there too).
+            auto u8 = [](float c) { return uint32_t(std::lround(std::clamp(c, 0.0f, 1.0f) * 255.0f)); };
+            auto lin = [&](float c) { return t.hdr ? colour::srgbToLinear(c) : c; };
+            const uint32_t rgba = (u8(lin(u.clear[0])) << 24) | (u8(lin(u.clear[1])) << 16) |
+                                  (u8(lin(u.clear[2])) << 8) | u8(u.clear[3]);
             bgfx::setViewClear(view, viewed ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR, rgba);
-            ui->submit(u.p, view, uint16_t(t.w), uint16_t(t.h), LibguiBgfx::Output::Screen);
+            ui->submit(u.p, view, uint16_t(t.w), uint16_t(t.h),
+                       t.hdr ? LibguiBgfx::Output::SrgbTexture : LibguiBgfx::Output::Screen);
             window = window || t.window;
             if (!viewed) drawn.push_back(u.surface);
         }

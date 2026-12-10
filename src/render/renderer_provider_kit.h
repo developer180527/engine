@@ -158,6 +158,9 @@ private:
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u has unknown flags 0x%x", i, v.flags);
         for (uint32_t w : v.reserved)
             if (w) return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's reserved words are not zero", i);
+        if (!(v.output_headroom >= 0.0f) || v.output_headroom > 1e6f)   // NaN fails the first; 1e6: no display, so inf
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's output_headroom %g is not a finite 0 or more", i,
+                        double(v.output_headroom));
         if (v.projection > ENG_PROJECTION_ORTHOGRAPHIC)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: view %u's projection %u is not a projection", i, v.projection);
         if (v.tone_mapper > ENG_TONE_MAPPER_PBR_NEUTRAL)
@@ -345,6 +348,12 @@ template <class T> struct Table {
             if (d->flags & ~(EngSurfaceFlags)ENG_SURFACE_F_HDR)
                 return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: unknown flags 0x%x", d->flags);
             if (d->reserved) return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: reserved is not zero");
+            if ((d->flags & ENG_SURFACE_F_HDR) && d->kind != ENG_SURFACE_WINDOW)
+                return r->fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: HDR is for window surfaces only, not %s",
+                               kindName(d->kind));
+            if ((d->flags & ENG_SURFACE_F_HDR) && !(r->m_caps & ENG_RENDERER_CAP_HDR_OUTPUT))
+                return r->fail(ENG_ERROR_UNSUPPORTED, "create_surface: the '%s' renderer makes no HDR windows",
+                               T::kName);
             if (d->kind == ENG_SURFACE_WINDOW ? d->native_window == nullptr : (d->native_window || d->native_display))
                 return r->fail(ENG_ERROR_INVALID_ARGUMENT,
                                d->kind == ENG_SURFACE_WINDOW ? "create_surface: a window surface needs native_window"

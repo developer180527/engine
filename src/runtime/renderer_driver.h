@@ -45,7 +45,14 @@ public:
     bool live() const { return m_self != nullptr; }
 
     // 0 with why when the renderer refuses.
-    EngSurface createWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h, std::string& why);
+    // flags: ENG_SURFACE_F_HDR asks for an extended-range window; refused,
+    // `result` says how (UNSUPPORTED: ask again without it).
+    EngSurface createWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h, std::string& why,
+                            EngSurfaceFlags flags = 0, EngResult* result = nullptr);
+    // The game's window (colour stage C): HDR when `wantHdr` and the renderer
+    // makes one; else SDR. `hdr` says which, `note` why HDR was not made.
+    EngSurface createGameWindow(void* nativeWindow, void* nativeDisplay, uint32_t w, uint32_t h, bool wantHdr,
+                                bool& hdr, std::string& note, std::string& why);
     EngSurface createOffscreen(uint32_t w, uint32_t h, std::string& why);
     EngResult resize(EngSurface s, uint32_t w, uint32_t h);
     void destroySurface(EngSurface s);

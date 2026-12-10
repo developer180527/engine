@@ -40,7 +40,7 @@ int g_alive = 0;
 
 struct Rig final : rendererkit::Renderer {
     static constexpr const char* kName = "rig";
-    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_HEADLESS;
+    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;   // no HDR
     static constexpr const char* const* kProfiles = nullptr;
     static constexpr uint32_t kProfileCount = 0;
 
@@ -182,6 +182,21 @@ int main() {
     rig->onMade = Throw::None;
     const EngSurface s = offscreen(self);
     CHECK(s != 0 && rig->surfaces().size() == 1, "then a surface is made (%u)", s);
+
+    {   // contract 6: an HDR window, from a renderer without CAP_HDR_OUTPUT
+        EngSurfaceDesc d{};
+        d.struct_size = sizeof d;
+        d.kind = ENG_SURFACE_WINDOW;
+        d.width = d.height = 16;
+        d.flags = ENG_SURFACE_F_HDR;
+        d.native_window = &d;   // never looked at
+        EngSurface w = 0;
+        const int before = rig->hooks;
+        CHECK(P->create_surface(self, &d, &w) == ENG_ERROR_UNSUPPORTED && !w && rig->hooks == before &&
+                  lastError(self).find("no HDR windows") != std::string::npos,
+              "an HDR window without CAP_HDR_OUTPUT: UNSUPPORTED, the renderer never asked (%s)",
+              lastError(self).c_str());
+    }
 
     rig->onExtracted = Throw::Std;
     EngFramePacket f = packet();

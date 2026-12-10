@@ -6,6 +6,7 @@
 #include "components/colour_grading.h"
 #include "render/asset_registry.h"
 #include "render/bgfx_renderer_provider.h"
+#include "render/null_renderer_provider.h"
 #include "render/mesh.h"
 #include "render/primitive_library.h"
 #include "render/vertex.h"
@@ -127,6 +128,43 @@ void writeLut(const std::filesystem::path& p, const char* rgb, const char* domai
 
 }  // namespace
 
+// A renderer with windows and HDR whose display shows no extended range: the
+// null renderer, its windows offscreen surfaces, its HDR windows refused.
+namespace fake {
+EngRendererProvider table;
+int hdrAsked = 0, sdrMade = 0;
+bool refusedLast = false;
+EngResult createSurface(void* self, const EngSurfaceDesc* d, EngSurface* out) {
+    refusedLast = false;
+    if (d->flags & ENG_SURFACE_F_HDR) {
+        ++hdrAsked;
+        refusedLast = true;
+        *out = 0;
+        return ENG_ERROR_UNSUPPORTED;
+    }
+    EngSurfaceDesc o = *d;
+    o.kind = ENG_SURFACE_OFFSCREEN;
+    o.native_window = o.native_display = nullptr;
+    const EngResult r = engRendererNoneProvider()->create_surface(self, &o, out);
+    sdrMade += r == ENG_OK;
+    return r;
+}
+uint32_t lastError(void* self, char* buf, uint32_t size) {
+    if (!refusedLast) return engRendererNoneProvider()->last_error(self, buf, size);
+    const char* why = "create_surface: HDR: the display shows no extended range";
+    const uint32_t n = uint32_t(std::strlen(why));
+    if (buf && size) std::snprintf(buf, size, "%s", why);
+    return n;
+}
+const EngRendererProvider* provider(EngRendererCaps caps) {
+    table = *engRendererNoneProvider();
+    table.caps |= caps;
+    table.create_surface = createSurface;
+    table.last_error = lastError;
+    return &table;
+}
+}  // namespace fake
+
 int main() {
     EngEngineDesc ed = ENG_INIT(EngEngineDesc);
     ed.api_version = ENG_API_VERSION;
@@ -150,6 +188,37 @@ int main() {
                   std::count(again.begin(), again.end(), b) == 1,
               "the packet refused: told again next frame, once");
         check(h.take().empty(), "and taken once");
+    }
+    std::printf("the game's window, HDR or SDR (contract 6)\n");
+    {
+        RendererHost fh{RendererHost::Sources{}};
+        int window = 0;
+        for (EngRendererCaps caps : {EngRendererCaps(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HDR_OUTPUT),
+                                     EngRendererCaps(ENG_RENDERER_CAP_WINDOW)}) {
+            RendererDriver d;
+            std::string why, note;
+            bool hdr = true;
+            fake::hdrAsked = fake::sdrMade = 0;
+            const bool made = d.create(fake::provider(caps), world, fh, "", why);
+            const EngSurface s = made ? d.createGameWindow(&window, nullptr, 64, 32, true, hdr, note, why) : 0;
+            if (caps & ENG_RENDERER_CAP_HDR_OUTPUT)
+                check(s && !hdr && fake::hdrAsked == 1 && fake::sdrMade == 1 && note.find("extended range") != std::string::npos,
+                      "HDR asked and refused (UNSUPPORTED): the SDR window, and why");
+            else
+                check(s && !hdr && fake::hdrAsked == 0 && fake::sdrMade == 1 && note.find("no HDR windows") != std::string::npos,
+                      "HDR asked of a renderer without CAP_HDR_OUTPUT: never asked of it, the SDR window, and why");
+            std::printf("    note: %s\n", note.c_str());
+            d.destroy();
+        }
+        RendererDriver d;
+        std::string why, note;
+        bool hdr = true;
+        fake::hdrAsked = fake::sdrMade = 0;
+        const bool made = d.create(fake::provider(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HDR_OUTPUT), world, fh, "", why);
+        check(made && d.createGameWindow(&window, nullptr, 64, 32, false, hdr, note, why) && !hdr && note.empty() &&
+                  fake::hdrAsked == 0,
+              "SDR asked: SDR, HDR never asked of the renderer");
+        d.destroy();
     }
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "eng_renderer_driver_test";
     std::filesystem::create_directories(dir);

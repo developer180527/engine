@@ -38,10 +38,8 @@ the C API alone; every renderer passes it.
 ## Nothing
 `engRendererNoneProvider()` ("none") draws nothing and keeps every rule: it
 refuses what a real renderer refuses, reads nothing, acquires nothing, reports
-`presented` false (the engine paces itself) and offers only `stats`, all zero.
-
-A renderer without `CAP_EDITOR` refuses editor-viewport surfaces with
-`ENG_ERROR_UNSUPPORTED`; the editor runs only on renderers that have it.
+`presented` false (the engine paces itself) and offers only `stats`, all zero. Without `CAP_EDITOR`
+editor-viewport surfaces are `ENG_ERROR_UNSUPPORTED`; the editor runs only on renderers that have it.
 
 ## Ownership
 - The table and every optional part's table are static, never freed.
@@ -59,10 +57,11 @@ value is never reused; `destroy` frees every surface still alive. forward-bgfx's
 `config_json` is `{"shadow_resolution": 256 to 8192}` (else refused), composed
 from project.json's `graphics` until a project names a block per renderer.
 
-## UI, poses and surfaces as textures
+## UI, poses, surfaces as textures, HDR
 `CAP_UI`: the packet's `uis` (libgui's triangle form) over each surface after its views, else over `clear_color`.
 Skinned meshes in `get_pose`'s palette, else bind pose. `CAP_SURFACE_TEXTURE`: a material's texture
-`engine://surface/<id>` is that offscreen surface's last picture, sRGB (a world panel's UI on a mesh).
+`engine://surface/<id>` is that offscreen surface's last picture, sRGB (a world panel's UI on a mesh). `CAP_HDR_OUTPUT`:
+an `ENG_SURFACE_F_HDR` window is extended linear sRGB to each view's `output_headroom`, its UI linear; made or refused.
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets

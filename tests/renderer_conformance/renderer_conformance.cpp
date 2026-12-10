@@ -437,6 +437,16 @@ EngSurface checkSurfaces(const RendererConformance& c, void* self) {
     bad = offscreen();
     bad.kind = 9;
     refused(bad, ENG_ERROR_INVALID_ARGUMENT, "kind 9");
+    bad = offscreen();
+    bad.flags = ENG_SURFACE_F_HDR;
+    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "HDR on an offscreen surface (windows only)");
+    if (hasCap(ENG_RENDERER_CAP_WINDOW) && !hasCap(ENG_RENDERER_CAP_HDR_OUTPUT)) {
+        bad = offscreen();
+        bad.kind = ENG_SURFACE_WINDOW;
+        bad.flags = ENG_SURFACE_F_HDR;
+        bad.native_window = &bad;   // refused before it is ever looked at
+        refused(bad, ENG_ERROR_UNSUPPORTED, "an HDR window, without CAP_HDR_OUTPUT");
+    }
 
     EngSurfaceDesc ed = offscreen();
     ed.kind = ENG_SURFACE_EDITOR_VIEWPORT;
@@ -523,6 +533,12 @@ void checkFrame(void* self, EngSurface s, EngEntity camera) {
     bv = v;
     bv.reserved[2] = 1;
     refused(bad, "a view's reserved word");
+    bv = v;
+    bv.output_headroom = -1.0f;
+    refused(bad, "a negative output headroom");
+    bv = v;
+    bv.output_headroom = std::nanf("");
+    refused(bad, "a NaN output headroom");
     bv = v;
     bv.projection = 7;
     refused(bad, "projection 7");
@@ -640,6 +656,11 @@ void checkFrame(void* self, EngSurface s, EngEntity camera) {
     two[1].viewport[3] = 16;
     EngFramePacket tf = packetOf(two, 2, 6);
     CHECK(P->extract(self, &tf) == ENG_OK && P->present(self, nullptr) == ENG_OK, "two views into one surface, one a corner");
+    EngRenderView hv = viewOf(s, camera);
+    hv.output_headroom = 4.0f;
+    EngFramePacket hf = packetOf(&hv, 1, 7);
+    CHECK(P->extract(self, &hf) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+          "an output headroom on an offscreen surface: taken, and ignored (contract 6)");
 }
 
 // ── 6b. What lasts only for the call, and surfaces that go in the middle ──
