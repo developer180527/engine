@@ -1294,6 +1294,17 @@ EngResult engCreateWorld(EngEngine* engine, const EngWorldDesc* desc, EngWorld**
         EngWorld* w = it != worlds().end() ? it->second : makeWorld(rt, rt->simWorld());
         w->engine = engine;
         slot = w;
+        // A window and now a world: the renderer behind the contract is made
+        // over it here, before any module's on_world_start, so a UI begun
+        // there or before the first step is drawn (WO-099).
+        if (rt->contractRendererPending()) {
+            std::string why;
+            if (!rt->attachContractRenderer(w, why)) {
+                slot = nullptr;
+                engInternalDestroyWorld(w);
+                return fail(ENG_ERROR_UNSUPPORTED, "the renderer behind the contract could not start: " + why);
+            }
+        }
         // The modules' on_world_start, in order. One failing: the program's
         // hold is gone again and the slot free, as if the call had not happened.
         if (EngResult r = engInternalStartModules(engine, w); r != ENG_OK) {

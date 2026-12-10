@@ -1,13 +1,12 @@
 // eng_renderer_contract_window_test — a game's frame through the renderer
-// contract (WO-099 slice 5): ENGINE_RENDERER_CONTRACT=1, a window, and the
+// contract (WO-099 slice 5): a window, and the
 // runtime drawing with forward-bgfx behind EngRendererProvider through
 // RendererDriver, IRenderer a NullRenderer. Label `gui`: it needs a display;
 // skips (77) without one.
 //
-//   1. before the first step the renderer waits for the world; IRenderer is
-//      the null one
-//   2. the first step makes it: the window surface, uploads off, the game's UI
-//      moved onto it (a UI made before the step is drawn after it)
+//   1. the world makes it: the window surface, uploads off, the game's UI on
+//      it from the start; IRenderer is the null one
+//   2. the first step draws with it
 //   3. steps present; forward-bgfx's stats count the camera's view, one a
 //      frame, and the cube's triangles (with its mesh and without). That its
 //      pixels are right is render_golden_contract's, which reads them back: a
@@ -43,7 +42,6 @@ static int g_bad = 0;
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("eng_renderer_contract_window_test\n");
-    setenv("ENGINE_RENDERER_CONTRACT", "1", 1);
     EngEngineDesc d = ENG_INIT(EngEngineDesc);
     d.api_version = ENG_API_VERSION;
     d.app_name = "eng_renderer_contract_window_test";
@@ -67,10 +65,16 @@ int main() {
     EngWorld* world = nullptr;
     CHECK(engCreateWorld(e, nullptr, &world) == ENG_OK, "a world");
 
-    std::printf("1. before the first step\n");
-    CHECK(rt->rendererBehindContract() && rt->contractRendererPending() && !rt->rendererDriver(),
-          "the renderer behind the contract waits for the world");
+    std::printf("1. the world makes it\n");
+    CHECK(rt->rendererBehindContract() && !rt->contractRendererPending() && rt->rendererDriver(),
+          "forward-bgfx made over the world and the window");
+    CHECK(!rt->assetService().uploads(), "the engine's uploads are off: the renderer draws from bytes");
     CHECK(rt->renderer().pipeline() == nullptr, "IRenderer is the null one: no pipeline of its own");
+    if (!rt->rendererDriver()) {
+        engDestroyEngine(e);
+        std::printf("FAILED\n");
+        return 1;
+    }
 
     // A camera, a sun and a cube: the C API's components.
     const EngComponent cT = engFindComponent(world, "core.Transform");
@@ -95,18 +99,16 @@ int main() {
     engCreateEntity(world, "plane", &plane);
     engAddComponent(world, plane, cT, &at, sizeof at);
 
-    // The game's UI, made before the renderer is.
+    // The game's UI, before the first step.
     EngUiFrame f = ENG_INIT(EngUiFrame);
     const EngResult ub = engUiBeginFrame(world, &f);
     const bool uiBuilt = ub == ENG_OK && engUiEndFrame(world) == ENG_OK;
     if (!uiBuilt) std::printf("  note  no UI before the first step: %d %s\n", ub, engGetLastErrorMessage());
 
-    std::printf("2. the first step makes it\n");
+    std::printf("2. the first step draws with it\n");
     EngStepInfo info = ENG_INIT(EngStepInfo);
     const EngResult first = engStepWithDelta(e, 1.0 / 60.0, &info);
     CHECK(first == ENG_OK, "the first step (%s)", first == ENG_OK ? "ok" : engGetLastErrorMessage());
-    CHECK(rt->rendererDriver() && !rt->contractRendererPending(), "forward-bgfx made over the world and the window");
-    CHECK(!rt->assetService().uploads(), "the engine's uploads are off: the renderer draws from bytes");
     if (uiBuilt) CHECK(rt->gameUi() && rt->gameUi()->drawn(), "the UI made before the step is drawn by it");
     if (!rt->rendererDriver()) {
         engDestroyEngine(e);

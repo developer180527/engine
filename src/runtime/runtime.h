@@ -116,8 +116,8 @@ struct EngineConfig {
     // frame goes through RendererDriver to this provider, and IRenderer is a
     // NullRenderer. Null: the bgfx renderer as IRenderer, as before. The C
     // API sets it (the provider reads the world through the C API, which the
-    // runtime is below), with ENGINE_RENDERER_CONTRACT=1 until the boot moves
-    // for good. A game's frame only: the editor stays on IRenderer (WO-105).
+    // runtime is below): the C API's window boot gives it, and engine_host.
+    // A game's frame only: the editor stays on IRenderer (WO-105).
     const EngRendererProvider* contractRenderer = nullptr;
 
     // Residency budget for async-loaded cooked meshes, in MB. 0 = unbounded

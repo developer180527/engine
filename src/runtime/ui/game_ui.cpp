@@ -366,6 +366,10 @@ uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace 
                              uint32_t& material, std::string& error) {
     material = 0;
     if (!m_ui) { error = "the UI could not be made"; return 0; }
+    if (m_panels.size() >= kMaxPanels) {
+        error = "at most " + std::to_string(kMaxPanels) + " UI panels at once";
+        return 0;
+    }
     if (!(width >= 1.0f && height >= 1.0f && scale > 0.0f)) {
         error = "a panel is at least 1x1 units at a scale above 0";
         return 0;

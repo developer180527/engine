@@ -171,6 +171,9 @@ static int toolMain(int argc, char** argv) {
     cfg.projectRoot  = projectDir;
     cfg.defaultScene = false;
     cfg.hdrOutput    = hdrOutput;
+    // The game's frame behind EngRendererProvider (WO-099), as engine_player's:
+    // made over the world once the simulation runs, below.
+    cfg.contractRenderer = engInternalGameRenderer();
     auto  platform = makeDefaultPlatform();
     auto* plat     = platform.get();
     EngineRuntime engine;
@@ -237,6 +240,22 @@ static int toolMain(int argc, char** argv) {
         return 1;
     }
     engine.startSimulation(); // in-place: boot = play
+    // The renderer reads the world through the C API: a C world over the one
+    // being played (in place, so the same world for the whole run), held
+    // until after shutdown, as a kit holds its own.
+    EngWorld* contractWorld = nullptr;
+    if (engine.contractRendererPending()) {
+        contractWorld = engInternalAcquireKitWorld(&engine, engine.simWorld());
+        std::string why;
+        if (!engine.attachContractRenderer(contractWorld, why)) {
+            std::fprintf(stderr, "engine_host: the renderer could not start: %s\n", why.c_str());
+            engine.stopSimulation();
+            if (hasDevModule) game.shutdown(engine);
+            engine.shutdown();
+            engInternalReleaseKitWorld(contractWorld);
+            return 1;
+        }
+    }
 
     // Explicit loop rather than engine.run() so --frames can stop it: a
     // measurement whose length depends on when someone closes a window is not
@@ -329,6 +348,7 @@ static int toolMain(int argc, char** argv) {
     engine.stopSimulation();  // broadcasts onSimulationStop to ALL plugins
     if (hasDevModule) game.shutdown(engine);  // detach + release + dlclose
     engine.shutdown();        // stock plugins detach, world/devices die
+    engInternalReleaseKitWorld(contractWorld);   // the renderer that read it is gone
     return exitCode;
 }
 

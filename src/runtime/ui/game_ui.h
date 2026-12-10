@@ -131,6 +131,10 @@ public:
     // Its id (never reused) and the renderer's material for it (0: built, not
     // drawn: no renderer, or it draws no panel). 0 with `error` set when it
     // cannot be made.
+    // The most panels at once, whichever renderer draws them (eng_ui.h).
+    static constexpr size_t kMaxPanels = 4;
+    size_t panelCount() const { return m_panels.size(); }
+    // Zero with `error` said: refused, as a fifth is ("at most 4").
     uint32_t createPanel(float width, float height, float scale, PanelPlace place,
                          uint32_t& material, std::string& error);
     bool destroyPanel(uint32_t id);

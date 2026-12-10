@@ -251,12 +251,9 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
         return fail(code, std::move(why));
     };
     cfg.providerOverrides = e->providerChoices;
-    // forward-bgfx behind EngRendererProvider, until the boot moves for good
-    // (WO-099): a window's frame only.
-#if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX
-    if (const char* c = std::getenv("ENGINE_RENDERER_CONTRACT"); wd && c && std::strcmp(c, "1") == 0)
-        cfg.contractRenderer = engRendererForwardBgfxProvider();
-#endif
+    // A window's frame is drawn by forward-bgfx behind EngRendererProvider
+    // (WO-099), whenever the project's renderer is forward-bgfx.
+    if (wd) cfg.contractRenderer = engInternalGameRenderer();
     if (!rt->init(cfg, std::move(platform))) {
         if (!rt->bootError().empty()) {
             std::string why = rt->bootError();
@@ -681,13 +678,8 @@ EngResult engStepWithDelta(EngEngine* e, double dt, EngStepInfo* out) {
         // the simulation; only drawing is skipped.
         rt.frameHousekeeping();
         if (!e->headless) InputSystem::get().processEvents();
-        // The renderer behind the contract reads the C world: made at the
-        // first step that has one. A refusal is the step's error, once.
-        if (rt.contractRendererPending() && e->world) {
-            std::string why;
-            if (!rt.attachContractRenderer(e->world, why))
-                return fail(ENG_ERROR_UNSUPPORTED, "the renderer behind the contract could not start: " + why);
-        }
+        // The renderer behind the contract was made with the world
+        // (engCreateWorld); a step before one draws nothing.
         bool present = rt.canPresent();
         if (present) rt.tick((float)dt);
         else         rt.tickNoRender((float)dt);
@@ -1138,6 +1130,14 @@ EngResult engInternalCheckText(const char* text, const char* what) {
 }
 EngResult engInternalCheckEngine(const EngEngine* e) { return checkEngine(e); }
 EngWorld*& engInternalWorldSlot(EngEngine* e) { return e->world; }
+
+const EngRendererProvider* engInternalGameRenderer() {
+#if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX
+    return engRendererForwardBgfxProvider();
+#else
+    return nullptr;
+#endif
+}
 
 EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, EngModuleDesc& d, std::string& why) {
     if (!readIn(in, d)) { why = at + " is NULL or has no struct_size"; return ENG_ERROR_INVALID_ARGUMENT; }

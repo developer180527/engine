@@ -26,3 +26,7 @@ void engineMemBindFrameArena(mem::FrameArena* a);
 // no-ops.
 struct IRenderer;   // render/renderer_interface.h
 void engineDrawSubmitBindRenderer(IRenderer* r);
+// Behind EngRendererProvider (WO-099) the frame packet has no immediate draws:
+// a submitted mesh is not drawn, and the first one each run says so, naming
+// why. False again at unbind.
+void engineDrawSubmitNotDrawn(bool notDrawn);

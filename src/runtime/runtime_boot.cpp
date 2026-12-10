@@ -344,6 +344,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
     // The engine keeps its meshes on the CPU: the renderer draws them from
     // their bytes, and its device is not the engine's to upload into.
     m_assetService->setUploads(false);
+    engineDrawSubmitNotDrawn(true);   // the packet has no immediate draws
     m_rendererHost = std::make_unique<RendererHost>(RendererHost::sourcesOf(*this));
     m_rendererDriver = std::make_unique<RendererDriver>();
     // forward-bgfx's block, from project.json's graphics until a project

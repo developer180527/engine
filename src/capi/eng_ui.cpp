@@ -175,7 +175,8 @@ EngResult engUiCreatePanel(EngWorld* w, const EngUiPanelDesc* desc, EngUiPanel* 
         uint32_t material = 0;
         std::string error;
         const uint32_t id = ui->createPanel(desc->width, desc->height, scale, place, material, error);
-        if (!id) return fail(ENG_ERROR_INVALID_ARGUMENT, error);
+        if (!id) return fail(ui->panelCount() >= GameUi::kMaxPanels ? ENG_ERROR_REFUSED : ENG_ERROR_INVALID_ARGUMENT,
+                             error);
         if (ui->drawn() && !material) {   // the renderer refused it (see the log)
             ui->destroyPanel(id);
             return fail(ENG_ERROR_REFUSED, "the renderer draws no more UI panels (see the log)");

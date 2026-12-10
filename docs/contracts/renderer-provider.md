@@ -29,8 +29,8 @@ graphics API, GPU handle or mesh layout. It reads the world through the C API
 during `extract` only (a renderer keeping a copy reads what changed: a
 `core.Transform` stream also tells a new parent), gets the packet every renderer shares, acquires cooked
 bytes for its profile, and draws into surfaces the engine gives. It replaces
-`IRenderer`'s shape (`renderer.md`), in use until the boot moves (WO-099;
-`ENGINE_RENDERER_CONTRACT=1` moves a game's window frame now). The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is
+`IRenderer`'s shape (`renderer.md`): a game's window (the C API's, `engine_host`'s)
+is drawn through it; the editor's views still use `IRenderer` (WO-099, WO-105). The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is
 provisional, changing with `ENG_RENDERER_CONTRACT_VERSION`, until three
 renderers have held it. `tests/renderer_conformance/` plays the engine's side on
 the C API alone; every renderer passes it.

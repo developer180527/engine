@@ -1,5 +1,5 @@
 // eng_renderer_contract_hdr_window_test — an HDR window behind the renderer
-// contract (WO-099, contract 6): ENGINE_RENDERER_CONTRACT=1, a window asked
+// contract (WO-099, contract 6): a window asked
 // for with ENG_WINDOW_HDR_IF_AVAILABLE, forward-bgfx behind
 // EngRendererProvider. Label `gui`: it needs a display; skips (77) without.
 //
@@ -32,7 +32,6 @@ static bool has(const std::string& s, const char* what) { return s.find(what) !=
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("eng_renderer_contract_hdr_window_test\n");
-    setenv("ENGINE_RENDERER_CONTRACT", "1", 1);
     EngEngineDesc d = ENG_INIT(EngEngineDesc);
     d.api_version = ENG_API_VERSION;
     d.app_name = "eng_renderer_contract_hdr_window_test";

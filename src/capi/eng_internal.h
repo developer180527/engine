@@ -73,6 +73,10 @@ void engInternalStopModules(EngEngine* engine, EngWorld* world);
 // The C world of a simulation world: made at the first hold, and gone when the
 // program (engCreateWorld) and every C kit have let go.
 EngWorld* engInternalAcquireKitWorld(EngineRuntime* rt, flecs::world& world);
+// The renderer a game's window is drawn by behind EngRendererProvider
+// (WO-099): forward-bgfx when this build has it, else null (IRenderer). The
+// C API's window boot and engine_host both ask here.
+const struct EngRendererProvider* engInternalGameRenderer();
 void engInternalReleaseKitWorld(EngWorld* world);
 // For tests: as if an engine component had been this size in an earlier version.
 void engInternalAddOlderSize(EngWorld* world, EngComponent component, uint32_t size);

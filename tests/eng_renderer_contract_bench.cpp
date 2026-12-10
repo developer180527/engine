@@ -1,10 +1,9 @@
-// ── eng_renderer_contract_bench — a 50 000-object frame, both ways (WO-099) ──
+// ── eng_renderer_contract_bench — a 50 000-object frame (WO-099, WO-155) ──
 // Not a test: numbers. One program on the C API: a window, a camera, a sun and
-// 50 000 cubes (a quarter moving every frame, a tenth parented), stepped with
-// the renderer the engine has today (IRenderer) or with forward-bgfx behind
-// the contract (ENGINE_RENDERER_CONTRACT=1), each in its own process:
-//   build-inst/eng_renderer_contract_bench            the IRenderer path
-//   build-inst/eng_renderer_contract_bench contract   behind the contract
+// 50 000 cubes (every BENCH_MOVE_EVERY-th moving each frame, 4 by default; a
+// tenth parented), drawn by forward-bgfx behind EngRendererProvider, as every
+// C API game's window is:
+//   build-inst/eng_renderer_contract_bench [objects]
 // Prints the median and the 90th percentile of engStepWithDelta over 200
 // frames, after 30 to warm up. The moves are made between steps and not timed.
 // Needs a display; says so and exits 77 without one.
@@ -19,10 +18,10 @@
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    const bool contract = argc > 1 && std::strcmp(argv[1], "contract") == 0;
-    const int objects = argc > 2 ? std::atoi(argv[2]) : 50000;
-    if (contract) setenv("ENGINE_RENDERER_CONTRACT", "1", 1);
-    else unsetenv("ENGINE_RENDERER_CONTRACT");
+    // An old "contract" first argument is accepted and ignored: there is one way now.
+    int arg = 1;
+    if (argc > arg && std::strcmp(argv[arg], "contract") == 0) ++arg;
+    const int objects = argc > arg ? std::atoi(argv[arg]) : 50000;
 
     EngEngineDesc d = ENG_INIT(EngEngineDesc);
     d.api_version = ENG_API_VERSION;
@@ -103,8 +102,7 @@ int main(int argc, char** argv) {
             ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
     std::sort(ms.begin(), ms.end());
-    std::printf("%s, %d objects: step median %.2f ms, p90 %.2f ms\n", contract ? "contract " : "IRenderer",
-                objects, ms[ms.size() / 2], ms[ms.size() * 9 / 10]);
+    std::printf("%d objects: step median %.2f ms, p90 %.2f ms\n", objects, ms[ms.size() / 2], ms[ms.size() * 9 / 10]);
     engDestroyWorld(world);
     engDestroyEngine(e);
     return 0;

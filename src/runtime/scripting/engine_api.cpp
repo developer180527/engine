@@ -423,7 +423,12 @@ uint64_t engineMemTaggedBytes(uint8_t tag) {
 // frame's reset was gated — the 480 KB/s server leak
 // (src/runtime/docs/issues.md, 2026-08-10).
 static IRenderer* g_drawRenderer = nullptr;
-void engineDrawSubmitBindRenderer(IRenderer* r) { g_drawRenderer = r; }
+static bool g_drawNotDrawn = false, g_drawNotDrawnSaid = false;
+void engineDrawSubmitBindRenderer(IRenderer* r) {
+    g_drawRenderer = r;
+    if (!r) g_drawNotDrawn = g_drawNotDrawnSaid = false;
+}
+void engineDrawSubmitNotDrawn(bool notDrawn) { g_drawNotDrawn = notDrawn; }
 
 void engineDrawSubmitMesh(uint32_t meshHandle, uint32_t materialHandle,
                           const float model[16]) {
@@ -436,6 +441,11 @@ void engineDrawSubmitMesh(uint32_t meshHandle, uint32_t materialHandle,
     // code runs on a client and a server, and a system that draws simply draws
     // nothing there without anyone testing for it.
     if (!g_drawRenderer || !model) return;
+    if (g_drawNotDrawn && !g_drawNotDrawnSaid) {
+        g_drawNotDrawnSaid = true;
+        LOG_WARN("EngineApi", "engineDrawSubmitMesh: not drawn: the renderer is behind EngRendererProvider, "
+                           "whose frame has no immediate draws; give the mesh an entity with a MeshRenderer");
+    }
     g_drawRenderer->submitDraw(MeshHandle{meshHandle}, MaterialHandle{materialHandle},
                                model);
 }
