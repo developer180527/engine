@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "gpu_test_device.h"
+#include "render/gpu_backend.h"
 
 #include "runtime/services/async_loader.h"
 #include "runtime/services/asset_service.h"
@@ -132,11 +133,26 @@ int main() {
         loader.setProjectRoot(proj);
         CHECK(loader.hasCooked(raw), "the fixture cooked (and the registry finds it by the raw path)");
 
+        // Counted: the drain hands the parsed bytes over (gpu::adopt), never a
+        // copy staged on the worker that a load not drained would strand.
+        static int copies = 0, adopted = 0;
+        static gpu::Backend counting = gpu::bgfxBackend();
+        counting.copy = [](const void* d, uint32_t n) { ++copies; return gpu::bgfxBackend().copy(d, n); };
+        counting.adopt = [](void* d, uint32_t n, gpu::ReleaseFn r, void* u) {
+            ++adopted;
+            return gpu::bgfxBackend().adopt(d, n, r, u);
+        };
+        gpu::install(&counting);
         int okCount = 0;
+        AsyncLoadResult loaded;
         loader.load(raw, "tri",
-                    [&](const AsyncLoadResult&, const std::string&) { ++okCount; });
+                    [&](const AsyncLoadResult& r, const std::string&) { ++okCount; loaded = r; });
         CHECK(pumpUntilDrained(loader, storage), "obj load drains");
         CHECK(okCount == 1, "load callback fired (%d)", okCount);
+        const Mesh* m = storage.meshes.getMesh(loaded.mesh);
+        CHECK(m && m->valid() && copies == 0 && adopted == 2,
+              "its buffers made from the parsed bytes, handed over (%d) and none copied (%d)", adopted, copies);
+        gpu::install(&gpu::bgfxBackend());
         CHECK(loader.isLoaded(raw), "isLoaded() true for the raw path");
 
         std::string fwd = raw;                              // forward-slash twin

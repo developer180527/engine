@@ -38,30 +38,31 @@
 // Async internals — GPU-ready intermediate types + worker state
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Pre-copied texture pixels (staged on a worker thread, handle on main).
-// Carries the cooked format + mip count so block-compressed (BC7/BC5)
-// payloads upload as-is — the runtime never decodes texels.
+// A cooked texture's pixels, parsed on the worker and staged without a copy
+// at the main-thread create (gpu::adopt), so a load never drained strands
+// nothing (WO-099). Carries the cooked format + mip count so block-compressed
+// (BC7/BC5) payloads upload as-is — the runtime never decodes texels.
 struct TexGPU {
-    gpu::Blob* mem = nullptr;
+    std::vector<uint8_t> pixels;   // empty: no texture
     uint16_t w = 0, h = 0;
     uint32_t format = 0;      // assetlib::TextureFormatId
     uint32_t mips   = 1;
     gpu::ColourSpace cs = gpu::ColourSpace::Linear;
 };
 
-// Worker side: stage a cooked texture's payload for main-thread creation.
-static TexGPU stageTexGPU(const assetlib::TextureAsset& t) {
+// Worker side: a cooked texture's payload, taken, for main-thread creation.
+static TexGPU stageTexGPU(assetlib::TextureAsset& t) {
     TexGPU out;
     const gpu::ColourSpace cs = cookedColourSpace(t.header, "streamed texture");
-    // Format check BEFORE the memcpy: createTexture2D's refusal would strand the
-    // staged bytes for the process lifetime (render/gpu.h), and a mis-targeted
-    // build takes that path for every texture in the scene.
+    // Format check first: createTexture2D's refusal would strand the staged
+    // bytes for the process lifetime (render/gpu.h), and a mis-targeted build
+    // takes that path for every texture in the scene.
     if (!gpu::textureFormatSupported(t.header.format, cs)) return out;
     if (!gpu::textureSizeMatches(t.header.width, t.header.height, t.header.mipCount, t.header.format, t.pixels.size())) {
         LOG_ERROR("AssetService", "streamed texture: payload does not match its header (truncated or damaged)");
         return out;
     }
-    out.mem    = gpu::copy(t.pixels.data(), (uint32_t)t.pixels.size());
+    out.pixels = std::move(t.pixels);
     out.w      = (uint16_t)t.header.width;
     out.h      = (uint16_t)t.header.height;
     out.format = t.header.format;
@@ -71,8 +72,8 @@ static TexGPU stageTexGPU(const assetlib::TextureAsset& t) {
 }
 
 // Main thread: one create path for every cooked-texture drain site.
-static gpu::TextureHandle createTexFromGPU(const TexGPU& t) {
-    return gpu::createTexture2D(t.w, t.h, (uint16_t)t.mips, t.format, t.cs, t.mem);
+static gpu::TextureHandle createTexFromGPU(TexGPU& t) {
+    return gpu::createTexture2D(t.w, t.h, (uint16_t)t.mips, t.format, t.cs, gpu::adopt(std::move(t.pixels)));
 }
 
 // Pre-copied material data ready for main-thread finalization
@@ -101,12 +102,11 @@ struct ReadyAsset {
     std::string error;
 
     // ── Uploads off (setUploads): the parsed mesh, installed at the drain as
-    // the sync load installs it; a texture its size in texData, no `mem`.
+    // the sync load installs it; a texture its size in texData, no pixels.
     std::shared_ptr<assetlib::MeshAsset> parsed;
 
     // ── Mesh fields (type == kMesh) ──
-    gpu::Blob* vertexMem  = nullptr;
-    gpu::Blob* indexMem   = nullptr;
+    std::vector<uint8_t> vertexBytes, indexBytes;   // staged at the create (gpu::adopt)
     uint32_t            indexCount  = 0;
     uint32_t            indexStride = 4;
     uint32_t            vertexFlags = 0;   // the cooked vertex format
@@ -937,10 +937,8 @@ void AssetService::workerLoop() {
                 result.error = "Stride mismatch — re-cook needed";
             } else {
                 const auto& hdr = asset.header;
-                result.vertexMem  = gpu::copy(asset.vertexData.data(),
-                                    static_cast<uint32_t>(asset.vertexData.size()));
-                result.indexMem   = gpu::copy(asset.indexData.data(),
-                                    static_cast<uint32_t>(asset.indexData.size()));
+                result.vertexBytes = std::move(asset.vertexData);
+                result.indexBytes  = std::move(asset.indexData);
                 result.indexCount  = hdr.indexCount;
                 result.indexStride = hdr.indexStride;
                 result.vertexFlags = hdr.vertexFlags;
@@ -1290,11 +1288,13 @@ bool AssetService::drainUploads() {
                     item.key.c_str(), h.id);
     } else if (item.type == ReadyAsset::kMesh) {
         // ── Finalize mesh ───────────────────────────────────────────
+        // The residency cost, read before the bytes go to the device.
+        const uint64_t bytes = item.vertexBytes.size() + item.indexBytes.size();
         gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
-            item.vertexMem, item.vertexFlags);
-        gpu::IndexBufferHandle  ibh = (item.indexStride == 4)
-            ? gpu::createIndexBuffer(item.indexMem, gpu::IndexFormat::U32)
-            : gpu::createIndexBuffer(item.indexMem, gpu::IndexFormat::U16);
+            gpu::adopt(std::move(item.vertexBytes)), item.vertexFlags);
+        gpu::IndexBufferHandle  ibh = gpu::createIndexBuffer(
+            gpu::adopt(std::move(item.indexBytes)),
+            item.indexStride == 4 ? gpu::IndexFormat::U32 : gpu::IndexFormat::U16);
 
         if (!vbh.valid() || !ibh.valid()) {
             gpu::destroy(vbh);
@@ -1314,7 +1314,7 @@ bool AssetService::drainUploads() {
         // Finalize materials
         std::vector<MaterialHandle> matHandles;
         // Resolves materials the worker deliberately did NOT stage (see the
-        // staging comment): a null `mem` with a non-empty name means "another
+        // staging comment): no pixels with a non-empty name means "another
         // material in this mesh already uploaded this file" — share its handle
         // instead of uploading a second copy. Populated in the same order the
         // worker staged, so the first user is always seen first.
@@ -1326,7 +1326,7 @@ bool AssetService::drainUploads() {
             // uploaded. Only the SHAPE of the result changed.
             TextureHandle base, norm;
 
-            if (mg.baseColor.mem) {
+            if (!mg.baseColor.pixels.empty()) {
                 auto th = createTexFromGPU(mg.baseColor);   // format-aware
                 if (th.valid()) {
                     base = m_textures.addTexture(
@@ -1342,7 +1342,7 @@ bool AssetService::drainUploads() {
                 // the same behaviour as before.
             }
 
-            if (mg.normalMap.mem) {
+            if (!mg.normalMap.pixels.empty()) {
                 auto th = createTexFromGPU(mg.normalMap);
                 if (th.valid()) {
                     norm = m_textures.addTexture(
@@ -1383,10 +1383,6 @@ bool AssetService::drainUploads() {
         }
         {
             // Residency bookkeeping: GPU-side byte cost + fresh LRU stamp.
-            // (the backend releases the staging blob at frame end — reading the
-            // sizes here, microseconds after handle creation, is safe.)
-            const uint64_t bytes =
-                gpu::blobSize(item.vertexMem) + gpu::blobSize(item.indexMem);
             std::lock_guard<std::mutex> lk(m_loadedMtx);
             m_loadedMeshes[item.key] =
                 {h, bytes, ++m_useClock};

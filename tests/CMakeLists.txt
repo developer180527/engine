@@ -1442,6 +1442,8 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
         endif()
     endif()
     engine_test(residency_test LIB engine_runtime engine_cooking)
+    # Background loads stage nothing a create does not take (WO-099 slice 12).
+    engine_test(upload_staging_test LIB engine_runtime engine_cooking)
 # ── The editor's first automated coverage ────────────────────────────────────
 # UndoStack is header-only with no ImGui in its include graph, and it is the
 # editor's most consequential logic: a wrong undo destroys authored work and

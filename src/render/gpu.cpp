@@ -38,6 +38,23 @@ Blob* alloc(uint32_t bytes) {
     if (!b || bytes == 0) return nullptr;
     return b->alloc(bytes);
 }
+Blob* adopt(void* data, uint32_t bytes, ReleaseFn release, void* user) {
+    const Backend* b = g_backend.load();
+    if (!b || data == nullptr || bytes == 0) {
+        if (release) release(data, user);
+        return nullptr;
+    }
+    return b->adopt(data, bytes, release, user);
+}
+Blob* adopt(std::vector<uint8_t>&& bytes) {
+    if (bytes.empty() || !g_backend.load()) {   // nothing staged: freed with the caller's
+        std::vector<uint8_t>().swap(bytes);
+        return nullptr;
+    }
+    auto* held = new std::vector<uint8_t>(std::move(bytes));
+    return adopt(held->data(), uint32_t(held->size()),
+                 [](void*, void* user) { delete static_cast<std::vector<uint8_t>*>(user); }, held);
+}
 void* blobData(Blob* blob) {
     const Backend* b = g_backend.load();
     return (b && blob) ? b->blobData(blob) : nullptr;

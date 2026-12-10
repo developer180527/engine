@@ -13,13 +13,6 @@
 #include <cstdint>
 #include <optional>
 
-// Staging allocations cross this boundary by pointer only. They used to be
-// `const bgfx::Memory*` behind a forward declaration, which kept the bgfx API
-// out of consumers (audit A.4) but still named a backend in the runtime's
-// header — so the type, not just the include, was the coupling. gpu::Blob is
-// opaque by construction (render/gpu.h).
-
-#include "render/gpu.h"
 #include "assets/asset_storage.h"
 #include "animation/skeleton.h"
 #include "animation/animation_clip.h"
@@ -27,9 +20,11 @@
 #include "assets/cook_requests.h"
 
 // -----------------------------------------------------------------------
-// GPU-ready data — ALL heavy work (parse + decode + the staging memcpy) is
-// done on the worker thread. The main thread only creates handles, which is
-// submitting a command — O(microseconds), no memcpy, no stall.
+// Parsed data — ALL heavy work (read, parse, decode) is done on the worker
+// thread, and what crosses to the main thread is CPU bytes, nothing of a
+// device's. The main thread hands those bytes to the device without a copy as
+// it creates each object (gpu::adopt), so a load never drained strands
+// nothing, and the runtime names no GPU type (WO-099).
 // -----------------------------------------------------------------------
 
 struct SubRange {
@@ -40,8 +35,8 @@ struct SubRange {
 };
 
 struct MeshGPUData {
-    gpu::Blob* vertexMem  = nullptr;          // pre-staged by worker
-    gpu::Blob* indexMem   = nullptr;          // pre-staged by worker
+    std::vector<uint8_t> vertexBytes;   // the cooked vertices, as read
+    std::vector<uint8_t> indexBytes;
     uint32_t  indexCount  = 0;
     bool      use32       = false;
     bool      doubleSided = false;
@@ -56,13 +51,13 @@ struct MeshGPUData {
 };
 
 struct TextureGPUData {
-    gpu::Blob* mem = nullptr;          // nullptr = no texture
+    std::vector<uint8_t> pixels;       // empty = no texture
     uint16_t w = 0, h = 0;
     uint32_t format = 0;               // assetlib::TextureFormatId (0=RGBA8)
     uint32_t mips   = 1;               // >1 = pre-mipped BC payload
-    // How the GPU interprets the bytes. Linear by default so an unset field is
-    // the pre-stage-A behaviour, never a silent sRGB decode of a normal map.
-    gpu::ColourSpace cs = gpu::ColourSpace::Linear;
+    // How the GPU reads the bytes. Linear by default so an unset field is the
+    // pre-stage-A behaviour, never a silent sRGB decode of a normal map.
+    bool srgb = false;
 };
 
 struct MaterialGPUData {
@@ -75,8 +70,8 @@ struct MaterialGPUData {
     std::string    normalMapName;
 };
 
-// Fully prepared asset: all CPU work AND all staging copies done on worker.
-// drainOne() on the main thread just creates handles and spawns the entity.
+// Fully prepared asset: all CPU work done on the worker. drainOne() on the
+// main thread just creates handles and spawns the entity.
 struct LoadedAsset {
     // Loaded: staged and ready to upload. NotCooked: the mesh, or a texture
     // its materials name, has no Ready cook yet (`needsCook` says which).
@@ -142,7 +137,7 @@ public:
     void setRegistry(assetlib::AssetRegistry* r) { m_registry = r; }
     void setProjectRoot(const std::filesystem::path& root) { m_projectRoot = root; }
 
-    // Main thread only. O(microseconds) — only creates GPU handles.
+    // Main thread only. O(microseconds) — only creates GPU handles (no copy).
     // Returns true if an asset was processed.
     bool drainOne(AssetStorage& storage);
 

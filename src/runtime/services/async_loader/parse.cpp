@@ -2,8 +2,8 @@
 // One of AsyncLoader's three TUs (loader.cpp queue/lifecycle, upload.cpp GPU
 // handle creation). Everything here runs on the job pool: reading a cooked
 // mesh and the cooked textures its materials name, decoding its skeleton and
-// clips (ozz), and the gpu::copy staging memcpys (thread-safe — the backend's
-// pool allocator wraps malloc). No GPU HANDLES are created here.
+// clips (ozz). Nothing is staged here: the parsed bytes go to the main thread,
+// which hands them to the device as it creates (upload.cpp, gpu::adopt).
 //
 // COOKED CONTENT ONLY (WO-018). This file used to fall back to parsing the
 // SOURCE with Assimp when nothing was cooked, and to find textures by
@@ -23,6 +23,7 @@
 
 #include <assetlib/mesh_asset.h>
 #include <assetlib/texture_asset.h>
+#include "render/gpu.h"
 
 #include <cstring>
 #include <filesystem>
@@ -32,7 +33,7 @@
 namespace {
 
 // A cooked texture, staged for upload. Empty on a miss.
-TextureGPUData stageTexture(const assetlib::TextureAsset& t, const std::string& name) {
+TextureGPUData stageTexture(assetlib::TextureAsset& t, const std::string& name) {
     const gpu::ColourSpace cs = cookedColourSpace(t.header, name.c_str());
     // BEFORE staging. gpu::createTexture2D can refuse this format, and a
     // refusal there strands the staged payload for the life of the process
@@ -46,8 +47,8 @@ TextureGPUData stageTexture(const assetlib::TextureAsset& t, const std::string& 
         return {};
     }
     TextureGPUData g;
-    g.cs     = cs;
-    g.mem    = gpu::copy(t.pixels.data(), (uint32_t)t.pixels.size());
+    g.srgb   = cs == gpu::ColourSpace::Srgb;
+    g.pixels = std::move(t.pixels);   // staged at the create, without a copy
     g.w      = (uint16_t)t.header.width;
     g.h      = (uint16_t)t.header.height;
     g.format = t.header.format;   // BC blocks upload as-is
@@ -164,8 +165,8 @@ LoadedAsset AsyncLoader::processFile(const std::string& path, const std::string&
     out.needsCook.clear();
 
     MeshGPUData gd;
-    gd.vertexMem   = gpu::copy(asset.vertexData.data(), (uint32_t)asset.vertexData.size());
-    gd.indexMem    = gpu::copy(asset.indexData.data(),  (uint32_t)asset.indexData.size());
+    gd.vertexBytes = std::move(asset.vertexData);   // staged at the create, without a copy
+    gd.indexBytes  = std::move(asset.indexData);
     gd.indexCount  = h.indexCount;
     gd.use32       = (h.indexStride == 4);
     gd.doubleSided = false;

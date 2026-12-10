@@ -22,6 +22,7 @@
 //    the process. Found in review; the contract sentence in gpu.h had claimed
 //    the opposite.
 #include <cstdio>
+#include <vector>
 
 #include <assetlib/texture_asset.h>
 
@@ -70,6 +71,14 @@ int main() {
 
         CHECK(!gpu::textureFormatSupported(assetlib::kTexRGBA8, gpu::ColourSpace::Linear),
               "and no format is supported without a device");
+    }
+    {   // gpu::adopt with no device: nothing staged, the bytes given back at once
+        static int released = 0;
+        static uint32_t px = 0xFFFFFFFFu;
+        gpu::Blob* a = gpu::adopt(&px, sizeof px, [](void*, void* u) { ++*static_cast<int*>(u); }, &released);
+        CHECK(a == nullptr && released == 1, "adopt: null, the caller's bytes released at once");
+        std::vector<uint8_t> v(64, 1);
+        CHECK(gpu::adopt(std::move(v)) == nullptr && v.capacity() == 0, "adopt of a vector: null, its storage freed");
     }
 
     if (!initTestDevice()) return 1;
@@ -155,6 +164,22 @@ int main() {
             gpu::createTexture2D(1, 1, 1, assetlib::kTexRGBA8, gpu::ColourSpace::Linear, orphan);
         CHECK(rescued.valid(), "the refused blob is intact: a 1x1 RGBA8 create consumes it");
         gpu::destroy(rescued);
+    }
+
+    // ── 4b. gpu::adopt: the caller's bytes, no copy, released when used ────
+    {
+        std::printf("\n-- 4b. adopt --\n");
+        static int released = 0;
+        static uint32_t idx[3] = {0, 1, 2};
+        gpu::Blob* a = gpu::adopt(idx, sizeof idx, [](void*, void* u) { ++*static_cast<int*>(u); }, &released);
+        CHECK(a != nullptr && gpu::blobData(a) == idx, "adopt stages the caller's own bytes, not a copy");
+        gpu::IndexBufferHandle ib = gpu::createIndexBuffer(a, gpu::IndexFormat::U32);
+        CHECK(ib.valid() && released == 0, "an index buffer made from them, the bytes still held");
+        bgfx::frame();
+        bgfx::frame();
+        CHECK(released == 1, "released once the device has them (%d)", released);
+        gpu::destroy(ib);
+        CHECK(gpu::adopt(std::vector<uint8_t>{}) == nullptr, "an empty vector stages nothing");
     }
 
     shutdownTestDevice();

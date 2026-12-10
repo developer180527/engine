@@ -62,21 +62,23 @@ bool AsyncLoader::drainOne(AssetStorage& storage) {
     // Upload materials (handle creation only — data already staged)
     std::vector<MaterialHandle> matHandles(req.asset.materials.size());
     for (size_t i = 0; i < req.asset.materials.size(); ++i) {
-        const MaterialGPUData& mg = req.asset.materials[i];
+        MaterialGPUData& mg = req.asset.materials[i];
         // Format-aware creates: BC7/BC5 blocks + pre-built mips upload
-        // exactly as cooked (mem already copied — instant).
-        auto createTex = [](const TextureGPUData& t) {
-            return gpu::createTexture2D(t.w, t.h, (uint16_t)t.mips, t.format, t.cs, t.mem);
+        // exactly as cooked, the parsed bytes handed over (no copy).
+        auto createTex = [](TextureGPUData& t) {
+            return gpu::createTexture2D(t.w, t.h, (uint16_t)t.mips, t.format,
+                                        t.srgb ? gpu::ColourSpace::Srgb : gpu::ColourSpace::Linear,
+                                        gpu::adopt(std::move(t.pixels)));
         };
         TextureHandle base, norm;
-        if (mg.baseColorTexture.mem) {
+        if (!mg.baseColorTexture.pixels.empty()) {
             gpu::TextureHandle th = createTex(mg.baseColorTexture);
             if (th.valid()) {
                 Texture tex; tex.handle = th;
                 base = storage.textures.addTexture(std::move(tex));
             }
         }
-        if (mg.normalMapTexture.mem) {
+        if (!mg.normalMapTexture.pixels.empty()) {
             gpu::TextureHandle th = createTex(mg.normalMapTexture);
             if (th.valid()) {
                 Texture tex; tex.handle = th;
@@ -102,19 +104,19 @@ bool AsyncLoader::drainOne(AssetStorage& storage) {
 
     // Upload meshes (handle creation only — data already staged)
     MeshHandle firstHandle{};
-    for (const MeshGPUData& mg : req.asset.meshes) {
-        if (!mg.vertexMem || !mg.indexMem) {
-            LOG_ERROR("Loader", "Skipping mesh with null GPU memory: %s",
+    for (MeshGPUData& mg : req.asset.meshes) {
+        if (mg.vertexBytes.empty() || mg.indexBytes.empty() || !gpu::deviceAvailable()) {
+            LOG_ERROR("Loader", "Skipping mesh with no GPU buffers to make: %s",
                       req.asset.name.c_str());
             continue;
         }
-        // Select vertex layout based on whether this mesh has bone data
+        // The vertex layout the cook wrote; the parsed bytes handed over.
         gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
-            mg.vertexMem, mg.vertexFlags);
+            gpu::adopt(std::move(mg.vertexBytes)), mg.vertexFlags);
 
         gpu::IndexBufferHandle ibh = gpu::createIndexBuffer(
-            mg.indexMem, mg.use32 ? gpu::IndexFormat::U32
-                                  : gpu::IndexFormat::U16); // instant — no memcpy
+            gpu::adopt(std::move(mg.indexBytes)),
+            mg.use32 ? gpu::IndexFormat::U32 : gpu::IndexFormat::U16);
 
         Mesh mesh(vbh, ibh, mg.indexCount);
         mesh.doubleSided = mg.doubleSided;

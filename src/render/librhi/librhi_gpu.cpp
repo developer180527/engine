@@ -93,6 +93,13 @@ gpu::Blob* allocBlob(uint32_t bytes) {
     header(b)->size = bytes;
     return b;
 }
+// The payload is written into the device's buffer at once, so the caller's
+// bytes are copied and released here.
+gpu::Blob* adoptBlob(void* data, uint32_t bytes, gpu::ReleaseFn release, void* user) {
+    gpu::Blob* b = copyBlob(data, bytes);
+    if (release) release(data, user);
+    return b;
+}
 void* blobData(gpu::Blob* b) { return payload(b); }
 uint32_t blobSize(const gpu::Blob* b) { return reinterpret_cast<const BlobHeader*>(b)->size; }
 
@@ -365,7 +372,7 @@ void destroyFrameBuffer(uint16_t) {}
 
 const gpu::Backend kLibrhi = {
     "librhi",
-    copyBlob, allocBlob, blobData, blobSize,
+    copyBlob, allocBlob, adoptBlob, blobData, blobSize,
     createVertexBuffer, createIndexBuffer,
     formatSupported, createTexture2D,
     destroyVertexBuffer, destroyIndexBuffer, destroyTexture, destroyFrameBuffer,

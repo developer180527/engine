@@ -13,7 +13,7 @@ tests:
   - tests/gpu_seam_test.cpp
 covers:
   - src/render/gpu.h
-verified: 2026-12-09
+verified: 2026-12-10
 ---
 
 # gpu-seam — the renderer's own GPU vocabulary
@@ -31,12 +31,11 @@ includes outside the seam.
 Not yet written.
 
 ## Ownership
-A handle is its backend's while that backend is installed; destroying it after
-is a no-op (the device freed it). A blob is consumed by its create (gpu.h).
+A handle is its backend's while that backend is installed; after, destroying it is a no-op. A blob is consumed by its
+create (gpu.h); `adopt` stages the caller's bytes uncopied, and the engine stages just before a create, so none strands.
 
 ## Threading
-Staging and `textureFormatSupported` from any thread (the backend is read
-atomically); creation and destruction on the main thread.
+Staging and `textureFormatSupported` from any thread (the backend is read atomically); creation and destruction on main.
 
 ## Timing
 Not yet written.

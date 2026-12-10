@@ -31,6 +31,8 @@ struct Backend {
     // Staging. Thread-safe: loader workers call these.
     Blob* (*copy)(const void* data, uint32_t bytes);
     Blob* (*alloc)(uint32_t bytes);
+    // The caller's bytes, released through `release` when consumed (gpu.h).
+    Blob* (*adopt)(void* data, uint32_t bytes, ReleaseFn release, void* user);
     void* (*blobData)(Blob* b);
     uint32_t (*blobSize)(const Blob* b);
 

@@ -3,6 +3,7 @@
 #include "render/gpu.h"
 #include "render/vertex.h"
 #include <assetlib/mesh_asset.h>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 
@@ -54,17 +55,15 @@ MeshHandle load(const std::filesystem::path& cookedPath,
         return {};
     }
 
-    // Vertex buffer — raw bytes map directly to Vertex layout, zero conversion
+    // Vertex buffer — raw bytes map directly to Vertex layout, zero conversion,
+    // and handed to the device as read, without a copy (gpu::adopt)
     gpu::VertexBufferHandle vbh = gpu::createVertexBuffer(
-        gpu::copy(asset.vertexData.data(),
-                  static_cast<uint32_t>(asset.vertexData.size())),
-        h.vertexFlags);
+        gpu::adopt(std::move(asset.vertexData)), h.vertexFlags);
 
     // Index buffer — always uint32 from cook pipeline
     const bool use32 = (h.indexStride == 4);
     gpu::IndexBufferHandle ibh = gpu::createIndexBuffer(
-        gpu::copy(asset.indexData.data(),
-                  static_cast<uint32_t>(asset.indexData.size())),
+        gpu::adopt(std::move(asset.indexData)),
         use32 ? gpu::IndexFormat::U32 : gpu::IndexFormat::U16);
 
     // Never register invalid handles — a failed GPU allocation would otherwise

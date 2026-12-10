@@ -84,6 +84,10 @@ namespace {
 // this engine legitimately does.
 Blob* copy(const void* data, uint32_t bytes) { return blob(bgfx::copy(data, bytes)); }
 Blob* alloc(uint32_t bytes)                   { return blob(bgfx::alloc(bytes)); }
+// bgfx calls `release` when it frees the reference, after the create took it.
+Blob* adopt(void* data, uint32_t bytes, ReleaseFn release, void* user) {
+    return blob(bgfx::makeRef(data, bytes, release, user));
+}
 void* blobData(Blob* b) { return const_cast<uint8_t*>(mem(b)->data); }
 uint32_t blobSize(const Blob* b) { return mem(const_cast<Blob*>(b))->size; }
 
@@ -181,7 +185,7 @@ void destroyFrameBuffer(uint16_t idx)  { bgfx::destroy(bgfx::FrameBufferHandle{i
 
 const Backend kBgfx = {
     "bgfx",
-    copy, alloc, blobData, blobSize,
+    copy, alloc, adopt, blobData, blobSize,
     createVertexBuffer, createIndexBuffer,
     formatSupported, createTexture2D,
     destroyVertexBuffer, destroyIndexBuffer, destroyTexture, destroyFrameBuffer,

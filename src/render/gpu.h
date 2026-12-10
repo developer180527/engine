@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // ── gpu — the ONLY thing outside src/render/renderer that names a GPU API ────
 //
@@ -121,6 +122,15 @@ struct Blob;
 Blob* copy(const void* data, uint32_t bytes);
 // Uninitialised staging, for callers that build their payload in place.
 Blob* alloc(uint32_t bytes);
+// The caller's own bytes as staging, without a copy: `release(data, user)` is
+// called once the backend is done with them (from the thread that consumes
+// the blob), or at once, returning null, when there is no device or no bytes.
+// Made just before the create*() that takes it, so it cannot be stranded the
+// way a blob staged on a worker and never drained is (WO-099).
+using ReleaseFn = void (*)(void* data, void* user);
+Blob* adopt(void* data, uint32_t bytes, ReleaseFn release, void* user);
+// A vector's storage, taken: freed when the backend releases it.
+Blob* adopt(std::vector<uint8_t>&& bytes);
 // Writable pointer into an alloc()'d blob. Never call this on a blob that has
 // already been passed to a create*().
 void* blobData(Blob* b);
