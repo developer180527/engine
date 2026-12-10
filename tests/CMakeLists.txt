@@ -722,6 +722,11 @@ if(TARGET engine_provider_renderer_forward_wgpu)
 endif()
 # Not a test: what a query batch through the C API costs against the same
 # query straight on flecs, at 50 000 entities (WO-073's measurement).
+# A 50 000-object frame through IRenderer and behind the renderer contract
+# (WO-099): numbers, not a test. Run in build-inst.
+add_executable(eng_renderer_contract_bench eng_renderer_contract_bench.cpp)
+target_link_libraries(eng_renderer_contract_bench PRIVATE engine_capi)
+set_target_properties(eng_renderer_contract_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_executable(eng_query_bench eng_query_bench.cpp)
 target_link_libraries(eng_query_bench PRIVATE engine_capi)
 target_include_directories(eng_query_bench PRIVATE ${CMAKE_SOURCE_DIR}/src)

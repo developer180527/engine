@@ -15,9 +15,10 @@
 // mapper. `capture` reads a surface's display half back as the bgfx renderer
 // reads its views (a blit, then bgfx::read, a few frames later).
 //
-// The world it draws is the engine's, read through the C API at each extract
-// (mirror()) into its own: Transforms with their parents, Lights, and
-// MeshRenderers whose mesh it has. It has the built-in meshes, its own,
+// The world it draws is the engine's, copied through the C API at each extract
+// (mirror()) into its own by what changed (engSubscribeChanges: the first
+// extract copies it whole, a still world costs nothing to read): Transforms
+// with their parents, Lights, and MeshRenderers whose mesh it has. It has the built-in meshes, its own,
 // matched to the engine's by engGetPrimitiveMesh. A loaded mesh, a material
 // override and a view's grade_lut it makes from the bytes it acquires
 // (engine-cooked); one still loading is drawn without, as a missing one is.
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "animation/skeleton_registry.h"
@@ -149,7 +151,10 @@ struct BgfxProvider final : rendererkit::Renderer {
     // ── The engine's world, read ──
     EngWorld* engWorld = nullptr;
     EngComponent cTransform = 0, cMesh = 0, cLight = 0;
-    EngQuery qTransform = 0, qMesh = 0, qLight = 0;
+    // What changed in the engine's world since the last extract: the copy
+    // costs what changed, and a still world costs nothing to read.
+    EngChangeStream sTransform = 0, sMesh = 0, sLight = 0;
+    std::vector<EngChange> changeBuf;
     std::unordered_map<uint32_t, MeshHandle> meshes;   // the built-in meshes: the engine's id, ours
 
     // ── Assets, from acquired bytes ──
@@ -170,14 +175,19 @@ struct BgfxProvider final : rendererkit::Renderer {
     struct Mirrored {
         flecs::entity e;
         EngEntity parent = 0;
-        uint64_t seen = 0;
-        bool mesh = false, light = false, posed = false;
+        bool posed = false;
         uint32_t palette = anim::SkinPalettePool::kNoSlot;   // its own copy of the host's pose
     };
     std::unordered_map<uint32_t, SkeletonHandle> skeletonsByBones;   // a stand-in with n bones: the count is all
     bool poseWarned = false;
     std::unordered_map<EngEntity, Mirrored> mirrored;
-    uint64_t pass = 0;
+    std::unordered_map<flecs::entity_t, EngEntity> mirrorOf;   // our entity -> the engine's
+    // Entities read again next extract with no change told: a mesh or an
+    // override still loading. A missing one waits for its asset's reload.
+    std::unordered_set<EngEntity> loading;
+    std::unordered_set<EngEntity> posing;    // skinned: their pose is read every extract
+    std::unordered_set<EngEntity> orphans;   // a parent with no Transform (yet): drawn unparented
+    std::vector<EngEntity> touched, meshDirty, lightDirty;
 
     std::unordered_map<EngSurface, Target> targets;
     // A read-back's pixels, kept past their target (resized or destroyed with
@@ -337,23 +347,21 @@ struct BgfxProvider final : rendererkit::Renderer {
         return ENG_OK;
     }
 
-    // The queries and the built-in meshes' ids, made at the first extract (the
+    // The streams and the built-in meshes' ids, made at the first extract (the
     // world is read during extract only). False: the world has no Transform.
+    // A new stream reports what is already there as ADDED: the first extract
+    // copies the whole world, and every later one only what changed.
     bool readyToRead() {
-        if (qTransform) return true;
+        if (sTransform) return true;
         cTransform = engFindComponent(engWorld, "core.Transform");
         cMesh = engFindComponent(engWorld, "core.MeshRenderer");
         cLight = engFindComponent(engWorld, "core.Light");
-        if (!cTransform) return false;
-        auto query = [&](EngComponent second, uint32_t size, EngQuery& out) {
-            const EngQueryTerm terms[2] = {{cTransform, ENG_ACCESS_READ, uint32_t(sizeof(EngTransform)), 0},
-                                           {second, ENG_ACCESS_READ, size, 0}};
-            const EngQueryDesc d{uint32_t(sizeof d), second ? 2u : 1u, terms};
-            if (engCreateQuery(engWorld, &d, &out) != ENG_OK) out = 0;
-        };
-        query(0, 0, qTransform);
-        if (cMesh) query(cMesh, uint32_t(sizeof(EngMeshRenderer)), qMesh);
-        if (cLight) query(cLight, uint32_t(sizeof(EngLight)), qLight);
+        if (!cTransform || engSubscribeChanges(engWorld, cTransform, &sTransform) != ENG_OK) {
+            sTransform = 0;
+            return false;
+        }
+        if (cMesh && engSubscribeChanges(engWorld, cMesh, &sMesh) != ENG_OK) sMesh = 0;
+        if (cLight && engSubscribeChanges(engWorld, cLight, &sLight) != ENG_OK) sLight = 0;
         const struct { EngPrimitive p; MeshHandle h; } prims[] = {
             {ENG_PRIMITIVE_CUBE, primitives.cube()},
             {ENG_PRIMITIVE_PLANE, primitives.plane()},
@@ -362,18 +370,19 @@ struct BgfxProvider final : rendererkit::Renderer {
             uint32_t id = 0;
             if (engGetPrimitiveMesh(engWorld, pr.p, &id) == ENG_OK && id) meshes[id] = pr.h;
         }
-        return qTransform != 0;
+        return true;
     }
 
-    template <class F> void each(EngQuery q, F&& f) {
-        if (!q) return;
-        EngQueryIter* it = nullptr;
-        if (engQueryBegin(engWorld, q, &it) != ENG_OK) return;
-        EngQueryBatch b{};
-        b.struct_size = sizeof b;
-        while (engQueryNext(it, &b))
-            for (uint32_t i = 0; i < b.count; ++i) f(b.entities[i], b.columns, i);
-        engQueryEnd(it);
+    // Every change a stream holds, in the order told.
+    template <class F> void readChanges(EngChangeStream st, F&& f) {
+        if (!st) return;
+        if (changeBuf.empty()) changeBuf.resize(4096);
+        for (;;) {
+            uint32_t n = uint32_t(changeBuf.size());
+            if (engReadChanges(engWorld, st, changeBuf.data(), &n) != ENG_OK) return;
+            for (uint32_t i = 0; i < n; ++i) f(changeBuf[i].entity, changeBuf[i].kind);
+            if (n < changeBuf.size()) return;
+        }
     }
 
     // An asset's bytes, if they are what we read: the kind asked for, in our
@@ -584,10 +593,6 @@ struct BgfxProvider final : rendererkit::Renderer {
         }
     }
 
-    // The engine's world into ours: every entity with a Transform, its parent,
-    // its MeshRenderer (a mesh we have; slice 3 brings the rest) and its Light.
-    // All of it each extract, for now: the change streams that make it cost
-    // only what changed come with the runtime on the table (slice 4).
     // The engine's pose for a skinned mesh's entity, copied into the mirror's
     // own palette and SkinnedMesh, as the bgfx renderer reads a pose. None
     // (NOT_FOUND), or past what a palette holds: drawn in its bind pose.
@@ -632,91 +637,191 @@ struct BgfxProvider final : rendererkit::Renderer {
         m.palette = anim::SkinPalettePool::kNoSlot;
     }
 
-    void mirror() {
+    // The engine's world into ours, by what changed: an entity with a
+    // Transform, its parent, its MeshRenderer and its Light. A Transform's
+    // stream also tells a new parent (eng_world.h).
+    void mirror(bool reloadedAny) {
         if (!engWorld || !readyToRead()) return;
-        ++pass;
-        each(qTransform, [&](EngEntity id, void* const* cols, uint32_t i) {
-            const EngTransform& et = static_cast<const EngTransform*>(cols[0])[i];
-            Mirrored& m = mirrored[id];
-            if (!m.e.is_alive()) m.e = world.entity();
-            m.seen = pass;
+        touched.clear();
+        bool added = false;
+        readChanges(sTransform, [&](EngEntity id, EngChangeKind k) {
+            EngTransform et;
+            if (k == ENG_CHANGE_REMOVED ||
+                engGetComponent(engWorld, id, cTransform, &et, uint32_t(sizeof et)) != ENG_OK) {
+                forget(id);
+                return;
+            }
+            auto [it, fresh] = mirrored.try_emplace(id);
+            Mirrored& m = it->second;
+            if (!m.e.is_alive()) {
+                m.e = world.entity();
+                mirrorOf[m.e.id()] = id;
+            }
             Transform t;
             t.position = {et.position.x, et.position.y, et.position.z};
             t.rotation = {et.rotation.x, et.rotation.y, et.rotation.z, et.rotation.w};
             t.scale = {et.scale.x, et.scale.y, et.scale.z};
-            m.e.set<Transform>(t);
+            // In place when it has one: nothing in our world watches a
+            // Transform (no observer, no hook), and a set's notification was
+            // a third of the copy's cost at 12 500 moves a frame.
+            if (Transform* cur = m.e.try_get_mut<Transform>()) *cur = t;
+            else m.e.set<Transform>(t);
             const EngEntity parent = engGetEntityParent(engWorld, id);
-            if (parent != m.parent) {
-                if (m.parent) m.e.remove(flecs::ChildOf, flecs::Wildcard);
+            if (fresh || parent != m.parent) {
                 m.parent = parent;
+                touched.push_back(id);
+            }
+            if (fresh) {   // what it had before it had a Transform
+                meshDirty.push_back(id);
+                lightDirty.push_back(id);
+                added = true;
             }
         });
-        // Parents after every entity exists; one without a Transform is not mirrored.
-        for (auto& [id, m] : mirrored) {
-            if (m.seen != pass || !m.parent) continue;
-            auto p = mirrored.find(m.parent);
-            if (p != mirrored.end() && p->second.seen == pass) {
-                if (!m.e.has(flecs::ChildOf, p->second.e)) m.e.child_of(p->second.e);
-            } else if (m.e.has(flecs::ChildOf, flecs::Wildcard)) {
-                m.e.remove(flecs::ChildOf, flecs::Wildcard);
-            }
+        // Parents once every entity told is here; a child waiting for its
+        // parent's Transform is linked when one arrives.
+        for (EngEntity id : touched) link(id);
+        if (added && !orphans.empty()) {
+            const std::vector<EngEntity> waiting(orphans.begin(), orphans.end());
+            for (EngEntity id : waiting) link(id);
         }
-        for (auto& [id, m] : mirrored) m.mesh = m.light = m.posed = false;
-        each(qMesh, [&](EngEntity id, void* const* cols, uint32_t i) {
-            const EngMeshRenderer& emr = static_cast<const EngMeshRenderer*>(cols[1])[i];
-            auto m = mirrored.find(id);
-            if (m == mirrored.end()) return;
-            MeshRenderer mr;
-            mr.mesh = meshFor(emr.mesh);
-            if (!mr.mesh.valid()) return;   // loading or missing: drawn without it
-            // An override still loading draws with the mesh's own material meanwhile.
-            if (emr.material_override) mr.materialOverride = materialFor(emr.material_override);
-            m->second.e.set<MeshRenderer>(mr);
-            m->second.mesh = true;
-            auto l = loadedMeshes.find(emr.mesh);
-            if (l != loadedMeshes.end() && l->second.build.skinned) pose(id, m->second);
-        });
-        each(qLight, [&](EngEntity id, void* const* cols, uint32_t i) {
-            const EngLight& el = static_cast<const EngLight*>(cols[1])[i];
-            auto m = mirrored.find(id);
-            if (m == mirrored.end()) return;
-            Light l;
-            l.type = LightType(el.type);
-            l.color = {el.color.x, el.color.y, el.color.z};
-            l.intensity = el.intensity;
-            l.range = el.range;
-            l.spotInner = el.spot_inner_degrees;
-            l.spotOuter = el.spot_outer_degrees;
-            l.castShadows = el.cast_shadows != 0;
-            l.useTemperature = el.use_temperature != 0;
-            l.temperatureK = el.temperature_kelvin;
-            m->second.e.set<Light>(l);
-            m->second.light = true;
-        });
-        for (auto it = mirrored.begin(); it != mirrored.end();) {
-            Mirrored& m = it->second;
-            if (m.seen != pass) {
+
+        readChanges(sMesh, [&](EngEntity id, EngChangeKind) { meshDirty.push_back(id); });
+        // An asset made again: every mesh resolved again (a texture remakes
+        // what holds it, and a missing one may be there now). Rare: a reload.
+        if (reloadedAny)
+            for (const auto& [id, m] : mirrored) meshDirty.push_back(id);
+        meshDirty.insert(meshDirty.end(), loading.begin(), loading.end());
+        loading.clear();
+        for (EngEntity id : meshDirty) resolveMesh(id);
+        meshDirty.clear();
+
+        readChanges(sLight, [&](EngEntity id, EngChangeKind) { lightDirty.push_back(id); });
+        for (EngEntity id : lightDirty) resolveLight(id);
+        lightDirty.clear();
+
+        // A pose moves every frame: read for each skinned entity.
+        for (EngEntity id : posing) {
+            Mirrored& m = mirrored[id];
+            m.posed = false;
+            pose(id, m);
+            if (!m.posed) {
+                if (m.e.has<SkinnedMesh>()) m.e.remove<SkinnedMesh>();
                 unpose(m);
-                if (m.e.is_alive()) m.e.destruct();
-                it = mirrored.erase(it);
-                continue;
             }
-            if (!m.mesh && m.e.has<MeshRenderer>()) m.e.remove<MeshRenderer>();
-            if (!m.posed && m.e.has<SkinnedMesh>()) m.e.remove<SkinnedMesh>();
-            if (!m.posed) unpose(m);
-            if (!m.light && m.e.has<Light>()) m.e.remove<Light>();
-            ++it;
         }
+    }
+
+    // `id` under its parent's copy, or under none while its parent has no
+    // Transform (then it waits, an orphan).
+    void link(EngEntity id) {
+        auto it = mirrored.find(id);
+        if (it == mirrored.end()) { orphans.erase(id); return; }
+        Mirrored& m = it->second;
+        auto p = m.parent ? mirrored.find(m.parent) : mirrored.end();
+        if (p != mirrored.end()) {
+            if (!m.e.has(flecs::ChildOf, p->second.e)) m.e.child_of(p->second.e);
+            orphans.erase(id);
+            return;
+        }
+        if (m.e.has(flecs::ChildOf, flecs::Wildcard)) m.e.remove(flecs::ChildOf, flecs::Wildcard);
+        if (m.parent) orphans.insert(id);
+        else orphans.erase(id);
+    }
+
+    // `id` no longer drawn: its copy goes, and its children's copies stay
+    // (the engine tells what becomes of them), unparented until told.
+    void forget(EngEntity id) {
+        auto it = mirrored.find(id);
+        if (it == mirrored.end()) return;
+        Mirrored& m = it->second;
+        unpose(m);
+        if (m.e.is_alive()) {
+            std::vector<flecs::entity> kids;
+            m.e.children([&](flecs::entity c) { kids.push_back(c); });
+            for (flecs::entity c : kids) {
+                c.remove(flecs::ChildOf, m.e);
+                if (auto o = mirrorOf.find(c.id()); o != mirrorOf.end()) orphans.insert(o->second);
+            }
+            mirrorOf.erase(m.e.id());
+            m.e.destruct();
+        }
+        loading.erase(id);
+        posing.erase(id);
+        orphans.erase(id);
+        mirrored.erase(it);
+    }
+
+    // Its MeshRenderer, read again: drawn with a mesh we have, waiting for one
+    // still loading, or not drawn.
+    void resolveMesh(EngEntity id) {
+        auto it = mirrored.find(id);
+        if (it == mirrored.end()) return;   // no Transform: not drawn
+        Mirrored& m = it->second;
+        EngMeshRenderer emr{};
+        const bool has = cMesh && engGetComponent(engWorld, id, cMesh, &emr, uint32_t(sizeof emr)) == ENG_OK;
+        MeshRenderer mr;
+        if (has) mr.mesh = meshFor(emr.mesh);
+        if (!mr.mesh.valid()) {
+            if (m.e.has<MeshRenderer>()) m.e.remove<MeshRenderer>();
+            if (has && stillLoading(loadedMeshes, emr.mesh)) loading.insert(id);
+            unskin(id, m);
+            return;
+        }
+        // An override still loading draws with the mesh's own material meanwhile.
+        if (emr.material_override) {
+            mr.materialOverride = materialFor(emr.material_override);
+            if (!mr.materialOverride.valid() && stillLoading(loadedMaterials, emr.material_override))
+                loading.insert(id);
+        }
+        m.e.set<MeshRenderer>(mr);
+        auto l = loadedMeshes.find(emr.mesh);
+        if (l != loadedMeshes.end() && l->second.build.skinned) posing.insert(id);
+        else unskin(id, m);
+    }
+    template <class Map> static bool stillLoading(const Map& map, uint32_t id) {
+        auto e = map.find(id);
+        return e != map.end() && e->second.got == Got::Loading;
+    }
+    void unskin(EngEntity id, Mirrored& m) {
+        if (!posing.erase(id)) return;
+        if (m.e.has<SkinnedMesh>()) m.e.remove<SkinnedMesh>();
+        unpose(m);
+    }
+
+    void resolveLight(EngEntity id) {
+        auto it = mirrored.find(id);
+        if (it == mirrored.end()) return;
+        Mirrored& m = it->second;
+        EngLight el{};
+        if (!cLight || engGetComponent(engWorld, id, cLight, &el, uint32_t(sizeof el)) != ENG_OK) {
+            if (m.e.has<Light>()) m.e.remove<Light>();
+            return;
+        }
+        Light l;
+        l.type = LightType(el.type);
+        l.color = {el.color.x, el.color.y, el.color.z};
+        l.intensity = el.intensity;
+        l.range = el.range;
+        l.spotInner = el.spot_inner_degrees;
+        l.spotOuter = el.spot_outer_degrees;
+        l.castShadows = el.cast_shadows != 0;
+        l.useTemperature = el.use_temperature != 0;
+        l.temperatureK = el.temperature_kelvin;
+        m.e.set<Light>(l);
     }
 
     void shutdown() override {
         if (engWorld) {
-            for (EngQuery q : {qTransform, qMesh, qLight})
-                if (q) engDestroyQuery(engWorld, q);
-            qTransform = qMesh = qLight = 0;
+            for (EngChangeStream st : {sTransform, sMesh, sLight})
+                if (st) engUnsubscribeChanges(engWorld, st);
+            sTransform = sMesh = sLight = 0;
         }
         for (auto& [id, m] : mirrored) unpose(m);
         mirrored.clear();
+        mirrorOf.clear();
+        loading.clear();
+        posing.clear();
+        orphans.clear();
         skeletonsByBones.clear();
         meshes.clear();
         // Every acquire was released when it was uploaded; the GPU copies go
@@ -835,7 +940,7 @@ struct BgfxProvider final : rendererkit::Renderer {
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and forward-bgfx draws at most %u a frame",
                         f.ui_count, kMaxUis);
         reloaded(f);
-        mirror();
+        mirror(f.reloaded_asset_count != 0);
         frame.clear();
 #if ENGINE_WITH_GAME_UI
         syncImages(f);

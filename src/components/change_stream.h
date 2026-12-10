@@ -98,9 +98,18 @@ public:
     // A stream for `id` (a component, a tag, or a pair such as
     // (ChildOf, *)), with every entity that has it queued as ADDED. Not
     // inside a deferred block or a running query: it creates an observer.
-    StreamId subscribe(flecs::id_t id) {
+    // `followParent`: an entity with `id` whose parent changes (given one,
+    // freed of one, moved to another) is CHANGED too, as a value relative to
+    // its parent (a Transform) means something else under another parent. On
+    // for the watch from then on, for every stream of it: over-reporting is
+    // allowed, missing a change is not.
+    StreamId subscribe(flecs::id_t id, bool followParent = false) {
         Watch& wt = watchFor(id);
         if (wt.subscribers++ == 0) startObserving(wt);
+        if (followParent && !wt.followParent) {
+            wt.followParent = true;
+            observeParents(wt);
+        }
         Stream s;
         s.id = id;
         s.live = true;
@@ -181,6 +190,8 @@ private:
         flecs::id_t     id = 0;
         uint32_t        subscribers = 0;
         flecs::entity_t observer = 0;
+        bool            followParent = false;
+        flecs::entity_t parentObserver = 0;   // (ChildOf, *), while followParent and watched
         std::vector<StreamId> streams;
     };
 
@@ -249,9 +260,30 @@ private:
         d.ctx = &wt;
         wt.observer = ecs_observer_init(m_world, &d);
     }
+    // A parent given, taken or changed: CHANGED for an entity that has the
+    // watched id (one that has not is not this stream's to report).
+    static void onParent(ecs_iter_t* it) {
+        Watch& wt = *static_cast<Watch*>(it->ctx);
+        if (ecs_is_fini(it->real_world) || wt.subscribers == 0) return;
+        for (int32_t i = 0; i < it->count; ++i)
+            if (ecs_has_id(it->real_world, it->entities[i], wt.id))
+                wt.owner->record(wt, it->entities[i], Kind::Changed);
+    }
+    void observeParents(Watch& wt) {
+        ecs_observer_desc_t d = {};
+        d.query.terms[0].id = ecs_pair(EcsChildOf, EcsWildcard);
+        d.query.flags = EcsQueryMatchPrefab | EcsQueryMatchDisabled;
+        d.events[0] = EcsOnAdd;
+        d.events[1] = EcsOnRemove;
+        d.callback = &Streams::onParent;
+        d.ctx = &wt;
+        wt.parentObserver = ecs_observer_init(m_world, &d);
+    }
     void stopObserving(Watch& wt) {
         if (wt.observer && !ecs_is_fini(m_world)) ecs_delete(m_world, wt.observer);
-        wt.observer = 0;
+        if (wt.parentObserver && !ecs_is_fini(m_world)) ecs_delete(m_world, wt.parentObserver);
+        wt.observer = wt.parentObserver = 0;
+        wt.followParent = false;   // the next first subscriber says again
     }
 
     flecs::world_t* m_world;

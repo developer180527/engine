@@ -25,7 +25,8 @@ verified: 2026-12-10
 
 `EngRendererProvider`: the table a renderer implements (DR-0039), naming no
 graphics API, GPU handle or mesh layout. It reads the world through the C API
-during `extract` only, gets the packet every renderer shares, acquires cooked
+during `extract` only (a renderer keeping a copy reads what changed: a
+`core.Transform` stream also tells a new parent), gets the packet every renderer shares, acquires cooked
 bytes for its profile, and draws into surfaces the engine gives. It replaces
 `IRenderer`'s shape (`renderer.md`), in use until the boot moves (WO-099;
 `ENGINE_RENDERER_CONTRACT=1` moves a game's window frame now). The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is

@@ -302,6 +302,30 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
     engSetEntityParent(world, cube, 0);
     picture();
     check(centre() == 0, "unparented: out of view again");
+    {   // A parent with no Transform yet: the child is drawn at its own numbers,
+        // and under the parent the frame the parent gets one. The parent losing
+        // it again leaves the child drawn, at its own numbers (the copy follows
+        // what changed, and a child waits for its parent).
+        EngEntity bare = 0;
+        engCreateEntity(world, "bare", &bare);
+        engSetEntityParent(world, cube, bare);
+        picture();
+        check(centre() == 0, "a parent with no Transform: drawn at its own numbers, out of view");
+        engAddComponent(world, bare, cT, &back, sizeof back);
+        picture();
+        check(centre() == lit, "its parent given a Transform: drawn where the parent puts it");
+        engRemoveComponent(world, bare, cT);
+        picture();
+        check(centre() == 0, "its parent's Transform taken: at its own numbers again");
+        engSetComponent(world, cube, cT, &at, sizeof at);
+        picture();
+        check(centre() == lit, "and still drawn: moved to the centre, it is there");
+        engSetEntityParent(world, cube, 0);
+        engDestroyEntity(world, bare);
+        engSetComponent(world, cube, cT, &away, sizeof away);
+        picture();
+        check(centre() == 0, "freed and moved away again");
+    }
     engSetComponent(world, cube, cT, &at, sizeof at);
     picture();
     check(centre() == lit, "back at the centre");

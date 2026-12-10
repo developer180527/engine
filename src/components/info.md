@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-07
+verified: 2026-12-10
 covers:
   - src/components/
 tests:
@@ -125,5 +125,9 @@ asks what a divergence would be observable in.
   `ENGINE_RENDER_TABLE_DIFF=1` names the entity and column of a write that
   was not marked. Mark on the world's own thread: a parallel writer collects
   what it wrote and marks after the join (the animator does).
+- **A Transform stream can follow parents** (WO-099): `subscribe(id, true)`
+  also reports an entity with `id` as CHANGED when its parent is set, cleared
+  or moved, as its Transform is relative to the parent. The C API asks it for
+  `core.Transform`; forward-bgfx's copy relies on it.
 - Asset references serialize as registry ids/UUIDs, never raw `Handle`
   values (handles are session-local).

@@ -2000,7 +2000,10 @@ EngResult engSubscribeChanges(EngWorld* w, EngComponent c, EngChangeStream* out)
         const CompEntry* ce;
         if (EngResult r = checkComp(w, c, &ce); r != ENG_OK) return r;
         if (!w->open.empty()) return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd");
-        const changes::StreamId id = changes::Streams::ensure(raw(w)).subscribe(ce->id);
+        // A Transform is relative to its parent, so a new parent is a change
+        // of it (eng_world.h).
+        const bool relative = ce->id == w->w->id<Transform>();
+        const changes::StreamId id = changes::Streams::ensure(raw(w)).subscribe(ce->id, relative);
         w->streams.push_back(id);
         *out = id ^ w->mark;
         return ENG_OK;

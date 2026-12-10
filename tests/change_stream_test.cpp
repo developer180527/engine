@@ -6,7 +6,8 @@
 // (sleeping) bodies are not reported, a falling one is. Then the retained
 // render scene's input (render/retained_input.h) driving the real RenderScene
 // incrementally, with the rebuild-and-diff check as the oracle: a write that
-// does not mark is caught by name.
+// does not mark is caught by name. Last, a Transform stream that follows
+// parents (the C API's): a new parent is a change of the child's Transform.
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -349,6 +350,43 @@ static void retainedScene() {
     CHECK(d.empty() && m.written == m.scene.liveCount(), "a mesh registry change rewrites every row");
 }
 
+// ── 8. A value relative to its parent: a new parent is a change of it ──────
+// The C API subscribes core.Transform this way (eng_world.h): a renderer that
+// copies what changed must hear of a child moved to another parent, though
+// its Transform's numbers did not change.
+static void followsParent() {
+    std::printf("8. a Transform stream that follows parents: a new parent is CHANGED\n");
+    flecs::world w;
+    flecs::entity p = w.entity().set<Transform>(at(0));
+    flecs::entity q = w.entity().set<Transform>(at(5));
+    flecs::entity c = w.entity().set<Transform>(at(1));
+    flecs::entity bare = w.entity();   // no Transform
+    Streams& s = Streams::ensure(w.c_ptr());
+    const changes::StreamId plain = s.subscribe(w.id<Transform>());
+    drain(s, plain);
+    c.child_of(p);
+    CHECK(drain(s, plain).empty(), "a stream that does not follow parents: parenting is not a change of it");
+    const changes::StreamId tr = s.subscribe(w.id<Transform>(), /*followParent*/ true);
+    drain(s, tr); drain(s, plain);
+    c.child_of(q);
+    CHECK(only(drain(s, tr), c.id(), Kind::Changed), "moved to another parent: CHANGED");
+    c.remove(flecs::ChildOf, flecs::Wildcard);
+    CHECK(only(drain(s, tr), c.id(), Kind::Changed), "freed of its parent: CHANGED");
+    c.child_of(p);
+    CHECK(only(drain(s, tr), c.id(), Kind::Changed), "given one: CHANGED");
+    bare.child_of(p);
+    CHECK(drain(s, tr).empty(), "an entity with no Transform is not this stream's to report");
+    drain(s, plain);
+    c.child_of(q);
+    CHECK(only(drain(s, plain), c.id(), Kind::Changed), "the watch follows parents for every stream of it once asked");
+    s.unsubscribe(tr);
+    s.unsubscribe(plain);
+    const changes::StreamId again = s.subscribe(w.id<Transform>());
+    drain(s, again);
+    c.child_of(p);
+    CHECK(drain(s, again).empty(), "after the last unsubscribe the next watch follows parents only if asked");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("change_stream_test\n");
@@ -359,6 +397,7 @@ int main() {
     tagsAndPairs();
     physicsSleepers();
     retainedScene();
+    followsParent();
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

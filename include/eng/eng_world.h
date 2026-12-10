@@ -340,6 +340,8 @@ ENG_API EngResult engDestroySystem(EngWorld* world, EngSystem system);
 /* ── The change stream: what changed since you last looked ──
  * Costs nothing for a component nobody subscribes to (DR-0011). A new stream
  * first reports every entity that already has the component, as ADDED.
+ * core.Transform is relative to the parent, so its stream also reports an
+ * entity whose parent changed (set, cleared or another) as CHANGED.
  * Not between engQueryBegin and engQueryEnd. */
 typedef uint32_t EngChangeKind;
 enum { ENG_CHANGE_ADDED = 0, ENG_CHANGE_CHANGED = 1, ENG_CHANGE_REMOVED = 2 };
