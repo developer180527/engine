@@ -133,6 +133,9 @@ public:
     // cannot be made.
     // The most panels at once, whichever renderer draws them (eng_ui.h).
     static constexpr size_t kMaxPanels = 4;
+    // The most images at once, likewise: it was IRenderer's, and behind the
+    // contract every one went into each frame's packet with no end (BUG-0299).
+    static constexpr size_t kMaxImages = 64;
     size_t panelCount() const { return m_panels.size(); }
     // Zero with `error` said: refused, as a fifth is ("at most 4").
     uint32_t createPanel(float width, float height, float scale, PanelPlace place,

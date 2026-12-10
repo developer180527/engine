@@ -17,7 +17,7 @@ tests:
 covers:
   - include/eng/eng_ui.h
   - src/runtime/ui/game_ui.h
-verified: 2026-12-10
+verified: 2026-12-11
 ---
 
 # game-ui — a game's HUD and menus, on libgui (WO-067)
@@ -73,14 +73,14 @@ built and not drawn: `EngUiFrame.drawn` is false. An offscreen renderer
 still draws panels (they need no backbuffer).
 
 ## Ownership
-One UI per engine, made on the first `engUiBeginFrame`, freed by
-`engDestroyEngine`. The `LibguiUi*` is the engine's: valid from begin to end,
+One UI per world, made on the first `engUiBeginFrame`, freed by
+`engDestroyWorld` or `engDestroyEngine` with its panels and images (BUG-0298). The `LibguiUi*` is the engine's: valid from begin to end,
 never freed by the game. Strings and paint callbacks follow libgui's own rules.
 A panel is the engine's too, with its own `LibguiUi` (sharing the screen UI's
 fonts), texture and material; `engUiDestroyPanel` frees all three, and the
 game takes the material off its entities first. At most 4 live at once.
 An image is the engine's GPU texture, copied from the game's pixels: freed by
-`engUiDestroyImage` or with the UI. At most 64.
+`engUiDestroyImage` or with the UI. At most 64, whichever renderer draws (BUG-0299).
 `libgui_abi_version` says which libgui the engine linked; a game compares it
 with its `LIBGUI_ABI_VERSION` before using `ui`.
 

@@ -17,8 +17,8 @@ ENG_EXTERN_C_BEGIN
  * long as the engine. engCreateWorld starts the engine headless if it has not
  * started, and a second engCreateWorld while one is held is
  * ENG_ERROR_UNSUPPORTED. engDestroyWorld releases the handle: the queries,
- * systems and change streams made through it end, and the world's entities
- * (and their blobs) stay. */
+ * systems, change streams, UI panels and UI images made through it end, and
+ * the world's entities (and their blobs) stay. */
 typedef struct EngWorldDesc {
     uint32_t struct_size;
     uint32_t reserved;          /* must be zero */

@@ -130,7 +130,7 @@ ENG_API EngResult engUiPanelNeedsFrame(EngWorld* world, EngUiPanel panel, EngBoo
  * a picture is the game's own. The handle is libgui's texture index, for
  * libgui_painter_image (opaque), libgui_painter_image_alpha (straight alpha:
  * LIBGUI_IMAGE_STRAIGHT) and the rest, on the screen or a panel. Kept until
- * engUiDestroyImage or the engine ends. */
+ * engUiDestroyImage or the world ends (engDestroyWorld), as panels are. */
 typedef uint64_t EngUiImage;   /* 0: none */
 
 typedef struct EngUiImageDesc {

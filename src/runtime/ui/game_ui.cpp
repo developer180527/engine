@@ -589,6 +589,10 @@ uint64_t GameUi::createImage(uint32_t width, uint32_t height, const void* rgba, 
     if (!width || !height || !rgba) { error = "an image needs a width, a height and its pixels"; return 0; }
     if (width > 16384 || height > 16384) { error = "an image is at most 16384 pixels a side"; return 0; }
     if ((!m_renderer && !m_driver) || !m_drawn) { error = "no renderer draws this UI, so it shows no image"; return 0; }
+    if (m_images.size() >= kMaxImages) {
+        error = "at most " + std::to_string(kMaxImages) + " UI images at once";
+        return 0;
+    }
     const uint64_t id = m_driver ? m_driver->createUiImage(width, height, rgba)
                                  : m_renderer->createUiImage((uint16_t)width, (uint16_t)height, rgba);
     if (!id) { error = "the renderer refused the image (see the log)"; return 0; }

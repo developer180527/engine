@@ -451,6 +451,15 @@ if(ENGINE_GAME_UI)
     engine_test(eng_renderer_contract_hdr_window_test LIB engine_capi LABEL gui TIMEOUT 60)
     target_include_directories(eng_renderer_contract_hdr_window_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     set_tests_properties(eng_renderer_contract_hdr_window_test PROPERTIES SKIP_RETURN_CODE 77)
+    # The same window abused for thousands of steps: world, UI, images and
+    # panels to their limits, the window resized; the renderer's copy of the
+    # world checked against it. Quick under gui; the full run is gui and stress.
+    engine_test(eng_renderer_contract_window_torture_test LIB engine_capi LABEL gui TIMEOUT 600 ARGS quick)
+    target_include_directories(eng_renderer_contract_window_torture_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(eng_renderer_contract_window_torture_test PRIVATE ENGINE_WITH_GAME_UI=1)
+    set_tests_properties(eng_renderer_contract_window_torture_test PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME eng_renderer_contract_window_torture_full COMMAND eng_renderer_contract_window_torture_test 100000)
+    set_tests_properties(eng_renderer_contract_window_torture_full PROPERTIES LABELS "gui;stress" TIMEOUT 3600 SKIP_RETURN_CODE 77)
 endif()
 # A headless engine's frame through `none` behind the contract (WO-099 slice 11).
 engine_test(eng_renderer_none_test LIB engine_capi LABEL unit TIMEOUT 60)

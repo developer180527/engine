@@ -1337,6 +1337,9 @@ EngResult engDestroyWorld(EngWorld* w) {
         if (EngResult r = engInternalFrameIsYours(w->engine, "engDestroyWorld"); r != ENG_OK) return r;
         // The modules stop first, in reverse, while the world still works.
         engInternalStopModules(w->engine, w);
+        // The renderer reading it goes while it still works, and waits for
+        // the next world (BUG-0298).
+        if (EngineRuntime* rt = engInternalRuntime(w->engine)) rt->detachContractRenderer();
         engInternalWorldSlot(w->engine) = nullptr;
         engInternalDestroyWorld(w);
         return ENG_OK;

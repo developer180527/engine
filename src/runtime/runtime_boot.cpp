@@ -384,6 +384,21 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
     return true;
 }
 
+void EngineRuntime::detachContractRenderer() {
+    // As shutdown: the UI first (the world's, whichever renderer draws it:
+    // game-ui.md), then the renderer, then its host.
+#if ENGINE_WITH_GAME_UI
+    delete m_gameUi;
+#endif
+    m_gameUi = nullptr;
+    if (!m_rendererDriver) return;
+    m_rendererDriver.reset();
+    m_rendererHost.reset();
+    m_windowSurface = 0;
+    m_contractViewReady = false;
+    m_contractPending = true;
+}
+
 bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
     // THE ONE PLACE that decides which renderer exists. Everything downstream
     // calls through IRenderer and never asks again — which is what removed the

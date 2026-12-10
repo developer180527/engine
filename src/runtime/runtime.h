@@ -365,6 +365,12 @@ public:
     // engine's host, uploads off, the window surface, GameUi on it. False
     // with why; the frame then draws nothing.
     bool attachContractRenderer(EngWorld* world, std::string& why);
+    // The world it reads ends (engDestroyWorld): the game UI goes (that
+    // world's panels and images, whichever renderer draws them), and the
+    // renderer behind the contract with its window surface, waiting again for
+    // the next world. Kept, it read the ended world and drew nothing of the
+    // next, and its panels held the limit (BUG-0298).
+    void detachContractRenderer();
     RendererDriver* rendererDriver() { return m_rendererDriver.get(); }
     // The last frame behind the contract was refused by the renderer (logged).
     bool contractFrameDropped() const { return m_contractFrameFailed; }
