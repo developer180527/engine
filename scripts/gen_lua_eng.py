@@ -44,6 +44,9 @@ import gen_eng_client  # noqa: E402  (the one parser of the headers)
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "src" / "capi" / "eng_lua.gen.inc"
 MANUAL_SRC = REPO / "src" / "capi" / "eng_lua.cpp"
+# The one list of what each language can do (WO-110): its "By area" table
+# names every function a script has, and its "C only" row every one it has not.
+GUIDE = REPO / "docs" / "guides" / "scripting-api.md"
 
 # Not reachable from a game script, each with why. A script runs inside a
 # frame of a world it was given, on the main thread, in a sandbox.
@@ -88,6 +91,12 @@ EXCLUDED = {
     "engIsSimulationPaused": "a script runs in the simulation's steps, so it is never paused while one runs (engSetSimulationPaused)",
 }
 
+# What only a script has: the Lua face of C that is EXCLUDED, written in
+# src/capi/eng_lua.cpp's kManual.
+LUA_ONLY = {
+    "queryEntities": "eng.queryEntities(query) -> {entity, ...}: engQueryBegin/Next/End, as a list",
+}
+
 # Written in src/capi/eng_lua.cpp, as ENG_LUA_MANUAL(name), with the Lua shape.
 MANUAL = {
     "engGetEntityName": "eng.getEntityName(e) -> name",
@@ -119,7 +128,8 @@ PATHS = {
     ("engPlayAnimation", "clip"): "Script",
     **{(f, "path"): "Cooked" for f in ("engLoadMesh", "engLoadTexture", "engRequestMesh", "engRequestTexture",
                                        "engGetLoadedMesh", "engGetLoadedTexture", "engIsAssetLoading")},
-    **{(f, "path"): "Scene" for f in ("engLoadScene", "engPreloadScene", "engIsSceneReady", "engChangeScene")},
+    **{(f, "path"): "Scene" for f in ("engLoadScene", "engPreloadScene", "engIsSceneReady", "engChangeScene",
+                                      "engSpawnPrefab")},
 }
 
 INTS = {"uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t"}
@@ -433,6 +443,34 @@ def struct_checker(name: str, types: Types) -> str:
     return "\n".join(lines) + "\n"
 
 
+def list_errors(decls: list[str]) -> list[str]:
+    """Where the guide's table and the headers disagree."""
+    text = GUIDE.read_text(encoding="utf-8") if GUIDE.exists() else ""
+    m = re.search(r"^## By area\n(.*?)(?=^## )", text, re.S | re.M)
+    if not m:
+        return [f"{GUIDE.relative_to(REPO)} has no '## By area' table: the list of what each language can do"]
+    lua, c_only = set(), set()
+    for row in m.group(1).splitlines():
+        if not row.startswith("|"):
+            continue
+        cells = row.split("|")
+        names = re.findall(r"`([a-zA-Z]\w*)", cells[2] if len(cells) > 2 else "")
+        (c_only if cells[1].strip() == "C only" else lua).update(names)
+    want_lua = {lua_name(n) for n in decls if n not in EXCLUDED} | set(LUA_ONLY)
+    guide = GUIDE.relative_to(REPO)
+    manual = MANUAL_SRC.read_text(encoding="utf-8") if MANUAL_SRC.exists() else ""
+    table = re.search(r"kManual\[\] = \{(.*?)\};", manual, re.S)
+    registered = set(re.findall(r'\{"(\w+)",', table.group(1))) if table else set()
+    errors = [f"{n} is LUA_ONLY but not in src/capi/eng_lua.cpp's kManual" for n in sorted(set(LUA_ONLY) - registered)]
+    errors += [f"src/capi/eng_lua.cpp's kManual registers {n}, which is neither MANUAL nor LUA_ONLY"
+               for n in sorted(registered - {lua_name(n) for n in MANUAL} - set(LUA_ONLY))]
+    errors += [f"eng.{n} is not in {guide}'s By area table" for n in sorted(want_lua - lua)]
+    errors += [f"{guide}'s By area table names {n}, which a script does not have" for n in sorted(lua - want_lua)]
+    errors += [f"{n} is EXCLUDED but not in {guide}'s C only row" for n in sorted(set(EXCLUDED) - c_only)]
+    errors += [f"{guide}'s C only row names {n}, which is not EXCLUDED" for n in sorted(c_only - set(EXCLUDED))]
+    return errors
+
+
 def generate() -> tuple[str, list[str]]:
     types = Types()
     decls = gen_eng_client.declarations()
@@ -462,6 +500,7 @@ def generate() -> tuple[str, list[str]]:
                           f"or exclude it with the reason (EXCLUDED)")
             continue
         regs.append(f'    {{"{lua_name(name)}", l_{name}}},')
+    errors += list_errors([n for _, n, _ in decls])
     simple = sorted(n for n in types.structs if types.simple_struct(n))
     # Nested structs first: a reader or writer calls the ones of its fields.
     order: list[str] = []

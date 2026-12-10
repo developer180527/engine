@@ -46,7 +46,9 @@ public:
         }
         if (!picked.empty()) {
             auto ctx = ProjectContext::load(picked);
-            project::KnownProjects::touch(ctx.name, picked);
+            // A project it cannot read is refused when opened (WO-107): it is
+            // not recorded, and certainly not under a default name.
+            if (ctx.errors.empty()) project::KnownProjects::touch(ctx.name, picked);
         }
         return picked;
     }

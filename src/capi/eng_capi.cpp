@@ -13,6 +13,7 @@
 #include "core/content/content_mount.h"
 #include "core/content/user_folder.h"
 #include "capi/eng_internal.h"
+#include "core/utf8.h"
 #if ENGINE_WITH_GAME_UI
 #include <libgui.h>   // libgui_procs.inc names its functions
 #endif
@@ -450,7 +451,7 @@ EngProc engGetProc(const char* name) {
 #endif
     };
 #undef ENG_PROC
-    if (!name) return nullptr;
+    if (!name || engInternalCheckText(name, "function_name") != ENG_OK) return nullptr;
     for (const Proc& p : procs)
         if (std::strcmp(p.name, name) == 0) return p.fn;
     return nullptr;
@@ -467,6 +468,8 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
         if (!readIn(in, d)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size");
         if (const char* why = versionMismatch(d.api_version)) return fail(ENG_ERROR_ABI_MISMATCH, why);
         if (d.reserved0) return fail(ENG_ERROR_INVALID_ARGUMENT, "reserved0 must be zero");
+        if (EngResult r = engInternalCheckText(d.app_name, "app_name"); r != ENG_OK) return r;
+        if (EngResult r = engInternalCheckText(d.project_path, "project_path"); r != ENG_OK) return r;
         if (d.pacing > ENG_PACING_HOST) return fail(ENG_ERROR_INVALID_ARGUMENT, "unknown pacing value");
         if (d.module_count && !d.modules)
             return fail(ENG_ERROR_INVALID_ARGUMENT, "module_count is not zero but modules is NULL");
@@ -498,6 +501,8 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
             const std::string kind = c.kind ? c.kind : "", name = c.name ? c.name : "";
             if (c.reserved[0] || c.reserved[1])
                 return fail(ENG_ERROR_INVALID_ARGUMENT, "EngProviderChoice.reserved must be zero");
+            if (EngResult r = engInternalCheckText(c.kind, "EngProviderChoice.kind"); r != ENG_OK) return r;
+            if (EngResult r = engInternalCheckText(c.name, "EngProviderChoice.name"); r != ENG_OK) return r;
             providers::Kind k;
             if (!providers::kindFromName(kind, k))
                 return fail(ENG_ERROR_NOT_FOUND, "no provider kind '" + kind + "' (kinds: " +
@@ -879,6 +884,7 @@ EngResult engCreateWindow(EngEngine* e, const EngWindowDesc* in, EngWindow* out)
         if (!readIn(in, d)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size");
         if (EngResult r = frameIsYours(e, "engCreateWindow"); r != ENG_OK) return r;
         if (d.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, "reserved must be zero");
+        if (EngResult r = engInternalCheckText(d.title, "title"); r != ENG_OK) return r;
         if (e->windowAlive || (e->started && !e->headless))
             return fail(ENG_ERROR_UNSUPPORTED, "this version has one window, and it exists (max_windows = 1)");
         if (e->started)
@@ -1022,6 +1028,7 @@ EngResult engSetWindowTitle(EngEngine* e, EngWindow w, const char* title) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWindow(e, w); r != ENG_OK) return r;
         if (!title) return fail(ENG_ERROR_INVALID_ARGUMENT, "title is NULL");
+        if (EngResult r = engInternalCheckText(title, "title"); r != ENG_OK) return r;
         e->plat->setTitle(title);
         return ENG_OK;
     });
@@ -1119,12 +1126,27 @@ EngBool engNextEvent(EngEngine* e, EngEvent* out) {
 #include "capi/eng_internal.h"
 
 void engInternalSetError(std::string message) { t_lastError = std::move(message); }
+EngResult engInternalCheckText(const char* text, const char* what) {
+    if (!text) return ENG_OK;
+    const size_t bad = utf8::firstBad(text);
+    if (bad == utf8::npos) return ENG_OK;
+    char hex[8];
+    std::snprintf(hex, sizeof hex, "0x%02X", (unsigned)(unsigned char)text[bad]);
+    t_lastError = std::string(what) + " is not UTF-8: byte " + std::to_string(bad) + " (" + hex +
+                  ") cannot be there (every string the engine takes is UTF-8, eng_base.h)";
+    return ENG_ERROR_INVALID_ARGUMENT;
+}
 EngResult engInternalCheckEngine(const EngEngine* e) { return checkEngine(e); }
 EngWorld*& engInternalWorldSlot(EngEngine* e) { return e->world; }
 
 EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, EngModuleDesc& d, std::string& why) {
     if (!readIn(in, d)) { why = at + " is NULL or has no struct_size"; return ENG_ERROR_INVALID_ARGUMENT; }
     if (!d.name || !*d.name) { why = at + " has no name"; return ENG_ERROR_INVALID_ARGUMENT; }
+    for (auto [text, what] : {std::pair{d.name, ".name"}, std::pair{d.version, ".version"}})
+        if (EngResult r = engInternalCheckText(text, (at + what).c_str()); r != ENG_OK) {
+            why = engGetLastErrorMessage();
+            return r;
+        }
     const std::string who = "module '" + std::string(d.name) + "'" + (d.version ? std::string(" ") + d.version : "");
     if (const char* v = versionMismatch(d.api_version)) { why = who + ": " + v; return ENG_ERROR_ABI_MISMATCH; }
     if (d.reserved) { why = who + ": reserved must be zero"; return ENG_ERROR_INVALID_ARGUMENT; }

@@ -50,6 +50,7 @@ struct SerdeContext;   // entity_serializer.h: mode, asset hooks, id index
 // A field naming another entity saves that entity's stable id (EntityId), and on
 // load is set once every entity of the scene exists (resolveEntityRefs).
 uint64_t stableIdOf(flecs::entity target);
+flecs::entity_t knownEntity(const SerdeContext& ctx, uint64_t stableId);   // SerdeContext::resolveNow
 void deferEntityRef(SerdeContext& ctx, flecs::entity owner, uint64_t stableId,
                     std::function<void(flecs::entity owner, flecs::entity target)> apply);
 bool beginEntityRefs(SerdeContext& ctx);
@@ -509,6 +510,7 @@ public:
                 t.*m = 0;   // never a flecs id from another world or session
                 const uint64_t id = u64From(v);
                 if (!id) return;
+                if (const flecs::entity_t k = knownEntity(ctx, id)) { t.*m = k; return; }
                 deferEntityRef(ctx, owner, id, [m](flecs::entity o, flecs::entity target) {
                     if (T* c = o.try_get_mut<T>()) { c->*m = target.id(); o.modified<T>(); }
                 }); },
@@ -523,6 +525,7 @@ public:
                 if (!present) return;
                 t.*m = 0;
                 if (!id) return;
+                if (const flecs::entity_t k = knownEntity(ctx, id)) { t.*m = k; return; }
                 deferEntityRef(ctx, owner, id, [m](flecs::entity o, flecs::entity target) {
                     if (T* c = o.try_get_mut<T>()) { c->*m = target.id(); o.modified<T>(); }
                 }); });

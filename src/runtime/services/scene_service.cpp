@@ -32,6 +32,7 @@
 #include "core/json_read.h"
 #include "assets/cbor_reader.h"
 #include "assets/cooked_scene.h"
+#include "assets/prefab.h"
 #include "scene/entity_serializer.h"
 #include "scene/scene_assets.h"
 
@@ -356,6 +357,7 @@ uint32_t SceneService::activeSceneCount() const {
 
 void SceneService::enterWorld(flecs::world& world) {
     if (m_outer.active) leaveWorld();
+    dropTemplates();   // the edited world's, if any: a template is its world's
     m_outer.active = true;
     m_outer.world = m_world;
     m_outer.scenes.swap(m_scenes);
@@ -368,9 +370,139 @@ void SceneService::leaveWorld() {
     for (auto& [h, loaded] : m_scenes)
         for (MeshHandle mesh : loaded.meshHandles) m_assets.unloadMesh(mesh);
     m_scenes.clear();
+    dropTemplates();
     m_world = m_outer.world;
     m_scenes.swap(m_outer.scenes);
     m_outer = {};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Templates (WO-110)
+// ═══════════════════════════════════════════════════════════════════════════
+
+struct SceneService::Template {
+    nlohmann::json file;   // the cooked prefab, decoded once
+    std::string name;      // as the game named it: the copies' PrefabLink
+    struct Mesh {
+        MeshHandle mesh;
+        std::vector<MeshHandle> lods;
+        StreamedMesh skin;
+    };
+    std::unordered_map<std::string, Mesh> meshes;   // each loaded once, for every copy
+};
+
+void SceneService::dropTemplates() {
+    for (auto& [path, t] : m_templates)
+        for (auto& [name, m] : t->meshes) {
+            if (m.mesh.valid()) m_assets.unloadMesh(m.mesh);
+            for (MeshHandle h : m.lods) m_assets.unloadMesh(h);
+        }
+    m_templates.clear();
+}
+
+uint64_t SceneService::spawnPrefab(const char* cookedPath, std::string& why) {
+    if (!cookedPath || !*cookedPath) { why = "no path"; return 0; }
+    if (!m_world) { why = "no world"; return 0; }
+    const std::string absPath = resolvePath(cookedPath);
+    std::shared_ptr<Template>& slot = m_templates[absPath];
+    if (!slot) {
+        auto t = std::make_shared<Template>();
+        assetlib::SceneAsset file;
+        std::string err;
+        if (!assetlib::loadScene(file, absPath, &err) || !cooked_scene::decode(file, t->file, err) ||
+            !prefab::entitiesOf(t->file, &err)) {
+            m_templates.erase(absPath);
+            why = std::string("'") + cookedPath + "' is not a cooked template: " + err;
+            return 0;
+        }
+        t->name = cookedPath;
+        slot = std::move(t);
+    }
+    std::shared_ptr<Template> tp = slot;   // a mesh load cannot drop it under us
+
+    // The copy: the template as an instance with a fresh id, expanded as a
+    // scene's are, so each copy's ids are its own and its references point
+    // into itself (prefab::expandOne).
+    const uint64_t instance = prefab::freshId();
+    const nlohmann::json entry = {{"id", instance}, {"prefab", {{"path", tp->name}}}};
+    nlohmann::json copy = nlohmann::json::array();
+    const nlohmann::json* file = &tp->file;
+    if (!prefab::expandOne(entry, [file](const std::string&) { return file; }, copy) || copy.empty()) {
+        why = std::string("'") + cookedPath + "' did not expand (see the log)";
+        return 0;
+    }
+
+    SceneAssets hooks;
+    hooks.loadCookedMesh = [this, tp](const char* path, std::vector<MeshHandle>* lods, StreamedMesh* skin) {
+        auto [it, fresh] = tp->meshes.try_emplace(path);
+        Template::Mesh& m = it->second;
+        if (fresh) {
+            AssetService::MeshLods l;
+            AssetService::MeshSkin s;
+            m.mesh = m_assets.loadMesh(path, &s, &l);
+            m.lods = l.levels;
+            m.skin.mesh = m.mesh;
+            m.skin.skeleton = s.skeleton;
+            m.skin.clips = s.clips;
+        }
+        if (lods) *lods = m.lods;
+        if (skin) *skin = m.skin;
+        return m.mesh;
+    };
+    hooks.loadMaterial = [this](const char* name) { return m_assets.loadMaterialAsset(name); };
+    hooks.bindClip = clipBinder(m_clipLibrary, m_skeletons, m_clips);
+
+    EntitySerde::SerdeContext ctx;
+    ctx.mode        = EntitySerde::SerdeMode::Disk;
+    ctx.sceneAssets = &hooks;
+    ctx.primitives  = m_primitives;
+    // The copy's own ids only: they are fresh 64-bit numbers, so indexing the
+    // whole world to look for a clash would make every spawn cost the world.
+    EntityIdIndex ids;
+    ctx.idIndex = &ids;
+    std::vector<EntitySerde::SerdeContext::EntityRef> refs;
+    ctx.entityRefs = &refs;
+
+    // A spawn from a script or a kit system comes inside its scope's deferral,
+    // and loading an entity sets a component and reads it back (an unknown
+    // component kept, an unresolved mesh's reason, a skin to wire): queued,
+    // the read finds nothing and flecs aborts. So the copy is made with the
+    // deferral suspended, as the C API's component registration is. Its caller
+    // refuses a spawn inside a query's iteration (engSpawnPrefab), where a
+    // table is locked and nothing structural may happen at once.
+    struct Undeferred {
+        flecs::world_t* w; bool was;
+        explicit Undeferred(flecs::world_t* x) : w(x), was(ecs_is_deferred(x)) { if (was) ecs_defer_suspend(w); }
+        ~Undeferred() { if (was) ecs_defer_resume(w); }
+    } undeferred(m_world->c_ptr());
+
+    // Every entity of the copy made first, so a reference between them is
+    // written as it is read. A reference out of the copy (an entity of the
+    // world, by its stable id) is looked up in the world.
+    struct Created { flecs::entity entity; uint64_t fileId, parentId; };
+    std::vector<Created> created;
+    created.reserve(copy.size());
+    std::unordered_map<uint64_t, flecs::entity> byFileId;
+    byFileId.reserve(copy.size());
+    for (const nlohmann::json& je : copy) {
+        const flecs::entity e = m_world->entity();
+        const uint64_t fileId = jsonread::readU64(je, "id", 0);
+        created.push_back({e, fileId, jsonread::readU64(je, "parentId", 0)});
+        if (fileId) byFileId.emplace(fileId, e);
+    }
+    flecs::world& world = *m_world;
+    ctx.resolveNow = [&byFileId, &world](uint64_t sid) -> flecs::entity_t {
+        if (auto it = byFileId.find(sid); it != byFileId.end()) return it->second.id();
+        const flecs::entity out = findById(world, sid);
+        return out.is_alive() ? out.id() : 0;
+    };
+    for (size_t i = 0; i < copy.size(); ++i)
+        EntitySerde::createEntity(world, copy[i], ctx, EntitySerde::IdPolicy::Preserve, created[i].entity);
+    for (size_t i = 1; i < created.size(); ++i)
+        if (auto it = byFileId.find(created[i].parentId); it != byFileId.end())
+            safeReparent(created[i].entity, it->second);
+    EntitySerde::resolveEntityRefs(world, ctx);   // what resolveNow did not know: loaded as none, with a warning
+    return created.front().entity.id();
 }
 
 uint32_t SceneService::adopt(const std::string& path, std::vector<uint64_t> entityIds) {

@@ -187,6 +187,7 @@ struct BgfxProvider final : rendererkit::Renderer {
     struct View { EngSurface surface; ::Renderer::SurfaceView v; };
     std::vector<View> frame;           // extract's views, for present
     uint32_t draws = 0;
+    uint64_t triangles = 0;
 
 #if ENGINE_WITH_GAME_UI
     // ── UI: the packet's draw lists, through the libgui drawer the bgfx
@@ -914,6 +915,10 @@ struct BgfxProvider final : rendererkit::Renderer {
 #endif
         for (EngSurface s : drawn) ++targets[s].presented;
         renderer->frame();   // bgfx::frame, as the bgfx renderer presents
+        // The triangles of the last frame bgfx finished: every pass's (shadow,
+        // depth, the views' own, the UI), as the GPU was given them.
+        if (const bgfx::Stats* st = bgfx::getStats())
+            triangles = st->numPrims[bgfx::Topology::TriList] + st->numPrims[bgfx::Topology::TriStrip];
         const uint32_t now = renderer->bgfxFrameNumber();
         retiredReads.erase(std::remove_if(retiredReads.begin(), retiredReads.end(),
                                           [now](const Retired& r) { return now >= r.readyFrame; }),
@@ -991,7 +996,8 @@ EngResult stats(void* p, EngRendererFrameStats* out) {
     if (!out || out->struct_size < sizeof(EngRendererFrameStats))
         return r->fail(ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
     out->draws = r->draws;
-    out->triangles = out->gpu_time_ns = out->gpu_memory_bytes = 0;
+    out->triangles = r->triangles;
+    out->gpu_time_ns = out->gpu_memory_bytes = 0;
     return ENG_OK;
 }
 

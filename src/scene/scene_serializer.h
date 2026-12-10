@@ -158,7 +158,7 @@ inline bool save(const std::filesystem::path& path,
     }
 
     std::ofstream f(path);
-    f << scene.dump(2);
+    f << jsonread::dumpSaved(scene, 2, path.string());
     LOG_SUCCESS("Scene", "Saved %zu entities → %s",
                 scene["entities"].size(), path.filename().string().c_str());
     return f.good();
@@ -312,7 +312,7 @@ inline std::string saveToString(flecs::world& ecs, AssetStorage& assets) {
             if (e.has<DemoGrid>()) return;
             scene["entities"].push_back(EntitySerde::saveEntity(e, ctx));
         });
-    return scene.dump();
+    return jsonread::dumpSaved(scene, -1, "the Play snapshot");
 }
 
 // ── Instant game-world population from snapshot (live handle reuse) ──────────

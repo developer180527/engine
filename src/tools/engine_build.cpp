@@ -765,9 +765,21 @@ static bool gatherContent(Ctx& c, Content& out, std::string& why) {
         warn("unreadable cooked scene " + bad + " — every object in it is MISSING from the package");
     if (sceneRefs.scenesRead == 0) warn("no cooked scenes read — the package has no content");
 
+    // Templates (WO-110): every cooked one, as a game may spawn any of them by
+    // name, with its meshes, in the shared pack (no level owns a template).
+    for (auto& e : fs::directory_iterator(cache / "prefabs", ec))
+        if (e.path().extension() == ".cooked") add(".cache/prefabs/" + e.path().filename().string(), e.path());
+    const auto prefabRefs = pkg::sceneMeshRefs(cache / "prefabs");
+    for (const std::string& bad : prefabRefs.unreadableScenes)
+        warn("unreadable cooked template " + bad + " — its meshes are MISSING from the package");
+    std::vector<std::string> meshes = sceneRefs.meshes;
+    const std::set<std::string> inScenes(meshes.begin(), meshes.end());
+    for (const std::string& m : prefabRefs.meshes)
+        if (!inScenes.count(m)) meshes.push_back(m);
+
     // Each mesh's closure once, then each scene's keys from it.
     std::map<std::string, std::vector<std::string>> closureOf;   // "meshs/x.cooked" -> keys
-    for (const std::string& rel : sceneRefs.meshes) {
+    for (const std::string& rel : meshes) {
         const fs::path cooked = cache / rel;
         if (!fs::exists(cooked)) {
             warn("scene references missing cooked mesh: " + rel);

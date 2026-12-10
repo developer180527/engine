@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-07
+verified: 2026-12-10
 covers:
   - src/tools/engine_build.cpp
   - src/tools/packaging/
@@ -41,7 +41,7 @@ preflight → cook → compile → pack → stage → sign → package → verif
 | preflight | resolves providers per target (WO-086), reads the profile and the project's settings, and checks every tool a step needs (Xcode, `notarytool`, `signtool`, docker for the sniper container) and every rule a channel requires; every problem is listed at once | a provider choice is impossible; a tool is missing; the project's min OS is below the profile's floor; a channel's rule is unmet |
 | cook | every asset, as today | as today |
 | compile | the shipping tree (`build-ship/<platform>-<minOs>-<archs>`) in Release, at the target's min OS and archs, with no editor, tools or tests; then each kit (a kit names its engine-tree `"target"`) against it. Symbol splitting is not done yet: Release carries no debug info to split | |
-| pack | cooked content into packs: one shared, one per level (WO-128) | |
+| pack | cooked content into packs: one shared, one per level (WO-128); every cooked template in the shared one (WO-110) | |
 | stage | the profile's layout | |
 | sign | the profile's signing step, the identity read from a secret | no identity where the channel requires one; else signs ad-hoc or not at all, as a warning |
 | package | the profile's formats | |

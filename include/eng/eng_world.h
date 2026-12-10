@@ -370,5 +370,20 @@ typedef struct EngTime {
 } EngTime;
 ENG_API EngResult engGetTime(EngWorld* world, EngTime* out);
 
+/* ── Timers ── seconds of simulation time, which is fixed-step: a timer
+ * fires on the same step on every machine, and not while the simulation is
+ * paused. Asked, not called back: engTakeTimerFires says how many times it
+ * fired since it was last asked (a repeating timer can fire more than once
+ * between two asks; a one-shot fires once). A timer costs nothing between
+ * asks. Timers end with the simulation that made them: after it, a handle
+ * is ENG_ERROR_STALE_HANDLE. ENG_ERROR_UNSUPPORTED with no simulation running.
+ * `seconds` is finite, 0 or more, and 0.001 or more for a repeating timer. */
+typedef uint32_t EngTimer;
+ENG_API EngResult engCreateTimer(EngWorld* world, double seconds, EngBool repeat, EngTimer* out);
+ENG_API EngResult engDestroyTimer(EngWorld* world, EngTimer timer);
+ENG_API EngResult engTakeTimerFires(EngWorld* world, EngTimer timer, uint32_t* out_fires);
+/* Seconds until it next fires; 0 for a one-shot that has fired. */
+ENG_API EngResult engGetTimerRemaining(EngWorld* world, EngTimer timer, double* out_seconds);
+
 ENG_EXTERN_C_END
 #endif /* ENG_WORLD_H */

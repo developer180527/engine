@@ -109,7 +109,8 @@ EngResult running(EngWorld* w, ScriptHost** out) {
     return *out ? ENG_OK : fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
 }
 EngResult checkPathArg(const char* path) {
-    return path && *path ? ENG_OK : fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+    if (!path || !*path) return fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+    return engInternalCheckText(path, "path");
 }
 // What the engine fills: as much as the caller's struct_size holds.
 template <class T>
@@ -129,6 +130,7 @@ EngResult engGetActionState(EngWorld* w, const char* action, EngActionState* out
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!action || !*action) return fail(ENG_ERROR_INVALID_ARGUMENT, "action is NULL or empty");
+        if (EngResult r = engInternalCheckText(action, "action"); r != ENG_OK) return r;
         if (!out || out->struct_size < sizeof(uint32_t))
             return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL or has no struct_size (start it with ENG_INIT)");
         EngActionState s{};
@@ -177,6 +179,7 @@ EngResult engDeclareIntentAction(EngWorld* w, const char* action, uint32_t* out)
         if (out) *out = 0;
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!action || !*action) return fail(ENG_ERROR_INVALID_ARGUMENT, "action is NULL or empty");
+        if (EngResult r = engInternalCheckText(action, "action"); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_bit is NULL");
         ScriptHost* h = hostOf(w);
         EngineRuntime* rt = engInternalWorldRuntime(w);
@@ -368,7 +371,7 @@ EngResult engPlaySound(EngWorld* w, const char* path, EngSound* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
-        if (!path || !*path) return fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
         ScriptHost* h = hostOf(w);
         if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
         const EngSound s = h->playSound(path);
@@ -381,7 +384,7 @@ EngResult engPlaySoundAt(EngWorld* w, const char* path, EngVec3 at, EngSound* ou
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (out) *out = 0;
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
-        if (!path || !*path) return fail(ENG_ERROR_INVALID_ARGUMENT, "path is NULL or empty");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
         if (!finite(at)) return fail(ENG_ERROR_INVALID_ARGUMENT, "the position is not finite");
         ScriptHost* h = hostOf(w);
         if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
@@ -530,6 +533,7 @@ EngResult playing(EngWorld* w, EngEntity e, ScriptHost** out) {
 EngResult engPlayAnimation(EngWorld* w, EngEntity e, const char* clip, float fade) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (!clip || !*clip) return fail(ENG_ERROR_INVALID_ARGUMENT, "clip is NULL or empty");
+        if (EngResult r = engInternalCheckText(clip, "clip"); r != ENG_OK) return r;
         if (!std::isfinite(fade) || fade < 0.0f) return fail(ENG_ERROR_INVALID_ARGUMENT, "fade_seconds is negative or not a number");
         ScriptHost* h = nullptr;
         if (EngResult r = animated(w, e, &h); r != ENG_OK) return r;
@@ -569,6 +573,7 @@ EngResult engLoadMaterial(EngWorld* w, const char* name, uint32_t* out) {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_material is NULL");
         if (!name || !*name) return fail(ENG_ERROR_INVALID_ARGUMENT, "name is NULL or empty");
+        if (EngResult r = engInternalCheckText(name, "name"); r != ENG_OK) return r;
         ScriptHost* h = hostOf(w);
         if (!h) return fail(ENG_ERROR_UNSUPPORTED, "no simulation is running in this world");
         const uint32_t m = h->assetLoadMaterial(name);
@@ -715,7 +720,7 @@ EngResult engGetLoadedTexture(EngWorld* w, const char* path, uint32_t* out) {
 EngBool engIsAssetLoading(EngWorld* w, const char* path) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
         ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
-        return h && path && *path && h->assetIsLoading(path) ? ENG_TRUE : ENG_FALSE;
+        return h && checkPathArg(path) == ENG_OK && h->assetIsLoading(path) ? ENG_TRUE : ENG_FALSE;
     });
 }
 EngResult engGetAssetCounts(EngWorld* w, EngAssetCounts* out) {
@@ -733,6 +738,24 @@ EngResult engGetAssetCounts(EngWorld* w, EngAssetCounts* out) {
 EngResult engLoadScene(EngWorld* w, const char* path, EngScene* out) {
     return loadInto(w, path, out, "scene", [](ScriptHost* h, const char* p) { return h->sceneLoad(p); });
 }
+EngResult engSpawnPrefab(EngWorld* w, const char* path, EngEntity* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_root is NULL");
+        if (EngResult r = checkPathArg(path); r != ENG_OK) return r;
+        // A copy is made at once (SceneService::spawnPrefab), and inside a
+        // query's iteration a table is locked: as engCloneEntity.
+        if (engInternalOpenIterations(w))
+            return fail(ENG_ERROR_REFUSED, "not between engQueryBegin and engQueryEnd (a system with no query may spawn)");
+        std::string why;
+        const uint64_t root = h->prefabSpawn(path, why);
+        if (!root) return fail(ENG_ERROR_NOT_FOUND, why);
+        *out = root;
+        return ENG_OK;
+    });
+}
 EngResult engUnloadScene(EngWorld* w, EngScene scene) {
     return unloadIt(w, scene, "scene", [](ScriptHost* h, uint32_t id) { return h->sceneUnload(id); });
 }
@@ -742,7 +765,7 @@ EngResult engPreloadScene(EngWorld* w, const char* path) {
 EngBool engIsSceneReady(EngWorld* w, const char* path) {
     return guard<EngBool>(ENG_FALSE, [&]() -> EngBool {
         ScriptHost* h = checkWorld(w) == ENG_OK ? hostOf(w) : nullptr;
-        return h && path && *path && h->sceneIsReady(path) ? ENG_TRUE : ENG_FALSE;
+        return h && checkPathArg(path) == ENG_OK && h->sceneIsReady(path) ? ENG_TRUE : ENG_FALSE;
     });
 }
 EngResult engGetSceneEntityCount(EngWorld* w, EngScene scene, uint32_t* out) {
@@ -792,6 +815,57 @@ EngResult engGetTime(EngWorld* w, EngTime* out) {
         t.elapsed_seconds = h->elapsed();
         t.frame = h->frame();
         return writeOut(out, t);
+    });
+}
+
+// ── Timers (eng_world.h, WO-110) ─────────────────────────────────────────────
+namespace {
+EngResult timerStale(EngTimer t) {
+    return fail(ENG_ERROR_STALE_HANDLE, "timer " + std::to_string(t) +
+                " is not one of this simulation's (destroyed, or made in an earlier Play)");
+}
+}  // namespace
+EngResult engCreateTimer(EngWorld* w, double seconds, EngBool repeat, EngTimer* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (!std::isfinite(seconds) || seconds < 0)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "seconds is " + std::to_string(seconds) +
+                        ", and it is a finite number, 0 or more");
+        if (repeat && seconds < ScriptHost::kTimerMinPeriod)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "seconds is " + std::to_string(seconds) +
+                        ", and a repeating timer's is 0.001 or more");
+        const uint32_t id = h->timerCreate(seconds, repeat != ENG_FALSE);
+        if (!id) return fail(ENG_ERROR_OUT_OF_MEMORY, "every timer id has been used");
+        *out = id;
+        return ENG_OK;
+    });
+}
+EngResult engDestroyTimer(EngWorld* w, EngTimer timer) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        return h->timerDestroy(timer) ? ENG_OK : timerStale(timer);
+    });
+}
+EngResult engTakeTimerFires(EngWorld* w, EngTimer timer, uint32_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_fires is NULL");
+        return h->timerTake(timer, out) ? ENG_OK : timerStale(timer);
+    });
+}
+EngResult engGetTimerRemaining(EngWorld* w, EngTimer timer, double* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        ScriptHost* h = nullptr;
+        if (EngResult r = running(w, &h); r != ENG_OK) return r;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out_seconds is NULL");
+        return h->timerRemaining(timer, out) ? ENG_OK : timerStale(timer);
     });
 }
 
@@ -861,6 +935,13 @@ EngResult engRunOnMain(EngMainFn fn, void* user) {
 void engLog(EngLogLevel level, const char* category, const char* message) {
     guard<int>(0, [&] {
         if (!message) return 0;
+        // Refused, not written: a log line that is not UTF-8 breaks every
+        // reader of the log (the editor's console, a JSON sink). Said, so the
+        // message is not lost without a word.
+        if (engInternalCheckText(category, "category") != ENG_OK || engInternalCheckText(message, "message") != ENG_OK) {
+            LOG_WARN("engLog", "a message was refused: %s", engGetLastErrorMessage());
+            return 0;
+        }
         elog::Level l;
         switch (level) {
         case ENG_LOG_TRACE: l = elog::Level::Trace; break;

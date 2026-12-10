@@ -178,6 +178,13 @@ private:
     void requeueIfDeferred(int deferred);
     // Scene source dirs: <project>/scenes and <assets>/scenes (whichever exist).
     std::vector<std::filesystem::path> sceneDirs() const;
+    // Each template (.prefab, from the registry) and where it cooks to:
+    // .cache/prefabs/<stem>.cooked, the name a game spawns it by (WO-110).
+    // Two with one stem: the first, by path, cooks; the rest are listed in
+    // `clash` and counted as failures.
+    struct PrefabFile { std::filesystem::path source, cooked; };
+    std::vector<PrefabFile> prefabFiles(const assetlib::AssetRegistry& registry,
+                                        std::vector<std::string>* clash = nullptr) const;
 
     Scope m_scope = Scope::WholeProject;
 

@@ -169,6 +169,17 @@ int main() {
         CHECK(!threw, "the scan walks past a symlink loop");
         CHECK(reg.findBySourcePath("assets/a.png").has_value(), "and still registers the ordinary file");
     }
+    {
+        std::printf("-- a save with a string that is not UTF-8 (WO-110)\n");
+        // A kit can write a FIXED_STRING in place, past the C API's check; the
+        // save must still be written, the bad byte as U+FFFD.
+        const nlohmann::json j = {{"name", std::string("ok\xC3\x28")}};
+        std::string text;
+        bool threw = false;
+        try { text = jsonread::dumpSaved(j, 2, "the test's file"); } catch (const std::exception&) { threw = true; }
+        CHECK(!threw && text.find("\xEF\xBF\xBD") != std::string::npos, "saved, the bad byte as U+FFFD");
+        CHECK(jsonread::dumpSaved({{"a", "b"}}, -1, "x") == "{\"a\":\"b\"}", "UTF-8 is saved as dump() writes it");
+    }
     fs::remove_all(work, ec);
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
     return g_bad ? 1 : 0;

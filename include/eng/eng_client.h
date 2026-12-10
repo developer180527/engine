@@ -61,6 +61,7 @@ typedef EngBool (*EngClientFn_engIsSceneReady)(EngWorld* world, const char* path
 typedef EngResult (*EngClientFn_engGetSceneEntityCount)(EngWorld* world, EngScene scene, uint32_t* out);
 typedef uint32_t (*EngClientFn_engGetLoadedSceneCount)(EngWorld* world);
 typedef EngResult (*EngClientFn_engChangeScene)(EngWorld* world, const char* path, EngScene* out);
+typedef EngResult (*EngClientFn_engSpawnPrefab)(EngWorld* world, const char* path, EngEntity* out_root);
 typedef EngResult (*EngClientFn_engPlaySound)(EngWorld* world, const char* path, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engPlaySoundAt)(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null);
 typedef EngResult (*EngClientFn_engStopSound)(EngWorld* world, EngSound sound);
@@ -180,6 +181,10 @@ typedef EngResult (*EngClientFn_engSubscribeChanges)(EngWorld* world, EngCompone
 typedef EngResult (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStream stream);
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetTime)(EngWorld* world, EngTime* out);
+typedef EngResult (*EngClientFn_engCreateTimer)(EngWorld* world, double seconds, EngBool repeat, EngTimer* out);
+typedef EngResult (*EngClientFn_engDestroyTimer)(EngWorld* world, EngTimer timer);
+typedef EngResult (*EngClientFn_engTakeTimerFires)(EngWorld* world, EngTimer timer, uint32_t* out_fires);
+typedef EngResult (*EngClientFn_engGetTimerRemaining)(EngWorld* world, EngTimer timer, double* out_seconds);
 
 static struct {
     EngClientFn_engPlayAnimation engPlayAnimation;
@@ -203,6 +208,7 @@ static struct {
     EngClientFn_engGetSceneEntityCount engGetSceneEntityCount;
     EngClientFn_engGetLoadedSceneCount engGetLoadedSceneCount;
     EngClientFn_engChangeScene engChangeScene;
+    EngClientFn_engSpawnPrefab engSpawnPrefab;
     EngClientFn_engPlaySound engPlaySound;
     EngClientFn_engPlaySoundAt engPlaySoundAt;
     EngClientFn_engStopSound engStopSound;
@@ -322,6 +328,10 @@ static struct {
     EngClientFn_engUnsubscribeChanges engUnsubscribeChanges;
     EngClientFn_engReadChanges engReadChanges;
     EngClientFn_engGetTime engGetTime;
+    EngClientFn_engCreateTimer engCreateTimer;
+    EngClientFn_engDestroyTimer engDestroyTimer;
+    EngClientFn_engTakeTimerFires engTakeTimerFires;
+    EngClientFn_engGetTimerRemaining engGetTimerRemaining;
 } eng_client_procs;
 
 static EngGetProcFn eng_client_get_proc;
@@ -396,6 +406,7 @@ ENG_API EngBool engIsSceneReady(EngWorld* world, const char* path) { ENG_CLIENT_
 ENG_API EngResult engGetSceneEntityCount(EngWorld* world, EngScene scene, uint32_t* out) { ENG_CLIENT_ABSENT(engGetSceneEntityCount, absent) return eng_client_procs.engGetSceneEntityCount(world, scene, out); }
 ENG_API uint32_t engGetLoadedSceneCount(EngWorld* world) { ENG_CLIENT_ABSENT(engGetLoadedSceneCount, 0) return eng_client_procs.engGetLoadedSceneCount(world); }
 ENG_API EngResult engChangeScene(EngWorld* world, const char* path, EngScene* out) { ENG_CLIENT_ABSENT(engChangeScene, absent) return eng_client_procs.engChangeScene(world, path, out); }
+ENG_API EngResult engSpawnPrefab(EngWorld* world, const char* path, EngEntity* out_root) { ENG_CLIENT_ABSENT(engSpawnPrefab, absent) return eng_client_procs.engSpawnPrefab(world, path, out_root); }
 ENG_API EngResult engPlaySound(EngWorld* world, const char* path, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySound, absent) return eng_client_procs.engPlaySound(world, path, out_or_null); }
 ENG_API EngResult engPlaySoundAt(EngWorld* world, const char* path, EngVec3 position, EngSound* out_or_null) { ENG_CLIENT_ABSENT(engPlaySoundAt, absent) return eng_client_procs.engPlaySoundAt(world, path, position, out_or_null); }
 ENG_API EngResult engStopSound(EngWorld* world, EngSound sound) { ENG_CLIENT_ABSENT(engStopSound, absent) return eng_client_procs.engStopSound(world, sound); }
@@ -522,6 +533,10 @@ ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, E
 ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { ENG_CLIENT_ABSENT(engUnsubscribeChanges, absent) return eng_client_procs.engUnsubscribeChanges(world, stream); }
 ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { ENG_CLIENT_ABSENT(engReadChanges, absent) return eng_client_procs.engReadChanges(world, stream, out, count); }
 ENG_API EngResult engGetTime(EngWorld* world, EngTime* out) { ENG_CLIENT_ABSENT(engGetTime, absent) return eng_client_procs.engGetTime(world, out); }
+ENG_API EngResult engCreateTimer(EngWorld* world, double seconds, EngBool repeat, EngTimer* out) { ENG_CLIENT_ABSENT(engCreateTimer, absent) return eng_client_procs.engCreateTimer(world, seconds, repeat, out); }
+ENG_API EngResult engDestroyTimer(EngWorld* world, EngTimer timer) { ENG_CLIENT_ABSENT(engDestroyTimer, absent) return eng_client_procs.engDestroyTimer(world, timer); }
+ENG_API EngResult engTakeTimerFires(EngWorld* world, EngTimer timer, uint32_t* out_fires) { ENG_CLIENT_ABSENT(engTakeTimerFires, absent) return eng_client_procs.engTakeTimerFires(world, timer, out_fires); }
+ENG_API EngResult engGetTimerRemaining(EngWorld* world, EngTimer timer, double* out_seconds) { ENG_CLIENT_ABSENT(engGetTimerRemaining, absent) return eng_client_procs.engGetTimerRemaining(world, timer, out_seconds); }
 #undef ENG_CLIENT_ABSENT
 
 ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_null) {
@@ -553,6 +568,7 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engGetSceneEntityCount)
     ENG_CLIENT_LOAD(engGetLoadedSceneCount)
     ENG_CLIENT_LOAD(engChangeScene)
+    ENG_CLIENT_LOAD(engSpawnPrefab)
     ENG_CLIENT_LOAD(engPlaySound)
     ENG_CLIENT_LOAD(engPlaySoundAt)
     ENG_CLIENT_LOAD(engStopSound)
@@ -672,6 +688,10 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engUnsubscribeChanges)
     ENG_CLIENT_LOAD(engReadChanges)
     ENG_CLIENT_LOAD(engGetTime)
+    ENG_CLIENT_LOAD(engCreateTimer)
+    ENG_CLIENT_LOAD(engDestroyTimer)
+    ENG_CLIENT_LOAD(engTakeTimerFires)
+    ENG_CLIENT_LOAD(engGetTimerRemaining)
 #undef ENG_CLIENT_LOAD
     return eng_client_get_proc ? ENG_OK : ENG_ERROR_ABI_MISMATCH;
 }

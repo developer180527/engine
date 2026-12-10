@@ -74,5 +74,18 @@ ENG_API uint32_t engGetLoadedSceneCount(EngWorld* world);
  * and go with it at Stop. */
 ENG_API EngResult engChangeScene(EngWorld* world, const char* path, EngScene* out);
 
+/* ── Templates (prefabs) ──
+ * A copy of a template: its entities, made in the world now, the first (the
+ * root) in `out_root`. Each copy has its own stable ids, and a reference
+ * between the template's entities points into the same copy. A .prefab is
+ * cooked to "prefabs/<file name>.cooked", which is the path named here, as a
+ * scene's is: a shipped game has its templates cooked, never their source.
+ * The copy is the game's, like an entity it makes: destroy its root and its
+ * children go too; a scene change leaves it. The template is read at the first
+ * copy, and its meshes loaded once for every copy, until the simulation ends.
+ * ENG_ERROR_NOT_FOUND when it is not there or is not a template;
+ * ENG_ERROR_REFUSED between engQueryBegin and engQueryEnd. */
+ENG_API EngResult engSpawnPrefab(EngWorld* world, const char* path, EngEntity* out_root);
+
 ENG_EXTERN_C_END
 #endif /* ENG_ASSETS_H */

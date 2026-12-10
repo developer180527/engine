@@ -23,6 +23,9 @@ EngWorld*& engInternalWorldSlot(EngEngine* engine);
 void engInternalDestroyWorld(EngWorld* world);
 // Sets this thread's engGetLastErrorMessage.
 void engInternalSetError(std::string message);
+// ENG_OK if `text` is NULL or UTF-8; else ENG_ERROR_INVALID_ARGUMENT, with
+// the error naming `what` and where the first bad byte is (WO-110).
+EngResult engInternalCheckText(const char* text, const char* what);
 // The flecs id behind a component handle, for tests and benches; 0 if none.
 uint64_t engInternalComponentId(EngWorld* world, EngComponent component);
 // For the calls beyond the world (eng_input.h, eng_physics.h, eng_debug.h;

@@ -13,6 +13,7 @@
 // it is now, and loading the result in place of the old entities. Its ids are
 // the same afterwards, so the undo stack still names them. Writing a file is
 // not undone.
+#include "core/json_read.h"
 #include "components/entity_id_util.h"
 #include "components/name.h"
 #include "components/prefab_link.h"
@@ -81,7 +82,7 @@ inline bool writeFile(Env& env, const std::string& path, const nlohmann::json& f
     std::error_code ec;
     std::filesystem::create_directories((env.projectRoot / path).parent_path(), ec);
     std::ofstream f(env.projectRoot / path);
-    f << file.dump(2);
+    f << jsonread::dumpSaved(file, 2, path);
     if (!f.good()) { if (why) *why = "could not write " + path; return false; }
     return true;
 }

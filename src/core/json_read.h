@@ -32,6 +32,7 @@
 // never get a zero they did not ask for. That matters — a scale of {1,1,0}
 // from a two-element array collapses an object to a plane, which is far harder
 // to recognise than a value that simply was not overridden.
+#include "core/logger.h"
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <cstdint>
@@ -48,6 +49,23 @@ namespace jsonread {
 // loads. Found by fuzz_scene_service_test (WO-092).
 inline std::string dumpLoaded(const nlohmann::json& j) {
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+// JSON text for data being SAVED, never throwing. Every string the C API takes
+// is checked for UTF-8 (WO-110), but a kit can still write a component's bytes
+// in place (a query's column, a migration's output), and `dump()` would throw
+// type_error 316 out of the save. The save goes on, with each bad byte written
+// as U+FFFD, and says so: `what` names the file, and the text is unchanged
+// whenever the data is UTF-8.
+inline std::string dumpSaved(const nlohmann::json& j, int indent, const std::string& what) {
+    try {
+        return j.dump(indent);
+    } catch (const nlohmann::json::type_error& e) {
+        if (e.id != 316) throw;
+        LOG_WARN("Json", "%s: a string in it is not UTF-8, and its bad bytes are saved as U+FFFD (%s)",
+                 what.c_str(), e.what());
+        return j.dump(indent, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
 }
 
 // True (and writes `out`) only for a real, finite number.

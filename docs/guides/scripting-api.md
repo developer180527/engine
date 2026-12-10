@@ -70,23 +70,30 @@ return M
 
 ## By area
 
+The one list of what each language can do: every C function is here, under
+its Lua name or in the C only row (the generator gives each reason). It is
+checked against the headers (`gen_lua_eng.py --check`, ctest `lua_eng_current`).
+
 | Area | Calls |
 |------|-------|
 | Entities | `createEntity(name?)`, `destroyEntity`, `isEntityAlive`, `findEntity`, `getEntityName`, `setEntityName`, `setEntityParent(child, parent or 0)`, `getEntityParent`, `cloneEntity`, `getEntityStableId`, `findEntityByStableId` |
+| Templates | `spawnPrefab("prefabs/Crate.cooked")` → the copy's root: a cooked .prefab, its entities with ids of their own |
 | Components | `getComponent`, `setComponent`, `addComponent(e, c, values?)`, `removeComponent`, `hasComponent`, `findComponent`, `registerComponent{name=, fields=}` |
-| Queries, changes | `createQuery{{"core.Camera"}, {"x", eng.ACCESS_WITH}}`, `queryEntities`, `destroyQuery`, `subscribeChanges`, `readChanges`, `unsubscribeChanges` |
+| Queries, changes | `createQuery{{"core.Camera"}, {"x", eng.ACCESS_WITH}}`, `queryEntities` (Lua only), `destroyQuery`, `subscribeChanges`, `readChanges`, `unsubscribeChanges` |
 | Input (actions only) | `getActionState(action)` → `{held, pressed, released, x, y}`, `readLookDelta`, `getLookTotal`, `declareIntentAction`, `setLocalController`, `getIntent`, `setCursorCaptured`, `isCursorCaptured` |
 | Physics | `raycast{origin, direction, max_distance}`, `getContacts`, `getEntityContacts`, `setVelocity`, `applyImpulse`, `teleport`, `moveCharacter(e, vx, vz)`, `jumpCharacter(e, speed)` |
-| Time | `getTime()` → `{delta_seconds, elapsed_seconds, frame}` |
-| Assets | `loadMesh`, `loadTexture`, `unloadMesh`, `unloadTexture`, `requestMesh`/`requestTexture` then `getLoadedMesh`/`getLoadedTexture` (0 while loading), `isAssetLoading`, `getAssetCounts`, `loadMaterial`, `unloadMaterial`, `getPrimitiveMesh` |
-| Scenes | `loadScene`, `unloadScene`, `preloadScene`, `isSceneReady`, `getSceneEntityCount`, `getLoadedSceneCount` |
+| Time, timers | `getTime()` → `{delta_seconds, elapsed_seconds, frame}`; `createTimer(seconds, repeat)`, `takeTimerFires(timer)` → fires since last asked, `getTimerRemaining`, `destroyTimer`: simulation time, paused with it |
+| Assets | `loadMesh`, `loadTexture`, `unloadMesh`, `unloadTexture`, `requestMesh`/`requestTexture` then `getLoadedMesh`/`getLoadedTexture` (0 while loading), `isAssetLoading`, `getAssetCounts`, `loadMaterial`, `createMaterial`, `unloadMaterial`, `getPrimitiveMesh` |
+| Scenes | `loadScene`, `unloadScene`, `changeScene`, `preloadScene`, `isSceneReady`, `getSceneEntityCount`, `getLoadedSceneCount`, `getPlayStart` |
 | Audio, animation | `playSound`, `playSoundAt(path, at)`, `stopSound`, `playAnimation(e, clip, fade)`, `setAnimationLooping`, `getAnimationDuration` |
-| Navigation, debug | `navFindPath`, `navProject`, `navReady`, `drawLine`, `drawSphere`, `drawBox` |
+| Navigation, debug | `navBuild`, `navFindPath`, `navProject`, `navReady`, `drawLine`, `drawSphere`, `drawBox` |
 | Blobs | `createBlob(bytes)`, `getBlob`, `setBlob` |
-| Window, engine | `getPrimaryWindow`, `setWindowTitle`, `setWindowMode`… (the program's window), `requestQuit`, `setFrameCap`, `log(level, category, msg)`, `getApiVersion` |
+| Window, engine | `getPrimaryWindow`, `setPrimaryWindow`, `getWindowInfo`, `getWindowCapabilities`, `setWindowTitle`, `setWindowMode`, `setWindowSize`, `setWindowSizeLimits`, `setWindowAspect`, `setWindowPosition`, `setWindowFlags`, `showWindow`, `focusWindow`, `getMonitors`, `getMonitorInfo`, `getMonitorModes`, `requestQuit`, `isRunning`, `setFrameCap`, `getWorkerCount`, `getUserDataDir`, `log(level, category, msg)`, `getLastErrorMessage`, `getApiVersion` |
+| C only | The program's: `engCreateEngine`, `engDestroyEngine`, `engCreateWorld`, `engDestroyWorld`, `engGetWorldEngine`, `engCreateWindow`, `engDestroyWindow`, `engGetProjectWindowDesc`, `engRun`, `engStep`, `engStepWithDelta`, `engPumpEvents`, `engWaitEvents`, `engNextEvent`, `engSetSimulationPaused`, `engIsSimulationPaused`, `engGetProc`. Raw memory and threads: `engQueryBegin`, `engQueryNext`, `engQueryEnd`, `engMarkChanged`, `engCreateSystem`, `engDestroySystem`, `engParallelFor`, `engRunOnMain`, `engCheckComponentSize`, `engGetComponentSize`. UI (no Lua binding yet, WO-067): `engUiBeginFrame`, `engUiEndFrame`, `engUiPushNav`, `engUiNeedsFrame`, `engUiCreatePanel`, `engUiDestroyPanel`, `engUiBeginPanelFrame`, `engUiEndPanelFrame`, `engUiPanelNeedsFrame`, `engUiCreateImage`, `engUiDestroyImage` |
 
-Asset and scene paths name the cooked file under the project's cache
-(`"models/crate.cmesh"`, `"levels/one.scene"`); audio paths are the project's.
+Asset, scene and template paths name the cooked file under the project's
+cache (`"models/crate.cmesh"`, `"levels/one.scene"`, `"prefabs/Crate.cooked"`);
+audio paths are the project's.
 
 ## From the old API
 

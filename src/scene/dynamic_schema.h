@@ -348,6 +348,7 @@ inline ComponentSchema dynamicSchema(const std::string& name, uint32_t revision,
                     std::memset(q, 0, 8);   // never a flecs id from another world or session
                     const uint64_t sid = u64From(JsonValue{&v});   // signed or unsigned, as SchemaBuilder reads it
                     if (!sid) return;
+                    if (const flecs::entity_t k = knownEntity(ctx, sid)) { std::memcpy(q, &k, 8); return; }
                     const uint32_t at = f.offset + index * 8;
                     deferEntityRef(ctx, e, sid, [id, at](flecs::entity o, flecs::entity target) {
                         flecs::world_t* ow = o.world().c_ptr();

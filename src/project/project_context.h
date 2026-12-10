@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -162,8 +163,6 @@ struct ProjectContext {
     // Save project.json into projectRoot.
     bool save() const {
         if (projectRoot.empty()) return false;
-        std::filesystem::create_directories(projectRoot);
-        std::filesystem::create_directories(projectRoot / "scenes");
 
         // Preserve keys we don't model (e.g. "engine", "template") by loading
         // the existing file first and overwriting only the fields we own.
@@ -231,6 +230,9 @@ struct ProjectContext {
         if (scripting.timeLimitSeconds != Scripting{}.timeLimitSeconds)
             j["scripting"] = {{"timeLimitSeconds", scripting.timeLimitSeconds}};
 
+        // Folders only for a save that happens: a refused one leaves nothing.
+        std::filesystem::create_directories(projectRoot);
+        std::filesystem::create_directories(projectRoot / "scenes");
         std::ofstream f(projectRoot / "project.json");
         f << j.dump(2);
         return f.good();
@@ -357,6 +359,7 @@ struct ProjectContext {
                     r.num(*sc, "scripting.", "timeLimitSeconds", ctx.scripting.timeLimitSeconds, 0.0, 86400.0);
             }
             if (auto it = j.find("kits"); it != j.end()) {
+                std::set<std::string> kitNames;   // every kit's, loaded or not
                 if (!it->is_array()) {
                     r.error("\"kits\" is " + Reader::kind(*it) + ", and it is a list of kits");
                 } else {
@@ -388,9 +391,9 @@ struct ProjectContext {
                         }
                         if (ctx.errors.size() != before) continue;
                         // Names are unique (eng_module.h): the kit host keys by them.
-                        if (!k.name.empty() &&
-                            std::any_of(ctx.kits.begin(), ctx.kits.end(),
-                                        [&](const Kit& o) { return o.name == k.name; })) {
+                        // Every name read is counted, a kit skipped below too,
+                        // so a duplicate is found whichever of the two loads.
+                        if (!k.name.empty() && !kitNames.insert(k.name).second) {
                             r.error("\"" + where + "name\" \"" + k.name + "\" is an earlier kit's too: a "
                                     "kit's name is its own");
                             continue;

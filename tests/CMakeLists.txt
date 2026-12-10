@@ -413,6 +413,8 @@ set_tests_properties(cli_contract_test PROPERTIES LABELS unit TIMEOUT 300)
 # WO-096 part 2: what a kit calls beyond the world (input, rays, characters,
 # debug draw, the log), from a C system, on a program engine.
 engine_test(eng_play_test LIB engine_capi)
+# Timers (WO-110): counted in simulation time, asked not called back.
+engine_test(eng_timer_test LIB engine_capi)
 target_include_directories(eng_play_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # The owner's FPS game played headless through its real kits (WO-096). The
 # project and its kits are local (gitignored), so it exists only where they do;

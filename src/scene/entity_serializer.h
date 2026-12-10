@@ -114,6 +114,13 @@ struct SerdeContext {
         std::function<void(flecs::entity owner, flecs::entity target)> apply;
     };
     std::vector<EntityRef>*   entityRefs   = nullptr;
+    // Load: the entity a stable id names, when the loader knows it before the
+    // entity is read (a template's copy: its entities are made first). A
+    // reference it answers is written into the value as it is read, not set
+    // afterwards on the component, which in a deferred world (a script's
+    // callback, a system's) is still queued and cannot be patched (WO-110).
+    // 0: not known, and the reference waits in entityRefs as before.
+    std::function<flecs::entity_t(uint64_t stableId)> resolveNow;
 
     // Load: set when a mesh this entity loaded brought a skin, so finishing the
     // entity looks for one only then (a component lookup per entity, at scene
@@ -143,6 +150,10 @@ inline void applyEntityRef(flecs::world& w, const SerdeContext::EntityRef& r,
         return;
     }
     if (r.owner.is_alive()) r.apply(r.owner, target);
+}
+
+inline flecs::entity_t knownEntity(const SerdeContext& ctx, uint64_t stableId) {
+    return ctx.resolveNow ? ctx.resolveNow(stableId) : 0;
 }
 
 inline void deferEntityRef(SerdeContext& ctx, flecs::entity owner, uint64_t stableId,
@@ -1009,11 +1020,12 @@ inline void finishEntity(flecs::entity e, SerdeContext& ctx) {
 // component: unknown keys kept, registered ones in registry order, a kit's last.
 // Parent links are NOT restored here. Must be called outside query iteration.
 inline flecs::entity createEntity(flecs::world& w, const nlohmann::json& je,
-                                  SerdeContext& ctx, IdPolicy policy) {
+                                  SerdeContext& ctx, IdPolicy policy,
+                                  flecs::entity existing = flecs::entity()) {
     uint64_t wanted = 0;
     if (je.is_object())
         if (auto it = je.find("id"); it != je.end()) wanted = idFrom(JsonValue{&*it});
-    flecs::entity e = beginEntity(w, wanted, ctx, policy);
+    flecs::entity e = beginEntity(w, wanted, ctx, policy, existing);
     if (!je.is_object()) return e;
     // A scene loader passes its own list and resolves it after the last entity;
     // a lone entity (undo) resolves its references when its components are set.

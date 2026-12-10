@@ -181,6 +181,16 @@ public:
                 continue;                          // same index: next entry
             }
             e->plugin = e->lib.plugin();
+            // A rebuild that renamed its module onto another kit's is refused as
+            // a load would refuse it (WO-107), and the kit is unloaded.
+            if (const std::string why = nameClash(*e); !why.empty()) {
+                LOG_ERROR("Kit", "reload of '%s' refused: %s — kit unloaded", e->name.c_str(), why.c_str());
+                setStatus(e->name, e->path, KitStatus::State::LoadFailed, why + "; kit unloaded");
+                e->plugin.reset();
+                e->lib.unload();
+                m_loaded.erase(m_loaded.begin() + (long)i);
+                continue;                          // same index: next entry
+            }
             reg.add(e->plugin);
             e->plugin->onAttach(ctx);
             e->plugin->onSimulationStart(world);  // no broadcast mid-sim — start it here
@@ -203,6 +213,17 @@ private:
         modload::ModuleWatcher         watcher;
         std::shared_ptr<IEnginePlugin> plugin;
     };
+
+    // Why `e`'s module may not run: another loaded kit's module has its name
+    // (eng_module.h: names are unique). Empty when it may.
+    std::string nameClash(const Entry& e) const {
+        for (const auto& o : m_loaded) {
+            if (o.get() == &e || !o->plugin || std::strcmp(o->plugin->name(), e.plugin->name()) != 0) continue;
+            return std::string("its module is named '") + e.plugin->name() + "', as the module of kit '" +
+                   o->name + "' is: a module's name is its own";
+        }
+        return {};
+    }
 
     modload::ModuleLibrary::Reload m_reload =
         modload::ModuleLibrary::Reload::Allowed;
@@ -248,10 +269,7 @@ private:
         e->plugin = e->lib.plugin();
         // Two images that call themselves one name (eng_module.h: names are
         // unique) are refused by it, not run side by side (WO-107).
-        for (const auto& o : m_loaded) {
-            if (!o->plugin || std::strcmp(o->plugin->name(), e->plugin->name()) != 0) continue;
-            const std::string why = std::string("its module is named '") + e->plugin->name() + "', as kit '" +
-                                    o->name + "''s is: a module's name is its own";
+        if (const std::string why = nameClash(*e); !why.empty()) {
             LOG_ERROR("Kit", "'%s' refused: %s", k.name.c_str(), why.c_str());
             setStatus(k.name, path, KitStatus::State::LoadFailed, why);
             e->plugin.reset();

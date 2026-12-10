@@ -3,6 +3,7 @@
 #include "core/handle.h"
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -102,6 +103,17 @@ public:
     // simulation starts from), taken as a loaded scene: unloading it destroys
     // them. No assets: those are their maker's.
     uint32_t adopt(const std::string& path, std::vector<uint64_t> entityIds);
+    // ── Templates (WO-110) ──
+    // A copy of a cooked template (a .prefab, cooked to "prefabs/<name>.cooked",
+    // relative to the cache root): its entities, the first the root, each with a
+    // fresh stable id, and the references between them kept. The copy is the
+    // game's, like an entity it makes: no scene owns it, and a scene change
+    // leaves it. The template is read once per world and its meshes loaded once
+    // for every copy; both are let go when the world is left. The flecs id of
+    // the root, or 0 with `why`.
+    uint64_t spawnPrefab(const char* cookedPath, std::string& why);
+    size_t templateCount() const { return m_templates.size(); }
+
     // The scenes loaded now, oldest first.
     std::vector<uint32_t> handles() const;
     // Unloads every scene; how many.
@@ -148,4 +160,8 @@ private:
     std::unordered_map<std::string, PreloadEntry> m_preloads;
 
     std::string resolvePath(const char* cookedPath) const;
+
+    struct Template;   // scene_service.cpp
+    std::unordered_map<std::string, std::shared_ptr<Template>> m_templates;   // by resolved path
+    void dropTemplates();
 };

@@ -26,6 +26,7 @@
 #include <eng/eng_world.h>
 
 #include "capi/eng_internal.h"
+#include "core/utf8.h"
 #include "capi/eng_live.h"
 #include "components/camera.h"
 #include "components/change_stream.h"
@@ -196,6 +197,7 @@ struct CompEntry {
     std::vector<uint8_t> defaults;   // size bytes
     std::vector<uint32_t> blobOffsets;   // the BLOB fields' offsets, in field order
     class BlobStore* blobs = nullptr;    // the world's, when blobOffsets is not empty
+    std::vector<uint32_t> textFields;    // the FIXED_STRING fields, by index in `fields`
 };
 
 // ── The blob store ───────────────────────────────────────────────────────────
@@ -572,6 +574,21 @@ EngResult admit(const CompEntry& c, uint8_t* bytes) {
     const std::string why = c.admit(bytes);
     return why.empty() ? ENG_OK : fail(ENG_ERROR_INVALID_ARGUMENT, c.name + ": " + why);
 }
+// A FIXED_STRING field's text, up to its NUL or its end, is UTF-8 (WO-110):
+// one that is not could not be saved. The first `size` bytes are looked at
+// (an older kit's are fewer).
+EngResult checkTextFields(const CompEntry& c, const uint8_t* bytes, uint32_t size) {
+    for (uint32_t i : c.textFields) {
+        const EntitySerde::DynamicField& f = c.fields[i];
+        if (f.offset + f.count > size) continue;
+        const char* p = reinterpret_cast<const char*>(bytes + f.offset);
+        const size_t bad = utf8::firstBad(std::string_view(p, strnlen(p, f.count)));
+        if (bad != utf8::npos)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, c.name + " field '" + f.name + "' is not UTF-8: byte " +
+                                                    std::to_string(bad) + " cannot be there");
+    }
+    return ENG_OK;
+}
 EngResult checkSize(const CompEntry& c, uint32_t size) {
     if (size == c.size || std::find(c.olderSizes.begin(), c.olderSizes.end(), size) != c.olderSizes.end()) return ENG_OK;
     return fail(ENG_ERROR_INVALID_ARGUMENT, c.name + " is " + std::to_string(c.size) + " bytes; size was " + std::to_string(size) +
@@ -667,6 +684,7 @@ EngResult checkFields(const EngComponentDesc& d, std::vector<EntitySerde::Dynami
         const EngFieldDesc& f = d.fields[i];
         const std::string where = std::string(d.name) + " field " + std::to_string(i);
         if (!f.name || !*f.name) return fail(ENG_ERROR_INVALID_ARGUMENT, where + " has no name");
+        if (EngResult r = engInternalCheckText(f.name, (where + "'s name").c_str()); r != ENG_OK) return r;
         if (f.reserved) return fail(ENG_ERROR_INVALID_ARGUMENT, where + " ('" + f.name + "'): reserved must be zero");
         if (f.type == ENG_FIELD_ASSET)
             return fail(ENG_ERROR_UNSUPPORTED, where + " ('" + f.name + "'): ASSET fields are not in this version");
@@ -1326,6 +1344,7 @@ EngResult engCreateEntity(EngWorld* w, const char* name, EngEntity* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (EngResult r = engInternalCheckText(name, "name"); r != ENG_OK) return r;
         flecs::entity e = w->w->entity();
         if (name) e.set<Name>({name});
         // Made while the world simulates: its stable id now, from the
@@ -1359,6 +1378,7 @@ EngResult engCloneEntity(EngWorld* w, EngEntity src, const char* name, EngEntity
         if (out) *out = 0;
         if (EngResult r = checkOwnEntity(w, src); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (EngResult r = engInternalCheckText(name, "name"); r != ENG_OK) return r;
         // Inside a query's iteration changes are deferred, and the copy could
         // not be read back; a system with no query runs undeferred.
         if (!w->open.empty())
@@ -1389,7 +1409,7 @@ EngResult engCloneEntity(EngWorld* w, EngEntity src, const char* name, EngEntity
 
 EngEntity engFindEntity(EngWorld* w, const char* name) {
     return guard<EngEntity>(0, [&]() -> EngEntity {
-        if (checkWorld(w) != ENG_OK || !name) return 0;
+        if (checkWorld(w) != ENG_OK || !name || engInternalCheckText(name, "name") != ENG_OK) return 0;
         EngEntity found = 0;
         w->w->each([&](flecs::entity e, const Name& n) {
             if (!found && n.value == name) found = e.id();
@@ -1419,6 +1439,7 @@ EngResult engGetEntityName(EngWorld* w, EngEntity e, char* buffer, uint32_t capa
 EngResult engSetEntityName(EngWorld* w, EngEntity e, const char* name) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
+        if (EngResult r = engInternalCheckText(name, "name"); r != ENG_OK) return r;
         flecs::entity en(*w->w, e);
         if (!name || !*name) en.remove<Name>();
         else en.set<Name>({name});
@@ -1490,6 +1511,7 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         EngComponentDesc d{};
         std::memcpy(&d, in, std::min<size_t>(in->struct_size, sizeof d));
         if (!d.name || !*d.name) return fail(ENG_ERROR_INVALID_ARGUMENT, "the component has no name");
+        if (EngResult r = engInternalCheckText(d.name, "the component's name"); r != ENG_OK) return r;
         const std::string name = d.name;
         if (name.find('.') == std::string::npos || name.front() == '.' || name.back() == '.')
             return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.Name\")");
@@ -1513,7 +1535,9 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         if (EngResult r = checkFields(d, fields); r != ENG_OK) return r;
         std::vector<uint8_t> defaults(d.size, 0);
         if (d.defaults) std::memcpy(defaults.data(), d.defaults, d.size);
-        std::vector<uint32_t> blobOffsets;
+        std::vector<uint32_t> blobOffsets, textFields;
+        for (uint32_t i = 0; i < fields.size(); ++i)
+            if (fields[i].type == ENG_FIELD_FIXED_STRING) textFields.push_back(i);
         for (const auto& f : fields) {
             if (f.type != ENG_FIELD_BLOB) continue;
             uint64_t h; std::memcpy(&h, defaults.data() + f.offset, 8);
@@ -1544,6 +1568,8 @@ EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngCompo
         c.fields = fields;
         c.defaults = defaults;
         c.blobOffsets = blobOffsets;
+        c.textFields = textFields;
+        if (EngResult r = checkTextFields(c, defaults.data(), c.size); r != ENG_OK) return r;   // the defaults too
         std::string why;
         if (!installComponent(*w->w, std::move(c), why)) return fail(ENG_ERROR_REFUSED, "'" + name + "' " + why);
         *out = compHandle(w, w->table->comps.size() - 1);
@@ -1555,6 +1581,7 @@ EngComponent engFindComponent(EngWorld* w, const char* name) {
     return guard<EngComponent>(0, [&]() -> EngComponent {
         if (checkWorld(w) != ENG_OK) return 0;
         if (!name) { engInternalSetError("name is NULL"); return 0; }
+        if (engInternalCheckText(name, "name") != ENG_OK) return 0;
         for (size_t i = 0; i < w->table->comps.size(); ++i)
             if (w->table->comps[i].name == name) return compHandle(w, i);
         engInternalSetError(std::string("no component '") + name + "' in this world" +
@@ -1608,6 +1635,7 @@ EngResult engAddComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         std::vector<uint8_t> in = ce->defaults;
         if (initial) std::memcpy(in.data(), initial, size);   // an older kit's are the first of them
         if (EngResult r = admit(*ce, in.data()); r != ENG_OK) return r;
+        if (EngResult r = checkTextFields(*ce, in.data(), ce->size); r != ENG_OK) return r;
         ecs_set_id(raw(w), e, ce->id, ce->size, in.data());
         return ENG_OK;
     });
@@ -1658,6 +1686,7 @@ EngResult engSetComponent(EngWorld* w, EngEntity e, EngComponent c, const void* 
         if (!ecs_has_id(raw(w), e, ce->id))
             if (EngResult r = checkOwnEntity(w, e); r != ENG_OK) return r;
         if (!bytes) return fail(ENG_ERROR_INVALID_ARGUMENT, "bytes is NULL");
+        if (EngResult r = checkTextFields(*ce, static_cast<const uint8_t*>(bytes), size); r != ENG_OK) return r;
         if (ce->admit || size != ce->size) {
             std::vector<uint8_t> in = ce->defaults;
             if (size != ce->size)   // an older kit: what it does not know stays as it is
@@ -1878,6 +1907,7 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
         EngSystemDesc d{};
         std::memcpy(&d, in, std::min<size_t>(in->struct_size, sizeof d));
         if (!d.name || !*d.name) return fail(ENG_ERROR_INVALID_ARGUMENT, "the system has no name");
+        if (EngResult r = engInternalCheckText(d.name, "the system's name"); r != ENG_OK) return r;
         const std::string name = d.name;
         if (name.find('.') == std::string::npos || name.front() == '.' || name.back() == '.')
             return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.name\")");
@@ -1899,6 +1929,9 @@ EngResult engCreateSystem(EngWorld* w, const EngSystemDesc* in, EngSystem* out) 
         for (uint32_t i = 0; i < d.run_after_count; ++i) {
             if (!d.run_after[i] || !*d.run_after[i])
                 return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": run_after[" + std::to_string(i) + "] is empty");
+            if (EngResult r = engInternalCheckText(d.run_after[i], (name + ": run_after[" + std::to_string(i) + "]").c_str());
+                r != ENG_OK)
+                return r;
             if (name == d.run_after[i]) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": runs after itself");
             se.after.emplace_back(d.run_after[i]);
         }

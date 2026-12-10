@@ -8,9 +8,14 @@
 //      the null one
 //   2. the first step makes it: the window surface, uploads off, the game's UI
 //      moved onto it (a UI made before the step is drawn after it)
-//   3. steps present, and forward-bgfx's stats count the cube's draw
-//   4. a UI image is made by it; a world panel is refused by name (REFUSED)
-//   5. a resized window and the engine's end, with no error
+//   3. steps present; forward-bgfx's stats count the camera's view, one a
+//      frame, and the cube's triangles (with its mesh and without). That its
+//      pixels are right is render_golden_contract's, which reads them back: a
+//      window's cannot be
+//   4. with no camera the frame still presents, the UI over black: no view
+//      drawn and no frame dropped
+//   5. a UI image is made by it; a world panel is refused by name (REFUSED)
+//   6. a resized window and the engine's end, with no error
 #include <eng/engine.h>
 
 #include "capi/eng_internal.h"
@@ -115,11 +120,44 @@ int main() {
     auto* stats = static_cast<const EngRendererStats*>(driver.part(ENG_RENDERER_STATS, 1));
     EngRendererFrameStats fs{};
     fs.struct_size = sizeof fs;
-    CHECK(stats && stats->get(driver.self(), &fs) == ENG_OK && fs.draws >= 1,
-          "forward-bgfx drew the cube (%u draws)", fs.draws);
+    CHECK(stats && stats->get(driver.self(), &fs) == ENG_OK && fs.draws == 1,
+          "forward-bgfx drew the camera's view, one a frame (%u)", fs.draws);
+    CHECK(!rt->contractFrameDropped(), "no frame dropped");
+    // The cube itself: the triangles the GPU was given, with it and without
+    // its mesh. A few steps each, as bgfx's numbers are of a finished frame.
+    const uint64_t withCube = fs.triangles;
+    engRemoveComponent(world, cube, cM);
+    for (int i = 0; i < 4; ++i) {
+        eye.position.x = 1.0f + 0.1f * float(i);   // a change each step: drawn, not kept
+        engSetComponent(world, camera, cT, &eye, sizeof eye);
+        engStepWithDelta(e, 1.0 / 60.0, nullptr);
+    }
+    EngRendererFrameStats bare{};
+    bare.struct_size = sizeof bare;
+    const bool readBare = stats && stats->get(driver.self(), &bare) == ENG_OK;
+    CHECK(readBare && withCube >= bare.triangles + 12, "forward-bgfx drew the cube: %llu triangles with it, %llu without",
+          (unsigned long long)withCube, (unsigned long long)bare.triangles);
+    engAddComponent(world, cube, cM, &mr, sizeof mr);
+
+    std::printf("4. no camera: the UI over black\n");
+    engRemoveComponent(world, camera, cC);
+    uint32_t blackPresented = 0;
+    bool blackStepped = true;
+    for (int i = 0; i < 4; ++i) {
+        if (uiBuilt && engUiBeginFrame(world, &f) == ENG_OK) engUiEndFrame(world);
+        info = ENG_INIT(EngStepInfo);
+        blackStepped = blackStepped && engStepWithDelta(e, 1.0 / 60.0, &info) == ENG_OK;
+        blackPresented += info.windows_presented;
+    }
+    fs = EngRendererFrameStats{};
+    fs.struct_size = sizeof fs;
+    CHECK(blackStepped && blackPresented >= 2, "steps with no camera present (%u of 4)", blackPresented);
+    CHECK(stats && stats->get(driver.self(), &fs) == ENG_OK && fs.draws == 0, "no view drawn (%u)", fs.draws);
+    CHECK(!rt->contractFrameDropped(), "and no frame dropped: a frame of no views is one the renderer takes");
+    engAddComponent(world, camera, cC, nullptr, 0);
 
     if (uiBuilt) {
-        std::printf("4. images and panels\n");
+        std::printf("5. images and panels\n");
         const unsigned char px[4] = {255, 0, 0, 255};
         EngUiImageDesc id = ENG_INIT(EngUiImageDesc);
         id.width = id.height = 1;
@@ -136,7 +174,7 @@ int main() {
         CHECK(pr == ENG_ERROR_REFUSED && !panel, "a world panel: REFUSED, not drawn behind the contract yet");
     }
 
-    std::printf("5. resize and end\n");
+    std::printf("6. resize and end\n");
     CHECK(engSetWindowSize(e, w, 400, 260) == ENG_OK, "the window resized");
     bool stepped = true;
     for (int i = 0; i < 5; ++i) {

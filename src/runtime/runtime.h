@@ -364,6 +364,8 @@ public:
     // with why; the frame then draws nothing.
     bool attachContractRenderer(EngWorld* world, std::string& why);
     RendererDriver* rendererDriver() { return m_rendererDriver.get(); }
+    // The last frame behind the contract was refused by the renderer (logged).
+    bool contractFrameDropped() const { return m_contractFrameFailed; }
     IPlatform&       platform()     { return *m_platform; }
     bool             headless() const { return m_headless; }
     // A game's UI (WO-067, docs/contracts/game-ui.md), made on the first call

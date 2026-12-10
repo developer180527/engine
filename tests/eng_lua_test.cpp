@@ -13,6 +13,7 @@
 //   6. eng.registerComponent holds no string Lua may free: a name a metatable
 //      gives is a fresh string nothing keeps, and the collector ran before the
 //      engine read it (BUG-0238)
+#include "assets/cooked_scene.h"
 #include "capi/eng_internal.h"
 #include "components/name.h"
 #include "components/script_component.h"
@@ -23,6 +24,22 @@
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
 
+#include "animation/ozz_bridge.h"
+#include "animation/skeleton_registry.h"
+#include "components/mesh_renderer.h"
+#include "components/skinned_mesh.h"
+#include "render/skinned_vertex.h"
+#include "scene/entity_serializer.h"
+
+#include <assetlib/mesh_asset.h>
+#include <assetlib/scene_asset.h>
+#include <nlohmann/json.hpp>
+#include <ozz/animation/offline/animation_builder.h>
+#include <ozz/animation/offline/raw_animation.h>
+#include <ozz/animation/runtime/animation.h>
+#include <ozz/animation/runtime/skeleton.h>
+#include <ozz/base/io/archive.h>
+#include <ozz/base/io/stream.h>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -45,6 +62,62 @@ static std::set<std::string> names(EngineRuntime& e) {
     std::set<std::string> out;
     e.simWorld().each([&](const Name& n) { out.insert(n.value); });
     return out;
+}
+
+// A skinned cooked mesh, two bones and one clip, through the real writer (as
+// mesh_ownership_test's): a template's character.
+static std::vector<uint8_t> drainStream(ozz::io::MemoryStream& ms) {
+    const int n = ms.Tell();
+    std::vector<uint8_t> out((size_t)n);
+    ms.Seek(0, ozz::io::Stream::kSet);
+    ms.Read(out.data(), (size_t)n);
+    return out;
+}
+static bool writeSkinnedMesh(const fs::path& out) {
+    Skeleton s;
+    s.bones.resize(2);
+    s.bones[0].name = "root"; s.bones[0].parentIndex = -1;
+    s.bones[1].name = "arm";  s.bones[1].parentIndex = 0;
+    s.buildBoneMap();
+    anim::buildOzzSkeleton(s);
+    if (!s.ozz) return false;
+    assetlib::MeshAsset m;
+    m.header.version      = 6;
+    m.header.vertexFlags  = assetlib::VF_POSITION | assetlib::VF_NORMAL | assetlib::VF_UV0
+                          | assetlib::VF_TANGENT | assetlib::VF_JOINTS | assetlib::VF_WEIGHTS;
+    m.header.vertexStride = sizeof(SkinnedVertex);
+    m.header.vertexCount  = 3;
+    m.header.indexStride  = 4;
+    m.header.indexCount   = 3;
+    m.header.boneCount    = 2;
+    m.vertexData.assign((size_t)m.header.vertexCount * m.header.vertexStride, 0);
+    const uint32_t idx[3] = { 0, 1, 2 };
+    m.indexData.assign((const uint8_t*)idx, (const uint8_t*)idx + sizeof(idx));
+    for (int i = 0; i < 3; ++i) { m.header.boundsMin[i] = -1.0f; m.header.boundsMax[i] = 1.0f; }
+    for (const Bone& b : s.bones) {
+        assetlib::CookedBone cb{};
+        std::snprintf(cb.name, sizeof(cb.name), "%s", b.name.c_str());
+        cb.parentIndex = b.parentIndex;
+        cb.bindRotation[3] = 1.0f;
+        cb.bindScale[0] = cb.bindScale[1] = cb.bindScale[2] = 1.0f;
+        for (int k = 0; k < 16; ++k)
+            cb.inverseBindMatrix[k] = cb.localBindMatrix[k] = (k % 5 == 0) ? 1.0f : 0.0f;
+        m.bones.push_back(cb);
+    }
+    { ozz::io::MemoryStream ms; { ozz::io::OArchive a(&ms); a << *s.ozz; } m.skeletonBlob = drainStream(ms); }
+    m.skeletonBlobDigest = assetlib::blobDigest(m.skeletonBlob);
+    ozz::animation::offline::RawAnimation raw;
+    raw.duration = 1.0f;
+    raw.tracks.resize((size_t)s.ozz->num_joints());
+    ozz::animation::offline::AnimationBuilder builder;
+    auto built = builder(raw);
+    if (!built) return false;
+    assetlib::CookedClipBlob clip;
+    clip.name = "idle"; clip.mappedTracks = clip.totalTracks = 2;
+    { ozz::io::MemoryStream ms; { ozz::io::OArchive a(&ms); a << *built; } clip.blob = drainStream(ms); }
+    clip.blobDigest = assetlib::blobDigest(clip.blob);
+    m.clips.push_back(std::move(clip));
+    return assetlib::saveMesh(m, out);
 }
 
 // What every check script starts with: ok(label, cond) names an entity
@@ -73,7 +146,7 @@ int main() {
     // a C kit system's do: onStart makes, onUpdate (the next scope) reads.
     write(root / "assets/scripts/api.lua", std::string(kPrelude) +
         "local M = {}\n"
-        "local a, b, d, hp, blob, tp\n"
+        "local a, b, d, hp, blob, tp, tm\n"
         "function M:onStart()\n"
         "  ok('eng is there', type(eng) == 'table' and eng.getApiVersion() > 0)\n"
         "  a = eng.createEntity('Alpha')\n"
@@ -106,6 +179,8 @@ int main() {
         "  local okw, err = pcall(eng.getPrimaryWindow)\n"
         "  ok('no engine here: window calls raise', not okw and tostring(err):find('no engine') ~= nil)\n"
         "  ok('no lifecycle: no engDestroyWorld', eng.destroyWorld == nil and eng.createEngine == nil)\n"
+        "  tm = eng.createTimer(0, false)\n"
+        "  ok('createTimer', math.type(tm) == 'integer' and tm ~= 0 and eng.createTimer(-1, false) == nil)\n"
         "end\n"
         "function M:onUpdate(dt)\n"
         "  if self.done then return end\n"
@@ -114,6 +189,8 @@ int main() {
         "  ok('findEntity', eng.findEntity('Alpha') == a)\n"
         "  ok('getEntityParent', eng.getEntityParent(b) == a)\n"
         "  ok('destroyed is not alive', not eng.isEntityAlive(d))\n"
+        "  ok('takeTimerFires', eng.takeTimerFires(tm) == 1 and eng.takeTimerFires(tm) == 0\n"
+        "     and eng.getTimerRemaining(tm) == 0 and eng.destroyTimer(tm) == true and eng.takeTimerFires(tm) == nil)\n"
         "  local c = eng.getComponent(a, 'core.Camera')\n"
         "  ok('a camera, with its colour a list', c and c.clear_color[1] == 0.25 and c.clear_color[2] == 0.5)\n"
         "  local h = eng.getComponent(a, hp)\n"
@@ -224,6 +301,7 @@ int main() {
                           "an unknown component raises", "a query lists what matches", "blobs are bytes",
                           "a path out of the project raises", "eng cannot be replaced",
                           "no engine here: window calls raise", "no lifecycle: no engDestroyWorld", "getTime",
+                          "createTimer", "takeTimerFires",
                           "a mesh not there is nil, why, NOT_FOUND", "a mesh out of the project raises",
                           "nothing loading", "getAssetCounts", "the scene Play started with", "a scene out of the project raises", "teleport",
                           "a velocity that is not finite raises", "an impulse on a dead entity is refused",
@@ -293,6 +371,97 @@ int main() {
 #else
     std::printf("  skip  (no allocation counters in this build)\n");
 #endif
+    e.stopSimulation();
+
+    std::printf("-- 7. templates (WO-110)\n");
+    {
+        // A cooked template: a root with a child and a component that names the
+        // child. Each copy is its own: its ids, its child, its reference. Ids
+        // as the editor makes them: 64-bit (a number under 2^32 in a component
+        // is a number, not an id, and is not remapped: prefab.h). And what a
+        // load sets and reads back, which a script's deferred scope once made
+        // abort: a component of a kit not loaded, a skinned mesh, a mesh whose
+        // cooked file is gone.
+        const uint64_t root11 = 0x5eed000000000011ull, lid12 = 0x5eed000000000012ull,
+                       body13 = 0x5eed000000000013ull, ghost14 = 0x5eed000000000014ull;
+        CHECK(writeSkinnedMesh(root / ".cache/meshs/skin.cooked"), "a skinned cooked mesh written");
+        const nlohmann::json crate = {{"prefab", 1}, {"entities", {
+            {{"id", root11}, {"name", "Crate"}, {"transform", nlohmann::json::object()}, {"test.Link", {{"target", lid12}}}},
+            {{"id", lid12}, {"parentId", root11}, {"name", "Lid"}, {"transform", nlohmann::json::object()},
+             {"other.Unloaded", {{"x", 1}}}},
+            {{"id", body13}, {"parentId", root11}, {"name", "Body"}, {"transform", nlohmann::json::object()},
+             {"meshRenderer", {{"cookedPath", "meshs/skin.cooked"}}}},
+            {{"id", ghost14}, {"parentId", root11}, {"name", "Ghost"}, {"transform", nlohmann::json::object()},
+             {"meshRenderer", {{"cookedPath", "meshs/gone.cooked"}}}}}}};
+        assetlib::SceneAsset cooked;
+        cooked_scene::encode(crate, cooked);
+        fs::create_directories(root / ".cache/prefabs");
+        CHECK(assetlib::saveScene(cooked, root / ".cache/prefabs/Crate.cooked"), "a cooked template written");
+        assetlib::SceneAsset plain;
+        cooked_scene::encode({{"entities", nlohmann::json::array()}}, plain);
+        fs::create_directories(root / ".cache/scenes");
+        assetlib::saveScene(plain, root / ".cache/scenes/Plain.cooked");
+    }
+    write(root / "assets/scripts/spawn.lua", std::string(kPrelude) +
+        "local M = {}\n"
+        "local a, b, n = 0, 0, 0\n"
+        "function M:onStart()\n"
+        "  eng.registerComponent{name = 'test.Link', fields = {{name = 'target', type = eng.FIELD_ENTITY}}}\n"
+        "end\n"
+        "function M:onUpdate(dt)\n"
+        "  n = n + 1\n"
+        "  if n == 1 then\n"
+        "    a = eng.spawnPrefab('prefabs/Crate.cooked'); b = eng.spawnPrefab('prefabs/Crate.cooked')\n"
+        "    ok('spawnPrefab gives a root', math.type(a) == 'integer' and a ~= 0 and math.type(b) == 'integer' and a ~= b)\n"
+        "    local r, why, code = eng.spawnPrefab('scenes/Plain.cooked')\n"
+        "    ok('a scene is not a template', r == nil and code == eng.ERROR_NOT_FOUND and why:find('not a cooked template') ~= nil)\n"
+        "    ok('a template not there', eng.spawnPrefab('prefabs/None.cooked') == nil)\n"
+        "    ok('a template out of the project raises', not pcall(eng.spawnPrefab, '../x.cooked'))\n"
+        "  elseif n == 2 then\n"
+        "    local la, lb = eng.getComponent(a, 'test.Link'), eng.getComponent(b, 'test.Link')\n"
+        "    ok('a copy is the template', eng.getEntityName(a) == 'Crate' and la and eng.getEntityName(la.target) == 'Lid')\n"
+        "    ok('its child is its own', eng.getEntityParent(la.target) == a and eng.getEntityParent(lb.target) == b\n"
+        "       and la.target ~= lb.target)\n"
+        "    ok('each copy has its own ids', eng.getEntityStableId(a) ~= eng.getEntityStableId(b)\n"
+        "       and eng.getEntityStableId(la.target) ~= eng.getEntityStableId(lb.target))\n"
+        "    ok('a template is not a scene', eng.getLoadedSceneCount() == 1)\n"
+        "    ok('destroying the root takes the copy', eng.destroyEntity(a) == true)\n"
+        "  elseif n == 3 then\n"
+        "    local lb = eng.getComponent(b, 'test.Link')\n"
+        "    ok('the other copy stays', eng.isEntityAlive(b) and eng.isEntityAlive(lb.target))\n"
+        "  end\n"
+        "end\n"
+        "return M\n");
+    e.ctx().ecs.each([](flecs::entity en, ScriptComponent& sc) { sc.scriptPath = "assets/scripts/spawn.lua"; (void)en; });
+    e.startSimulation(EngineRuntime::SimMode::Snapshot);
+    for (int i = 0; i < 4; ++i) e.tick(1.0f / 60.0f);
+    {
+        const std::set<std::string> made = names(e);
+        for (const char* l : {"spawnPrefab gives a root", "a scene is not a template", "a template not there",
+                              "a template out of the project raises", "a copy is the template", "its child is its own",
+                              "each copy has its own ids", "a template is not a scene",
+                              "destroying the root takes the copy", "the other copy stays"})
+            check(made, l);
+        int lids = 0;
+        e.simWorld().each([&](const Name& nm) { lids += nm.value == "Lid"; });
+        CHECK(lids == 1, "the destroyed copy's child went with it (%d left)", lids);
+        // What the load set and read back, in the copy that stayed.
+        bool kept = false, skinned = false, pendingLeft = false, unresolved = false;
+        e.simWorld().each([&](flecs::entity en, const Name& nm) {
+            if (nm.value == "Lid")
+                if (const auto* u = en.try_get<UnknownComponents>()) kept = u->blobs.count("other.Unloaded") != 0;
+            if (nm.value == "Body") {
+                const SkinnedMesh* sm = en.try_get<SkinnedMesh>();
+                skinned = sm && sm->skeleton.valid() && en.has<MeshRenderer>();
+                pendingLeft = en.has<EntitySerde::PendingSkin>();
+            }
+            if (nm.value == "Ghost") unresolved = en.has<UnresolvedMesh>();
+        });
+        CHECK(kept, "a component of a kit not loaded is kept in a spawned copy");
+        CHECK(skinned && !pendingLeft, "a spawned copy's skinned mesh is wired (skinned %d, pending left %d)",
+              skinned, pendingLeft);
+        CHECK(unresolved, "a spawned copy's missing mesh is kept unresolved");
+    }
     e.stopSimulation();
     e.shutdown();
 

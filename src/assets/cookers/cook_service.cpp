@@ -11,6 +11,7 @@
 #include "core/thread_qos.h"
 #include <assetlib/scene_asset.h>   // header peek: version-aware staleness
 #include <assetlib/ddc.h>           // DDC budget/LRU pass in collectGarbage
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 #include <unordered_map>
@@ -155,6 +156,29 @@ void CookService::cookLoop() {
     }
 }
 
+std::vector<CookService::PrefabFile> CookService::prefabFiles(const assetlib::AssetRegistry& registry,
+                                                              std::vector<std::string>* clash) const {
+    std::vector<assetlib::AssetRecord> recs = registry.findByType(assetlib::AssetType::Prefab);
+    std::sort(recs.begin(), recs.end(),
+              [](const auto& a, const auto& b) { return a.sourcePath < b.sourcePath; });
+    std::vector<PrefabFile> out;
+    std::unordered_map<std::string, std::string> byStem;
+    for (const auto& rec : recs) {
+        if (rec.state == assetlib::AssetState::Missing) continue;
+        const std::filesystem::path src(rec.sourcePath);
+        const std::string stem = src.stem().string();
+        if (auto [it, fresh] = byStem.emplace(stem, rec.sourcePath); !fresh) {
+            if (clash)
+                clash->push_back(rec.sourcePath + " is not cooked: " + it->second +
+                                 " cooks to the same name, prefabs/" + stem +
+                                 ".cooked (a game spawns a template by its file name: rename one)");
+            continue;
+        }
+        out.push_back({src.is_absolute() ? src : m_projectRoot / src, m_cacheRoot / "prefabs" / (stem + ".cooked")});
+    }
+    return out;
+}
+
 std::vector<std::filesystem::path> CookService::sceneDirs() const {
     namespace fs = std::filesystem;
     std::vector<fs::path> dirs;
@@ -233,6 +257,11 @@ void CookService::runOneCookPass() {
     std::optional<std::unordered_set<std::string>> scope;
     if (m_scope == Scope::SceneClosure) {
         scope = collectSceneAssetClosure(sceneDirs(), &registry, m_projectRoot);
+        // A template's assets too: a game spawns any template, whether or not
+        // a scene places it (WO-110).
+        for (const PrefabFile& p : prefabFiles(registry))
+            for (const std::string& u : collectSceneRefs(p.source, &registry, m_projectRoot))
+                scope->insert(u);
         // Engine defaults join the closure unconditionally. No scene references
         // a .shader, so a scoped cook would produce no programs and the game
         // would boot into a black screen — the exact failure mode the whole
@@ -346,6 +375,8 @@ void CookService::runOneCookPass() {
     m_stats.deferred = deferred;
 
     if (total == 0 && sceneTasks.empty()) {
+        // Templates refused before any task (two with one name) fail the pass.
+        if (scenesFailed > 0) m_stats.failed = m_stats.failed + scenesFailed;
         if (standingFailures > 0)
             LOG_WARN("CookService", "Up to date, but %d asset(s) in FAILED state", standingFailures);
         else if (deferred == 0)
@@ -472,6 +503,10 @@ CookService::GcStats CookService::collectGarbage(bool prune) {
         }
     }
 
+    // Cooked templates, likewise, while their .prefab is in the registry.
+    for (const PrefabFile& p : prefabFiles(registry))
+        keep.insert(p.cooked.lexically_normal().generic_string());
+
     // ── 2. Sweep — allowlist only ───────────────────────────────────────────
     // ONLY files this GC positively understands are candidates. Everything
     // else survives by default: registry.db (and its -wal/-shm, deleting which
@@ -595,24 +630,35 @@ std::vector<assetlib::CookPipeline::ExtraTask> CookService::buildSceneTasks(
     // were only ever cooked by editor saves, so format upgrades never
     // reached them.
     std::vector<fs::path> dirs = sceneDirs();
-    if (dirs.empty()) return tasks;
 
+    // Templates cook as scenes do, to the form a game spawns (WO-110): the
+    // same file, the same staleness, written as CBOR (a spawn reads it as a
+    // tree, to give each copy its own ids).
+    std::vector<std::string> clash;
+    const std::vector<PrefabFile> prefabs = prefabFiles(registry, &clash);
+    for (const std::string& c : clash) {
+        LOG_ERROR("CookService", "%s", c.c_str());
+        if (scenesFailed) ++*scenesFailed;
+    }
+    struct Source { fs::path path, out; bool prefab; };
+    std::vector<Source> sources;
     std::error_code ec;
     for (const auto& scenesDir : dirs)
-    for (const auto& entry : fs::directory_iterator(scenesDir, ec)) {
-        if (!m_running) break;
-        if (!entry.is_regular_file()) continue;
-        if (entry.path().extension() != ".scene") continue;
+        for (const auto& entry : fs::directory_iterator(scenesDir, ec))
+            if (entry.is_regular_file() && entry.path().extension() == ".scene")
+                sources.push_back({entry.path(), sceneCacheDir / (entry.path().stem().string() + ".cooked"), false});
+    for (const PrefabFile& p : prefabs) sources.push_back({p.source, p.cooked, true});
 
-        fs::path outPath = sceneCacheDir
-            / (entry.path().stem().string() + ".cooked");
+    for (const Source& src : sources) {
+        if (!m_running) break;
+        const fs::path& outPath = src.out;
 
         // A scene mid-save by the editor/user gets the same settle
         // treatment as assets — never cook a half-written JSON. Reported so
         // cookOnce() runs another pass instead of concluding "up to date":
         // fileSettled()'s stability map is per-process, so the FIRST sight of
         // any scene always defers, and a one-pass CLI would never cook it.
-        if (!fileSettled(entry.path())) {
+        if (!fileSettled(src.path)) {
             if (scenesDeferred) ++*scenesDeferred;
             continue;
         }
@@ -621,7 +667,7 @@ std::vector<assetlib::CookPipeline::ExtraTask> CookService::buildSceneTasks(
         // the graph edges that let it cook the moment its assets land.
         std::vector<assetlib::UUID> waitFor;
         if (!cooking.empty())
-            for (const auto& u : collectSceneRefs(entry.path(), &registry,
+            for (const auto& u : collectSceneRefs(src.path, &registry,
                                                   m_projectRoot))
                 if (cooking.count(u))
                     waitFor.push_back(assetlib::UUID::fromString(u));
@@ -633,7 +679,7 @@ std::vector<assetlib::CookPipeline::ExtraTask> CookService::buildSceneTasks(
         std::filesystem::file_time_type outTime{};
         if (!stale) {
             std::error_code ec2;
-            auto srcTime = fs::last_write_time(entry.path(), ec2);
+            auto srcTime = fs::last_write_time(src.path, ec2);
             outTime      = fs::last_write_time(outPath, ec2);
             if (!ec2) stale = (srcTime > outTime);
         }
@@ -656,20 +702,20 @@ std::vector<assetlib::CookPipeline::ExtraTask> CookService::buildSceneTasks(
         // one of ITS OWN referenced assets has a newer cooked output —
         // or is about to (its refs are in the cook set).
         if (!stale && waitFor.empty()
-                   && !sceneDependsOnNewerAssets(entry.path(), outTime,
+                   && !sceneDependsOnNewerAssets(src.path, outTime,
                                                  &registry, m_projectRoot,
                                                  m_cacheRoot))
             continue;
 
         assetlib::CookPipeline::ExtraTask t;
-        t.name    = entry.path().filename().string();
+        t.name    = src.path.filename().string();
         t.waitFor = std::move(waitFor);
         // run() executes on the worker pool, possibly concurrent with the
         // drain lane's registry writes — open a PRIVATE read connection
         // (WAL: one writer + N readers). Everything captured by value; the
         // caller-thread registry is never touched from here.
-        t.run = [jsonPath = entry.path(), outPath, dbPath = m_dbPath,
-                 projectRoot = m_projectRoot, packer = m_scenePacker]() -> bool {
+        t.run = [jsonPath = src.path, outPath, dbPath = m_dbPath, projectRoot = m_projectRoot,
+                 packer = src.prefab ? cooked_scene::Packer{} : m_scenePacker]() -> bool {
             assetlib::AssetRegistry reg;
             if (!reg.open(dbPath))
                 return cookSceneFile(jsonPath, outPath, nullptr, projectRoot, &packer);
