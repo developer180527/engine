@@ -353,6 +353,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
             return false;
         }
         m_contractPending = false;
+        m_contractWorld = world;
         return true;
     }
     // forward-bgfx's block, from project.json's graphics until a project
@@ -377,11 +378,22 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
         return false;
     }
     m_contractPending = false;
+    m_contractWorld = world;
     engineDrawSubmitNotDrawn(true);   // the packet has no immediate draws
 #if ENGINE_WITH_GAME_UI
-    if (m_gameUi) m_gameUi->useDriver(m_rendererDriver.get(), m_windowSurface, &m_ctx->materials);
+    if (m_gameUi)
+        m_gameUi->useDriver(m_rendererDriver.get(), m_gameUiSurface ? m_gameUiSurface : m_windowSurface,
+                            &m_ctx->materials);
 #endif
     return true;
+}
+
+void EngineRuntime::setGameUiSurface(EngSurface s) {
+    m_gameUiSurface = s;
+#if ENGINE_WITH_GAME_UI
+    if (m_gameUi && m_rendererDriver)
+        m_gameUi->useDriver(m_rendererDriver.get(), s ? s : m_windowSurface, &m_ctx->materials);
+#endif
 }
 
 void EngineRuntime::detachContractRenderer() {
@@ -392,9 +404,14 @@ void EngineRuntime::detachContractRenderer() {
 #endif
     m_gameUi = nullptr;
     if (!m_rendererDriver) return;
+    if (m_playWorld && m_contractWorlds.release) m_contractWorlds.release(m_playWorld);
+    m_playWorld = nullptr;
     m_rendererDriver.reset();
     m_rendererHost.reset();
     m_windowSurface = 0;
+    m_gameUiSurface = 0;   // a surface of the renderer that went
+    m_contractWorld = nullptr;
+    m_hostViews.clear();
     m_contractViewReady = false;
     m_contractPending = true;
 }

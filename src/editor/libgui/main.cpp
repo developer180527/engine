@@ -4,6 +4,7 @@
 //   editor <project-dir> [--frames N] [--smoke]   open that project
 //   editor                                        the project hub first
 #include "assets/cookers/cook_service.h"
+#include "capi/eng_internal.h"   // the C worlds the renderer reads
 #include "core/logger.h"
 #include "core/os/os_system.h"
 #include "editor/libgui/libgui_editor.h"
@@ -35,16 +36,38 @@ static bool relaunchToHub() {
     return false;
 }
 
+// The renderer behind the contract (WO-099), reading the edited world through
+// the C API, and Play's snapshot world while it lasts. Let go before the
+// runtime shuts down: the renderer ends its reads of the world as it goes.
+struct EditorRenderer {
+    EngineRuntime& rt;
+    EngWorld* world = nullptr;
+    bool attach(std::string& why) {
+        rt.setContractWorlds({[this](flecs::world& w) { return engInternalAcquireKitWorld(&rt, w); },
+                              [](EngWorld* w) { engInternalReleaseKitWorld(w); }});
+        world = engInternalAcquireKitWorld(&rt, rt.ctx().ecs);
+        if (rt.attachContractRenderer(world, why)) return true;
+        detach();
+        return false;
+    }
+    void detach() {
+        rt.detachContractRenderer();
+        if (world) engInternalReleaseKitWorld(world);
+        world = nullptr;
+    }
+    ~EditorRenderer() { detach(); }
+};
+
 int main(int argc, char** argv) {
     EngineConfig cfg;
     cfg.autoDetectProject = false;   // the hub decides, not the working directory
     // The menu bar takes the title bar's place; the window stays a real OS
     // window (runtime/platform/title_bar.h, editor/libgui/chrome.h).
     cfg.hideTitleBar = true;
-    // libgui's mesh comes from bgfx's transient pools every frame, as ImGui's
-    // did: the same floor, so busy panels do not grow the pool.
-    cfg.transientVbReserve = 1u << 20;
-    cfg.transientIbReserve = 256u << 10;
+    // Drawn by the renderer behind the contract: its views into editor
+    // viewports, the editor's UI as UI lists over the windows.
+    cfg.rendererContract = true;
+    cfg.contractRenderer = engInternalGameRenderer();
     long frameLimit = 0;
     bool smoke = false;
     bool playOnStart = false;
@@ -66,15 +89,23 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "editor: %s did not open as a project\n", cfg.projectRoot.string().c_str());
         return 1;
     }
-    // The editor's UI is drawn through bgfx (LibguiBgfx), so it needs the bgfx
-    // renderer; on another one bgfx has no device and the first draw crashes.
-    // Refused by name until a renderer offers the `ui` part (WO-100, WO-150).
-    if (runtime.rendererName() != "forward-bgfx") {
+    // The editor runs on a renderer with editor viewports and UI behind the
+    // contract (CAP_EDITOR, CAP_UI): forward-bgfx in this build.
+    if (runtime.rendererName() != "forward-bgfx" || !cfg.contractRenderer) {
         std::fprintf(stderr, "editor: the project's renderer is '%s'; the editor runs only on "
-                     "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
+                     "'forward-bgfx' until another renderer has editor viewports (WO-150)\n",
                      runtime.rendererName().c_str());
         runtime.shutdown();
         return 1;
+    }
+    EditorRenderer renderer{runtime};
+    {
+        std::string why;
+        if (!renderer.attach(why)) {
+            std::fprintf(stderr, "editor: the renderer could not start: %s\n", why.c_str());
+            runtime.shutdown();
+            return 1;
+        }
     }
     // The game's input during Play. On SDL3 the platform's pump owns the one
     // event queue, so the input system sees events only through this hook;
@@ -85,11 +116,13 @@ int main(int argc, char** argv) {
     if (!runtime.hasProject()) {
         const std::filesystem::path picked = edlg::runProjectHub(runtime);
         if (picked.empty()) {   // the window was closed from the hub
+            renderer.detach();
             runtime.shutdown();
             return 0;
         }
         if (!runtime.openProject(picked)) {
             LOG_ERROR("Project", "Failed to open: %s", picked.string().c_str());
+            renderer.detach();
             runtime.shutdown();
             return 1;
         }
@@ -99,6 +132,15 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "editor: %s chooses the renderer '%s'; the editor runs only on "
                          "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
                          picked.string().c_str(), runtime.project().providers.renderer.c_str());
+            renderer.detach();
+            runtime.shutdown();
+            return 1;
+        }
+        // Made again for the project: its graphics settings (the shadow map).
+        renderer.detach();
+        std::string why;
+        if (!renderer.attach(why)) {
+            std::fprintf(stderr, "editor: the renderer could not start: %s\n", why.c_str());
             runtime.shutdown();
             return 1;
         }
@@ -117,6 +159,8 @@ int main(int argc, char** argv) {
     {
         LibguiEditor editor(runtime, plat->backendWindowHandle());
         if (!editor.init()) {
+            editor.shutdown();
+            renderer.detach();
             runtime.shutdown();
             return 1;
         }
@@ -135,6 +179,7 @@ int main(int argc, char** argv) {
         toHub = editor.closeProjectAsked() && !smoke;
         editor.shutdown();
     }
+    renderer.detach();
     runtime.shutdown();
     if (toHub && !relaunchToHub()) return 1;
     if (smoke)

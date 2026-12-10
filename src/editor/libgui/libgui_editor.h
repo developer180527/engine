@@ -45,12 +45,15 @@
 #include "assets/cookers/mesh/mesh_cooker.h"
 #include "editor/libgui/theme.h"
 #include "editor/libgui/tool_window_chrome.h"
+#include "components/mesh_renderer.h"
+#include "editor/libgui/editor_views.h"
 #include "editor/libgui/ui_draw.h"
 
 #include <libgui.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -94,8 +97,8 @@ public:
         m_s.init();
         m_rt.platform().enableUiInput(true);
         std::string error;
-        if (!m_draw.init(error)) {
-            LOG_ERROR("Editor", "libgui's renderer: %s", error.c_str());
+        if (!m_draw.init(m_rt, error) || !m_views.init(error)) {
+            LOG_ERROR("Editor", "the renderer: %s", error.c_str());
             return false;
         }
         if (!makeUi()) return false;
@@ -136,7 +139,7 @@ public:
             // What the game's screen showed: its size, and its UI's frames.
             if (const EngineRuntime::GameScreen* gs = m_rt.gameScreen())
                 std::printf(", game screen %.0f x %.0f at %.2f into %d x %d px, game UI %llu frames shown", gs->width,
-                            gs->height, gs->scale, m_rt.renderer().gameViewW(), m_rt.renderer().gameViewH(),
+                            gs->height, gs->scale, (int)m_views.gameW(), (int)m_views.gameH(),
                             (unsigned long long)m_rt.gameUiFramesShown());
             std::printf("\n");
         }
@@ -252,7 +255,7 @@ public:
         }
         frames(10);   // the scene target follows the view once its size has held
         const float viewAspect = m_sceneRect.h > 0 ? m_sceneRect.w / m_sceneRect.h : 0.0f;
-        const float targetAspect = m_rt.sceneH() > 0 ? (float)m_rt.sceneW() / (float)m_rt.sceneH() : 0.0f;
+        const float targetAspect = m_views.sceneH() > 0 ? (float)m_views.sceneW() / (float)m_views.sceneH() : 0.0f;
         check(std::fabs(viewAspect - targetAspect) < 0.05f, "the scene target has the Scene View's shape");
         check(m_gameShown, "the Game View shows the scene's primary camera");
 
@@ -370,12 +373,42 @@ public:
             }
         }
 
+        // The views behind the contract (WO-099): pictures read back from the
+        // renderer, the Scene View's from the world it reads.
+        auto picture = [&](uint32_t surface, std::vector<uint8_t>& px) {
+            RendererDriver* d = m_rt.rendererDriver();
+            auto* cap = d ? static_cast<const EngRendererCapture*>(d->part(ENG_RENDERER_CAPTURE, 1)) : nullptr;
+            for (int n = 0; cap && n < 30 && frames(1); ++n) {
+                uint64_t size = 0;
+                cap->read_pixels(d->self(), surface, nullptr, &size);
+                px.resize(size_t(size));
+                if (n >= 3 && cap->read_pixels(d->self(), surface, px.data(), &size) == ENG_OK) return true;
+            }
+            return false;
+        };
+        auto differ = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+            if (a.size() != b.size()) return ~0ull;
+            uint64_t n = 0;
+            for (size_t i = 0; i < a.size(); ++i) n += uint64_t(std::abs(int(a[i]) - int(b[i])));
+            return n;
+        };
+        std::vector<uint8_t> edited, played, back, game;
+        check(picture(m_views.sceneSurface(), edited) && !m_rt.contractFrameDropped(),
+              "the renderer behind the contract draws the Scene View, no frame dropped");
+        check(picture(m_views.gameSurface(), game), "and the Game View");
+
         runMenuCommand(cmd::PlayPause);
         frames(60);
         check(m_s.editor().simState == SimState::Playing && m_rt.simulating(), "Play starts the simulation");
         const uint64_t ticks = m_rt.simulationTicks();
         frames(30);
         check(m_rt.simulationTicks() > ticks, "and it advances while playing");
+        // Play's world, not the edited one: its meshes taken away show in the
+        // Scene View, and the edited world keeps them.
+        m_rt.simWorld().remove_all<MeshRenderer>();
+        const bool gotPlayed = picture(m_views.sceneSurface(), played);
+        check(gotPlayed && differ(edited, played) > edited.size() / 64 && !m_rt.contractFrameDropped(),
+              "the Scene View shows Play's world while playing (its meshes taken: gone from the picture)");
         // Mouse-look: Play captures the cursor; Esc frees it and Play goes on.
         if (!wsi::isFocused(m_window)) std::printf("  skip  cursor capture: the window does not have focus\n");
         else {
@@ -398,6 +431,9 @@ public:
         frames(10);
         check(m_s.editor().simState == SimState::Editing && !m_rt.simulating() &&
                   wsi::cursorMode(m_window) == CursorMode::Normal, "Stop returns to editing, the cursor free");
+        check(picture(m_views.sceneSurface(), back) && differ(edited, back) * 4 < differ(edited, played) &&
+                  !m_rt.contractFrameDropped(),
+              "and the Scene View the edited world again, as it was");
         runMenuCommand(cmd::PlayFromHere);
         frames(10);
         check(m_s.playing() && m_rt.playStart() && m_rt.playStart()->fromCamera, "Play from Here plays, from the camera");
@@ -555,6 +591,7 @@ public:
         m_s.shutdown();
         freeUi();
         m_draw.shutdown();
+        m_views.shutdown();
     }
 
 private:
@@ -940,10 +977,12 @@ private:
         InputSystem::get().setActiveWindow(m_window);
         InputSystem::get().setUICapture(!gameHasInput, !gameHasInput);
 
-        m_s.sceneCamera(m_view, m_proj);   // the Scene View's camera, kept for the gizmo
+        // The Scene View's camera, kept for the gizmo; the views go to the
+        // renderer with the frame.
+        m_s.camera().getViewMatrix(m_view);
+        m_views.sceneProjection(m_rt.fov(), m_proj);
         m_s.tickWorld(dt, m_view, m_proj, m_gizmo.dragging());
-        m_gameShown = m_s.renderGameView();
-        m_draw.updateViewTextures(m_rt.renderer());
+        m_gameShown = m_views.submit(m_view, m_rt.fov());
 
         // Each window's UI.
         m_sceneSeen = m_gameSeen = false;
@@ -964,7 +1003,7 @@ private:
         // The scene target follows the Scene View, in its own points (the
         // session supersamples, as for the ImGui editor).
         if (m_sceneSeen && m_sceneRect.w > 16 && m_sceneRect.h > 16)
-            m_s.setSceneViewSize((int)m_sceneRect.w, (int)m_sceneRect.h);
+            m_views.setSceneViewSize((int)m_sceneRect.w, (int)m_sceneRect.h);
         if (m_resetLayout) {
             m_resetLayout = false;
             defaultDock();   // the tool windows go at the next sync: their surfaces are gone
@@ -1052,10 +1091,11 @@ private:
         w.textInput = u.platform().has_text_input != 0;
         if (w.os) {
             edlg::applyOutput(u, *w.os, platform);
-            m_draw.drawWindow(w.slot, w.raw, w.os->nativeWindowHandle(), (uint16_t)fbw, (uint16_t)fbh);
+            m_draw.drawWindow(w.slot, w.raw, w.os->nativeWindowHandle(), w.os->nativeDisplayHandle(), (uint32_t)fbw,
+                              (uint32_t)fbh);
         } else {
             edlg::applyOutput(u, platform);
-            m_draw.drawMain(w.raw, (uint16_t)fbw, (uint16_t)fbh);
+            m_draw.drawMain(w.raw);
         }
         return true;
     }
@@ -1162,7 +1202,7 @@ private:
                                               m_gameStage.w, m_gameStage.h, m_gameStageScale);
         if (!f.valid()) return;
         m_gameFit = f;
-        m_rt.renderer().setGameViewSize(f.targetW, f.targetH);
+        m_views.setGameSize(f.targetW, f.targetH);
         m_rt.setGameScreen({f.screenW, f.screenH, f.uiScale});
     }
 
@@ -1458,7 +1498,7 @@ private:
             EngineContext ctx = m_s.buildCtx();
             m_gizmo.toolbar(u, m_s.gizmo(), m_s.playing(), m_s.shortcuts(), [this](std::string_view id) { runMenuCommand(id); });
             if (m_gizmo.takeSnapToggle()) m_s.gizmo().snap = !m_s.gizmo().snap;
-            const LibguiResponse r = m_gizmo.view(u, m_draw.sceneTexture(), ctx, m_view, m_proj);
+            const LibguiResponse r = m_gizmo.view(u, m_views.sceneImage(), ctx, m_view, m_proj);
             dropOnScene(ctx);
             m_sceneHost = m_drawing;   // the camera's input comes from this window
             m_sceneRect = r.rect;
@@ -1483,7 +1523,7 @@ private:
                                           .width(boxed ? fixed(m_gameFit.boxW) : grow())
                                           .height(boxed ? fixed(m_gameFit.boxH) : grow()),
                                       Frame::none());
-                const LibguiResponse r = u.viewport("game_view", m_draw.gameTexture());
+                const LibguiResponse r = u.viewport("game_view", m_views.gameImage());
                 m_gameHovered = r.hovered;
                 m_gameRect = r.rect;
                 m_gameSeen = true;
@@ -1655,6 +1695,7 @@ private:
     }
 
     EngineRuntime& m_rt;
+    edlg::EditorViews m_views{m_rt};   // after m_rt: made from it
     EditorSession m_s;
     wsi::WindowHandle m_window = nullptr;
     EditorUiDraw m_draw;

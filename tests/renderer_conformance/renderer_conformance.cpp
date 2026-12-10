@@ -771,9 +771,34 @@ void checkSurfaceImages(const RendererConformance& c, void* self, EngSurface s, 
     bm = m;
     bm.surface = 0;
     refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image of surface 0");
-    bm = m;
-    bm.surface = s;   // the UI draws over it
-    refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a surface image of the surface a UI draws over");
+    {   // A UI over the surface it shows: refused. Over the shown surface but
+        // not showing it (a game's UI over the Game View): taken.
+        const float verts[4 * 4] = {};
+        const uint32_t idx[6] = {0, 1, 2, 2, 1, 3};
+        EngUiBatch batch{40, 1, 0, 6, 0};
+        EngUiChunk chunk{0, 4, 0, 6, 0, 1};
+        EngUiDrawList shows = u;
+        shows.vertices = verts;
+        shows.indices = idx;
+        shows.batches = &batch;
+        shows.chunks = &chunk;
+        shows.vertex_count = 4;
+        shows.index_count = 6;
+        shows.batch_count = 1;
+        shows.chunk_count = 1;
+        shows.surface = shown;
+        bad = f;
+        bad.uis = &shows;
+        refused(bad, ENG_ERROR_INVALID_ARGUMENT, "a UI showing the surface it draws over");
+        EngUiDrawList over = u;   // no arrays: shows nothing
+        over.surface = shown;
+        EngUiDrawList both[2] = {over, u};
+        EngFramePacket ok = f;
+        ok.uis = both;
+        ok.ui_count = 2;
+        CHECK(P->extract(self, &ok) == ENG_OK && P->present(self, nullptr) == ENG_OK,
+              "a UI over a shown surface, not showing it: taken (%s)", lastError(self).c_str());
+    }
     EngUiSurfaceImage twice[2] = {m, m};
     twice[1].surface = shown;
     bad = f;
@@ -874,6 +899,9 @@ void checkOptional(void* self, EngSurface s) {
     std::printf("8. optional parts\n");
     CHECK(P->query_interface(self, "no.such.part", 1) == nullptr, "an unknown name: NULL");
     CHECK(P->query_interface(self, nullptr, 1) == nullptr, "a NULL name: NULL");
+    if (hasCap(ENG_RENDERER_CAP_EDITOR))   // the editor's UI, and its thumbnails and checks
+        CHECK(hasCap(ENG_RENDERER_CAP_UI) && P->query_interface(self, ENG_RENDERER_CAPTURE, 1),
+              "with CAP_EDITOR: CAP_UI and 'capture' 1 too");
     const char* names[] = {ENG_RENDERER_PICKING, ENG_RENDERER_STATS, ENG_RENDERER_CAPTURE, ENG_RENDERER_RELOAD};
     for (const char* n : names) {
         CHECK(P->query_interface(self, n, 0) == nullptr && P->query_interface(self, n, 999) == nullptr,

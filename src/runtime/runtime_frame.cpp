@@ -254,6 +254,7 @@ void EngineRuntime::contractFrame(bool present) {
     m_contractViewReady = false;
     if (!present) {
         m_rendererDriver->dropQueuedUis();
+        m_hostViews.clear();
         return;
     }
     RendererDriver::Frame f;
@@ -263,8 +264,17 @@ void EngineRuntime::contractFrame(bool present) {
     f.debug = &m_debugDraw;
     bool presented = false;
     std::string why;
+    // The host's views in place of the window's, when it gave them.
+    const EngRenderView* views = viewed ? &m_contractView : nullptr;
+    uint32_t count = viewed ? 1u : 0u;
+    if (!m_hostViews.empty()) {
+        views = m_hostViews.data();
+        count = uint32_t(m_hostViews.size());
+    }
     // Logged once for each run of dropped frames: a frame drawn again ends it.
-    if (m_rendererDriver->frame(viewed ? &m_contractView : nullptr, viewed ? 1u : 0u, f, presented, why) != ENG_OK) {
+    const EngResult r = m_rendererDriver->frame(views, count, f, presented, why);
+    m_hostViews.clear();
+    if (r != ENG_OK) {
         if (!m_contractFrameFailed)
             LOG_ERROR("Renderer", "the renderer behind the contract dropped a frame: %s", why.c_str());
         m_contractFrameFailed = true;
@@ -322,6 +332,11 @@ void EngineRuntime::resize(int w, int h) {
         m_rendererDriver->resize(m_windowSurface, uint32_t(w), uint32_t(h));
 }
 
+bool EngineRuntime::primaryView(EngSurface surface, EngRenderView& out) {
+    return m_rendererDriver && RendererDriver::primaryView(m_cameraFinder, simWorld(), surface, m_luts,
+                                                           m_project.projectRoot, m_rendererHost.get(), out);
+}
+
 void EngineRuntime::tick(float dt, const float view[16],
                          const float proj[16], bool pauseSystems) {
     tickSystems(dt, pauseSystems);
@@ -358,8 +373,7 @@ bool EngineRuntime::tick(float dt) {
     }
 
     if (m_rendererDriver) {   // behind the contract: the view now, the frame at frameEnd
-        m_contractViewReady = RendererDriver::primaryView(m_cameraFinder, simWorld(), m_windowSurface, m_luts, m_project.projectRoot,
-                                                          m_rendererHost.get(), m_contractView);
+        m_contractViewReady = primaryView(m_windowSurface, m_contractView);
         // Stage C on an HDR window: the headroom, read each frame as the
         // IRenderer path's is (it moves with the screen's brightness).
         if (m_hdrOutput) {

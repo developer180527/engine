@@ -28,23 +28,20 @@ verified: 2026-12-11
 It reads the world through the C API during `extract` only (a renderer keeping a copy reads what changed: a
 `core.Transform` stream also tells a new parent), gets the packet every renderer shares, acquires cooked bytes for
 its profile, and draws into surfaces the engine gives. It replaces `IRenderer`'s shape (`renderer.md`): a game's
-window (the C API's, `engine_host`'s) is drawn through it; the editor's views still use `IRenderer` (WO-099, WO-105).
+window (the C API's, `engine_host`'s) and the libgui editor are drawn through it; the ImGui editor keeps `IRenderer` (WO-106).
 The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is provisional, changing with
 `ENG_RENDERER_CONTRACT_VERSION`, until three renderers have held it. `tests/renderer_conformance/` plays the engine's
 side on the C API alone; every renderer passes it.
 
 ## Nothing
 `engRendererNoneProvider()` ("none") draws nothing and keeps every rule: it refuses what a real renderer refuses,
-reads nothing, acquires nothing, reports `presented` false (the engine paces itself) and offers only `stats`, all
-zero. Without `CAP_EDITOR` editor-viewport surfaces are `ENG_ERROR_UNSUPPORTED`; the editor runs only on renderers
-that have it.
+reads and acquires nothing, reports `presented` false (the engine paces itself), offers only `stats`, all zero.
 
 ## Ownership
 - The table and every optional part's table are static, never freed.
 - The engine owns the world, the windows, the packet and the assets' bytes.
 - The renderer owns what it uploads, and releases every acquire by `destroy`.
-- A packet and its arrays live during that `extract` only; `create`'s desc during `create` only (the header gives
-  every pointer's life).
+- A packet and its arrays live during that `extract` only, `create`'s desc during `create` (the header has each).
 - Acquired bytes stay as they were, reloaded or deleted, until released. A missing asset never fails a frame.
 
 ## Assets and surfaces
@@ -62,10 +59,10 @@ Skinned meshes in `get_pose`'s palette, else bind pose. `CAP_SURFACE_TEXTURE`: a
 linear; made or refused.
 
 ## The editor (contract 7)
-`set_world` between frames: another world read from the next extract (Play's copy, then Stop's authored world); the
-old one's streams end in the call, uploads and surfaces stay. `CAP_EDITOR`: `EDITOR_VIEWPORT` surfaces, drawn as
-offscreen ones; a packet's `ui_surface_images` names one (or an offscreen surface) as a UI image, sampled after the
-frame's views, its last picture, black before any at its size. `CAP_DEBUG_DRAW`: the packet's lines in every view.
+`set_world` between frames: another world read from the next extract (Play's, then Stop's); the old one's streams end
+in the call, uploads and surfaces stay. `CAP_EDITOR` (the editor runs only with it): `EDITOR_VIEWPORT` surfaces,
+offscreen; `ui_surface_images` shows one as a UI image after the views and earlier UIs, black before any; a UI showing
+what it draws over is refused (the driver lists UIs over shown surfaces first). `CAP_DEBUG_DRAW`: lines in every view.
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets `ENG_ERROR_WRONG_THREAD` and changes nothing,
@@ -75,8 +72,7 @@ Every call is on the frame thread (`create`'s); any other thread gets `ENG_ERROR
 Once a frame: `extract` after the frame's simulation steps, then `present`. Exactly one present follows each extract;
 anything else is `ENG_ERROR_REFUSED`, and a refused call does not advance the order. A failed `extract` is no frame;
 a `present` that fails for any other reason than a bad argument, the order or the thread drops its frame.
-`acquire_asset` never blocks: `ENG_NOT_READY` means ask again next frame. Picking may answer a frame late
-(`ENG_NOT_READY`).
+`acquire_asset` never blocks (`ENG_NOT_READY`: ask again next frame); picking may answer a frame late.
 
 ## Errors
 - Every fallible call returns an `EngResult`. A struct that is too small, a reserved field that is not zero, or an

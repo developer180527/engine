@@ -372,6 +372,27 @@ public:
     // next, and its panels held the limit (BUG-0298).
     void detachContractRenderer();
     RendererDriver* rendererDriver() { return m_rendererDriver.get(); }
+    EngSurface windowSurface() const { return m_windowSurface; }
+    // The C world of a flecs world, for the renderer to read Play's snapshot
+    // world (contract 7's set_world): the C API's, which is above the runtime.
+    // Set, a snapshot Play switches the renderer to that world once it has
+    // started, and back to the attached world before it ends (the editor).
+    struct ContractWorlds {
+        std::function<EngWorld*(flecs::world&)> acquire;
+        std::function<void(EngWorld*)> release;
+    };
+    void setContractWorlds(ContractWorlds w) { m_contractWorlds = std::move(w); }
+    // The views of the next frame behind the contract, the host's (the
+    // editor's Scene and Game Views) in place of the primary camera's over the
+    // window. Copied; taken by that frame.
+    void setHostViews(const EngRenderView* views, uint32_t count) { m_hostViews.assign(views, views + count); }
+    // The surface a game's UI draws over behind the contract: the window's
+    // (0), or another (the editor's Game View).
+    void setGameUiSurface(EngSurface s);
+    // The primary camera of the world being simulated (simWorld()) as a view
+    // of `surface`, with its grade; false when there is none or no renderer
+    // behind the contract. The runtime's camera query, dropped when Play ends.
+    bool primaryView(EngSurface surface, EngRenderView& out);
     // The last frame behind the contract was refused by the renderer (logged).
     bool contractFrameDropped() const { return m_contractFrameFailed; }
     uint64_t contractFrames() const { return m_contractFrames; }   // handed to it, presented or not
@@ -699,6 +720,11 @@ private:
     std::unique_ptr<RendererHost> m_rendererHost;
     std::unique_ptr<RendererDriver> m_rendererDriver;
     EngSurface m_windowSurface = 0;
+    EngSurface m_gameUiSurface = 0;   // 0: the window's
+    EngWorld* m_contractWorld = nullptr;   // attachContractRenderer's
+    EngWorld* m_playWorld = nullptr;       // Play's snapshot world, read while it lasts
+    ContractWorlds m_contractWorlds;
+    std::vector<EngRenderView> m_hostViews;
     EngRenderView m_contractView{};
     bool m_contractViewReady = false;
     uint64_t m_contractFrames = 0;

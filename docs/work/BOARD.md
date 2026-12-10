@@ -12,12 +12,11 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** — claude, since 2026-12-09; 0/5 done; systems: render, runtime. Still open:
+- [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** — claude, since 2026-12-09; 1/5 done; systems: render, runtime. Still open:
   - the runtime drives renderers through `EngRendererProvider` only: extract and present each frame, surfaces for the window and the scene and game targets, the null renderer when the project chooses `none`
   - the bgfx renderer passes `tests/renderer_conformance/`, with a window given on CI machines that have a display
   - the four GPU registries are the bgfx renderer's own, filled from acquired asset bytes (`acquire_asset`), and no engine header names a `gpu::` handle
   - the same pixels: WO-098's golden images unchanged, and the 50 000-object fuzz scene's frame time within its budget
-  - `IRenderer` and the old `NullRenderer` removed, or what still needs them recorded here
 - [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
   - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP. Built since: Cut, Copy, Paste, Rename, Step Frame, Frame Selected, Profiler, Keyboard Shortcuts; then File's New Scene, Open Scene, Open Recent and Save As (`EditorSession`, a dialog in `libgui/panels/scene_files_view.h`; the open scene is saved first, as quitting saves it; recent scenes in `editor.json`) and Close Project (the editor starts again with no project, so the hub). The ImGui editor has none of these. Still WIP, each waiting on something: About and Preferences, Select All (multi-select), Show Grid, Recook All (a forced recook), Docs, Scripting, Report Bug. Checked off when those are built
@@ -49,7 +48,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **active** 0/5 | claude |
+| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **active** 1/5 | claude |
 | [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | capi, public API (eng), scene, tests | L | **ready** | — |
 | [WO-122](WO-122-api-stability-tags.md) | Each eng function is beta or stable, by a tag beside its name, never by renaming it | Process & context | public API (eng), tooling | M | **ready** | — |
@@ -83,7 +82,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | tests | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082, WO-143 | — |
-| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | Renderer & RHI | editor, public API (eng), tests | M | blocked by WO-099, WO-105 | — |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | .github, .gitmodules, CMakeLists.txt, editor, runtime, src, third_party/glfw | S | blocked by WO-102 | — |
 | [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | CMakeLists.txt, editor, runtime, third_party/ImGuizmo, third_party/imgui | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | core/memory, tests | S | **ready** | — |
@@ -99,8 +97,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | **ready** | — |
 | [WO-149](WO-149-wgpu-behind-renderer-contract.md) | The wgpu renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
-| [WO-150](WO-150-editor-ui-on-wgpu.md) | The editor's UI drawn on wgpu through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, tests | S | blocked by WO-100 | — |
-| [WO-151](WO-151-editor-ui-on-librhi.md) | The editor's UI drawn on librhi through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, shaders, tests | S | blocked by WO-100 | — |
+| [WO-150](WO-150-editor-ui-on-wgpu.md) | The editor's UI drawn on wgpu through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, tests | S | **ready** | — |
+| [WO-151](WO-151-editor-ui-on-librhi.md) | The editor's UI drawn on librhi through WO-100's `ui` part — the editor's screenshot compared with bgfx's | Renderer & RHI | render, shaders, tests | S | **ready** | — |
 | [WO-152](WO-152-librhi-behind-renderer-contract.md) | The librhi renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx and wgpu | Renderer & RHI | render, runtime, tests | L | blocked by WO-099, WO-145 | — |
 | [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
 
@@ -130,3 +128,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 89 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-100](WO-100-editor-ui-through-the-renderer.md) | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | 2026-12-11 | WO-099 slice 4 (4a f30daf29; 4b, 4c); renderer_conformance (6d, 6e, 8), renderer_driver_test, editor_libgui --smoke, audit UI-02; the editor screenshot compared |

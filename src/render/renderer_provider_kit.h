@@ -228,7 +228,7 @@ private:
     }
 
     // A surface's picture as a UI image (contract 7): an id of its own, a live
-    // surface that is not a window, and no UI of the packet drawing over it
+    // surface that is not a window, and no UI showing it over that surface
     // (it would sample what it is drawing).
     EngResult checkSurfaceImage(uint32_t i, const EngFramePacket& f) {
         const EngUiSurfaceImage& m = f.ui_surface_images[i];
@@ -247,10 +247,15 @@ private:
         for (uint32_t k = 0; k < i; ++k)
             if (f.ui_surface_images[k].id == m.id)
                 return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI surface images %u and %u share an id", k, i);
-        for (uint32_t k = 0; k < f.ui_count; ++k)
-            if (f.uis[k].surface == m.surface)
-                return fail(ENG_ERROR_INVALID_ARGUMENT,
-                            "extract: UI surface image %u shows surface %u, which UI %u draws over", i, m.surface, k);
+        for (uint32_t k = 0; k < f.ui_count; ++k) {
+            const EngUiDrawList& u = f.uis[k];
+            if (u.surface != m.surface) continue;
+            for (uint32_t b = 0; b < u.batch_count; ++b)
+                if (u.batches[b].texture_kind == 1 && u.batches[b].texture == m.id)
+                    return fail(ENG_ERROR_INVALID_ARGUMENT,
+                                "extract: UI %u shows surface %u (UI surface image %u), which it draws over", k,
+                                m.surface, i);
+        }
         return ENG_OK;
     }
 };

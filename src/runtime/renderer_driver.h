@@ -102,8 +102,9 @@ public:
     void destroyUiImage(uint64_t image);
     // A surface's picture as an image every UI may draw (contract 7): the
     // same id each call while the surface lives, listed in every packet;
-    // 0 with no renderer, no CAP_UI, or a window surface. No UI may draw over
-    // that surface while it is shown (the renderer refuses the frame).
+    // 0 with no renderer, no CAP_UI, or a window surface. A UI over that
+    // surface is drawn before the others, so it is in the picture; one
+    // showing the surface it draws over is refused.
     uint64_t surfaceImage(EngSurface s);
     void forgetSurfaceImage(EngSurface s);
     // A UI to draw over `surface` in the next frame(), after Frame::uis (the

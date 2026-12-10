@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-10
+verified: 2026-12-11
 covers:
   - src/editor/
 tests:
@@ -53,7 +53,7 @@ shared `core/json_read.h` rather than a fourth copy of the same three lines.
 
 ## Purpose
 The editor application on top of the `engine_runtime` SDK: `build/editor` is the libgui one wherever libgui links (`ENGINE_EDITOR_UI` empty; game UI on), the ImGui one otherwise or when asked (`-DENGINE_EDITOR_UI=imgui`), and the other front end builds beside it as `editor_imgui` or `editor_libgui`. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it; `LibguiEditor` (`libgui/`, WO-105) is the libgui one (panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place, the transform gizmo drawn with libgui's painter over `core/transform_gizmo.h`, which the ImGui gizmo shares), built as `editor` or `editor_libgui` by `ENGINE_EDITOR_UI`. This is the
-only layer that links ImGui/ImGuizmo — the runtime stays UI-free. libgui's bgfx renderer, for the move to libgui (WO-105), lives in `src/render/ui/`, shared with game UI (WO-067); the libgui editor draws with it through `libgui/ui_draw.cpp`, its only bgfx.
+only layer that links ImGui/ImGuizmo — the runtime stays UI-free. The libgui editor draws through the renderer behind the contract (WO-099): `libgui/editor_views.h` makes the Scene and Game Views editor-viewport surfaces shown as UI images, and `libgui/ui_draw.cpp` hands each window's frame on as a UI list; Play's world is read while it runs. The ImGui editor keeps `IRenderer` until WO-106.
 
 ## Laying out (WO-126)
 `core/layout.h`, GUI-free, both front ends: the pointer's ray; `pick` (a mesh

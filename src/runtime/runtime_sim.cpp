@@ -17,6 +17,7 @@
 #include "runtime/ui/game_ui.h"
 #endif
 #include "runtime/input/input_system.h"
+#include "runtime/renderer_driver.h"
 #include "runtime/services/asset_service.h"
 #include "runtime/services/scene_service.h"
 
@@ -192,6 +193,17 @@ bool EngineRuntime::startSimulation(SimMode mode) {
     } catch (...) {
         LOG_ERROR("Script", "starting the scripts threw an unknown exception");
     }
+    // Behind the contract, the renderer reads the snapshot world while it
+    // lasts (contract 7): the Scene and Game Views show the game being played.
+    if (m_gameWorld && m_rendererDriver && m_contractWorlds.acquire) {
+        m_playWorld = m_contractWorlds.acquire(*m_gameWorld);
+        std::string why;
+        if (m_playWorld && m_rendererDriver->setWorld(m_playWorld, why) != ENG_OK) {
+            LOG_ERROR("Renderer", "the renderer cannot read the Play world: %s; it shows the edited one", why.c_str());
+            if (m_contractWorlds.release) m_contractWorlds.release(m_playWorld);
+            m_playWorld = nullptr;
+        }
+    }
     LOG_SUCCESS("Sim", "Simulation started (%s)",
                 mode == SimMode::Snapshot ? "snapshot" : "in-place");
     return true;
@@ -248,6 +260,18 @@ void EngineRuntime::stopSimulation() {
     if (!m_gameWorld) m_ecs.remove<StableIdSequence>();   // in place: back to random ids for editing
     m_authority.reset();                       // its query outlives the world otherwise
     if (m_gameWorld) m_sceneService->leaveWorld();   // its scenes' assets; the edited world's scenes back
+    // The renderer back on the attached world while the snapshot still lives:
+    // set_world ends what it made through the one it leaves.
+    if (m_playWorld) {
+        std::string why;
+        if (m_rendererDriver && m_contractWorld && m_rendererDriver->setWorld(m_contractWorld, why) != ENG_OK) {
+            // It would read a world about to end: it goes, as engDestroyWorld's does.
+            LOG_ERROR("Renderer", "the renderer cannot leave the Play world: %s; it is let go", why.c_str());
+            detachContractRenderer();
+        }
+        if (m_contractWorlds.release && m_playWorld) m_contractWorlds.release(m_playWorld);
+        m_playWorld = nullptr;
+    }
     m_gameWorld.reset();
     m_simSnapshot.clear();
     m_simulating = false;

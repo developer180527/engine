@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "core/colour.h"
 #include "core/debug_draw.h"
 #include "runtime/camera_util.h"
 #include "runtime/renderer_host.h"
@@ -183,7 +184,11 @@ bool RendererDriver::primaryView(PrimaryCameraFinder& finder, flecs::world& worl
     out.ortho_height = c.orthoSize * 2.0f;   // orthoSize is half of it (camera_util.h)
     out.near_plane = c.nearPlane;
     out.far_plane = c.farPlane;
-    std::memcpy(out.clear_color, c.clearColor, sizeof out.clear_color);
+    // A camera's clear colour is sRGB-encoded, as the IRenderer path takes it
+    // (opaque_pass.cpp); a view's is linear. Copied as it was, 0.1 grey showed
+    // as about 0.35 (BUG-0300).
+    for (int i = 0; i < 3; ++i) out.clear_color[i] = colour::srgbToLinear(c.clearColor[i]);
+    out.clear_color[3] = c.clearColor[3];
     // Colour stage B, as the IRenderer path resolves it. A LUT that resolved
     // (inside the project, readable, display-referred) is handed on by path.
     const DisplayTransform d = resolveDisplayTransform(v.grading, luts, projectRoot);
@@ -244,6 +249,15 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
             EngUiDrawList l;
             if (uiDrawList(q.ui, q.surface, id, l, q.ownBackground)) m_lists.push_back(l);
         }
+        // A UI over a surface another shows draws first, so it is in that
+        // picture this frame (a game's UI over the Game View, which the
+        // editor's UI shows). The order is otherwise kept.
+        if (!m_surfaceImages.empty())
+            std::stable_partition(m_lists.begin(), m_lists.end(), [&](const EngUiDrawList& l) {
+                for (const EngUiSurfaceImage& m : m_surfaceImages)
+                    if (m.surface == l.surface) return true;
+                return false;
+            });
         p.uis = m_lists.data();
         p.ui_count = uint32_t(m_lists.size());
         m_imageList.clear();

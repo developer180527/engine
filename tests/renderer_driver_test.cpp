@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -350,6 +351,23 @@ int main() {
     engSetComponent(world, camera, cT, &eye, sizeof eye);
     picture();
     check(c[0] == 0 && c[1] == 0 && c[2] > 40, "the camera moved away: the view follows it");
+    {   // A camera's clear colour is sRGB-encoded; the view's is linear
+        // (BUG-0300: copied as it was, 0.1 grey showed as about 0.35).
+        EngCamera grey{};
+        engGetComponent(world, camera, cC, &grey, sizeof grey);
+        grey.clear_color[0] = grey.clear_color[1] = 0.1f;
+        grey.clear_color[2] = 0.5f;
+        grey.clear_color[3] = 0.75f;
+        engSetComponent(world, camera, cC, &grey, sizeof grey);
+        PrimaryCameraFinder finder;
+        EngRenderView v;
+        const bool found = RendererDriver::primaryView(finder, rt->simWorld(), s, rt->luts(), projectRoot, &host, v);
+        auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+        check(found && near(v.clear_color[0], 0.0100228f) && near(v.clear_color[1], 0.0100228f) &&
+                  near(v.clear_color[2], 0.2140411f) && v.clear_color[3] == 0.75f,
+              "the camera's clear colour decoded to linear for the view, alpha as it is");
+        engSetComponent(world, camera, cC, &cam, sizeof cam);
+    }
     eye.position.x = 0;
     engSetComponent(world, camera, cT, &eye, sizeof eye);
     {   // Orthographic, ortho_size 1: half the height, so the cube (0.5 each
@@ -500,6 +518,10 @@ int main() {
         const unsigned char before[3] = {c[0], c[1], c[2]};
         check(picture(&list, 1) && red(tl) && isGreen(tr), "over the view: the red square, the image");
         check(glyph(), "the glyph, from the atlas page handed on");
+        // Frames without it: the renderer lets its atlas go; listed again, its
+        // pages come with it and the glyph is drawn again.
+        picture();
+        check(picture(&list, 1) && glyph(), "listed again after frames without it: the glyph again");
         check(c[0] == before[0] && c[1] == before[1] && c[2] == before[2] && c[1] > 40,
               "the scene still under it, where the UI draws nothing");
 
@@ -659,6 +681,41 @@ int main() {
                       "the frame that first draws it: green that frame, not black until the next");
             }
             check(show(g, true) && isGreen(shownAt), "drawn at its new size: green");
+            {   // A UI over the shown surface (a game's over the Game View),
+                // listed after the one showing it: drawn first, so it is in
+                // the picture this frame. Red over all of it.
+                LibguiUi* over = libgui_ui_new(font.data(), font.size());
+                check(over && RendererDriver::prepareUi(over), "a second UI, over the shown surface");
+                struct Red {
+                    static void paint(LibguiPainter* p, LibguiRect, void*) {
+                        libgui_painter_rect(p, LibguiRect{0, 0, 32, 32}, LibguiColor{1, 0, 0, 1}, 0.0f);
+                    }
+                };
+                EngUiDrawList lists[2] = {};
+                bool got = false;
+                for (int n = 0; over && n < 20 && !got; ++n) {
+                    // Each frame afresh: libgui's arrays live until the next begin_frame.
+                    build();
+                    libgui_begin_frame(over, 32, 32, 1.0f, 1.0f / 60.0f);
+                    LibguiLayout l{};
+                    l.width = {LIBGUI_SIZE_FIXED, 32.0f};
+                    l.height = {LIBGUI_SIZE_FIXED, 32.0f};
+                    libgui_add_leaf(over, libgui_id_from_name("red"), l, 0, LibguiPaintFn{Red::paint, nullptr, nullptr});
+                    libgui_end_frame(over);
+                    RendererDriver::uiDrawList(ui, bare, 1, lists[0]);
+                    RendererDriver::uiDrawList(over, shown, 2, lists[1]);
+                    RendererDriver::Frame f;
+                    f.index = ++index;
+                    f.uis = lists;
+                    f.uiCount = 2;
+                    bool presented = false;
+                    if (driver.frame(&cleared, 1, f, presented, why) != ENG_OK) break;
+                    uint64_t size = bp.size();
+                    got = n >= 6 && cap->read_pixels(driver.self(), bare, bp.data(), &size) == ENG_OK;
+                }
+                check(got && red(shownAt), "a UI over the shown surface, listed after: in its picture that frame");
+                if (over) libgui_ui_free(over);
+            }
             // A UI drawing over the surface it shows: refused.
             EngUiDrawList over = shows;
             over.surface = shown;

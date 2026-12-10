@@ -206,8 +206,8 @@ inline std::filesystem::path runProjectHub(EngineRuntime& rt) {
     IPlatform& platform = rt.platform();
     EditorUiDraw draw;
     std::string error;
-    if (!draw.init(error)) {
-        LOG_ERROR("Editor", "libgui's renderer: %s", error.c_str());
+    if (!draw.init(rt, error)) {
+        LOG_ERROR("Editor", "the renderer: %s", error.c_str());
         return {};
     }
     std::vector<char> symbols;
@@ -258,7 +258,7 @@ inline std::filesystem::path runProjectHub(EngineRuntime& rt) {
             break;
         }
         applyOutput(ui, platform);
-        draw.drawMain(raw, (uint16_t)fbw, (uint16_t)fbh);
+        draw.drawMain(raw);
         rt.frameEnd();
         redraw.drawn(now());
         last = now();

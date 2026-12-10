@@ -1173,7 +1173,54 @@ def rule_rhi_stands_alone() -> Rule:
     return r
 
 
-RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_declared_edges,
+# The libgui editor's files: its own and every src/editor file they include.
+# The ImGui front end (src/editor/imgui, editor_app.h, panels/) keeps bgfx
+# until it is removed (WO-106); it is outside this closure.
+_GPU_NAMES = re.compile(r'\b(bgfx|gpu)::')
+_GPU_HEADERS = ("render/gpu", "gpu.h", "gpu_backend.h", "gpu_bgfx.h")
+
+
+def libgui_editor_files() -> list[str]:
+    todo = [p for p in tracked("src/editor/libgui/*") if p.endswith(SRC_EXT)]
+    seen: set[str] = set()
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        q, _ = includes(rel)
+        here = str(Path(rel).parent)
+        for inc in q:
+            tgt = resolve(inc)
+            if not tgt and (REPO / here / inc).exists():
+                tgt = f"{here}/{inc}"
+            if tgt and tgt.startswith("src/editor/") and tgt not in seen:
+                todo.append(tgt)
+    return sorted(seen)
+
+
+def rule_editor_holds_no_gpu_handle() -> Rule:
+    r = Rule("UI-02", "the libgui editor names no bgfx and no gpu:: handle",
+             "docs/contracts/renderer-provider.md (The editor, contract 7); "
+             "docs/work/WO-099 slice 4 (WO-100 folded in).",
+             "the editor draws through the renderer behind the contract: its "
+             "views are editor-viewport surfaces and its UI is UI lists. A bgfx "
+             "or gpu:: name in it ties the editor to one renderer again, and it "
+             "breaks on any other.",
+             baselinable=False)
+    for rel in libgui_editor_files():
+        q, a = includes(rel)
+        for inc in a + q:
+            if third_party_of(inc) == "bgfx" or inc.startswith(_GPU_HEADERS) or \
+                    Path(inc).name in _GPU_HEADERS[1:]:
+                r.findings.append(Finding(r.id, f"{rel}:{inc}", f"{rel} includes {inc}"))
+        text = _STRIP.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), read(rel))
+        for name in sorted(set(m.group(0) for m in _GPU_NAMES.finditer(text))):
+            r.findings.append(Finding(r.id, f"{rel}:{name}", f"{rel} names {name}"))
+    return r
+
+
+RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_editor_holds_no_gpu_handle, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,

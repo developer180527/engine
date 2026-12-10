@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-10
+verified: 2026-12-11
 covers:
   - scripts/engine_audit.py
   - scripts/audit_cron.sh
@@ -47,6 +47,7 @@ rule nobody agreed to.
 | `LAYER-01` | `src/core` includes no renderer, ECS or editor header | `src/core/info.md` |
 | `LAYER-02` | nothing outside `src/editor` includes the editor or ImGui | `engineering-standards.md` §7 |
 | `UI-01` | what a game links (`src/` but the editor and tools, `include/`, `modules/`, `samples/` but a sample's own tools) calls no libgui docking (`libgui_dock_*`, `LibguiDock*`), and outside `src/` includes no editor file | `docs/contracts/game-ui.md`, WO-067 |
+| `UI-02` | the libgui editor's files (`src/editor/libgui/`, and every `src/editor` file they include) name no bgfx and no `gpu::` handle, nor include them; not baselinable | `docs/contracts/renderer-provider.md`, WO-099 |
 | `LAYER-03` | no new module→module edge without a decision | `docs/plans/subsystem-audit.md` §2 |
 | `LAYER-04` | `src/render/world` is GPU-free *and* runtime-free | `src/render/world/info.md` |
 | `LAYER-06` | the module graph has no cycle; **not baselinable** — every cycle fails, naming its modules and the files behind each edge | §4 below (the layer order) |

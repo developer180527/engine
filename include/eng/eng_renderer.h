@@ -209,7 +209,7 @@ typedef struct EngDebugLine {
  * sRGB-encoded colour into a UNORM target, top-left origin, bilinear clamped
  * sampling, no depth test, culling or scissor). */
 typedef struct EngUiBatch {           /* libgui's LibguiBatch, byte for byte */
-    uint64_t texture;                 /* kind 0: an atlas page's index; 1: an EngUiTexture's id */
+    uint64_t texture;                 /* kind 0: an atlas page's index; 1: an EngUiTexture's or EngUiSurfaceImage's id */
     uint32_t texture_kind;
     uint32_t first;                   /* indices, from its chunk's index_first */
     uint32_t count;
@@ -236,11 +236,11 @@ typedef struct EngUiTexture {
 } EngUiTexture;
 /* A UI image that is a surface's picture (contract 7): a batch of texture
  * kind 1 naming `id` draws the OFFSCREEN or EDITOR_VIEWPORT `surface`, its
- * picture from this frame if a view of it drew there, else its last at its
- * size; black before any (a resize starts it again). Sampled as sRGB-encoded colour, as an EngUiTexture is. It is how
+ * picture as this frame's views and the UIs listed before drew it, else its
+ * last at its size; black before any (a resize starts it again). Sampled as sRGB-encoded colour, as an EngUiTexture is. It is how
  * the editor shows its scene and game views, and how a HUD shows a surface (a
  * minimap). Its id is never 0 and no EngUiTexture's in the same packet; its
- * surface is alive, not a window, and no UI of the packet draws over it.
+ * surface is alive and not a window, and no UI shows it over that surface.
  * Passed as an array, so it can never grow. */
 typedef struct EngUiSurfaceImage {
     uint64_t id;
