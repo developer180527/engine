@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
@@ -113,6 +114,11 @@ struct Target {
     uint32_t readyFrame = 0;
     uint64_t readOf = 0;               // `presented` when it was copied
     bool pending = false, have = false;
+    // A material samples it (contract 5): an sRGB copy of its colour, made
+    // after each frame presented into it. The registry owns the texture.
+    TextureHandle sampled;
+    bgfx::TextureHandle sampledTex = BGFX_INVALID_HANDLE;
+    uint64_t sampledOf = 0;            // `presented` when it was copied
 };
 
 void drop(bgfx::TextureHandle& t) {
@@ -127,7 +133,8 @@ void drop(bgfx::FrameBufferHandle& f) {
 struct BgfxProvider final : rendererkit::Renderer {
     static constexpr const char* kName = "forward-bgfx";
 #if ENGINE_WITH_GAME_UI
-    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_UI;
+    static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_UI |
+                                                 ENG_RENDERER_CAP_SURFACE_TEXTURE;
 #else
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS;
 #endif
@@ -168,7 +175,13 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::unordered_map<EngAsset, HeldTexture> heldTextures;
     struct MeshEntry { Got got = Got::Loading; cooked::MeshBuild build; std::vector<EngAsset> textures; };
     std::unordered_map<uint32_t, MeshEntry> loadedMeshes;   // the engine's mesh id
-    struct MaterialEntry { Got got = Got::Loading; MaterialHandle h; std::vector<EngAsset> textures; };
+    struct MaterialEntry {
+        Got got = Got::Loading;
+        MaterialHandle h;
+        std::vector<EngAsset> textures;
+        std::vector<EngSurface> surfaces;   // what it samples: resolved again when one changes
+    };
+    bool surfaceChanged = false;   // a sampled surface resized or went: every mesh resolved again
     std::unordered_map<uint32_t, MaterialEntry> loadedMaterials;   // the engine's material id
     struct LutEntry { Got got = Got::Loading; std::shared_ptr<const CubeLut> lut; };
     std::unordered_map<EngAsset, LutEntry> loadedLuts;   // a view's grade_lut
@@ -210,7 +223,7 @@ struct BgfxProvider final : rendererkit::Renderer {
     std::unordered_map<uint64_t, bgfx::TextureHandle> uiImages;   // an EngUiTexture's id
     // Extract's lists, taken into this bgfx frame's buffers there (the
     // packet's arrays live during extract only), drawn at present.
-    struct UiDraw { EngSurface surface; uint32_t ui; LibguiBgfx::Prepared p; };
+    struct UiDraw { EngSurface surface; uint32_t ui; LibguiBgfx::Prepared p; float clear[4]; };
     std::vector<UiDraw> uiFrame;
     uint32_t uiContractWarned = 0;
 
@@ -288,7 +301,8 @@ struct BgfxProvider final : rendererkit::Renderer {
         fr.batchCount = u.batch_count;
         fr.chunkCount = u.chunk_count;
         fr.pageCount = u.atlas_page_count;
-        UiDraw d{u.surface, u.ui, {}};
+        UiDraw d{u.surface, u.ui, {}, {}};
+        std::memcpy(d.clear, u.clear_color, sizeof d.clear);
         ui->prepare(reinterpret_cast<const void*>(uintptr_t(u.ui) + 1), fr, d.p);   // a key no pointer is
         uiFrame.push_back(std::move(d));
     }
@@ -456,6 +470,60 @@ struct BgfxProvider final : rendererkit::Renderer {
         if (m.h.valid()) materials.removeMaterial(m.h);
         m.h = {};
         letGo(m.textures);
+        m.surfaces.clear();
+    }
+
+    // "engine://surface/<id>" (contract 5): that offscreen surface's sRGB
+    // copy, made now if no material sampled it yet. Invalid (the fallback)
+    // for a window, a surface not alive, or a name that is not one.
+    static constexpr const char* kSurfacePrefix = "engine://surface/";
+    TextureHandle surfaceTexture(const std::string& path, std::vector<EngSurface>& holder) {
+        const char* digits = path.c_str() + std::strlen(kSurfacePrefix);
+        char* end = nullptr;
+        const unsigned long id = std::strtoul(digits, &end, 10);
+        auto it = *digits >= '0' && *digits <= '9' && end && !*end && id <= 0xffffffffu
+                      ? targets.find(EngSurface(id)) : targets.end();
+        if (it == targets.end() || it->second.window) {
+            LOG_WARN("forward-bgfx", "texture %s: no offscreen surface by that id; the material's fallback", path.c_str());
+            return {};
+        }
+        Target& t = it->second;
+        holder.push_back(EngSurface(id));
+        if (t.sampled.valid()) return t.sampled;
+        // Black until a frame presents there (the contract's rule).
+        const bgfx::Memory* black = bgfx::alloc(t.w * t.h * 4u);
+        for (uint32_t i = 0; i < t.w * t.h; ++i) {
+            black->data[i * 4 + 0] = black->data[i * 4 + 1] = black->data[i * 4 + 2] = 0;
+            black->data[i * 4 + 3] = 255;
+        }
+        const uint64_t flags = BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_SRGB | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+        t.sampledTex = bgfx::createTexture2D(uint16_t(t.w), uint16_t(t.h), false, 1, bgfx::TextureFormat::RGBA8, flags,
+                                             black);
+        if (!bgfx::isValid(t.sampledTex)) {
+            LOG_WARN("forward-bgfx", "texture %s: no %ux%u copy of it; the material's fallback", path.c_str(), t.w, t.h);
+            holder.pop_back();
+            return {};
+        }
+        t.sampled = textures.addTexture(Texture(gpu::fromBgfx(t.sampledTex), uint16_t(t.w), uint16_t(t.h)));
+        t.sampledOf = 0;
+        return t.sampled;
+    }
+    // A surface resized or gone: what sampled it goes, made again when drawn.
+    void unsample(EngSurface id, Target& t) {
+        if (!t.sampled.valid()) return;
+        textures.removeTexture(t.sampled);   // and its GPU texture, after the frames using it
+        t.sampled = {};
+        t.sampledTex = BGFX_INVALID_HANDLE;
+        for (auto m = loadedMaterials.begin(); m != loadedMaterials.end();) {
+            const auto& sv = m->second.surfaces;
+            if (std::find(sv.begin(), sv.end(), id) != sv.end()) {
+                unload(m->second);
+                m = loadedMaterials.erase(m);
+            } else {
+                ++m;
+            }
+        }
+        surfaceChanged = true;
     }
 
     // The mesh the engine calls `id`: a built-in one, or one made from its bytes.
@@ -522,15 +590,20 @@ struct BgfxProvider final : rendererkit::Renderer {
         bool pending = false;
         // Its textures by their cooked path; a dev project's source path when it has none.
         Material mat = cooked::materialFrom(ma, [&](const assetlib::MaterialTexture& t) {
+            if (t.cooked.empty() && t.path.rfind(kSurfacePrefix, 0) == 0) return surfaceTexture(t.path, m.surfaces);
             return texture(t.cooked.empty() ? t.path : t.cooked, m.textures, pending);
         });
         if (pending) {
             letGo(m.textures);
+            m.surfaces.clear();
             return {};
         }
         m.h = materials.addMaterial(std::move(mat), ma.name.c_str());
         m.got = m.h.valid() ? Got::Ready : Got::Missing;
-        if (!m.h.valid()) letGo(m.textures);
+        if (!m.h.valid()) {
+            letGo(m.textures);
+            m.surfaces.clear();
+        }
         return m.h;
     }
 
@@ -931,6 +1004,7 @@ struct BgfxProvider final : rendererkit::Renderer {
         Target& t = targets[id];
         // bgfx keeps a handle alive for a frame already submitted with it.
         // Nothing is presented at the new size yet: a capture waits for it.
+        unsample(id, t);
         release(t);
         t = Target{};
         if (s.kind != ENG_SURFACE_WINDOW) return make(s, t);
@@ -946,6 +1020,7 @@ struct BgfxProvider final : rendererkit::Renderer {
     void surfaceGone(EngSurface id) override {
         auto it = targets.find(id);
         if (it == targets.end()) return;
+        unsample(id, it->second);
         release(it->second);
         targets.erase(it);
     }
@@ -958,7 +1033,8 @@ struct BgfxProvider final : rendererkit::Renderer {
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: %u UIs, and forward-bgfx draws at most %u a frame",
                         f.ui_count, kMaxUis);
         reloaded(f);
-        mirror(f.reloaded_asset_count != 0);
+        mirror(f.reloaded_asset_count != 0 || surfaceChanged);
+        surfaceChanged = false;
         frame.clear();
 #if ENGINE_WITH_GAME_UI
         syncImages(f);
@@ -1027,9 +1103,12 @@ struct BgfxProvider final : rendererkit::Renderer {
             Target& t = it->second;
             const bgfx::ViewId view = bgfx::ViewId(kFirstUiView + i);
             bgfx::setViewFrameBuffer(view, gpu::toBgfx(t.t.fb));
-            // Over what the frame's views drew; over black when none drew there.
+            // Over what the frame's views drew; over its clear colour when none
+            // drew there (sRGB-encoded, as the target holds it).
             const bool viewed = std::find(drawn.begin(), drawn.end(), u.surface) != drawn.end();
-            bgfx::setViewClear(view, viewed ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR, 0x000000ff);
+            auto u8 = [](float c) { return uint32_t(std::lround(c * 255.0f)); };
+            const uint32_t rgba = (u8(u.clear[0]) << 24) | (u8(u.clear[1]) << 16) | (u8(u.clear[2]) << 8) | u8(u.clear[3]);
+            bgfx::setViewClear(view, viewed ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR, rgba);
             ui->submit(u.p, view, uint16_t(t.w), uint16_t(t.h), LibguiBgfx::Output::Screen);
             window = window || t.window;
             if (!viewed) drawn.push_back(u.surface);
@@ -1037,6 +1116,16 @@ struct BgfxProvider final : rendererkit::Renderer {
         uiFrame.clear();
 #endif
         for (EngSurface s : drawn) ++targets[s].presented;
+        // What a material samples: this frame's picture, copied after every
+        // encode and UI, read by the scene from the next frame on.
+        for (auto& [id, t] : targets) {
+            if (!t.sampled.valid() || t.sampledOf == t.presented || !t.t.colorTex.valid()) continue;
+            bgfx::TextureRegion to, from;
+            to.init(t.sampledTex);
+            from.init(gpu::toBgfx(t.t.colorTex));
+            bgfx::blit(kCaptureView, to, from);
+            t.sampledOf = t.presented;
+        }
         renderer->frame();   // bgfx::frame, as the bgfx renderer presents
         // The triangles of the last frame bgfx finished: every pass's (shadow,
         // depth, the views' own, the UI), as the GPU was given them.

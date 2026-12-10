@@ -72,18 +72,22 @@ public:
     static bool prepareUi(LibguiUi* ui);
     // Its last finished frame (after libgui_end_frame) as a draw list over
     // `surface`; `id` names the UI, the same each frame. Its pointers are
-    // libgui's, valid until the UI's next libgui_begin_frame. False without
-    // game UI in this build.
-    static bool uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out);
+    // libgui's, valid until the UI's next libgui_begin_frame. Its clear colour
+    // is opaque black, or with `ownBackground` libgui's clear colour, opaque
+    // (a panel: a surface in the world, not a window onto what is behind it).
+    // False without game UI in this build.
+    static bool uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out,
+                           bool ownBackground = false);
     // An image every UI may draw (libgui's texture index for it): RGBA8,
     // sRGB-encoded, rows top first, copied. 0 for a size of 0 or past 16384.
     // Listed in every packet until destroyUiImage.
     uint64_t createUiImage(uint32_t width, uint32_t height, const void* rgba8);
     void destroyUiImage(uint64_t image);
     // A UI to draw over `surface` in the next frame(), after Frame::uis (the
-    // runtime's GameUi, each frame). frame() takes the queue; so does
-    // dropQueuedUis() for a frame not drawn. forgetUi before libgui_ui_free.
-    void submitUi(LibguiUi* ui, EngSurface surface);
+    // runtime's GameUi, each frame; a world panel's, into its own surface).
+    // frame() takes the queue; so does dropQueuedUis() for a frame not drawn.
+    // forgetUi before libgui_ui_free.
+    void submitUi(LibguiUi* ui, EngSurface surface, bool ownBackground = false);
     void forgetUi(LibguiUi* ui);
     void dropQueuedUis() { m_queued.clear(); }
     // extract then present, the host's reloaded assets in the packet.
@@ -105,7 +109,7 @@ private:
     std::vector<UiImage> m_images;
     std::vector<EngUiTexture> m_imageList;
     uint64_t m_nextImage = 1;
-    struct Queued { LibguiUi* ui; EngSurface surface; };
+    struct Queued { LibguiUi* ui; EngSurface surface; bool ownBackground; };
     std::vector<Queued> m_queued;
     std::vector<std::pair<LibguiUi*, uint32_t>> m_uiIds;   // a UI's id, the same each frame
     uint32_t m_nextUiId = 1;

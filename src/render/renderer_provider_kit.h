@@ -162,8 +162,9 @@ private:
             return fail(wasMade(u.surface) ? ENG_ERROR_STALE_HANDLE : ENG_ERROR_INVALID_ARGUMENT,
                         "extract: UI %u draws over surface %u, which %s", i, u.surface,
                         wasMade(u.surface) ? "was destroyed" : "was never made");
-        for (uint32_t w : u.reserved)
-            if (w) return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's reserved words are not zero", i);
+        for (float c : u.clear_color)
+            if (!(c >= 0.0f && c <= 1.0f))   // NaN fails both
+                return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u's clear colour is not in [0,1]", i);
         if ((u.vertex_count && !u.vertices) || (u.index_count && !u.indices) || (u.batch_count && !u.batches) ||
             (u.chunk_count && !u.chunks) || (u.atlas_page_count && !u.atlas_pages))
             return fail(ENG_ERROR_INVALID_ARGUMENT, "extract: UI %u has a count that is not zero and its array NULL", i);

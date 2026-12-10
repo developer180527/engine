@@ -237,6 +237,7 @@ assetlib::MaterialAsset materialAsset(const Material& m, const char* name) {
         mt.uniform = t.uniform;
         mt.stage = t.stage;
         mt.fallback = t.fallback;
+        mt.path = t.path;
         ma.textures.push_back(std::move(mt));
     }
     return ma;

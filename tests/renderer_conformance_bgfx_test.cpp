@@ -378,6 +378,8 @@ void checkScene(const EngRendererProvider* P, EngEngine* engine) {
 // material names a texture beside it, the texture, and a .material.
 constexpr uint32_t kCubeMesh = 1000;   // past the built-in meshes' ids
 constexpr uint32_t kBlueMaterial = 7;
+constexpr uint32_t kScreenMaterial = 8;   // samples a surface (contract 5)
+constexpr uint32_t kOtherScreen = 10;     // samples another, made after the first goes
 constexpr EngAsset kRedTexture = ENG_ASSET(ENG_ASSET_KIND_TEXTURE, 5);
 constexpr EngAsset kLut = ENG_ASSET(ENG_ASSET_KIND_OTHER, 9);
 std::string cubeText(const char* rgb, const char* domainMin) {
@@ -386,7 +388,7 @@ std::string cubeText(const char* rgb, const char* domainMin) {
     return t;
 }
 struct CookedHost {
-    std::vector<uint8_t> mesh, texture, material;
+    std::vector<uint8_t> mesh, texture, material, screen, otherScreen;
     std::string lut;                  // a .cube's text, ENG_ASSET_KIND_OTHER
     int textureNotReady = 0;          // frames the texture still answers NOT_READY
     bool meshAsTexture = false;       // the mesh's bytes claim another kind
@@ -408,6 +410,14 @@ EngResult cookedAcquire(void* user, EngAsset a, EngAssetBytes* out) {
         bytes = &h->material;
         out->kind = ENG_ASSET_KIND_MATERIAL;
         out->name = "test/blue.cmat";
+    } else if (a == ENG_ASSET(ENG_ASSET_KIND_MATERIAL, kScreenMaterial)) {
+        bytes = &h->screen;
+        out->kind = ENG_ASSET_KIND_MATERIAL;
+        out->name = "test/screen.cmat";
+    } else if (a == ENG_ASSET(ENG_ASSET_KIND_MATERIAL, kOtherScreen)) {
+        bytes = &h->otherScreen;
+        out->kind = ENG_ASSET_KIND_MATERIAL;
+        out->name = "test/other.cmat";
     } else if (a == kLut) {
         out->kind = ENG_ASSET_KIND_OTHER;
         out->name = "test/grade.cube";
@@ -600,6 +610,96 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
     picture(&kLut, 1);
     check(c[1] > c[0] + 20 && c[1] > c[2] + 20, "reloaded as a scene-linear LUT: refused, ungraded");
     v.grade_lut = 0;
+
+    // A material sampling a surface (contract 5): a world panel's shape. The
+    // panel surface gets its picture from a view's clear; the cube shows it.
+    check((P->caps & ENG_RENDERER_CAP_SURFACE_TEXTURE) != 0, "forward-bgfx has CAP_SURFACE_TEXTURE");
+    EngSurface panel = 0;
+    sd.width = sd.height = 16;
+    P->create_surface(self, &sd, &panel);
+    auto screenOf = [&](EngSurface on, const char* file) {
+        assetlib::MaterialAsset ma;
+        ma.name = "screen";
+        ma.uniforms.push_back({Material::kStdColorBlock, {1, 1, 1, 1}});
+        ma.uniforms.push_back({Material::kStdParamsBlock, {0, 1, 0, 0}});
+        assetlib::MaterialTexture tb;
+        tb.name = "baseColor";
+        tb.uniform = "s_baseColor";
+        tb.stage = 0;
+        tb.fallback = "white";
+        tb.path = "engine://surface/" + std::to_string(on);
+        ma.textures.push_back(tb);
+        assetlib::saveMaterial(ma, dir / file);
+        return fileBytes(dir / file);
+    };
+    h.screen = screenOf(panel, "screen.cmat");
+    EngRenderView pv{};
+    pv.surface = panel;
+    pv.flags = ENG_VIEW_F_CLEAR;
+    pv.projection = ENG_PROJECTION_PERSPECTIVE;
+    pv.fov_y_degrees = 60;
+    pv.near_plane = 0.1f;
+    pv.far_plane = 10;
+    pv.exposure = 1;
+    pv.clear_color[0] = 1;
+    pv.clear_color[3] = 1;
+    // Looking away from the cube: the panel is its clear colour alone.
+    bx::mtxLookAt(pv.view, {0, 0, 4}, {0, 0, 8}, {0, 1, 0}, bx::Handedness::Right);
+    auto withPanel = [&](bool drawPanel) {
+        bool got = false;
+        const EngRenderView both[2] = {pv, v};
+        for (int n = 0; n < 20 && !got; ++n) {
+            EngFramePacket f{};
+            f.struct_size = sizeof f;
+            f.view_count = drawPanel ? 2 : 1;
+            f.views = drawPanel ? both : &v;
+            f.frame_index = ++frame;
+            if (P->extract(self, &f) != ENG_OK || P->present(self, nullptr) != ENG_OK) return;
+            uint64_t size = px.size();
+            got = n >= 6 && cap->read_pixels(self, s, px.data(), &size) == ENG_OK;
+        }
+    };
+    mr.material_override = kScreenMaterial;
+    engSetComponent(world, cube, cM, &mr, sizeof mr);
+    withPanel(false);
+    check(sum() < 30, "the surface never drawn: black");
+    withPanel(true);
+    check(c[0] > 60 && c[0] > c[1] + 20 && c[0] > c[2] + 20, "drawn red: the cube samples it, red");
+    pv.clear_color[0] = 0;
+    pv.clear_color[2] = 1;
+    withPanel(true);
+    check(c[2] > 60 && c[2] > c[0] + 20 && c[2] > c[1] + 20, "drawn blue: the cube follows, blue");
+    withPanel(false);
+    check(c[2] > 60 && c[2] > c[0] + 20, "not drawn again: its last picture stays");
+    P->destroy_surface(self, panel);
+    withPanel(false);
+    const int lo = std::min({int(c[0]), int(c[1]), int(c[2])}), hi = std::max({int(c[0]), int(c[1]), int(c[2])});
+    check(lo > 40 && hi - lo < 20, "the surface destroyed: the material's fallback, white");
+    // Another surface sampled after: its copy may take the first's place in
+    // the renderer's tables, and the first material must not show it.
+    EngSurface other = 0;
+    P->create_surface(self, &sd, &other);
+    h.otherScreen = screenOf(other, "other.cmat");
+    EngEntity far = 0;   // out of the camera's sight, its material resolved all the same
+    EngTransform farAt = at;
+    farAt.position = {100, 0, 0};
+    engCreateEntity(world, "far", &far);
+    engAddComponent(world, far, cT, &farAt, sizeof farAt);
+    EngMeshRenderer farMr{kCubeMesh, kOtherScreen};
+    engAddComponent(world, far, cM, &farMr, sizeof farMr);
+    pv.surface = other;
+    pv.clear_color[0] = pv.clear_color[1] = 1;   // yellow
+    pv.clear_color[2] = 0;
+    withPanel(true);
+    const int lo2 = std::min({int(c[0]), int(c[1]), int(c[2])}), hi2 = std::max({int(c[0]), int(c[1]), int(c[2])});
+    char said[96];
+    std::snprintf(said, sizeof said, "another surface sampled after it: still white, not its picture (%d %d %d)", c[0],
+                  c[1], c[2]);
+    check(lo2 > 40 && hi2 - lo2 < 20, said);
+    engDestroyEntity(world, far);
+    P->destroy_surface(self, other);
+    mr.material_override = 0;
+    engSetComponent(world, cube, cM, &mr, sizeof mr);
     check(released, "every acquire released within its frame");
     P->destroy(self);
     check(h.outstanding == 0 && h.acquires > 0, "destroyed: nothing held");

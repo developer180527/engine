@@ -94,9 +94,10 @@ ENG_EXTERN_C_BEGIN
 
 /* The version this header describes. A renderer refuses a create desc whose
  * contract_version differs (ENG_ERROR_ABI_MISMATCH), naming both. */
-#define ENG_RENDERER_CONTRACT_VERSION 4u   /* 2: asset ids carry their kind; the host finds by path.
+#define ENG_RENDERER_CONTRACT_VERSION 5u   /* 2: asset ids carry their kind; the host finds by path.
                                              3: the packet carries UI draw lists.
-                                             4: the host gives poses */
+                                             4: the host gives poses.
+                                             5: a material samples a surface; a UI's clear colour */
 
 /* ── What a renderer can do, reported in its table ──
  * They must agree with its manifest (the conformance suite checks): a
@@ -110,7 +111,8 @@ enum {
     ENG_RENDERER_CAP_EDITOR     = 1u << 2, /* the editor runs on it: editor-viewport surfaces */
     ENG_RENDERER_CAP_HDR_OUTPUT = 1u << 3, /* honours ENG_SURFACE_F_HDR on a window */
     ENG_RENDERER_CAP_DEBUG_DRAW = 1u << 4, /* draws the packet's debug lines */
-    ENG_RENDERER_CAP_UI         = 1u << 5  /* draws the packet's UI draw lists */
+    ENG_RENDERER_CAP_UI         = 1u << 5, /* draws the packet's UI draw lists */
+    ENG_RENDERER_CAP_SURFACE_TEXTURE = 1u << 6 /* a material may sample an offscreen surface (below) */
 };
 
 /* ── Surfaces: where views are drawn, made by the engine's request ── */
@@ -121,7 +123,16 @@ enum {
     ENG_SURFACE_OFFSCREEN = 1,       /* needs WINDOW or HEADLESS: tests, thumbnails, servers */
     ENG_SURFACE_EDITOR_VIEWPORT = 2  /* needs ENG_RENDERER_CAP_EDITOR */
 };
-/* A kind the renderer's caps do not include is ENG_ERROR_UNSUPPORTED. */
+/* A kind the renderer's caps do not include is ENG_ERROR_UNSUPPORTED.
+ *
+ * With CAP_SURFACE_TEXTURE a material's texture may be named
+ * "engine://surface/<id>" (the id in decimal): the last picture presented
+ * into that OFFSCREEN surface, sampled as sRGB colour, as a cooked colour
+ * texture is. A world panel is this: its UI drawn into a surface, the surface
+ * on a mesh. The picture a frame presents there is sampled from the next frame
+ * on; before any, it is black. A window, a surface not alive, or a renderer
+ * without the cap: the material's fallback. Resized or destroyed, a material
+ * naming it is resolved again. */
 typedef uint32_t EngSurfaceFlags;
 enum {
     ENG_SURFACE_F_HDR = 1u << 0      /* ask for extended range; honoured only with CAP_HDR_OUTPUT */
@@ -225,7 +236,10 @@ typedef struct EngUiDrawList {
     const EngUiBatch* batches;
     const EngUiChunk* chunks;
     const EngUiAtlasPage* atlas_pages;
-    uint32_t reserved[4];             /* zero */
+    /* sRGB-encoded RGBA, each in [0,1]: what its surface is cleared to first
+     * when no view drew there this frame (a panel's background, or the screen
+     * under a title UI). */
+    float clear_color[4];
 } EngUiDrawList;
 
 typedef struct EngFramePacket {

@@ -361,7 +361,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
         return false;
     }
 #if ENGINE_WITH_GAME_UI
-    if (m_gameUi) m_gameUi->useDriver(m_rendererDriver.get(), m_windowSurface);
+    if (m_gameUi) m_gameUi->useDriver(m_rendererDriver.get(), m_windowSurface, &m_ctx->materials);
 #endif
     return true;
 }

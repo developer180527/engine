@@ -165,7 +165,7 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
                 m_uiIds.push_back({q.ui, id});
             }
             EngUiDrawList l;
-            if (uiDrawList(q.ui, q.surface, id, l)) m_lists.push_back(l);
+            if (uiDrawList(q.ui, q.surface, id, l, q.ownBackground)) m_lists.push_back(l);
         }
         p.uis = m_lists.data();
         p.ui_count = uint32_t(m_lists.size());
@@ -198,8 +198,8 @@ uint64_t RendererDriver::createUiImage(uint32_t width, uint32_t height, const vo
     return m_nextImage++;   // never reused: the contract's rule
 }
 
-void RendererDriver::submitUi(LibguiUi* ui, EngSurface surface) {
-    if (ui && surface) m_queued.push_back({ui, surface});
+void RendererDriver::submitUi(LibguiUi* ui, EngSurface surface, bool ownBackground) {
+    if (ui && surface) m_queued.push_back({ui, surface, ownBackground});
 }
 
 void RendererDriver::forgetUi(LibguiUi* ui) {
@@ -229,7 +229,8 @@ bool RendererDriver::prepareUi(LibguiUi* ui) {
     return true;
 }
 
-bool RendererDriver::uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out) {
+bool RendererDriver::uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, EngUiDrawList& out,
+                                bool ownBackground) {
     if (!ui) return false;
     out = EngUiDrawList{};
     out.surface = surface;
@@ -252,9 +253,18 @@ bool RendererDriver::uiDrawList(LibguiUi* ui, EngSurface surface, uint32_t id, E
     out.batch_count = uint32_t(out.batches ? bc : 0);
     out.chunk_count = uint32_t(out.chunks ? cc : 0);
     out.atlas_page_count = uint32_t(out.atlas_pages ? pc : 0);
+    out.clear_color[3] = 1.0f;
+    if (ownBackground) {
+        LibguiColor c{};
+        libgui_frame_clear_color(ui, &c);
+        auto unit = [](float v) { return v >= 0.0f && v <= 1.0f ? v : (v > 1.0f ? 1.0f : 0.0f); };   // NaN: 0
+        out.clear_color[0] = unit(c.r);
+        out.clear_color[1] = unit(c.g);
+        out.clear_color[2] = unit(c.b);
+    }
     return true;
 }
 #else
 bool RendererDriver::prepareUi(LibguiUi*) { return false; }
-bool RendererDriver::uiDrawList(LibguiUi*, EngSurface, uint32_t, EngUiDrawList&) { return false; }
+bool RendererDriver::uiDrawList(LibguiUi*, EngSurface, uint32_t, EngUiDrawList&, bool) { return false; }
 #endif

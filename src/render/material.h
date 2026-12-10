@@ -45,6 +45,10 @@ struct Material {
         // renderer's choice (WO-146): bgfx uses uniform and stage, the wgpu
         // renderer finds the name among its shader's bindings.
         std::string   name;
+        // Named, not held: what a renderer behind the contract resolves, as
+        // "engine://surface/<id>" (a world panel's surface, WO-099). Written
+        // into the material's bytes; a renderer here binds `fallback` for it.
+        std::string   path;
     };
 
     std::string               shaderName;      // resolved by ShaderLibrary

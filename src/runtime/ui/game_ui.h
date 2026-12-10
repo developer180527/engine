@@ -36,6 +36,7 @@
 struct LibguiUi;
 struct IRenderer;
 class RendererDriver;
+class MaterialRegistry;
 class IPlatform;
 namespace uiin { struct Event; }
 
@@ -94,9 +95,11 @@ public:
     // The renderer draws this UI (prepareUi said yes).
     bool drawn() const { return m_drawn; }
     // A renderer behind the contract draws it instead (WO-099): its frames
-    // and images go to `driver`, over `surface`. World panels are refused
-    // there until the contract has them.
-    void useDriver(RendererDriver* driver, uint32_t surface);
+    // and images go to `driver`, over `surface`. A world panel is drawn into
+    // an offscreen surface of its own, which its material (made in
+    // `materials`) names as "engine://surface/<id>": with a renderer that has
+    // CAP_SURFACE_TEXTURE, else refused. Panels made before stay undrawn.
+    void useDriver(RendererDriver* driver, uint32_t surface, MaterialRegistry* materials);
     uint64_t framesBuilt() const { return m_frames; }
     // Engine frames the UI was on screen in: each frame built, and each one
     // after it that showed it again (with a renderer, each was submitted).
@@ -145,6 +148,8 @@ public:
     bool panelInFrameOf(uint32_t id) const { const Panel* p = findPanel(id); return p && p->inFrame; }
     // The renderer draws this panel into a texture (it has a material).
     bool panelDrawn(uint32_t id) const { const Panel* p = findPanel(id); return p && p->material; }
+    // Behind the contract: the offscreen surface it is drawn into; 0 for none.
+    uint32_t panelSurface(uint32_t id) const { const Panel* p = findPanel(id); return p ? p->surface : 0; }
     // The panel under the pointer, or holding it in a drag; 0 for none.
     uint32_t pointerPanel() const { return m_capturePanel ? m_capturePanel : m_hoverPanel; }
 
@@ -159,9 +164,11 @@ public:
 
 private:
     void submit();   // this frame's UI to whichever renderer draws it
+    uint32_t driverPanel(LibguiUi* ui, uint32_t width, uint32_t height, uint32_t& material);
     IRenderer*  m_renderer = nullptr;
     RendererDriver* m_driver = nullptr;   // set: the renderer is behind the contract
     uint32_t    m_surface = 0;
+    MaterialRegistry* m_materials = nullptr;   // behind the contract: panels' materials
     IPlatform*  m_platform = nullptr;
     LibguiUi*   m_ui = nullptr;
     std::string m_error;
@@ -188,6 +195,7 @@ private:
         float      width = 0, height = 0, scale = 1;
         PanelPlace place;
         uint32_t   material = 0;
+        uint32_t   surface = 0;   // behind the contract: what it is drawn into
         bool       inFrame = false;
         uint64_t   frames = 0;
         size_t     queued = 0;   // events pushed since the last frame built

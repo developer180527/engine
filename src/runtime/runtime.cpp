@@ -124,7 +124,7 @@ GameUi* EngineRuntime::gameUi() {
         m_gameUiFailed = true;
         return nullptr;
     }
-    if (m_rendererDriver) ui->useDriver(m_rendererDriver.get(), m_windowSurface);
+    if (m_rendererDriver) ui->useDriver(m_rendererDriver.get(), m_windowSurface, &m_ctx->materials);
     if (!ui->drawn() && !m_contractPending)   // a renderer still to attach draws it then
         LOG_WARN("UI", "game UI: this renderer draws no UI; frames are built and not shown");
     // A panel's pointer: the primary camera's ray through the window point,

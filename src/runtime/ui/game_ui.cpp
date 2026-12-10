@@ -3,6 +3,7 @@
 #include "runtime/renderer_driver.h"
 
 #include "core/logger.h"
+#include "render/material_registry.h"
 #include "render/renderer_interface.h"
 #include "runtime/platform/platform.h"
 #include "runtime/platform/ui_input.h"
@@ -114,11 +115,12 @@ GameUi::GameUi(IRenderer* renderer, IPlatform* platform, const void* font, size_
     if (m_platform) m_platform->enableUiInput(true);
 }
 
-void GameUi::useDriver(RendererDriver* driver, uint32_t surface) {
+void GameUi::useDriver(RendererDriver* driver, uint32_t surface, MaterialRegistry* materials) {
     if (!m_ui || !driver) return;
     if (m_renderer) m_renderer->releaseUi(m_ui);   // what IRenderer prepared goes
     m_driver = driver;
     m_surface = surface;
+    m_materials = materials;
     m_drawn = RendererDriver::prepareUi(m_ui);
 }
 
@@ -327,6 +329,39 @@ const GameUi::Panel* GameUi::findPanel(uint32_t id) const {
     return nullptr;
 }
 
+// A panel behind the contract: an offscreen surface its UI is drawn into, and
+// a material whose base colour names it (contract 5). Its surface, with the
+// material's id in `material`; 0 when refused, said in the log.
+uint32_t GameUi::driverPanel(LibguiUi* ui, uint32_t width, uint32_t height, uint32_t& material) {
+    material = 0;
+    if (!(m_driver->provider()->caps & ENG_RENDERER_CAP_SURFACE_TEXTURE) || !m_materials) {
+        LOG_ERROR("UI", "a world panel is refused: renderer '%s' samples no surface (CAP_SURFACE_TEXTURE)",
+                  m_driver->provider()->name);
+        return 0;
+    }
+    std::string why;
+    const uint32_t surface = m_driver->createOffscreen(width, height, why);
+    if (!surface) {
+        LOG_ERROR("UI", "a world panel is refused: no %ux%u surface for it: %s", width, height, why.c_str());
+        return 0;
+    }
+    // Fully rough and not metal, as IRenderer's: a screen in the world, lit
+    // like the surfaces around it, with no highlight across its text.
+    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    Material m = Material::standard(white, 1.0f, 0.0f);
+    for (Material::TextureBind& t : m.textureBinds)
+        if (t.name == "baseColor") t.path = "engine://surface/" + std::to_string(surface);
+    const MaterialHandle h = RendererDriver::prepareUi(ui) ? m_materials->addMaterial(std::move(m), "a UI panel")
+                                                           : MaterialHandle{};
+    if (!h.valid()) {
+        LOG_ERROR("UI", "a world panel is refused: its UI or material could not be made");
+        m_driver->destroySurface(surface);
+        return 0;
+    }
+    material = h.id;
+    return surface;
+}
+
 uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace place,
                              uint32_t& material, std::string& error) {
     material = 0;
@@ -353,7 +388,8 @@ uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace 
         return 0;
     }
     // No material: the caller refuses it (engUiCreatePanel: REFUSED).
-    if (m_driver) LOG_WARN("UI", "a world panel is not drawn by a renderer behind the contract yet (WO-145)");
+    uint32_t surface = 0;
+    if (m_driver && m_drawn) surface = driverPanel(ui, uint32_t(pw), uint32_t(ph), material);
     else if (m_drawn) material = m_renderer->prepareUiPanel(ui, (uint16_t)pw, (uint16_t)ph);
     Panel p;
     p.id = m_nextPanel++;
@@ -363,6 +399,7 @@ uint32_t GameUi::createPanel(float width, float height, float scale, PanelPlace 
     p.scale = scale;
     p.place = place;
     p.material = material;
+    p.surface = surface;
     m_panels.push_back(p);
     return p.id;
 }
@@ -372,7 +409,13 @@ bool GameUi::destroyPanel(uint32_t id) {
         if (it->id != id) continue;
         if (m_hoverPanel == id) m_hoverPanel = 0;
         if (m_capturePanel == id) { m_capturePanel = 0; m_panelButtons = 0; }
-        if (m_renderer) m_renderer->releaseUi(it->ui);   // its texture, material and atlas
+        if (m_driver) {
+            m_driver->forgetUi(it->ui);
+            if (it->surface) m_driver->destroySurface(it->surface);
+            if (it->material && m_materials) m_materials->removeMaterial(MaterialHandle{it->material});
+        } else if (m_renderer) {
+            m_renderer->releaseUi(it->ui);   // its texture, material and atlas
+        }
         libgui_ui_free(it->ui);
         m_panels.erase(it);
         return true;
@@ -401,7 +444,10 @@ bool GameUi::endPanelFrame(uint32_t id) {
     ++p->frames;
     ++m_revision;
     p->queued = 0;
-    if (m_drawn && p->material) m_renderer->submitUi(p->ui);   // into its texture, once
+    if (m_drawn && p->material) {   // into its texture, once
+        if (m_driver) m_driver->submitUi(p->ui, p->surface, /*ownBackground*/ true);
+        else m_renderer->submitUi(p->ui);
+    }
     return true;
 }
 

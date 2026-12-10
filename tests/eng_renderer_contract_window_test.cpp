@@ -14,19 +14,27 @@
 //      window's cannot be
 //   4. with no camera the frame still presents, the UI over black: no view
 //      drawn and no frame dropped
-//   5. a UI image is made by it; a world panel is refused by name (REFUSED)
+//   5. a UI image is made by it; a world panel is drawn into a surface of its
+//      own, read back holding its background, and goes with the panel
 //   6. a resized window and the engine's end, with no error
 #include <eng/engine.h>
+#include <assetlib/material_asset.h>
 
 #include "capi/eng_internal.h"
 #include "runtime/renderer_driver.h"
+#include "runtime/renderer_host.h"
 #include "runtime/runtime.h"
 #include "runtime/services/asset_service.h"
 #include "runtime/ui/game_ui.h"
 
+#include <libgui.h>
+
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 static int g_bad = 0;
 #define CHECK(c, ...) do { const bool ok_ = (c); std::printf(ok_ ? "  ok    " : "  FAIL  "); \
@@ -171,7 +179,52 @@ int main() {
         EngUiPanel panel = 0;
         uint32_t material = 0;
         const EngResult pr = engUiCreatePanel(world, &pd, &panel, &material);
-        CHECK(pr == ENG_ERROR_REFUSED && !panel, "a world panel: REFUSED, not drawn behind the contract yet");
+        CHECK(pr == ENG_OK && panel && material, "a world panel, with its material (%s)",
+              pr == ENG_OK ? "ok" : engGetLastErrorMessage());
+        const uint32_t ps = rt->gameUi() ? rt->gameUi()->panelSurface(panel) : 0;
+        CHECK(ps != 0, "drawn into a surface of its own (%u)", ps);
+        EngMeshRenderer onPlane{cubeMesh, material};
+        engAddComponent(world, plane, cM, &onPlane, sizeof onPlane);
+        // Its frame, then steps: drawn into its surface over its own background.
+        EngUiFrame pf = ENG_INIT(EngUiFrame);
+        const bool built = engUiBeginPanelFrame(world, panel, &pf) == ENG_OK && engUiEndPanelFrame(world, panel) == ENG_OK;
+        CHECK(built, "its frame built");
+        LibguiColor bg{};   // libgui's own word for its background
+        libgui_frame_clear_color(static_cast<LibguiUi*>(pf.ui), &bg);
+        const float expectBg[3] = {bg.r, bg.g, bg.b};
+        auto* cap = static_cast<const EngRendererCapture*>(driver.part(ENG_RENDERER_CAPTURE, 1));
+        std::vector<unsigned char> panelPx(size_t(20) * 20 * 4);
+        bool got = false;
+        for (int i = 0; i < 20 && !got; ++i) {
+            eye.position.z = 5.0f + 0.01f * float(i);   // a change each step: drawn, not kept
+            engSetComponent(world, camera, cT, &eye, sizeof eye);
+            engStepWithDelta(e, 1.0 / 60.0, nullptr);
+            uint64_t size = panelPx.size();
+            got = cap && cap->read_pixels(driver.self(), ps, panelPx.data(), &size) == ENG_OK;
+        }
+        auto near = [](unsigned char v, float c) { return std::abs(int(v) - int(std::lround(c * 255.0f))) <= 2; };
+        const unsigned char* corner = panelPx.data();
+        CHECK(got && near(corner[0], expectBg[0]) && near(corner[1], expectBg[1]) && near(corner[2], expectBg[2]) &&
+                  corner[3] == 255,
+              "its surface holds libgui's background, opaque: %u %u %u %u", corner[0], corner[1], corner[2], corner[3]);
+        CHECK(!rt->contractFrameDropped(), "no frame dropped with the panel on the plane");
+        // What the renderer is served for its material: base colour named by the surface.
+        std::vector<uint8_t> bytes;
+        assetlib::MaterialAsset ma;
+        const bool served = RendererHost::sourcesOf(*rt).materialBytes(material, bytes) &&
+                            assetlib::parseMaterial(ma, bytes.data(), bytes.size());
+        std::string named;
+        for (const auto& t : ma.textures)
+            if (t.name == "baseColor") named = t.path;
+        CHECK(served && named == "engine://surface/" + std::to_string(ps), "its material's bytes name it: '%s'",
+              named.c_str());
+        CHECK(engUiDestroyPanel(world, panel) == ENG_OK, "the panel destroyed");
+        uint64_t size = panelPx.size();
+        CHECK(cap && cap->read_pixels(driver.self(), ps, panelPx.data(), &size) == ENG_ERROR_STALE_HANDLE,
+              "and its surface with it");
+        engRemoveComponent(world, plane, cM);
+        engStepWithDelta(e, 1.0 / 60.0, nullptr);
+        CHECK(!rt->contractFrameDropped(), "a step after: the material that named it is resolved again");
     }
 
     std::printf("6. resize and end\n");

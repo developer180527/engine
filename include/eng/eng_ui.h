@@ -106,7 +106,8 @@ typedef struct EngUiPanelDesc {
 } EngUiPanelDesc;
 
 /* Makes a panel and its material. ENG_ERROR_REFUSED when the renderer draws
- * no more panels (or none: an offscreen device); ENG_ERROR_INVALID_ARGUMENT
+ * no more panels (or none: an offscreen device, or a renderer behind the
+ * contract without CAP_SURFACE_TEXTURE); ENG_ERROR_INVALID_ARGUMENT
  * for a size or scale out of range or an entity not in this world;
  * ENG_ERROR_UNSUPPORTED as above. */
 ENG_API EngResult engUiCreatePanel(EngWorld* world, const EngUiPanelDesc* desc,

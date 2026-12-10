@@ -58,10 +58,10 @@ value is never reused; `destroy` frees every surface still alive. forward-bgfx's
 `config_json` is `{"shadow_resolution": 256 to 8192}` (else refused), composed
 from project.json's `graphics` until a project names a block per renderer.
 
-## UI and poses
-With `CAP_UI` a renderer draws the packet's `uis` (contract 3), libgui's triangle
-form, over each surface after its views; another libgui contract is not drawn.
-A skinned mesh is drawn in `get_pose`'s palette (contract 4), else bind pose.
+## UI, poses and surfaces as textures
+`CAP_UI`: the packet's `uis` (libgui's triangle form) over each surface after its views, else over `clear_color`.
+Skinned meshes in `get_pose`'s palette, else bind pose. `CAP_SURFACE_TEXTURE`: a material's texture
+`engine://surface/<id>` is that offscreen surface's last picture, sRGB (a world panel's UI on a mesh).
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets

@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -257,7 +258,8 @@ void checkTable() {
           P->contract_version, ENG_RENDERER_CONTRACT_VERSION);
     CHECK(P->name && *P->name, "it has a name (%s)", P->name ? P->name : "NULL");
     const EngRendererCaps known = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS | ENG_RENDERER_CAP_EDITOR |
-                                  ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW | ENG_RENDERER_CAP_UI;
+                                  ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW | ENG_RENDERER_CAP_UI |
+                                  ENG_RENDERER_CAP_SURFACE_TEXTURE;
     CHECK((P->caps & ~known) == 0, "no unknown capability bits (0x%x)", P->caps);
     CHECK(hasCap(ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS),
           "it draws somewhere: WINDOW or HEADLESS (so offscreen surfaces work)");
@@ -573,8 +575,10 @@ void checkFrame(void* self, EngSurface s, EngEntity camera) {
         bu.surface = 0;
         refused(withUi(bu), "a UI over surface 0");
         bu = u;
-        bu.reserved[1] = 1;
-        refused(withUi(bu), "a UI's reserved word");
+        bu.clear_color[1] = 1.5f;
+        refused(withUi(bu), "a UI's clear colour past 1");
+        bu.clear_color[1] = std::nanf("");
+        refused(withUi(bu), "a UI's clear colour NaN");
         bu = u;
         bu.scale = 0;
         refused(withUi(bu), "a UI at scale 0");
