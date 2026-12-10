@@ -30,7 +30,9 @@
 #include "render/texture.h"
 #include "render/texture_registry.h"
 
+#if ENGINE_WITH_GAME_UI   // libgui is not linked without game UI (Rust off; TSan on Apple, BUG-0243)
 #include <libgui.h>
+#endif
 
 namespace {
 

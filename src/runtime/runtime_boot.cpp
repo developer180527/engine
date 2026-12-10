@@ -340,9 +340,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
         why = "no renderer behind the contract is waiting";
         return false;
     }
-    m_contractPending = false;
     // The engine's loads upload nothing (set at boot, AssetService::setUploads).
-    engineDrawSubmitNotDrawn(true);   // the packet has no immediate draws
     m_rendererHost = std::make_unique<RendererHost>(RendererHost::sourcesOf(*this));
     m_rendererDriver = std::make_unique<RendererDriver>();
     // forward-bgfx's block, from project.json's graphics until a project
@@ -359,11 +357,15 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
         if (!note.empty()) LOG_WARN("Renderer", "HDR output requested: %s; SDR", note.c_str());
     }
     if (!m_windowSurface) {
+        // Still waiting: a program that asks again (engCreateWorld) is refused
+        // again with why, never given a world nothing draws.
         m_rendererDriver.reset();
         m_rendererHost.reset();
         LOG_ERROR("Renderer", "forward-bgfx behind the contract: %s", why.c_str());
         return false;
     }
+    m_contractPending = false;
+    engineDrawSubmitNotDrawn(true);   // the packet has no immediate draws
 #if ENGINE_WITH_GAME_UI
     if (m_gameUi) m_gameUi->useDriver(m_rendererDriver.get(), m_windowSurface, &m_ctx->materials);
 #endif

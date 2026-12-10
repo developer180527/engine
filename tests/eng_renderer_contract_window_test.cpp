@@ -20,6 +20,7 @@
 #include <assetlib/material_asset.h>
 
 #include "capi/eng_internal.h"
+#include "render/bgfx_renderer_provider.h"
 #include "runtime/renderer_driver.h"
 #include "runtime/renderer_host.h"
 #include "runtime/runtime.h"
@@ -63,7 +64,37 @@ int main() {
     engSetPrimaryWindow(e, w);
     EngineRuntime* rt = engInternalRuntime(e);
     EngWorld* world = nullptr;
-    CHECK(engCreateWorld(e, nullptr, &world) == ENG_OK, "a world");
+
+    std::printf("0. the renderer refused: the world is, each time it is asked\n");
+    {   // bgfx is one device per process: a forward-bgfx made first, over a
+        // headless engine's world, is what this window's renderer cannot be.
+        EngEngineDesc hd = ENG_INIT(EngEngineDesc);
+        hd.api_version = ENG_API_VERSION;
+        hd.app_name = "holds the device";
+        EngEngine* he = nullptr;
+        EngWorld* hw = nullptr;
+        const bool headless = engCreateEngine(&hd, &he) == ENG_OK && engCreateWorld(he, nullptr, &hw) == ENG_OK;
+        CHECK(headless, "a headless engine and its world");
+        if (headless) {
+            RendererHost host(RendererHost::sourcesOf(*engInternalRuntime(he)));
+            RendererDriver holder;
+            std::string why;
+            CHECK(holder.create(engRendererForwardBgfxProvider(), hw, host, "", why), "forward-bgfx made there (%s)",
+                  why.c_str());
+            for (const char* time : {"first", "again"}) {
+                const EngResult r = engCreateWorld(e, nullptr, &world);
+                const std::string msg = r == ENG_OK ? "" : engGetLastErrorMessage();
+                CHECK(r == ENG_ERROR_UNSUPPORTED && !world && msg.find("one device per process") != std::string::npos,
+                      "asked %s: refused, with why (%s)", time, msg.c_str());
+                if (world) { engDestroyWorld(world); world = nullptr; }
+            }
+            CHECK(rt->contractRendererPending() && !rt->rendererDriver(), "and the renderer still waits for one");
+            holder.destroy();
+        }
+        if (hw) engDestroyWorld(hw);
+        if (he) engDestroyEngine(he);
+    }
+    CHECK(engCreateWorld(e, nullptr, &world) == ENG_OK, "the device free: a world");
 
     std::printf("1. the world makes it\n");
     CHECK(rt->rendererBehindContract() && !rt->contractRendererPending() && rt->rendererDriver(),
