@@ -26,22 +26,16 @@ Three conclusions:
 2. **58% of the frame walked the whole world while a quarter of it moved**: cost that grows with the world is removed before anything is overlapped.
 3. **What remains splits at extract.** Present reads only the renderer's own copy, never the engine's world, so render N can run while sim N+1 steps.
 
-## Stage 0: cost what changed (one thread, no dependency)
-**Done in part (2026-12-10): most of the "walk" was flecs searching tables.**
-Reused queries were built uncached (flecs caches only a system's or a named
-one's), so each frame searched every Transform table, one per parent here.
-`WorldQueryCache` and the stored per-frame queries are cached now;
-`primaryView` keeps the runtime's camera finder (it made a query a frame);
-PrevTransform is copied from the simulation's own Transform stream, begun once
-there is something to copy and ended with the Play (writes in place must be
-declared: BUG-0293). Step, 50 000 objects: contract 6.57 → 6.20 (stream) →
-4.60 (cached) → **3.80 ms** (finder); IRenderer 4.72 → **2.83 ms**.
+## Stage 0: cost what changed — done 2026-12-10
+- **Most of the "walk" was flecs searching tables**: reused queries were built uncached, so every frame searched every Transform table (one per parent). `WorldQueryCache` and the stored per-frame queries are cached; `primaryView` keeps the runtime's camera finder (BUG-0292).
+- **PrevTransform** is copied from the simulation's own Transform stream, begun once there is something to copy.
+- **The retained render list**: `SceneExtractor` keeps each world's items in query order and computes only what the streams report (an entity's slot by its index, an ancestor's items by a sorted table), the interpolating and the skinned; anything structural builds it again. The streams' merge index is open addressing (a node map was half a change's cost).
 
-**Left: the retained render list.** Extraction is still about 1.3 ms (half of
-it the parented items' ancestor walks), `mirror()` 0.9, the simulation 0.4.
-forward-bgfx keeps items, spheres and keys between frames and rewrites only
-what `mirror()` touched, every item still interpolating and a moved parent's
-children: about half of extraction with a quarter moving, nearly all when still.
+| contract step, 50 000 objects | before | after |
+|---|---:|---:|
+| a quarter moving | 6.57 ms | 3.45 ms |
+| 1 in 40 moving (list off: 1.97) | | 0.81 ms |
+| 1 in 400 moving (list off: 1.76) | | 0.58 ms |
 
 ## Stage 1: render N overlaps sim N+1 (after WO-099)
 ```

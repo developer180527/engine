@@ -97,6 +97,7 @@
 #include "core/colour.h"
 #include "animation/skin_palette.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>   // std::abort: the retained-table diff mode
@@ -329,24 +330,44 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
         return r;
     };
 
+    RetainedList& L = m_lists[&world];
+    std::vector<RenderItem>& items = L.items;
+    rworld::CullStreamStore& cull  = L.cull;
+    const bool interp = m_simAlpha < 1.0f;
+    auto moving = [interp](const Transform& t, const PrevTransform* p) {
+        return interp && p && !samePose(t, *p);
+    };
+    // A parented item's matrix moves with alpha when it or any ancestor does.
+    auto chainMoving = [&](flecs::entity e, const Transform& tr, const PrevTransform* prev) {
+        if (!interp) return false;
+        if (moving(tr, prev)) return true;
+        for (flecs::entity a = e.parent(); a; a = a.parent())
+            if (const Transform* at = a.try_get<Transform>(); at && moving(*at, a.try_get<PrevTransform>()))
+                return true;
+        return false;
+    };
+
     // Parentless: the local matrix IS the world matrix. Zero component lookups —
     // Transform, MeshRenderer and the optional PrevTransform all arrive from the
     // query, resolved once per archetype instead of once per entity.
     // ── The parentless path, as a chunk of contiguous component arrays ──────
-    // Writes straight into m_items at a reserved offset instead of push_back, so
+    // Writes straight into the list at a reserved offset instead of push_back, so
     // chunks are independent and can run on different threads. Returns how many
-    // it wrote, which is <= count when an item's mesh is missing.
+    // it wrote, which is <= count when an item's mesh is missing. Level 0: LOD
+    // is applied per view, below.
     auto extractChunk = [&](ExtractChunk& c) {
         // The one thing that would corrupt memory rather than just render wrong:
         // a chunk writing past its reserved slice. Cheap enough to keep in debug,
         // and this is the invariant every worker thread depends on being disjoint.
-        assert(c.outBegin + c.count <= m_items.size());
-        RenderItem* out = m_items.data() + c.outBegin;
+        assert(c.outBegin + c.count <= items.size());
+        RenderItem* out = items.data() + c.outBegin;
         // The cull streams are filled HERE, in the same slice, because the model
         // matrix is already in registers — walking the items again later to build
         // them would spend the bandwidth this exists to save.
-        CullSphere* sp = m_cull.sphere.data() + c.outBegin;
-        uint64_t*           sk = m_cull.keyBase.data() + c.outBegin;
+        CullSphere* sp = cull.sphere.data() + c.outBegin;
+        uint64_t*   sk = cull.keyBase.data() + c.outBegin;
+        uint64_t*   ow = L.owner.data() + c.outBegin;
+        uint8_t*    fl = L.flag.data() + c.outBegin;
 
         uint32_t n = 0;
         for (uint32_t i = 0; i < c.count; ++i) {
@@ -356,7 +377,9 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
             localMatrixLerp(c.tr[i], c.prev ? &c.prev[i] : nullptr,
                             m_simAlpha, it.model.m);
             rworld::writeCullEntry(it, sp[n], sk[n]);
-            if (capture) {  // before LOD: the table holds level 0 (§9.4)
+            ow[n] = c.ids[i];
+            fl[n] = uint8_t((moving(c.tr[i], c.prev ? &c.prev[i] : nullptr) ? kItemMoving : 0) | (c.skin ? kItemSkinned : 0));
+            if (capture) {  // level 0, as the table holds (§9.4)
                 rworld::CapturedRow& cr = m_capture[c.outBegin + n];
                 cr.dirty = slot->input.needsRow(c.ids[i], c.tr[i], c.prev ? &c.prev[i] : nullptr);
                 if (cr.dirty || captureAll) {
@@ -364,33 +387,35 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
                     cr.row   = captureRow(c.mr[i], c.skin ? &c.skin[i] : nullptr, it, sp[n], sk[n]);
                 }
             }
-            if (c.lod) applyLod(c.mr[i], c.lod[i], sp[n], it, sk[n]);
             ++n;
         }
         c.written = n;
     };
+    std::atomic<bool> stale{false};   // a kept item's mesh no longer resolves: build again
     // Parented: walk the chain. Correctness over speed — a child's world matrix
     // genuinely depends on ancestors that this query does not hand us.
+    bool childDropped = false;
     auto extractChild = [&](flecs::entity e, const Transform& tr,
                             const MeshRenderer& mr, const PrevTransform* prev,
                             const SkinnedMesh* skin, const LodMesh* lod) {
         RenderItem it;
-        if (!extractItem(mr, skin, it)) return;
+        if (!extractItem(mr, skin, it)) { childDropped = true; return; }
         getWorldMatrixLerpFrom(e, tr, prev, m_simAlpha, it.model.m);
-        // Stream entry written HERE rather than in a fix-up pass afterwards. It
-        // used to be a second loop over the appended tail, which was fine while
-        // the entry depended only on the item — LOD selection needs the sphere AND
-        // the components, and carrying `mr`/`lod` forward to a later pass would
-        // mean side arrays for a handful of items. One append, everything in hand.
+        // Stream entry written HERE rather than in a fix-up pass afterwards:
+        // one append, everything in hand.
         CullSphere sp; uint64_t kb;
         rworld::writeCullEntry(it, sp, kb);
         // Always written: a child's matrix depends on every ancestor, which
         // its own stream entries do not cover, and children are few.
         if (capture) m_capture.push_back({e.id(), captureRow(mr, skin, it, sp, kb), true});
-        if (lod) applyLod(mr, *lod, sp, it, kb);
-        m_items.push_back(it);
-        m_cull.sphere.push_back(sp);
-        m_cull.keyBase.push_back(kb);
+        const uint32_t k = (uint32_t)items.size();
+        if (lod) L.childLod.push_back(k);
+        L.flag.push_back(uint8_t((chainMoving(e, tr, prev) ? kItemMoving : 0) | (skin ? kItemSkinned : 0)));
+        for (flecs::entity a = e.parent(); a; a = a.parent()) L.under.push_back({a.id(), k});
+        L.owner.push_back(e.id());
+        items.push_back(it);
+        cull.sphere.push_back(sp);
+        cull.keyBase.push_back(kb);
     };
     auto extractLight = [&](flecs::entity e, const Transform&, const Light& lc) {
         float m[16]; getWorldMatrixLerp(e, m_simAlpha, m);
@@ -452,12 +477,14 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
                 for (uint32_t off = 0; off < n; off += kExtractGrain) {
                     const uint32_t c = n - off < kExtractGrain ? n - off
                                                               : kExtractGrain;
+                    // written/finalBegin as a kept list has them; a build
+                    // sets both from what it wrote.
                     m_chunks.push_back(ExtractChunk{
                         ids + off, tr + off, mr + off,
                         prev ? prev + off : nullptr,
                         skin ? skin + off : nullptr,
                         lod ? lod + off : nullptr,
-                        c, total, 0 });
+                        c, total, c, total });
                     total += c;
                 }
             }
@@ -465,10 +492,7 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
         return total;
     };
 
-    m_items.clear();
-    m_cull.resize(0);   // with the items: the parented append below assumes both start empty
     m_lights.clear();
-    m_capture.clear();
     // Per-VIEW, not per-frame, and that is the honest reading: the census
     // describes the last view extracted. The scene and game views have different
     // cameras and legitimately pick different levels.
@@ -488,71 +512,223 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
         childQ = &m_gameChildItemQuery.get(world, [](auto& b) {
             b.with(flecs::ChildOf, flecs::Wildcard); });
     }
-
-    // Parentless items: sized up front, then filled in parallel.
     const uint32_t flatTotal = collectChunks(*flatQ);
-    if (flatTotal) {
-        m_items.resize(flatTotal);
-        m_cull.resize(flatTotal);
-        if (capture) m_capture.resize(flatTotal);
-        const bool parallel = jobs::initialized()
-                           && flatTotal >= kExtractParallelMin
-                           && m_chunks.size() > 1;
-        // ONE body either way. A separate serial implementation would be the
-        // version every test exercises and the parallel one the version that
-        // ships — the two would drift, and the drift would be invisible.
-        if (parallel) {
-            jobs::parallelFor("Extract.chunk", (uint32_t)m_chunks.size(), 1,
-                [&](uint32_t begin, uint32_t end) {
-                    for (uint32_t k = begin; k < end; ++k) extractChunk(m_chunks[k]);
-                });
-        } else {
-            for (auto& c : m_chunks) extractChunk(c);
-        }
+    const bool parallel = jobs::initialized() && flatTotal >= kExtractParallelMin && m_chunks.size() > 1;
+    // ONE body either way. A separate serial implementation would be the
+    // version every test exercises and the parallel one the version that
+    // ships — the two would drift, and the drift would be invisible.
+    auto eachChunk = [&](const char* name, auto&& fn) {
+        if (parallel)
+            jobs::parallelFor(name, (uint32_t)m_chunks.size(), 1, [&](uint32_t begin, uint32_t end) {
+                for (uint32_t k = begin; k < end; ++k) fn(m_chunks[k]);
+            });
+        else
+            for (auto& c : m_chunks) fn(c);
+    };
 
-        // Compact away the gaps left by items whose mesh was missing. Skipped
-        // entirely when nothing was dropped, which is every normal frame.
-        uint32_t write = m_chunks[0].written;
-        for (std::size_t k = 1; k < m_chunks.size(); ++k) {
-            const ExtractChunk& c = m_chunks[k];
-            if (write != c.outBegin && c.written) {
-                // Items AND streams move together, or the streams stop describing
-                // the items they are indexed alongside — which the cull would read
-                // as the wrong bounds for the wrong object, silently.
-                std::memmove(m_items.data() + write, m_items.data() + c.outBegin,
-                             c.written * sizeof(RenderItem));
-                std::memmove(m_cull.sphere.data() + write,
-                             m_cull.sphere.data() + c.outBegin,
-                             c.written * sizeof(CullSphere));
-                std::memmove(m_cull.keyBase.data() + write,
-                             m_cull.keyBase.data() + c.outBegin,
-                             c.written * sizeof(uint64_t));
-                if (capture)
-                    std::move(m_capture.begin() + c.outBegin,
-                              m_capture.begin() + c.outBegin + c.written,
-                              m_capture.begin() + write);
+    // Everything from the queries: what every frame did before the list was
+    // kept, and still does when it cannot be.
+    auto rebuild = [&] {
+        items.clear();
+        cull.resize(0);   // with the items: the parented append below assumes both start empty
+        for (uint64_t id : L.owner)   // the index forgets the last build's entities
+            if ((uint32_t)id < L.slotOf.size()) L.slotOf[(uint32_t)id] = kNoSlot;
+        for (const auto& u : L.under)
+            if ((uint32_t)u.first < L.underAt.size()) L.underAt[(uint32_t)u.first] = kNoSlot;
+        L.owner.clear();
+        L.flag.clear();
+        L.under.clear();
+        L.childLod.clear();
+        m_capture.clear();
+        bool dropped = false;
+        if (flatTotal) {   // parentless: sized up front, then filled in parallel
+            items.resize(flatTotal);
+            cull.resize(flatTotal);
+            L.owner.resize(flatTotal);
+            L.flag.resize(flatTotal);
+            if (capture) m_capture.resize(flatTotal);
+            eachChunk("Extract.chunk", extractChunk);
+            // Compact away the gaps left by items whose mesh was missing. Skipped
+            // entirely when nothing was dropped, which is every normal frame.
+            m_chunks[0].finalBegin = 0;
+            uint32_t write = m_chunks[0].written;
+            for (std::size_t k = 1; k < m_chunks.size(); ++k) {
+                ExtractChunk& c = m_chunks[k];
+                c.finalBegin = write;
+                if (write != c.outBegin && c.written) {
+                    // Items AND streams move together, or the streams stop describing
+                    // the items they are indexed alongside — which the cull would read
+                    // as the wrong bounds for the wrong object, silently.
+                    std::memmove(items.data() + write, items.data() + c.outBegin,
+                                 c.written * sizeof(RenderItem));
+                    std::memmove(cull.sphere.data() + write, cull.sphere.data() + c.outBegin,
+                                 c.written * sizeof(CullSphere));
+                    std::memmove(cull.keyBase.data() + write, cull.keyBase.data() + c.outBegin,
+                                 c.written * sizeof(uint64_t));
+                    std::memmove(L.owner.data() + write, L.owner.data() + c.outBegin,
+                                 c.written * sizeof(uint64_t));
+                    std::memmove(L.flag.data() + write, L.flag.data() + c.outBegin, c.written);
+                    if (capture)
+                        std::move(m_capture.begin() + c.outBegin,
+                                  m_capture.begin() + c.outBegin + c.written,
+                                  m_capture.begin() + write);
+                }
+                write += c.written;
             }
-            write += c.written;
+            dropped = write != flatTotal;
+            items.resize(write);
+            cull.resize(write);
+            L.owner.resize(write);
+            L.flag.resize(write);
+            if (capture) m_capture.resize(write);
         }
-        m_items.resize(write);
-        m_cull.resize(write);
-        if (capture) m_capture.resize(write);
-    }
+        L.flatCount = (uint32_t)items.size();
+        // Parented items stay serial: they need an entity handle for the
+        // ancestor walk, and they are a small minority of a scene. Appended after
+        // the parallel block, so nothing races with the resize above.
+        childDropped = false;
+        childQ->each(extractChild);
+        L.sceneCount = (uint32_t)items.size();
+        L.valid = !dropped && !childDropped && L.sceneCount > 0;
+        if (!L.valid) return;
+        // What a kept frame starts from: each entity's slot, the parented
+        // items under each ancestor, and what is computed every frame.
+        uint32_t maxIndex = 0;
+        for (uint64_t id : L.owner) maxIndex = (uint32_t)id > maxIndex ? (uint32_t)id : maxIndex;
+        if (L.slotOf.size() <= maxIndex) L.slotOf.resize(maxIndex + 1, kNoSlot);
+        for (uint32_t k = 0; k < L.sceneCount; ++k) L.slotOf[(uint32_t)L.owner[k]] = k;
+        std::sort(L.under.begin(), L.under.end());
+        for (uint32_t u = (uint32_t)L.under.size(); u-- > 0;) {   // the first entry of each ancestor
+            const uint32_t ix = (uint32_t)L.under[u].first;
+            if (L.underAt.size() <= ix) L.underAt.resize(ix + 1, kNoSlot);
+            L.underAt[ix] = u;
+        }
+        L.moving.clear();
+        L.skinned.clear();
+        for (uint32_t k = 0; k < L.sceneCount; ++k) {
+            if (L.flag[k] & kItemMoving)  L.moving.push_back(k);
+            if (L.flag[k] & kItemSkinned) L.skinned.push_back(k);
+        }
+        L.dirty.assign((L.sceneCount + 63) / 64, 0);
+    };
 
-    // Parented items and lights stay serial: they need an entity handle for the
-    // ancestor walk, and they are a small minority of a scene. Appended after
-    // the parallel block, so nothing races with the resize above.
-    childQ->each(extractChild);
-    // extractChild appends its own stream entry, so the two stay parallel by
-    // construction. Asserted rather than repaired: a length mismatch means the
-    // cull would read one object's bounds for another's, and the failure mode of
-    // that is a silently wrong frame, not a crash.
-    assert(m_cull.size() == m_items.size());
+    // The kept list, brought up to date: false when it cannot be (then built).
+    // Visits what was reported, what is still moving and what is skinned: the
+    // cost is what changed, not the world.
+    auto refresh = [&]() -> bool {
+        if (L.input.structural() || flatTotal != L.flatCount) return false;
+        for (const ExtractChunk& c : m_chunks)   // the same entities in the same order: the chunks map to the slots
+            if (std::memcmp(c.ids, L.owner.data() + c.outBegin, c.count * sizeof(uint64_t)) != 0)
+                return false;
+        uint64_t* bits = L.dirty.data();
+        auto mark = [bits](uint32_t k) { bits[k >> 6] |= 1ull << (k & 63); };
+        for (uint64_t id : L.input.changed()) {
+            const uint32_t ix = (uint32_t)id;
+            if (ix < L.slotOf.size()) {
+                const uint32_t k = L.slotOf[ix];
+                if (k < L.sceneCount && L.owner[k] == id) mark(k);
+            }
+            if (ix < L.underAt.size() && L.underAt[ix] != kNoSlot)   // the parented items under it
+                for (uint32_t u = L.underAt[ix]; u < L.under.size() && L.under[u].first == id; ++u)
+                    mark(L.under[u].second);
+        }
+        for (uint32_t k : L.moving)  mark(k);
+        for (uint32_t k : L.skinned) mark(k);
+        m_dirty.clear();   // in slot order, each once; the bits cleared for the next pass
+        for (std::size_t wd = 0; wd < L.dirty.size(); ++wd) {
+            for (uint64_t b = bits[wd]; b; b &= b - 1)
+                m_dirty.push_back(uint32_t(wd * 64 + (uint32_t)__builtin_ctzll(b)));
+            bits[wd] = 0;
+        }
+
+        // Parentless first, from the chunks (component data only: any thread).
+        const uint32_t flatDirty = uint32_t(std::lower_bound(m_dirty.begin(), m_dirty.end(), L.flatCount) - m_dirty.begin());
+        auto flatOne = [&](uint32_t k) {
+            const auto ci = std::upper_bound(m_chunks.begin(), m_chunks.end(), k,
+                [](uint32_t v, const ExtractChunk& c) { return v < c.outBegin; }) - 1;
+            const ExtractChunk& c = *ci;
+            const uint32_t i = k - c.outBegin;
+            const PrevTransform* prev = c.prev ? &c.prev[i] : nullptr;
+            RenderItem& it = items[k];
+            it = RenderItem{};
+            if (!extractItem(c.mr[i], c.skin ? &c.skin[i] : nullptr, it)) {
+                stale.store(true, std::memory_order_relaxed);
+                return;
+            }
+            localMatrixLerp(c.tr[i], prev, m_simAlpha, it.model.m);
+            rworld::writeCullEntry(it, cull.sphere[k], cull.keyBase[k]);
+            L.flag[k] = uint8_t((moving(c.tr[i], prev) ? kItemMoving : 0) | (c.skin ? kItemSkinned : 0));
+        };
+        if (jobs::initialized() && flatDirty >= kExtractParallelMin)
+            jobs::parallelFor("Extract.refresh", flatDirty, kExtractGrain, [&](uint32_t begin, uint32_t end) {
+                for (uint32_t d = begin; d < end; ++d) flatOne(m_dirty[d]);
+            });
+        else
+            for (uint32_t d = 0; d < flatDirty; ++d) flatOne(m_dirty[d]);
+        if (stale.load(std::memory_order_relaxed)) return false;
+
+        // Parented: an entity handle each, for the ancestor walk, so serial.
+        for (std::size_t d = flatDirty; d < m_dirty.size(); ++d) {
+            const uint32_t k = m_dirty[d];
+            const flecs::entity e(world, L.owner[k]);
+            const Transform* tr = e.try_get<Transform>();
+            const MeshRenderer* mr = e.try_get<MeshRenderer>();
+            if (!tr || !mr) return false;
+            const PrevTransform* prev = e.try_get<PrevTransform>();
+            const SkinnedMesh* skin = e.try_get<SkinnedMesh>();
+            RenderItem& it = items[k];
+            it = RenderItem{};
+            if (!extractItem(*mr, skin, it)) return false;
+            getWorldMatrixLerpFrom(e, *tr, prev, m_simAlpha, it.model.m);
+            rworld::writeCullEntry(it, cull.sphere[k], cull.keyBase[k]);
+            L.flag[k] = uint8_t((chainMoving(e, *tr, prev) ? kItemMoving : 0) | (skin ? kItemSkinned : 0));
+        }
+        L.moving.clear();   // every moving one was marked, so this is all of them
+        for (uint32_t k : m_dirty)
+            if (L.flag[k] & kItemMoving) L.moving.push_back(k);
+        return true;
+    };
+
+    const bool retain = m_listOn && !m_tableOn;   // the table's diff mode needs every row captured
+    bool upToDate = false;
+    if (!retain) {
+        if (L.input.started()) L.input.stop(world);   // the world is alive: it is being drawn
+        L.valid = false;
+    } else if (L.valid && L.frame == m_frameNo) {
+        upToDate = flatTotal == L.flatCount;   // a later view of this frame
+    } else if (L.valid) {
+        rworld::RetainedInput::Frame f;
+        f.meshRevision     = m_assets ? m_assets->revision() : 0;
+        f.skeletonRevision = m_skeletons ? m_skeletons->revision() : 0;
+        f.alpha            = m_simAlpha;
+        upToDate = !L.input.read(world, f) && refresh();
+        if (upToDate) { L.kept = true; L.computed = (uint32_t)m_dirty.size(); }
+    }
+    if (!upToDate) {
+        rebuild();
+        L.kept = false;
+        L.computed = L.sceneCount;
+        if (retain && L.valid) {
+            // From here on, what changed: read now so the next frame sees only
+            // what follows. Begun only once the world holds an item, so an empty
+            // world never makes a change stream (empty_game_budget_test).
+            rworld::RetainedInput::Frame f;
+            f.meshRevision     = m_assets ? m_assets->revision() : 0;
+            f.skeletonRevision = m_skeletons ? m_skeletons->revision() : 0;
+            f.alpha            = m_simAlpha;
+            L.input.read(world, f);
+        }
+    }
+    L.frame = m_frameNo;
+    // The last view's submitted draws go; this view appends its own below.
+    items.resize(L.sceneCount);
+    cull.resize(L.sceneCount);
+    assert(cull.size() == items.size());
 
     // The single apply point of this frame for this world (§9.3), and, in
     // diff mode, the check that the retained table agrees with a rebuild.
     if (capture) {
-        assert(m_capture.size() == m_items.size());
+        assert(m_capture.size() == items.size());
         ENGINE_PROFILE_SCOPE("Render.table");
         if (full) scene->apply(m_capture, m_frameNo);
         else      scene->applyChanged(m_capture, slot->input.touched(), m_frameNo);
@@ -579,6 +755,36 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
             }
         }
     }
+
+    // ── LOD, per view: level 0 again, then this camera's level ──────────────
+    // Only the items with a chain. An item is put back to level 0 (mesh,
+    // material, keys, sphere) before the level is chosen, because the list
+    // keeps whatever the last view chose.
+    auto lodChunk = [&](ExtractChunk& c) {
+        if (!c.lod) return;
+        const bool dense = c.written == c.count;
+        uint32_t k = c.finalBegin;
+        for (uint32_t i = 0; i < c.count; ++i) {
+            if (!dense && !m_assets->getMesh(c.mr[i].mesh)) continue;   // dropped by the build
+            RenderItem& it = items[k];
+            extractItem(c.mr[i], c.skin ? &c.skin[i] : nullptr, it);
+            rworld::writeCullEntry(it, cull.sphere[k], cull.keyBase[k]);
+            applyLod(c.mr[i], c.lod[i], cull.sphere[k], it, cull.keyBase[k]);
+            ++k;
+        }
+    };
+    eachChunk("Extract.lod", lodChunk);
+    for (uint32_t k : L.childLod) {
+        const flecs::entity e(world, L.owner[k]);
+        const MeshRenderer* mr = e.try_get<MeshRenderer>();
+        const LodMesh* lod = e.try_get<LodMesh>();
+        if (!mr || !lod) continue;
+        RenderItem& it = items[k];
+        extractItem(*mr, e.try_get<SkinnedMesh>(), it);
+        rworld::writeCullEntry(it, cull.sphere[k], cull.keyBase[k]);
+        applyLod(*mr, *lod, cull.sphere[k], it, cull.keyBase[k]);
+    }
+
     if (&world == m_editorWorld) m_lightQuery.each(extractLight);
     else                        m_gameLightQuery.get(world).each(extractLight);
 
@@ -624,13 +830,13 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
         // stream entry cannot drift apart.
         CullSphere sp; uint64_t kb;
         rworld::writeCullEntry(it, sp, kb);
-        m_items.push_back(it);
-        m_cull.sphere.push_back(sp);
-        m_cull.keyBase.push_back(kb);
+        items.push_back(it);
+        cull.sphere.push_back(sp);
+        cull.keyBase.push_back(kb);
     }
 
-    rv.items   = { m_items.data(),  m_items.size() };
-    rv.cull    = m_cull.view();
+    rv.items   = { items.data(),  items.size() };
+    rv.cull    = cull.view();
     rv.lights  = { m_lights.data(), m_lights.size() };
     rv.ambient = 0.25f;
     return rv;
@@ -656,6 +862,7 @@ void SceneExtractor::attach(flecs::world& editorWorld, AssetRegistry& assets,
         setRetainedTable(true, true);
     else if (const char* t = std::getenv("ENGINE_RENDER_TABLE"); t && *t && *t != '0')
         setRetainedTable(true);
+    if (const char* l = std::getenv("ENGINE_RENDER_LIST"); l && *l == '0') setRetainedList(false);
     // Partitioned on ChildOf — see the declarations in scene_extractor.h for why.
     m_itemQuery = editorWorld.query_builder<const Transform, const MeshRenderer,
                                             const PrevTransform*,
@@ -681,6 +888,8 @@ void SceneExtractor::resetWorldCaches() {
     // The play world's retained scene dies with it; the editor world's stays.
     for (auto it = m_scenes.begin(); it != m_scenes.end();)
         it = (it->first == m_editorWorld) ? std::next(it) : m_scenes.erase(it);
+    for (auto it = m_lists.begin(); it != m_lists.end();)   // and its render list
+        it = (it->first == m_editorWorld) ? std::next(it) : m_lists.erase(it);
 }
 
 void SceneExtractor::submit(MeshHandle mesh, MaterialHandle material,

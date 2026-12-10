@@ -57,6 +57,7 @@
 // The world's context pointer (ecs_set_ctx) holds this; nothing else in the
 // engine uses it. It is freed after the world's entities are, so observers
 // that fire while a world shuts down still find it, and ignore what they see.
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -139,13 +140,17 @@ public:
         Stream* s = get(sid);
         if (!s) return 0;
         uint32_t n = 0;
+        const size_t first = s->head;
         while (s->head < s->q.size() && n < cap) {
             const Entry& e = s->q[s->head++];
             if (e.gone) continue;
-            s->at.erase(e.change.entity);
             out[n++] = e.change;
         }
-        if (s->head == s->q.size()) { s->q.clear(); s->head = 0; }
+        if (s->head == s->q.size()) { s->q.clear(); s->head = 0; s->at.clear(); }
+        else   // stopped at cap: forget only what was read (a gone entry was forgotten when it went,
+               // and its entity may have a newer entry since)
+            for (size_t i = first; i < s->head; ++i)
+                if (!s->q[i].gone) s->at.erase(s->q[i].change.entity);
         return n;
     }
 
@@ -175,12 +180,78 @@ private:
     explicit Streams(flecs::world_t* w) : m_world(w), m_epoch(++s_epochs) {}
 
     struct Entry { Change change; bool gone = false; };
+    // entity -> its entry in q. Open addressing (linear probing, erase by
+    // backward shift), sized to the most changes a read has had: a change is
+    // a probe or two, where a node map allocated one per entity (12 500
+    // moves a frame, per stream, were most of a stream's cost: WO-155).
+    // Cleared whole when a read drains the queue, which is nearly every read.
+    class EntryIndex {
+    public:
+        static constexpr uint32_t kNone = 0xFFFFFFFFu;
+        uint32_t find(flecs::entity_t e) const {
+            if (m_count == 0) return kNone;
+            for (size_t i = slot(e);; i = (i + 1) & m_mask) {
+                if (m_keys[i] == e) return m_vals[i];
+                if (m_keys[i] == 0) return kNone;
+            }
+        }
+        void insert(flecs::entity_t e, uint32_t v) {   // e not present
+            if ((m_count + 1) * 2 > m_keys.size()) grow();
+            size_t i = slot(e);
+            while (m_keys[i] != 0) i = (i + 1) & m_mask;
+            m_keys[i] = e;
+            m_vals[i] = v;
+            ++m_count;
+        }
+        void erase(flecs::entity_t e) {
+            if (m_count == 0) return;
+            size_t i = slot(e);
+            while (m_keys[i] != e) {
+                if (m_keys[i] == 0) return;
+                i = (i + 1) & m_mask;
+            }
+            // Backward shift: pull later entries of the run into the hole.
+            for (size_t j = (i + 1) & m_mask; m_keys[j] != 0; j = (j + 1) & m_mask) {
+                const size_t home = slot(m_keys[j]);
+                if (((j - home) & m_mask) >= ((j - i) & m_mask)) {
+                    m_keys[i] = m_keys[j];
+                    m_vals[i] = m_vals[j];
+                    i = j;
+                }
+            }
+            m_keys[i] = 0;
+            --m_count;
+        }
+        void clear() {
+            if (m_count) std::fill(m_keys.begin(), m_keys.end(), flecs::entity_t(0));
+            m_count = 0;
+        }
+        size_t size() const { return m_count; }
+    private:
+        size_t slot(flecs::entity_t e) const {
+            return size_t((e * 0x9E3779B97F4A7C15ull) >> 32) & m_mask;   // entity ids are never 0
+        }
+        void grow() {
+            std::vector<flecs::entity_t> keys = std::move(m_keys);
+            std::vector<uint32_t> vals = std::move(m_vals);
+            const size_t cap = keys.empty() ? 64 : keys.size() * 2;
+            m_keys.assign(cap, 0);
+            m_vals.assign(cap, 0);
+            m_mask = cap - 1;
+            m_count = 0;
+            for (size_t i = 0; i < keys.size(); ++i)
+                if (keys[i]) insert(keys[i], vals[i]);
+        }
+        std::vector<flecs::entity_t> m_keys;   // 0: empty
+        std::vector<uint32_t>        m_vals;
+        size_t m_mask = 0, m_count = 0;
+    };
     struct Stream {
         flecs::id_t id = 0;
         bool        live = false;
         std::vector<Entry> q;     // in arrival order; [head, end) unread
         size_t      head = 0;
-        std::unordered_map<flecs::entity_t, uint32_t> at;   // entity -> its entry in q
+        EntryIndex  at;
     };
     // One per id ever watched. Never freed while the world lives: a deferred
     // event may still reach an observer that is being deleted, and its ctx
@@ -212,16 +283,16 @@ private:
 
     // The merge rules in this file's header.
     static void push(Stream& s, flecs::entity_t e, Kind k) {
-        auto f = s.at.find(e);
-        if (f == s.at.end()) {
-            s.at.emplace(e, (uint32_t)s.q.size());
+        const uint32_t f = s.at.find(e);
+        if (f == EntryIndex::kNone) {
+            s.at.insert(e, (uint32_t)s.q.size());
             s.q.push_back({{e, k}, false});
             return;
         }
-        Entry& en = s.q[f->second];
+        Entry& en = s.q[f];
         switch (en.change.kind) {
         case Kind::Added:
-            if (k == Kind::Removed) { en.gone = true; s.at.erase(f); }   // never seen: nothing
+            if (k == Kind::Removed) { en.gone = true; s.at.erase(e); }   // never seen: nothing
             break;                                                      // added then changed: ADDED
         case Kind::Changed:
             if (k == Kind::Removed) en.change.kind = Kind::Removed;

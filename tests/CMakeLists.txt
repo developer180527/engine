@@ -333,6 +333,7 @@ engine_test(physics_conformance_test)
 # render scene written incrementally from the streams, with the rebuild-and-
 # diff check catching a write that did not mark.
 engine_test(change_stream_test)
+engine_test(render_list_test)
 # The still-frame check: a program's frame is drawn only for a reason (idle
 # screens cost nothing); each reason, and what is not one.
 engine_test(still_frame_test)

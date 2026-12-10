@@ -30,6 +30,7 @@
 // none while the runtime's own bgfx renderer runs. A second create is refused
 // by name.
 #include "render/bgfx_renderer_provider.h"
+#include "components/change_stream.h"
 
 #include <bgfx/bgfx.h>
 #include <flecs.h>
@@ -764,6 +765,7 @@ struct BgfxProvider final : rendererkit::Renderer {
             resyncLater("reading the changed transforms");
         }
         const flecs::id_t transformId = world.id<Transform>();
+        const changes::Marks<Transform> moved(world);   // the render list's stream sees it
         for (size_t n = 0; n < told.size(); ++n) {
             const EngEntity id = told[n];
             if (!toldFound[n]) {   // gone since it was told
@@ -781,11 +783,16 @@ struct BgfxProvider final : rendererkit::Renderer {
             t.position = {et.position.x, et.position.y, et.position.z};
             t.rotation = {et.rotation.x, et.rotation.y, et.rotation.z, et.rotation.w};
             t.scale = {et.scale.x, et.scale.y, et.scale.z};
-            // In place when it has one: nothing in our world watches a
-            // Transform (no observer, no hook), and a set's notification was
-            // a third of the copy's cost at 12 500 moves a frame.
-            if (auto* cur = static_cast<Transform*>(ecs_get_mut_id(world.c_ptr(), m.e.id(), transformId))) *cur = t;
-            else m.e.set<Transform>(t);
+            // In place when it has one, and DECLARED (change_stream.h): a
+            // set's notification was a third of the copy's cost at 12 500
+            // moves a frame, and the extractor's render list reads a Transform
+            // stream of this world to know what moved.
+            if (auto* cur = static_cast<Transform*>(ecs_get_mut_id(world.c_ptr(), m.e.id(), transformId))) {
+                *cur = t;
+                if (moved.on()) moved.entity(m.e.id());
+            } else {
+                m.e.set<Transform>(t);
+            }
             const EngEntity parent = toldParent[n];
             if (fresh || parent != m.parent) {
                 m.parent = parent;

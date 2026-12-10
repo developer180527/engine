@@ -387,6 +387,39 @@ static void followsParent() {
     CHECK(drain(s, again).empty(), "after the last unsubscribe the next watch follows parents only if asked");
 }
 
+// ── 9. Read a little at a time ──────────────────────────────────────────────
+// The merge index is an open-addressing table (WO-155): a read that stops at
+// its cap forgets only what it returned, an entry that vanished (added then
+// removed) is not forgotten twice, and the table grows past its first size.
+static void readInParts() {
+    std::printf("9. read a little at a time: each entity once, merges kept\n");
+    flecs::world w;
+    Streams& s = Streams::ensure(w.c_ptr());
+    const changes::StreamId id = s.subscribe(w.id<Transform>());
+    std::vector<flecs::entity> es;
+    for (int i = 0; i < 1000; ++i) es.push_back(w.entity().set<Transform>(at(float(i))));
+    for (int i = 0; i < 1000; i += 3) es[i].destruct();   // added then removed: nothing
+    Change buf[7];
+    uint32_t n = s.read(id, buf, 7);   // part of it, then changes behind and ahead of the cut
+    std::vector<flecs::entity_t> got;
+    for (uint32_t i = 0; i < n; ++i) got.push_back(buf[i].entity);
+    es[1].set<Transform>(at(-1.0f));    // read already: a new entry
+    es[999 - 1].set<Transform>(at(-2.0f));   // unread: merged into its ADDED
+    flecs::entity late = w.entity().set<Transform>(at(5.0f));
+    while ((n = s.read(id, buf, 7)) > 0)
+        for (uint32_t i = 0; i < n; ++i) got.push_back(buf[i].entity);
+    std::size_t live = 0;
+    for (int i = 0; i < 1000; ++i) live += i % 3 != 0;
+    std::sort(got.begin(), got.end());
+    std::size_t repeats = 0;
+    for (std::size_t i = 1; i < got.size(); ++i) repeats += got[i] == got[i - 1];
+    CHECK(got.size() == live + 2 && repeats == 1 && std::count(got.begin(), got.end(), es[1].id()) == 2,
+          "each live entity once, the late one, and only the one changed after its read twice (%zu of %zu)",
+          got.size(), live + 2);
+    CHECK(std::count(got.begin(), got.end(), late.id()) == 1, "the entity made mid-read once");
+    CHECK(s.pending(id) == 0 && s.read(id, buf, 7) == 0, "and nothing left");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("change_stream_test\n");
@@ -398,6 +431,7 @@ int main() {
     physicsSleepers();
     retainedScene();
     followsParent();
+    readInParts();
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

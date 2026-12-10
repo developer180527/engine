@@ -32,6 +32,7 @@
 #include <flecs.h>
 
 #include "components/change_stream.h"
+#include "components/lod_mesh.h"
 #include "components/mesh_renderer.h"
 #include "components/prev_transform.h"
 #include "components/skinned_mesh.h"
@@ -41,6 +42,11 @@ namespace rworld {
 
 class RetainedInput {
 public:
+    // `keepSet`: also keep the reported owners as a set, for needsRow() and
+    // touched() (the retained table). The extractor's render list reads only
+    // changed() and structural(), and pays for neither.
+    explicit RetainedInput(bool keepSet = true) : m_keepSet(keepSet) {}
+
     struct Frame {
         uint64_t meshRevision     = 0;   // AssetRegistry::revision()
         uint64_t skeletonRevision = 0;   // SkeletonRegistry::revision()
@@ -57,9 +63,11 @@ public:
             // New, or a different world at this address: any old stream ids
             // belonged to a world that is gone, and are dropped, not ended.
             m_streams.clear();
+            // The last kShapeFirst.. take an entity into or out of the item
+            // queries, or move it to another table, whatever the change.
             const flecs::id_t ids[] = {
                 world.id<Transform>(), world.id<PrevTransform>(),
-                world.id<MeshRenderer>(), world.id<SkinnedMesh>(),
+                world.id<MeshRenderer>(), world.id<SkinnedMesh>(), world.id<LodMesh>(),
                 flecs::Disabled, flecs::Prefab, ecs_pair(flecs::ChildOf, flecs::Wildcard),
             };
             for (flecs::id_t id : ids) m_streams.push_back(s.subscribe(id));
@@ -68,13 +76,21 @@ public:
             full = true;
         }
         m_reported.clear();
+        m_changed.clear();
+        m_structural = false;
         constexpr uint32_t kBatch = 1024;
         changes::Change buf[kBatch];
-        for (changes::StreamId id : m_streams) {
+        for (std::size_t si = 0; si < m_streams.size(); ++si) {
+            const bool shape = si >= kShapeFirst;
             uint32_t n;
             do {
-                n = s.read(id, buf, kBatch);
-                for (uint32_t i = 0; i < n; ++i) m_reported.insert(buf[i].entity);
+                n = s.read(m_streams[si], buf, kBatch);
+                for (uint32_t i = 0; i < n; ++i) {
+                    m_changed.push_back(buf[i].entity);
+                    if (m_keepSet) m_reported.insert(buf[i].entity);
+                    // Added or removed: a table changed, so did the queries' order.
+                    if (shape || buf[i].kind != changes::Kind::Changed) m_structural = true;
+                }
             } while (n == kBatch);
         }
         if (f.meshRevision != m_meshRevision || f.skeletonRevision != m_skeletonRevision) full = true;
@@ -84,7 +100,7 @@ public:
         if (interp != m_interpolating) full = true;
         m_interpolating = interp;
         m_full = full;
-        m_touched.assign(m_reported.begin(), m_reported.end());
+        if (m_keepSet) m_touched.assign(m_reported.begin(), m_reported.end());
         return full;
     }
 
@@ -94,6 +110,13 @@ public:
         return m_full || m_reported.count(owner) != 0
             || (p && m_interpolating && !samePose(t, *p));
     }
+
+    // What the last read reported, an entity once per stream it was in.
+    const std::vector<uint64_t>& changed() const { return m_changed; }
+    // Whether it added or removed anything, or changed what is disabled, a
+    // prefab or whose child: the item queries' membership or order moved.
+    bool structural() const { return m_structural; }
+    bool started() const { return m_started; }
 
     // The owners reported this frame: those without a row are retired.
     const std::vector<uint64_t>& touched() const { return m_touched; }
@@ -108,6 +131,10 @@ public:
     }
 
 private:
+    static constexpr std::size_t kShapeFirst = 5;   // Disabled, Prefab, ChildOf
+    bool     m_keepSet = true;
+    bool     m_structural = false;
+    std::vector<uint64_t> m_changed;
     bool     m_started = false;
     uint64_t m_epoch = 0;
     std::vector<changes::StreamId> m_streams;

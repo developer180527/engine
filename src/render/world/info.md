@@ -50,8 +50,9 @@ With the table on, the declared writes cost something too: `Sim.prevSnapshot`
 1.7 → 2.15 ms and `Sim.spinner` 0.55 → 0.85 ms per step for ~12 500 marks.
 With nothing subscribed they cost nothing.
 
-Extraction still computes every item, so turning the table on still costs
-about what it did; P3c, extraction reading the table, is what removes that.
+Since WO-155 extraction keeps its own items between frames and computes
+only what changed (`scene_extractor.h`, the retained render list); with the
+table on it computes every item, for the table's capture and diff.
 
 ## Purpose
 Separate **what the frame looks like** from **how the frame gets drawn**.

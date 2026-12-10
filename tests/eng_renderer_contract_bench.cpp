@@ -82,9 +82,13 @@ int main(int argc, char** argv) {
     engAddComponent(world, camera, cC, nullptr, 0);
 
     std::vector<double> ms;
-    for (int frame = 0; frame < (std::getenv("BENCH_FRAMES") ? std::atoi(std::getenv("BENCH_FRAMES")) : 230); ++frame) {
-        // A quarter move: every fourth top-level cube bobs (none with BENCH_STILL=1).
-        for (int i = 0; i < (std::getenv("BENCH_STILL") ? 0 : objects); i += 4) {
+    const int frames = std::getenv("BENCH_FRAMES") ? std::atoi(std::getenv("BENCH_FRAMES")) : 230;
+    const int moving = std::getenv("BENCH_STILL") ? 0 : objects;   // read once: getenv per object was most of a profile
+    // Every BENCH_MOVE_EVERY-th object moves (default 4: a quarter).
+    const int every = std::getenv("BENCH_MOVE_EVERY") ? std::max(1, std::atoi(std::getenv("BENCH_MOVE_EVERY"))) : 4;
+    for (int frame = 0; frame < frames; ++frame) {
+        // Every `every`-th top-level cube bobs (none with BENCH_STILL=1).
+        for (int i = 0; i < moving; i += every) {
             if (i % 10 == 9) continue;
             EngTransform t = at[(size_t)i];
             t.position.y = 0.25f * float((frame + i) % 8);

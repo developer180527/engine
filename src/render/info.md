@@ -30,7 +30,8 @@ screen, letterboxed by the editor), no longer the Scene View's.
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
 this one and chosen per project; the third is librhi's (`librhi/`, below). What both
 share: **`SceneExtractor`** (`scene_extractor.h`, the ECS world to a
-`RenderView`, each renderer owning one), `world/`'s cull and sort,
+`RenderView`, each renderer owning one; it keeps each world's items between
+frames and computes again only what changed, WO-155), `world/`'s cull and sort,
 `submesh_expand.h`, packed lights, `world/shadow_setup.h` (the caster and its
 box), materials, and **the upload seam** (`gpu_backend.h`: bgfx's backend or
 wgpu's, `wgpu/wgpu_gpu.cpp`; with none installed it is headless, the
