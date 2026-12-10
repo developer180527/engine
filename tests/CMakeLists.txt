@@ -612,6 +612,11 @@ target_include_directories(renderer_conformance PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 engine_test(renderer_conformance_test LIB renderer_conformance)
 target_include_directories(renderer_conformance_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(renderer_conformance_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# The kit every renderer is built on keeps the contract's promises: no
+# exception out of a call, present's retry rule, resize kept on refusal,
+# DEVICE_LOST latched (the review of 1d8e52f). No device, no engine.
+engine_test(renderer_kit_test)
+target_include_directories(renderer_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/include)
 # forward-bgfx behind the contract (WO-099): the suite, then what it draws.
 # No bgfx device: exit 77, reported as skipped.
 engine_test(renderer_conformance_bgfx_test LIB renderer_conformance engine_runtime)
@@ -1696,6 +1701,16 @@ if(Python3_Interpreter_FOUND)
              COMMAND ${Python3_EXECUTABLE}
                      ${CMAKE_SOURCE_DIR}/scripts/check_std_includes.py)
     set_tests_properties(std_includes PROPERTIES LABELS unit TIMEOUT 120)
+    # No shell command lines: a path is one argument, never a command (the
+    # review of 1d8e52f found engine_build's; scripts/check_no_shell.py).
+    add_test(NAME no_shell_commands
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_shell.py ${CMAKE_SOURCE_DIR})
+    set_tests_properties(no_shell_commands PROPERTIES LABELS unit TIMEOUT 60)
+    # The bgfx shader container we write keeps bgfx's numbers (its version,
+    # attribute ids, uniform bits): a bgfx update that moves one fails here.
+    add_test(NAME bgfx_container_matches_bgfx
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_bgfx_container.py ${CMAKE_SOURCE_DIR})
+    set_tests_properties(bgfx_container_matches_bgfx PROPERTIES LABELS unit TIMEOUT 60)
 
     # ── G1's guard ──────────────────────────────────────────────────────────
     # Nothing outside src/render/ may include a graphics API. The five files

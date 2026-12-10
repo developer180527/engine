@@ -700,6 +700,19 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
     P->destroy_surface(self, other);
     mr.material_override = 0;
     engSetComponent(world, cube, cM, &mr, sizeof mr);
+    // A resize it cannot draw at is refused before anything goes: the surface
+    // keeps its size and its picture (the review of 1d8e52f).
+    picture();
+    unsigned char before[4];
+    std::memcpy(before, c, 4);
+    check(P->resize_surface(self, s, 60000, 32) == ENG_ERROR_INVALID_ARGUMENT, "a resize past the GPU's size: refused");
+    std::memset(px.data(), 0, px.size());
+    picture();   // read into the 32x32 buffer: refused as too small had it grown
+    check(std::memcmp(before, c, 4) == 0 && c[1] > c[0] + 20, "and the surface still draws at 32x32, the same picture");
+    check(P->resize_surface(self, s, 48, 48) == ENG_OK && P->resize_surface(self, s, 32, 32) == ENG_OK,
+          "a resize it can draw at, and back");
+    picture();
+    check(c[1] > c[0] + 20, "drawn again after it");
     check(released, "every acquire released within its frame");
     P->destroy(self);
     check(h.outstanding == 0 && h.acquires > 0, "destroyed: nothing held");

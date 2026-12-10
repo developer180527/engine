@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <thread>
 
@@ -29,6 +31,7 @@ struct Prepared {
     uint32_t codec = content::pack::Raw;
     uint32_t flags = 0;
     std::string error;
+    char failed[160] = "";   // what an exception said (no allocation in the handler)
 };
 
 bool readWhole(const fs::path& p, std::vector<uint8_t>& out) {
@@ -69,8 +72,8 @@ uint64_t alignUp(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
 
 }  // namespace
 
-bool writePack(const fs::path& out, std::vector<PackInput> inputs, PackStats* stats, std::string& why, int level,
-               unsigned threads) {
+static bool writePackOrThrow(const fs::path& out, std::vector<PackInput> inputs, PackStats* stats, std::string& why,
+                      int level, unsigned threads) {
     using namespace content::pack;
     std::sort(inputs.begin(), inputs.end(), [](const PackInput& a, const PackInput& b) { return a.key < b.key; });
     for (size_t i = 0; i < inputs.size(); ++i) {
@@ -87,13 +90,36 @@ bool writePack(const fs::path& out, std::vector<PackInput> inputs, PackStats* st
     std::vector<Prepared> prepared(inputs.size());
     if (!threads) threads = std::max(1u, std::thread::hardware_concurrency() > 2 ? std::thread::hardware_concurrency() - 2 : 1u);
     threads = std::min<unsigned>(threads, (unsigned)std::max<size_t>(1, inputs.size()));
+    // Nothing may leave a worker (std::terminate): an exception is that entry's
+    // error. A thread the OS will not start is not a failure: fewer threads
+    // share the work, down to this one alone, and every one started is joined.
     std::atomic<size_t> next{0};
+    auto work = [&]() noexcept {
+        for (size_t i; (i = next.fetch_add(1)) < inputs.size();) {
+            try {
+                prepare(inputs[i], level, prepared[i]);
+            } catch (const std::bad_alloc&) {
+                std::snprintf(prepared[i].failed, sizeof prepared[i].failed, "no memory");
+            } catch (const std::exception& e) {
+                std::snprintf(prepared[i].failed, sizeof prepared[i].failed, "%s", e.what());
+            } catch (...) {
+                std::snprintf(prepared[i].failed, sizeof prepared[i].failed, "an exception that is not a std::exception");
+            }
+        }
+    };
     std::vector<std::thread> pool;
-    for (unsigned t = 0; t < threads; ++t)
-        pool.emplace_back([&] {
-            for (size_t i; (i = next.fetch_add(1)) < inputs.size();) prepare(inputs[i], level, prepared[i]);
-        });
+    try {
+        pool.reserve(threads);
+        for (unsigned t = 0; t < threads; ++t) pool.emplace_back(work);
+    } catch (...) {   // std::system_error from the OS, or no memory for the vector
+    }
+    work();   // this thread helps; alone when none started
     for (auto& t : pool) t.join();
+    for (size_t i = 0; i < prepared.size(); ++i)
+        if (prepared[i].failed[0]) {
+            why = inputs[i].source.string() + ": " + prepared[i].failed;
+            return false;
+        }
     for (const Prepared& p : prepared)
         if (!p.error.empty()) { why = p.error; return false; }
 
@@ -171,6 +197,19 @@ bool writePack(const fs::path& out, std::vector<PackInput> inputs, PackStats* st
     if (ec) { why = out.string() + ": " + ec.message(); return false; }
     if (stats) *stats = st;
     return true;
+}
+
+// What the build calls: a packaging failure, never an exception out of it.
+bool writePack(const fs::path& out, std::vector<PackInput> inputs, PackStats* stats, std::string& why, int level,
+               unsigned threads) {
+    try {
+        return writePackOrThrow(out, std::move(inputs), stats, why, level, threads);
+    } catch (const std::bad_alloc&) {
+        why = "no memory to write " + out.filename().string();
+    } catch (const std::exception& e) {
+        why = out.filename().string() + ": " + e.what();
+    }
+    return false;
 }
 
 std::map<std::string, std::vector<std::string>> planPacks(

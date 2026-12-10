@@ -29,14 +29,13 @@ struct NullRenderer final : rendererkit::Renderer {
 };
 
 EngResult stats(void* p, EngRendererFrameStats* out) {
-    EngResult e;
-    NullRenderer* r = rendererkit::enter<NullRenderer>(p, e);
-    if (!r) return e;
-    if (!out || out->struct_size < sizeof(EngRendererFrameStats))
-        return r->fail(ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
-    out->draws = 0;
-    out->triangles = out->gpu_time_ns = out->gpu_memory_bytes = 0;
-    return ENG_OK;
+    return rendererkit::call<NullRenderer>(p, "stats.get", [&](NullRenderer* r) -> EngResult {
+        if (!out || out->struct_size < sizeof(EngRendererFrameStats))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
+        out->draws = 0;
+        out->triangles = out->gpu_time_ns = out->gpu_memory_bytes = 0;
+        return ENG_OK;
+    });
 }
 
 const EngRendererStats kStats = {(uint32_t)sizeof(EngRendererStats), 1u, stats};

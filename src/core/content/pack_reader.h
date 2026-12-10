@@ -9,9 +9,11 @@
 // is refused whole, by name, so a corrupt download is one clear error and
 // never a scene with some meshes missing.
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -41,13 +43,18 @@ public:
     // The entry's raw bytes, decompressed and hash-checked.
     bool read(size_t i, std::vector<uint8_t>& out, std::string& why) const;
     // Bytes [offset, offset+count) of a RAW entry, for streaming readers.
-    // Returns the count read, or -1.
-    int64_t readRange(size_t i, uint64_t offset, void* dst, uint64_t count) const;
+    // Returns the count read, or -1. The first range read of an entry reads
+    // the whole entry through once and checks its hash (a range cannot be
+    // checked alone); a corrupt entry then refuses every range, as read()
+    // refuses it. Checked once per entry for the life of the reader.
+    // `why` (may be null) says why on -1.
+    int64_t readRange(size_t i, uint64_t offset, void* dst, uint64_t count, std::string* why = nullptr) const;
 
     const std::filesystem::path& file() const { return m_file; }
 
 private:
     bool readAt(uint64_t at, void* dst, uint64_t n) const;
+    bool verified(size_t i, std::string* why) const;   // readRange's once-per-entry hash check
     bool parse(uint64_t fileSize, std::string& why);
 
     std::filesystem::path m_file;
@@ -56,6 +63,8 @@ private:
     mutable std::mutex m_io;
     std::string m_strings;
     std::vector<pack::Entry> m_entries;
+    // Per entry: 0 not yet checked, 1 its hash matched, 2 it did not.
+    std::unique_ptr<std::atomic<uint8_t>[]> m_checked;
 };
 
 }  // namespace content

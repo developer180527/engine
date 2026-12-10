@@ -81,6 +81,7 @@ bool PackReader::parse(uint64_t fileSize, std::string& why) {
     }
     m_strings.resize((size_t)h.stringsSize);
     m_entries.resize(h.entryCount);
+    m_checked.reset(new std::atomic<uint8_t>[h.entryCount]());
     if (!readAt(h.stringsOffset, m_strings.data(), h.stringsSize) ||
         !readAt(h.entriesOffset, m_entries.data(), entriesBytes)) {
         why = "pack table cannot be read";
@@ -165,11 +166,50 @@ bool PackReader::read(size_t i, std::vector<uint8_t>& out, std::string& why) con
     return true;
 }
 
-int64_t PackReader::readRange(size_t i, uint64_t offset, void* dst, uint64_t count) const {
+bool PackReader::verified(size_t i, std::string* why) const {
+    const uint8_t was = m_checked[i].load(std::memory_order_acquire);
+    if (was == 0) {
+        // Through the whole entry in pieces, hashed as read() hashes it. Two
+        // threads may both check an entry first; they agree.
+        const pack::Entry& e = m_entries[i];
+        XXH64_state_t* st = XXH64_createState();
+        bool ok = st != nullptr;
+        if (ok) XXH64_reset(st, 0);
+        std::vector<uint8_t> piece((size_t)std::min<uint64_t>(e.rawSize, 1u << 20));
+        for (uint64_t at = 0; ok && at < e.rawSize; at += piece.size()) {
+            const uint64_t n = std::min<uint64_t>(piece.size(), e.rawSize - at);
+            ok = readAt(e.offset + at, piece.data(), n);
+            if (ok) XXH64_update(st, piece.data(), (size_t)n);
+        }
+        if (ok) {
+            ok = XXH64_digest(st) == e.hash;
+            m_checked[i].store(ok ? 1 : 2, std::memory_order_release);
+        } else if (why) {
+            *why = "cannot read " + std::string(path(i));
+        }
+        if (st) XXH64_freeState(st);
+        if (!ok && m_checked[i].load() != 2) return false;   // unread: asked again next time
+    }
+    if (m_checked[i].load(std::memory_order_acquire) == 2) {
+        if (why) *why = std::string(path(i)) + ": content is corrupt (hash mismatch)";
+        return false;
+    }
+    return true;
+}
+
+int64_t PackReader::readRange(size_t i, uint64_t offset, void* dst, uint64_t count, std::string* why) const {
     const pack::Entry& e = m_entries[i];
-    if (e.codec != pack::Raw || offset > e.rawSize) return -1;
+    if (e.codec != pack::Raw || offset > e.rawSize) {
+        if (why) *why = std::string(path(i)) + ": a range of a compressed entry, or past its end";
+        return -1;
+    }
+    if (!verified(i, why)) return -1;
     const uint64_t n = std::min(count, e.rawSize - offset);
-    return readAt(e.offset + offset, dst, n) ? (int64_t)n : -1;
+    if (!readAt(e.offset + offset, dst, n)) {
+        if (why) *why = "cannot read " + std::string(path(i));
+        return -1;
+    }
+    return (int64_t)n;
 }
 
 }  // namespace content

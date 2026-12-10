@@ -17,7 +17,7 @@ covers:
   - src/core/content/pack_format.h
   - src/core/content/pack_reader.cpp
   - src/tools/packaging/pack_writer.cpp
-verified: 2026-12-07
+verified: 2026-12-10
 ---
 
 # pack-format: a shipped game's cooked content (WO-128)
@@ -35,8 +35,8 @@ the player mounts them at boot (`src/core/content/info.md`).
 - A blob is zstd only when that saves 1/32 of it, else raw. A `Stream` entry
   (audio) is always raw. A raw blob of 64 KiB or more starts on 16 KiB (it can
   be mapped); others on 16 bytes.
-- `hash`: XXH64 (seed 0) of the raw bytes, checked on every read. `tocHash`
-  covers the strings and entries, checked at mount.
+- `hash`: XXH64 (seed 0) of the raw bytes, checked on every read (a range read: the whole entry once, on its first).
+  `tocHash` covers the strings and entries, checked at mount.
 - Keys pass `pack::validKey` (non-empty `/` segments, none `.` or `..`, no `\`
   or NUL), shared by writer and reader.
 - One `level-<scene>` pack per scene for files only it uses; everything else

@@ -188,6 +188,35 @@ int main() {
               "...but NOT when only the shading code changes");
     }
 
+    // A chain of imports deeper than the old scan's limit of 16: the file at
+    // its end is in the key (the review of 1d8e52f: it was cut off, silently).
+    std::printf("\n-- the whole import tree, however deep --\n");
+    {
+        const Fixture fx = makeFixture(root / "deep_phase");
+        { std::ofstream o(fx.fs_); o << "import link0;\nfloat4 main() : SV_Target { return float4(1.0); }\n"; }
+        for (int i = 0; i < 20; ++i) {
+            std::ofstream o(fx.dir / ("link" + std::to_string(i) + ".slang"));
+            if (i < 19) o << "import link" << (i + 1) << ";\n";
+            o << "static const float k" << i << " = " << i << ".0;\n";
+        }
+        ShaderCooker sc;
+        const std::string k0 = keyOf(sc, fx.shader);
+        append(fx.dir / "link19.slang", "static const float kMore = 1.0;\n");
+        CHECK(k0 != keyOf(sc, fx.shader), "a shader re-keys when the 20th module down its imports changes");
+
+        // Past the most the walk follows: the cook is refused by name, never
+        // cooked under a key that missed a file.
+        { std::ofstream o(fx.fs_);
+          for (int i = 0; i < 4100; ++i) o << "import wide" << i << ";\n";
+          o << "float4 main() : SV_Target { return float4(1.0); }\n"; }
+        for (int i = 0; i < 4100; ++i) std::ofstream(fx.dir / ("wide" + std::to_string(i) + ".slang")) << "\n";
+        assetlib::CookContext ctx;
+        ctx.sourcePath = fx.shader;
+        const assetlib::CookResult r = sc.cook(ctx);
+        CHECK(r.error.find("more than 4096 files") != std::string::npos, "4100 imports: the cook refused (%s)",
+              r.error.c_str());
+    }
+
     // A declared input that does not exist yet must key as "missing", so the key
     // moves when it appears — otherwise a material cooked against an absent
     // shader would stay cached after the shader was added.

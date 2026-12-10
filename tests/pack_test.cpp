@@ -219,6 +219,53 @@ static void damage() {
     b[probe.entry((size_t)j).offset + 7] ^= 0x10;
     content::PackReader r2;
     CHECK(r2.openBytes(b, why) && !r2.read((size_t)j, out, why), "a damaged raw entry is refused when read");
+    // A streamed entry damaged far from the range asked: refused all the same
+    // (the review of 1d8e52f: ranges skipped the hash), every range after too.
+    const int k = probe.find("assets/audio/theme.wav");
+    b = good;
+    b[probe.entry((size_t)k).offset + 140000] ^= 0x10;
+    content::PackReader r3;
+    uint8_t buf[100];
+    std::string rangeWhy;
+    CHECK(r3.openBytes(b, why) && r3.readRange((size_t)k, 0, buf, sizeof buf, &rangeWhy) < 0 &&
+              rangeWhy.find("corrupt") != std::string::npos,
+          "a damaged streamed entry refuses a range far from the damage (%s)", rangeWhy.c_str());
+    CHECK(r3.readRange((size_t)k, 500, buf, sizeof buf) < 0, "and every range after it");
+}
+
+// A worker that throws: a packaging failure, never std::terminate (the review
+// of 1d8e52f).
+static void workers() {
+    std::printf("-- the writer's threads --\n");
+    Fixture fx = fixture();
+#if defined(__SANITIZE_ADDRESS__)
+#  define PACK_TEST_ASAN 1
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define PACK_TEST_ASAN 1
+#  endif
+#endif
+#ifdef PACK_TEST_ASAN
+    (void)fx;
+    std::printf("  skip  ASan aborts on an allocation past its maximum instead of throwing\n");
+    return;
+#endif
+    std::vector<pkg::PackInput> in = fx.inputs;
+    // 256 TiB that take no disk (sparse): reading it into memory throws in the
+    // worker, which ended the process before.
+    const fs::path huge = g_tmp / "huge.bin";
+    writeFile(huge, Bytes{});
+    std::error_code ec;
+    fs::resize_file(huge, uint64_t(1) << 48, ec);
+    if (ec) {
+        std::printf("  skip  no sparse file here: %s\n", ec.message().c_str());
+        return;
+    }
+    in.push_back({"assets/huge.bin", huge, false});
+    std::string why;
+    CHECK(!pkg::writePack(g_tmp / "w.epak", in, nullptr, why) && why.find("huge.bin") != std::string::npos,
+          "a worker that throws (no memory for an input): refused by name, the build lives (%s)", why.c_str());
+    fs::remove(huge, ec);
 }
 
 static void plan() {
@@ -249,6 +296,7 @@ int main() {
     reproducible();
     refusals();
     damage();
+    workers();
     plan();
     std::error_code ec;
     fs::remove_all(g_tmp, ec);

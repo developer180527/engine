@@ -13,7 +13,7 @@
 namespace shadercook {
 namespace {
 
-constexpr uint8_t kShaderBinVersion = 14;           // BGFX_SHADER_BIN_VERSION
+constexpr uint8_t kShaderBinVersion = 14;           // BGFX_SHADER_BIN_VERSION (scripts/check_bgfx_container.py)
 constexpr uint8_t kUniformFragmentBit = 0x10;        // bgfx_p.h
 constexpr uint8_t kUniformSamplerBit = 0x20;
 constexpr uint32_t kVertexBinding = 0;               // shader.h: kSpirvVertexBinding

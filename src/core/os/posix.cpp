@@ -81,6 +81,11 @@ std::string libraryError() {
 
 // ── This process ─────────────────────────────────────────────────────────────
 unsigned long processId() noexcept { return (unsigned long)::getpid(); }
+bool userAndGroupIds(uint32_t& uid, uint32_t& gid) noexcept {
+    uid = (uint32_t)::getuid();
+    gid = (uint32_t)::getgid();
+    return true;
+}
 
 // RLIMIT_AS is a no-op on macOS and RLIMIT_DATA works there (and on Linux
 // covers the heap): both, best effort.

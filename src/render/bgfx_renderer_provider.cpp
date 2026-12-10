@@ -989,25 +989,49 @@ struct BgfxProvider final : rendererkit::Renderer {
         return renderer->makeSurfaceTarget(uint16_t(t.w), uint16_t(t.h), gpu::fromBgfx(t.swapChain), t.t);
     }
 
+    // A size bgfx and this GPU can draw at: nothing is made or let go before.
+    EngResult fits(const char* call, uint32_t w, uint32_t h) {
+        const uint32_t most = std::min<uint32_t>(0xffff, bgfx::getCaps()->limits.maxTextureSize);
+        if (w > most || h > most)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "%s: %ux%u is past the %u a side this GPU draws at", call, w, h, most);
+        return ENG_OK;
+    }
+
     EngResult surfaceMade(EngSurface id, const rendererkit::Surface& s) override {
-        if (s.width > 0xffff || s.height > 0xffff)
-            return fail(ENG_ERROR_INVALID_ARGUMENT, "create_surface: %ux%u is past bgfx's 65535 a side", s.width, s.height);
+        if (EngResult e = fits("create_surface", s.width, s.height)) return e;
         Target t;
         if (EngResult e = make(s, t)) return e;
         targets[id] = std::move(t);
         return ENG_OK;
     }
 
+    // The new made before the old goes: a failure leaves the surface drawing at
+    // its old size (the kit keeps the old size too). bgfx keeps a handle alive
+    // for a frame already submitted with it; nothing is presented at the new
+    // size yet, so a capture waits for it.
     EngResult surfaceResized(EngSurface id, const rendererkit::Surface& s) override {
-        if (s.width > 0xffff || s.height > 0xffff)
-            return fail(ENG_ERROR_INVALID_ARGUMENT, "resize_surface: %ux%u is past bgfx's 65535 a side", s.width, s.height);
+        if (EngResult e = fits("resize_surface", s.width, s.height)) return e;
         Target& t = targets[id];
-        // bgfx keeps a handle alive for a frame already submitted with it.
-        // Nothing is presented at the new size yet: a capture waits for it.
+        if (s.kind != ENG_SURFACE_WINDOW) {
+            Target next;
+            if (EngResult e = make(s, next)) return e;
+            // Drawn before: its targets now, so a refusal is said here, not as
+            // frames that silently skip it.
+            if (t.t.hdrFB.valid() && !renderer->makeSurfaceTarget(uint16_t(s.width), uint16_t(s.height), {}, next.t))
+                return fail(ENG_ERROR_OUT_OF_MEMORY, "resize_surface: bgfx made no %ux%u target; it stays %ux%u",
+                            s.width, s.height, t.w, t.h);
+            unsample(id, t);
+            release(t);
+            t = std::move(next);
+            return ENG_OK;
+        }
+        // A window cannot keep its old swap chain: bgfx must destroy it before
+        // another is made on the same window (Metal resets the layer), so the
+        // new one is made two bgfx frames on, and ensure() retries it each
+        // frame until bgfx makes it. Nothing here can fail.
         unsample(id, t);
         release(t);
         t = Target{};
-        if (s.kind != ENG_SURFACE_WINDOW) return make(s, t);
         t.w = s.width;
         t.h = s.height;
         t.window = true;
@@ -1196,21 +1220,19 @@ EngResult BgfxProvider::readPixels(EngSurface s, void* rgba8, uint64_t* size) {
 }
 
 EngResult capture(void* p, EngSurface s, void* rgba8, uint64_t* size) {
-    EngResult e;
-    BgfxProvider* r = rendererkit::enter<BgfxProvider>(p, e);
-    return r ? r->readPixels(s, rgba8, size) : e;
+    return rendererkit::call<BgfxProvider>(p, "capture.read_pixels",
+                                           [&](BgfxProvider* r) { return r->readPixels(s, rgba8, size); });
 }
 
 EngResult stats(void* p, EngRendererFrameStats* out) {
-    EngResult e;
-    BgfxProvider* r = rendererkit::enter<BgfxProvider>(p, e);
-    if (!r) return e;
-    if (!out || out->struct_size < sizeof(EngRendererFrameStats))
-        return r->fail(ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
-    out->draws = r->draws;
-    out->triangles = r->triangles;
-    out->gpu_time_ns = out->gpu_memory_bytes = 0;
-    return ENG_OK;
+    return rendererkit::call<BgfxProvider>(p, "stats.get", [&](BgfxProvider* r) -> EngResult {
+        if (!out || out->struct_size < sizeof(EngRendererFrameStats))
+            return r->fail(ENG_ERROR_INVALID_ARGUMENT, "stats.get: out is NULL or its struct_size is too small");
+        out->draws = r->draws;
+        out->triangles = r->triangles;
+        out->gpu_time_ns = out->gpu_memory_bytes = 0;
+        return ENG_OK;
+    });
 }
 
 const EngRendererCapture kCapture = {(uint32_t)sizeof(EngRendererCapture), 1u, capture};

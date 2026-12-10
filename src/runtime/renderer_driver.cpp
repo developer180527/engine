@@ -154,8 +154,14 @@ EngResult RendererDriver::frame(const EngRenderView* views, uint32_t viewCount, 
     const std::vector<EngAsset>& reloaded = m_host->take();
     p.reloaded_assets = reloaded.data();
     p.reloaded_asset_count = uint32_t(reloaded.size());
+    if (f.uiCount && !f.uis) {
+        m_queued.clear();
+        why = "frame: uiCount is not zero and uis is NULL";
+        return ENG_ERROR_INVALID_ARGUMENT;
+    }
     if (m_provider->caps & ENG_RENDERER_CAP_UI) {
-        m_lists.assign(f.uis, f.uis + (f.uis ? f.uiCount : 0));
+        m_lists.clear();
+        if (f.uiCount) m_lists.assign(f.uis, f.uis + f.uiCount);
         for (const Queued& q : m_queued) {
             uint32_t id = 0;
             for (const auto& [ui, n] : m_uiIds)

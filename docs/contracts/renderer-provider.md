@@ -12,6 +12,7 @@ tests:
   - tests/renderer_conformance_test.cpp
   - tests/renderer_conformance_bgfx_test.cpp
   - tests/renderer_driver_test.cpp
+  - tests/renderer_kit_test.cpp
 covers:
   - include/eng/eng_renderer.h
   - src/render/renderer_provider_kit.h
@@ -87,6 +88,6 @@ Picking may answer a frame late (`ENG_NOT_READY`).
   writes its reason into the buffer it was given, and leaves no object.
 - A `contract_version` the renderer was not built for is
   `ENG_ERROR_ABI_MISMATCH`, naming both versions.
-- `ENG_ERROR_DEVICE_LOST` is final: every later call but `destroy` returns it;
-  the engine falls back to the null renderer, saying so, or stops. Each real
-  renderer's own tests check it (the suite cannot force a loss).
+- `ENG_ERROR_DEVICE_LOST` is final (the kit latches it): every later call but `destroy` returns it; the engine
+  falls back to the null renderer, saying so, or stops. No exception leaves a call (the kit's barrier: `OUT_OF_MEMORY`
+  or `INTERNAL`); a refused resize keeps the old size (`renderer_kit_test`).

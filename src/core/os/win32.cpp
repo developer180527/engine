@@ -170,6 +170,9 @@ bool backgroundThisProcess() noexcept {
 // so the limit predates the child's first instruction.
 bool limitThisProcessMemory(uint64_t) noexcept { return false; }
 
+// No uid and gid: Docker Desktop maps a Windows user's files itself.
+bool userAndGroupIds(uint32_t&, uint32_t&) noexcept { return false; }
+
 // CreateProcessW with no shell; stdout and stderr both to the log FILE (a pipe
 // would have to be drained while the child runs, or it blocks once full). With
 // ownGroup the child starts suspended inside a job object that ends it, and

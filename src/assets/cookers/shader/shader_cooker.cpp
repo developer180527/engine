@@ -44,31 +44,30 @@ std::string hex(uint32_t v) {
 // so this is the only place that can see them.
 //
 // `visited` makes the walk terminate on include cycles and keeps a diamond from
-// being hashed twice; `depth` bounds a pathological chain. Order is stable
-// because it follows the file's own include order — the hash must be
-// deterministic across machines or the DDC key differs for identical input.
-// Collects PATHS; the pipeline hashes them (ICooker::declaredInputs). This used
-// to hash inline, which meant the shader cooker was hand-rolling the same job
-// every cooker with extra file inputs had to hand-roll — and a cooker that
-// simply forgot was indistinguishable from one with no extra inputs. Ordering no
-// longer matters here either: computeDdcKey sorts declared inputs, so
-// determinism across machines no longer rests on the include walk being stable.
-void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includeDirs,
-                       std::set<fs::path>& visited,
-                       std::vector<fs::path>& out, int depth = 0) {
-    if (depth > 16) return;
+// being hashed twice. The walk is iterative, so no chain is too deep for it:
+// it either finds the whole tree or, past kMaxShaderSources files, says so and
+// the cook is refused. A key over part of the tree would serve stale bytecode
+// when a file past the cut changed (the review of 1d8e52f found the old depth
+// limit doing exactly that, silently).
+// Collects PATHS; the pipeline hashes them (ICooker::declaredInputs), and
+// computeDdcKey sorts them, so the order of the walk does not reach the key.
+constexpr size_t kMaxShaderSources = 4096;
+
+// The files one source names, by `#include "..."` and Slang's `import a.b;`,
+// found beside it or under an include directory.
+std::vector<fs::path> namedBy(const fs::path& file, const std::string& text,
+                              const std::vector<fs::path>& includeDirs) {
+    std::vector<fs::path> found;
     std::error_code ec;
-    const fs::path canon = fs::weakly_canonical(file, ec);
-    const fs::path key = ec ? file : canon;
-    if (!visited.insert(key).second) return;
-
-    const std::string text = slurp(file);
-    // A file that cannot be read is still DECLARED: the pipeline keys it as
-    // "missing", so the key moves when it appears. Returning early just means
-    // we cannot scan it for further includes.
-    out.push_back(file);
-    if (text.empty()) return;
-
+    auto resolve = [&](const std::string& name) {
+        std::vector<fs::path> candidates{ file.parent_path() / name };
+        for (const auto& d : includeDirs) candidates.push_back(d / name);
+        for (const auto& c : candidates)
+            if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
+                found.push_back(c);
+                return;
+            }
+    };
     // Deliberately a plain scan for `#include "..."`, not a preprocessor: an
     // include inside an #if that is currently false still gets hashed. That
     // over-approximates (an edit to it re-cooks when it needn't have), which is
@@ -83,20 +82,10 @@ void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includ
         if (close == std::string::npos) break;
         const std::string name = text.substr(open + 1, close - open - 1);
         i = close;
-
-        std::vector<fs::path> candidates{ file.parent_path() / name };
-        for (const auto& d : includeDirs) candidates.push_back(d / name);
-        for (const auto& c : candidates) {
-            if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
-                collectSourceTree(c, includeDirs, visited, out, depth + 1);
-                break;
-            }
-        }
+        resolve(name);
     }
-
-    // Slang's `import a.b;` at the start of a line reads a/b.slang, beside
-    // the importer or under an include directory. Scanned in every file, which
-    // can only over-declare.
+    // Slang's `import a.b;` at the start of a line reads a/b.slang. Scanned in
+    // every file, which can only over-declare.
     for (size_t i = 0; (i = text.find("import", i)) != std::string::npos; ) {
         const size_t at = i;
         i += 6;
@@ -114,16 +103,37 @@ void collectSourceTree(const fs::path& file, const std::vector<fs::path>& includ
             mod += (c == '.') ? '/' : c;
         }
         if (mod.empty() || mod.front() == '"') continue;   // the string form is rare; not followed
-        const std::string name = mod + ".slang";
-        std::vector<fs::path> candidates{ file.parent_path() / name };
-        for (const auto& d : includeDirs) candidates.push_back(d / name);
-        for (const auto& c : candidates) {
-            if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
-                collectSourceTree(c, includeDirs, visited, out, depth + 1);
-                break;
-            }
-        }
+        resolve(mod + ".slang");
     }
+    return found;
+}
+
+// Every source `roots` reach, transitively. False with `why` past
+// kMaxShaderSources files: `out` is then part of the tree, never a key.
+bool collectSourceTree(const std::vector<fs::path>& roots, const std::vector<fs::path>& includeDirs,
+                       std::vector<fs::path>& out, std::string& why) {
+    std::set<fs::path> visited;
+    std::vector<fs::path> todo(roots.rbegin(), roots.rend());
+    while (!todo.empty()) {
+        const fs::path file = todo.back();
+        todo.pop_back();
+        std::error_code ec;
+        const fs::path canon = fs::weakly_canonical(file, ec);
+        if (!visited.insert(ec ? file : canon).second) continue;
+        if (out.size() == kMaxShaderSources) {
+            why = "its sources import or include more than " + std::to_string(kMaxShaderSources) +
+                  " files; the cook key could not cover them all";
+            return false;
+        }
+        // A file that cannot be read is still DECLARED: the pipeline keys it as
+        // "missing", so the key moves when it appears.
+        out.push_back(file);
+        const std::string text = slurp(file);
+        if (text.empty()) continue;
+        std::vector<fs::path> next = namedBy(file, text, includeDirs);
+        todo.insert(todo.end(), next.rbegin(), next.rend());   // depth first, in the file's order
+    }
+    return true;
 }
 
 // Where a manifest's sources find what they import: beside each stage source,
@@ -282,11 +292,11 @@ ShaderCooker::declaredInputs(const assetlib::CookContext& ctx) const {
     if (!parseShaderManifest(slurp(ctx.sourcePath), ctx.sourcePath.parent_path(),
                              man).ok)
         return {};
-    std::set<fs::path>    visited;
     std::vector<fs::path> out;
-    const std::vector<fs::path> incs = includeDirsFor(man, ctx.sourcePath.parent_path());
-    collectSourceTree(man.vertexPath, incs, visited, out);
-    collectSourceTree(man.fragmentPath, incs, visited, out);
+    std::string why;
+    // Past the limit, what was found: cook() refuses that shader, so no bytes
+    // are ever cached under a key that missed a file.
+    collectSourceTree({man.vertexPath, man.fragmentPath}, includeDirsFor(man, ctx.sourcePath.parent_path()), out, why);
     return out;
 }
 
@@ -318,6 +328,16 @@ assetlib::CookResult ShaderCooker::cook(const assetlib::CookContext& ctx) {
     for (const auto* p : { &man.vertexPath, &man.fragmentPath }) {
         if (!fs::exists(*p, ec)) {
             res.error = "shader source not found: " + p->string();
+            return res;
+        }
+    }
+
+    {   // The whole tree is the key, or there is no cook (declaredInputs).
+        std::vector<fs::path> tree;
+        std::string why;
+        if (!collectSourceTree({man.vertexPath, man.fragmentPath}, includeDirsFor(man, ctx.sourcePath.parent_path()),
+                               tree, why)) {
+            res.error = "\"" + man.name + "\": " + why;
             return res;
         }
     }

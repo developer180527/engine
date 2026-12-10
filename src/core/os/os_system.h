@@ -29,6 +29,10 @@ std::string libraryError();
 
 // ── This process ─────────────────────────────────────────────────────────────
 unsigned long processId() noexcept;
+// This process's user and group ids, for a child that must write files as
+// this user (engine_build's build container: docker run -u uid:gid). False
+// where the OS has none (Windows).
+bool userAndGroupIds(uint32_t& uid, uint32_t& gid) noexcept;
 // The running executable, canonical. Empty when the OS cannot say (a masked
 // /proc). Never throws: it runs inside static initialisers.
 std::filesystem::path executablePath() noexcept;

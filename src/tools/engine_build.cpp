@@ -74,27 +74,41 @@
 #include "core/os/os_system.h"
 #include "project/provider_resolve.h"
 
+
 namespace fs = std::filesystem;
 
 #ifndef ENGINE_SOURCE_ROOT
 #error "ENGINE_SOURCE_ROOT must be defined by the build"
 #endif
 
-static int run(const std::string& cmd) {
-    std::printf("[engine_build] $ %s\n", cmd.c_str());
+// A long tool run, streamed to this process's output: no shell, so a path is
+// one argument whatever it holds (quotes, $(...), backticks), never a command.
+// The child stays in this process's group, so a terminal's Ctrl-C ends it too.
+// Its exit code; -1 when it could not start or was killed.
+struct Cmd {
+    fs::path exe;
+    std::vector<std::string> args;
+    Cmd& operator<<(const char* a) { args.push_back(a); return *this; }
+    Cmd& operator<<(const std::string& a) { args.push_back(a); return *this; }
+    Cmd& operator<<(const fs::path& a) { args.push_back(a.string()); return *this; }
+    Cmd& operator<<(const std::vector<std::string>& more) { args.insert(args.end(), more.begin(), more.end()); return *this; }
+};
+static int run(const Cmd& cmd) {
+    std::string line = cmd.exe.string();
+    for (const auto& a : cmd.args) line += " " + (a.find_first_of(" \"'$`") != std::string::npos ? "'" + a + "'" : a);
+    std::printf("[engine_build] $ %s\n", line.c_str());
     std::fflush(stdout);
-#if defined(_WIN32)
-    // std::system runs `cmd.exe /c <command>`, and cmd strips the first and the
-    // last quote of a command that starts with one and holds more, so
-    // "C:\...\engine_cook" "C:\...\project" became a different, broken command
-    // (the cook failed on Windows CI's first run, WO-088). One more pair of
-    // quotes around the whole command is what cmd removes instead.
-    return std::system(("\"" + cmd + "\"").c_str());
-#else
-    return std::system(cmd.c_str());
-#endif
+    engine::os::SpawnOptions opt;
+    opt.ownGroup = false;
+    engine::os::Child child;
+    std::string why;
+    if (!engine::os::spawnProcess(cmd.exe, cmd.args, opt, child, why)) {
+        std::printf("[engine_build] could not start %s: %s\n", cmd.exe.string().c_str(), why.c_str());
+        return -1;
+    }
+    const engine::os::ProcessResult pr = engine::os::waitProcess(child);
+    return pr.exited ? pr.exitCode : -1;
 }
-static std::string q(const fs::path& p) { return "\"" + p.string() + "\""; }
 
 // ── The report ──────────────────────────────────────────────────────────────
 namespace addon = engine::addon;
@@ -166,7 +180,7 @@ static int failed(const std::string& why) { return finish(addon::Verdict::Fail, 
 // editor two) and by RAM (~2 GB per heavy TU, 60% of RAM usable), the same
 // policy as the cooker (asset-cook-architecture.md §4.3). ENGINE_BUILD_JOBS
 // overrides for a build farm.
-static std::string jobFlag() {
+static std::vector<std::string> jobFlag() {
     unsigned byCores = std::thread::hardware_concurrency();
     if (byCores == 0) byCores = 2;
     byCores = (byCores > 2) ? byCores - 2 : 1;
@@ -181,7 +195,7 @@ static std::string jobFlag() {
         const long v = std::strtol(env, nullptr, 10);
         if (v > 0) n = (unsigned)v;
     }
-    return " -j " + std::to_string(n);
+    return {"-j", std::to_string(n)};
 }
 
 // Runtime-consumed loose formats: everything else in assets/ is authoring input
@@ -311,29 +325,28 @@ static bool loadProviderInputs(const fs::path& engineRoot, provsel::Inputs& in, 
     return true;
 }
 
-static std::string engineRevision(const fs::path& engineRoot) {
-    const std::string cmd = "git -C " + q(engineRoot) + " rev-parse HEAD 2>" +
+static fs::path findTool(const std::string& name);
+static fs::path exeName(const std::string& stem) {
 #if defined(_WIN32)
-        "NUL";
+    return stem + ".exe";
 #else
-        "/dev/null";
+    return stem;
 #endif
-    std::string out;
-#if defined(_WIN32)
-    FILE* p = _popen(cmd.c_str(), "r");
-#else
-    FILE* p = popen(cmd.c_str(), "r");
-#endif
-    if (!p) return "unknown";
-    char buf[128];
-    while (std::fgets(buf, sizeof buf, p)) out += buf;
-#if defined(_WIN32)
-    _pclose(p);
-#else
-    pclose(p);
-#endif
+}
+
+// git's HEAD, run with no shell (its output through a file beside the work).
+static std::string engineRevision(const fs::path& engineRoot, const fs::path& work) {
+    const fs::path git = findTool("git");
+    if (git.empty()) return "unknown";
+    std::error_code ec;
+    fs::create_directories(work / "logs", ec);
+    const fs::path log = work / "logs" / "git-rev-parse.log";
+    const engine::os::ProcessResult pr =
+        engine::os::runProcess(git, {"-C", engineRoot.string(), "rev-parse", "HEAD"}, log);
+    std::string out = pr.exited && pr.exitCode == 0 ? readText(log) : std::string();
     while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-    return out.empty() ? "unknown" : out;
+    const bool hex = out.size() == 40 && out.find_first_not_of("0123456789abcdef") == std::string::npos;
+    return hex ? out : "unknown";
 }
 
 // ── Tools on this machine ────────────────────────────────────────────────────
@@ -592,36 +605,35 @@ static bool preflight(Ctx& c, std::string& why) {
 // ── compile ──────────────────────────────────────────────────────────────────
 // The min OS and archs as configure flags for this platform (build-pipeline.md
 // §3): one setting, carried to every compiler call of the tree and the kits.
-static std::string targetFlags(const Ctx& c) {
-    std::string f;
+static std::vector<std::string> targetFlags(const Ctx& c) {
+    std::vector<std::string> f;
     if (c.platform == "macos") {
         std::string archs;
         for (const auto& a : c.target.archs) archs += (archs.empty() ? "" : ";") + a;
-        f += " -DCMAKE_OSX_DEPLOYMENT_TARGET=" + c.target.minOs.text();
-        f += " \"-DCMAKE_OSX_ARCHITECTURES=" + archs + "\"";
+        f.push_back("-DCMAKE_OSX_DEPLOYMENT_TARGET=" + c.target.minOs.text());
+        f.push_back("-DCMAKE_OSX_ARCHITECTURES=" + archs);
     } else if (c.platform == "windows") {
         // _WIN32_WINNT names a Windows generation, not a build: every 10.x and
         // 11 is 0x0A00. The build number is the floor the profile checks.
-        f += " -DENGINE_WIN32_WINNT=0x0A00";
+        f.push_back("-DENGINE_WIN32_WINNT=0x0A00");
     } else if (c.platform == "linux") {
-#if defined(_WIN32)
-        f += " \"-DCMAKE_INSTALL_RPATH=$ORIGIN/lib\"";
-#else
-        f += " '-DCMAKE_INSTALL_RPATH=$ORIGIN/lib'";
-#endif
-        f += " -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON";
+        f.push_back("-DCMAKE_INSTALL_RPATH=$ORIGIN/lib");   // one argument: no shell expands it
+        f.push_back("-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON");
     }
     return f;
 }
 
 // A cmake command, inside the build container when the target has one.
-static std::string cmakeCmd(const Ctx& c, const std::string& args) {
-    if (c.container.empty()) return q(c.tool_cmake) + " " + args;
+static Cmd cmakeCmd(const Ctx& c) {
+    if (c.container.empty()) return Cmd{c.tool_cmake, {}};
     // The engine and the project at the same paths inside, so the tree's
     // absolute paths stay valid; run as this user, so the files stay theirs.
-    return q(c.tool_docker) + " run --rm -u \"$(id -u):$(id -g)\" -v " + q(c.engineRoot) + ":" + q(c.engineRoot) +
-           " -v " + q(c.project) + ":" + q(c.project) + " -w " + q(c.engineRoot) + " " + c.container + " cmake " +
-           args;
+    Cmd d{c.tool_docker, {"run", "--rm"}};
+    uint32_t uid = 0, gid = 0;
+    if (engine::os::userAndGroupIds(uid, gid)) d << "-u" << (std::to_string(uid) + ":" + std::to_string(gid));
+    d << "-v" << (c.engineRoot.string() + ":" + c.engineRoot.string()) << "-v"
+      << (c.project.string() + ":" + c.project.string()) << "-w" << c.engineRoot << c.container << "cmake";
+    return d;
 }
 
 static std::string shipKey(const Ctx& c) {
@@ -636,7 +648,8 @@ static bool compile(Ctx& c, std::string& why) {
     // "last_rotor_kit"): a sample whose CMake is part of the engine's. They
     // build in the shipping tree, beside the player, with its min OS and archs.
     if (!c.proj.contains("kits")) c.proj["kits"] = nlohmann::json::array();
-    std::string treeKits;
+    std::vector<std::string> treeKits;
+    std::string treeKitsText;
     for (const auto& kit : c.proj["kits"])
         if (kit.value("enabled", true) && kit.contains("target")) {
             const std::string t = kit.value("target", std::string{});
@@ -644,23 +657,24 @@ static bool compile(Ctx& c, std::string& why) {
                 why = "kit '" + kit.value("name", std::string("?")) + "': \"target\" is not a target name";
                 return false;
             }
-            treeKits += " " + t;
+            treeKits.push_back(t);
+            treeKitsText += " " + t;
         }
-    std::string generator;
+    std::vector<std::string> generator;
 #ifdef ENGINE_CMAKE_GENERATOR
     if (!fs::exists(c.shipTree / "CMakeCache.txt") && std::string(ENGINE_CMAKE_GENERATOR).size())
-        generator = " -G \"" + std::string(ENGINE_CMAKE_GENERATOR) + "\"";
+        generator = {"-G", ENGINE_CMAKE_GENERATOR};
 #endif
-    const std::string flags = targetFlags(c);
-    if (run(cmakeCmd(c, "-S " + q(c.engineRoot) + " -B " + q(c.shipTree) + generator +
-                            " -DENGINE_WITH_SOURCE_IMPORTERS=OFF -DCMAKE_BUILD_TYPE=Release" +
-                            // The player is all a game ships: no editor, tools, samples or tests.
-                            " -DENGINE_BUILD_EDITOR=OFF -DENGINE_BUILD_TOOLS=OFF -DBUILD_TESTING=OFF" +
-                            (treeKits.empty() ? " -DENGINE_BUILD_SAMPLES=OFF" : " -DENGINE_BUILD_SAMPLES=ON") +
-                            " \"-DENGINE_PROVIDERS_SELECTED=" + c.selected + "\"" + flags +
-                            // Stated every time, ON or OFF: the tree is reused, and a cached ON
-                            // from a test package must never reach a game's player.
-                            (c.conformance ? " -DENGINE_PLAYER_CONFORMANCE=ON" : " -DENGINE_PLAYER_CONFORMANCE=OFF"))) != 0) {
+    const std::vector<std::string> flags = targetFlags(c);
+    if (run(cmakeCmd(c) << "-S" << c.engineRoot << "-B" << c.shipTree << generator
+                        << "-DENGINE_WITH_SOURCE_IMPORTERS=OFF" << "-DCMAKE_BUILD_TYPE=Release"
+                        // The player is all a game ships: no editor, tools, samples or tests.
+                        << "-DENGINE_BUILD_EDITOR=OFF" << "-DENGINE_BUILD_TOOLS=OFF" << "-DBUILD_TESTING=OFF"
+                        << (treeKits.empty() ? "-DENGINE_BUILD_SAMPLES=OFF" : "-DENGINE_BUILD_SAMPLES=ON")
+                        << ("-DENGINE_PROVIDERS_SELECTED=" + c.selected) << flags
+                        // Stated every time, ON or OFF: the tree is reused, and a cached ON
+                        // from a test package must never reach a game's player.
+                        << (c.conformance ? "-DENGINE_PLAYER_CONFORMANCE=ON" : "-DENGINE_PLAYER_CONFORMANCE=OFF")) != 0) {
         why = "configuring the shipping tree failed";
         return false;
     }
@@ -686,8 +700,8 @@ static bool compile(Ctx& c, std::string& why) {
         why = std::string("reading the shipping tree's providers.json failed: ") + e.what();
         return false;
     }
-    if (run(cmakeCmd(c, "--build " + q(c.shipTree) + " --target engine_player" + treeKits + jobFlag())) != 0) {
-        why = treeKits.empty() ? "building engine_player failed" : "building engine_player and" + treeKits + " failed";
+    if (run(cmakeCmd(c) << "--build" << c.shipTree << "--target" << "engine_player" << treeKits << jobFlag()) != 0) {
+        why = treeKits.empty() ? "building engine_player failed" : "building engine_player and" + treeKitsText + " failed";
         return false;
     }
 #if defined(_WIN32)
@@ -723,12 +737,12 @@ static bool compile(Ctx& c, std::string& why) {
             why = "kit '" + name + "': no CMakeLists at " + srcDir.string();
             return false;
         }
-        if (run(cmakeCmd(c, "-S " + q(srcDir) + " -B " + q(kitBuild) + generator +
-                                " -DCMAKE_BUILD_TYPE=Release -DENGINE_ROOT=" + q(c.engineRoot) + flags)) != 0) {
+        if (run(cmakeCmd(c) << "-S" << srcDir << "-B" << kitBuild << generator << "-DCMAKE_BUILD_TYPE=Release"
+                            << ("-DENGINE_ROOT=" + c.engineRoot.string()) << flags) != 0) {
             why = "kit '" + name + "': configure failed";
             return false;
         }
-        if (run(cmakeCmd(c, "--build " + q(kitBuild) + jobFlag())) != 0) {
+        if (run(cmakeCmd(c) << "--build" << kitBuild << jobFlag()) != 0) {
             why = "kit '" + name + "': build failed";
             return false;
         }
@@ -963,7 +977,7 @@ static bool makeIcon(Ctx& c, const fs::path& icns, std::string& why) {
 
 static nlohmann::json providersLock(const Ctx& c) {
     nlohmann::json lock = {{"platform", c.platform}, {"flavour", c.flavour},
-                           {"engine_revision", engineRevision(c.engineRoot)}};
+                           {"engine_revision", engineRevision(c.engineRoot, c.work)}};
     nlohmann::json list = nlohmann::json::array();
     for (const provsel::KindResult& k : c.providers.kinds) {
         std::string contract;
@@ -1542,7 +1556,8 @@ static int toolMain(int argc, char** argv) {
 
     // ── cook ───────────────────────────────────────────────────────────────
     stageBegin("cook");
-    if (run(q(c.selfDir / "engine_cook") + " " + q(c.project)) != 0) return failed("cook failed — fix assets first");
+    if (run(Cmd{c.selfDir / exeName("engine_cook"), {c.project.string()}}) != 0)
+        return failed("cook failed — fix assets first");
     stageDone("cook");
 
     // ── compile ────────────────────────────────────────────────────────────
