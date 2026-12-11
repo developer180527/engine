@@ -12,9 +12,8 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 18/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
+- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 19/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
   - parity, each item against the ImGui editor and checked off here as it lands:
-  - menu bar and every shortcut in `imgui_shortcuts.h`. The shortcuts are at parity (both editors read one `ShortcutMap`). The menus have the full set since b1c0c35c (the Mac's menu bar; the strip elsewhere), with the unbuilt items badged WIP. Built since: Cut, Copy, Paste, Rename, Step Frame, Frame Selected, Profiler, Keyboard Shortcuts; then File's New Scene, Open Scene, Open Recent and Save As (`EditorSession`, a dialog in `libgui/panels/scene_files_view.h`; the open scene is saved first, as quitting saves it; recent scenes in `editor.json`) and Close Project (the editor starts again with no project, so the hub). The ImGui editor has none of these. Still WIP, each waiting on something: About and Preferences, Select All (multi-select), Show Grid, Recook All (a forced recook), Docs, Scripting, Report Bug. Checked off when those are built
   - window chrome: the hidden title bar on macOS, and the drawn buttons on Windows. macOS done (slice 5); the Windows buttons are drawn but unchecked on Windows
 - [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — developer180527, since 2026-12-06; 1/7 done; systems: physics, public API (eng), runtime, samples/last_rotor. Still open:
   - **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
@@ -35,7 +34,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | blocked by WO-106 | — |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 18/21 | developer180527 |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 19/21 | developer180527 |
 | [WO-110](WO-110-the-api-grows-where-games-need-it.md) | The API grows where games need it | Process & context | capi, public API (eng), scene, tests | L | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
 | [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125, WO-105 | — |
