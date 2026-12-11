@@ -1,0 +1,144 @@
+name: Parked renderers
+
+# wgpu and librhi are off by default and their orders parked until a game
+# needs a second renderer (DR-0046). Nothing else builds them, so without this
+# they would stop compiling unseen, and the day a game needs one would start
+# with a repair. Weekly, build only: they are built, not run (CI runners have no
+# GPU to judge their pictures by), and nothing here gates a push.
+#
+# macOS only: it is where both were brought up and tested; their ports
+# elsewhere were never finished, and parked work does not start them.
+#
+# The whole tree with the renderer on, not only its library: the tests and
+# tools that link it are what breaks when an engine API moves under them.
+
+env:
+  # As ci.yml: wgpu-native is Rust, and so is libgui.
+  RUST_TOOLCHAIN: "1.99.1"
+
+on:
+  # Sunday 04:00 UTC, after perf.yml's weekly run at 03:00.
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: renderers-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.name }} (build only)
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: wgpu
+            slug: parked-wgpu
+            flags: -DENGINE_WITH_WGPU=ON -DENGINE_WITH_LIBRHI=OFF
+            binaries: wgpu_renderer_test wgpu_ui_conformance_test forward_submit_bench
+          - name: librhi
+            slug: parked-librhi
+            flags: -DENGINE_WITH_LIBRHI=ON -DENGINE_WITH_WGPU=OFF
+            binaries: librhi_renderer_test librhi_ui_conformance_test librhi_pin_test forward_submit_bench
+            needs_librhi: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
+          fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
+
+      # The action builds on without librhi when it cannot fetch it, which is
+      # right for every other job and would make this one prove nothing.
+      - name: librhi fetched
+        if: matrix.needs_librhi
+        shell: bash
+        run: |
+          if [ ! -f third_party/librhi/CMakeLists.txt ]; then
+            echo "::error::librhi was not fetched: this leg needs the LIBRHI_TOKEN secret (a token that can read developer180527/librhi)"
+            exit 1
+          fi
+
+      - name: Apply third-party patches
+        if: hashFiles('third_party/patches/*.patch') != ''
+        shell: bash
+        run: ./scripts/apply_third_party_patches.sh
+
+      - run: brew install ninja
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.slug }}
+          max-size: 1G
+          evict-old-files: job
+
+      - name: Tool cache location
+        shell: bash
+        run: echo "ENGINE_TOOLS_CACHE=$RUNNER_TEMP/engine-tools" >> "$GITHUB_ENV"
+      - name: Tool cache (slangc)
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/engine-tools
+          key: engine-tools-${{ matrix.slug }}-${{ hashFiles('cmake/EngineSlang.cmake') }}
+
+      # Release, as build-inst, where both were last built locally.
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            ${{ matrix.flags }} \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # -k 0: every error in one run, not the first (ci.yml's Build says why).
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build --parallel -- -k 0 2>&1 | tee build-output.log
+
+      - name: Summarise compiler errors
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## ${{ matrix.name }}: compiler errors"
+            echo '```'
+            grep -E "error:|error [A-Z]+[0-9]+:|FAILED:" build-output.log | head -60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The option could stop taking effect (a default, an `if` around the
+      # target) and the build would pass having built neither renderer.
+      - name: Assert the renderer was built
+        shell: bash
+        run: |
+          for t in ${{ matrix.binaries }}; do
+            test -x "build/$t" || { echo "::error::build/$t was not produced: the ${{ matrix.name }} renderer was not built"; exit 1; }
+          done
+          echo "OK: ${{ matrix.binaries }}"
+
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ci_cache_prune.py --leg "${{ matrix.slug }}"

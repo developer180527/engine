@@ -32,3 +32,4 @@ Nothing: until this lands, a project choosing `forward-wgpu` gets it through `IR
 
 ## Log
 - 2026-12-09 split from WO-146.
+- 2026-12-11 parked, its renderer off by default (DR-0046). `.github/workflows/renderers.yml` builds the tree with it on, weekly on macOS, build only, so it still compiles the day a game needs it.

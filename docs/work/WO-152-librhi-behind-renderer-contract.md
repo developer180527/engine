@@ -32,3 +32,4 @@ Nothing: until this lands, a project choosing `forward-librhi` gets it through `
 
 ## Log
 - 2026-12-09 split from WO-090.
+- 2026-12-11 parked, its renderer off by default (DR-0046). `.github/workflows/renderers.yml` builds the tree with it on, weekly on macOS, build only; that leg needs the `LIBRHI_TOKEN` secret and fails by name without it.
