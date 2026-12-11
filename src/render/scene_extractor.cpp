@@ -98,6 +98,7 @@
 #include "animation/skin_palette.h"
 
 #include <algorithm>
+#include <bit>       // std::countr_zero: __builtin_ctzll is not MSVC's
 #include <cassert>
 #include <cmath>
 #include <cstdlib>   // std::abort: the retained-table diff mode
@@ -637,7 +638,7 @@ RenderView SceneExtractor::build(flecs::world& world, const float view[16],
         m_dirty.clear();   // in slot order, each once; the bits cleared for the next pass
         for (std::size_t wd = 0; wd < L.dirty.size(); ++wd) {
             for (uint64_t b = bits[wd]; b; b &= b - 1)
-                m_dirty.push_back(uint32_t(wd * 64 + (uint32_t)__builtin_ctzll(b)));
+                m_dirty.push_back(uint32_t(wd * 64 + (uint32_t)std::countr_zero(b)));
             bits[wd] = 0;
         }
 

@@ -390,8 +390,8 @@ public:
             }
             return false;
         };
-        auto differ = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
-            if (a.size() != b.size()) return ~0ull;
+        auto differ = [](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) -> uint64_t {
+            if (a.size() != b.size()) return ~uint64_t(0);
             uint64_t n = 0;
             for (size_t i = 0; i < a.size(); ++i) n += uint64_t(std::abs(int(a[i]) - int(b[i])));
             return n;
@@ -556,6 +556,7 @@ public:
         else {
             int n = 0;
             double cpu = 0;
+            std::map<std::string, int> whys;
             // Nothing in the world but the project's own: no demo grid, whose
             // spinners kept the editor drawing every frame (BUG-0272). The
             // spinners are not stopped here: that hid it.
@@ -563,12 +564,15 @@ public:
             for (int tries = 0; alive && tries < 3; ++tries) {
                 stepFor(2.0, alive);
                 const std::clock_t c = std::clock();
-                n = stepFor(3.0, alive);
+                whys.clear();
+                n = stepFor(3.0, alive, &whys);
                 cpu = 100.0 * (double)(std::clock() - c) / CLOCKS_PER_SEC / 3.0;
                 if (n <= 6) break;
             }
-            std::printf("        left alone: %d frames in 3 s, %.1f %% of a core (last reason: %s)\n", n, cpu,
-                        m_s.redraw().why());
+            std::string tally;
+            for (const auto& [why, k] : whys) tally += (tally.empty() ? "" : ", ") + why + " " + std::to_string(k);
+            std::printf("        left alone: %d frames in 3 s, %.1f %% of a core (drawn for: %s)\n", n, cpu,
+                        tally.empty() ? "nothing" : tally.c_str());
             check(alive && n <= 6, "left alone it draws about once a second");
             auto spin = m_rt.ctx().ecs.entity().set<Spinner>({1.0f, 0.0f});
             n = stepFor(2.0, alive);
@@ -864,10 +868,15 @@ private:
         }
         return !m_poisoned;
     }
-    int stepFor(double secs, bool& alive) {
+    // Steps for `secs`; the frames drawn. `whys`, if given, gets each frame's
+    // reason counted, so a smoke that draws too much says what kept it drawing.
+    int stepFor(double secs, bool& alive, std::map<std::string, int>* whys = nullptr) {
         const uint64_t before = m_s.redraw().frames();
-        for (const double end = EditorSession::seconds() + secs; alive && EditorSession::seconds() < end;)
+        for (const double end = EditorSession::seconds() + secs; alive && EditorSession::seconds() < end;) {
+            const uint64_t was = m_s.redraw().frames();
             alive = step();
+            if (whys && m_s.redraw().frames() != was) ++(*whys)[m_s.redraw().why()];
+        }
         return (int)(m_s.redraw().frames() - before);
     }
     // The editor is in use while any of its windows has focus: a torn-off
