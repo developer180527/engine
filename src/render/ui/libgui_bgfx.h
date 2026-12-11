@@ -50,7 +50,7 @@ public:
     bool render(LibguiUi* ui, bgfx::ViewId view, uint16_t fbWidth, uint16_t fbHeight, Output output);
 
     // A finished frame as plain data, its pointers valid while it is drawn:
-    // what a renderer behind the contract is handed (EngUiDrawList, WO-145),
+    // what a renderer behind the contract is handed (EngUiDrawList, contract 3),
     // or a Ui's own (frameOf). Chunks hold at most 65536 vertices.
     struct Frame {
         float width = 0, height = 0, scale = 1;

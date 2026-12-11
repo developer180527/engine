@@ -17,9 +17,9 @@ source: WO-090's conformance item, split out 2026-12-09 (owner: "split them out 
 parked-until: a game needs a second renderer (DR-0046)
 ---
 ## Why
-`tests/renderer_conformance/` checks the renderer contract (`include/eng/eng_renderer.h`) on the C API alone, and only the null renderer implements it; librhi, like bgfx and wgpu, is driven through `IRenderer`, handed the engine's registries. WO-099 puts bgfx behind the table and WO-145 adds the picture part, so a librhi table before them would pass the protocol while drawing nothing and guess at what WO-099 settles (WO-149 says the same for wgpu).
+`tests/renderer_conformance/` checks the renderer contract (`include/eng/eng_renderer.h`) on the C API alone, and only the null renderer implements it; librhi, like bgfx and wgpu, is driven through `IRenderer`, handed the engine's registries. WO-099 puts bgfx behind the table, with goldens for the picture, so a librhi table before it would guess at what WO-099 settles (WO-149 says the same for wgpu).
 
-librhi is the third renderer DR-0039's freeze waits for, the one with different constraints from WebGPU's (bindless, no vertex buffers, no bind groups), so what it has to bend is the point (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08).
+librhi would be a renderer with different constraints from WebGPU's (bindless, no vertex buffers, no bind groups), so what it has to bend is the point (Godot's RenderingDevice, built against Vulkan alone, bent for D3D12 and Metal; research 2026-12-08).
 
 ## Done when
 - [ ] a `forward-librhi` `EngRendererProvider`: surfaces (window, offscreen, several at once), extract capturing the frame and present drawing it without reading the world, assets acquired from the host for its cook profile (metallib) and released, the optional parts it can offer (capture, stats)

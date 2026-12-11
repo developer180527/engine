@@ -1,5 +1,6 @@
-/* UNSTABLE (0.x): see eng_base.h. And PROVISIONAL besides: this contract
- * changes with its version until three renderers have held it (DR-0039).
+/* UNSTABLE (0.x): see eng_base.h. The seam for swapping renderers in
+ * development, promised to no one outside; it changes with its version
+ * (DR-0039, DR-0046).
  * It is a versioned C contract, not a frozen ABI (DR-0006 stands).
  *
  * eng_renderer.h: what a renderer implements, and what the engine gives it.
@@ -24,8 +25,8 @@
  *                renderer never creates a window.
  *   optional     picking, statistics, pixel capture and shader reload, each
  *                found by query_interface.
- *   UI           libgui's frames, as draw lists in the packet (WO-145): a
- *                game's HUD now, the editor's with WO-100.
+ *   UI           libgui's frames, as draw lists in the packet (contract 3):
+ *                a game's HUD, and the editor's (contract 7).
  *
  * ── The frame ──
  *   extract   on the frame thread, after the frame's simulation steps and
@@ -203,7 +204,7 @@ typedef struct EngDebugLine {
     uint32_t reserved;       /* must be zero */
 } EngDebugLine;
 
-/* ── UI: libgui's frames, drawn over a surface (WO-145) ──
+/* ── UI: libgui's frames, drawn over a surface (contract 3) ──
  * libgui's triangle form (libgui.h, "The triangle form"), handed on as it
  * is: a renderer ports libgui's mesh-path shader at one libgui render
  * contract and draws a list whose libgui_contract differs not at all, saying

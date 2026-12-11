@@ -182,7 +182,7 @@ private:
         return ENG_OK;
     }
 
-    // A UI draw list (WO-145): its surface alive, its arrays there, every
+    // A UI draw list (contract 3): its surface alive, its arrays there, every
     // chunk, batch and index inside what it was given. What a list draws
     // from (an atlas page, an image) a renderer looks up and skips if absent.
     EngResult checkUi(uint32_t i, const EngUiDrawList& u) {

@@ -788,7 +788,7 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
 
 }  // namespace
 
-// ── Poses: the engine animates, the renderer skins (WO-145) ──
+// ── Poses: the engine animates, the renderer skins (contract 4) ──
 // A skinned cube, every vertex on bone 0; the host's get_pose moves it.
 constexpr uint32_t kSkinnedMesh = 1002;
 struct SkinHost {

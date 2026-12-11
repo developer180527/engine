@@ -29,9 +29,9 @@ It reads the world through the C API during `extract` only (a renderer keeping a
 `core.Transform` stream also tells a new parent), gets the packet every renderer shares, acquires cooked bytes for
 its profile, and draws into surfaces the engine gives. It replaces `IRenderer`'s shape (`renderer.md`): a game's
 window (the C API's, `engine_host`'s) and the libgui editor are drawn through it; the ImGui editor keeps `IRenderer` (WO-106).
-The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. It is provisional, changing with
-`ENG_RENDERER_CONTRACT_VERSION`, until three renderers have held it. `tests/renderer_conformance/` plays the engine's
-side on the C API alone; every renderer passes it.
+The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. The contract changes with
+`ENG_RENDERER_CONTRACT_VERSION`: the seam for swapping renderers in development, promised to no one (DR-0046).
+`tests/renderer_conformance/` plays the engine's side on the C API alone; every renderer passes it.
 
 ## Nothing
 `engRendererNoneProvider()` ("none") draws nothing and keeps every rule: it refuses what a real renderer refuses,

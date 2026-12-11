@@ -411,7 +411,7 @@ int main() {
         mr.material_override = 0;
         engSetComponent(world, cube, cM, &mr, sizeof mr);
     }
-    {   // A pose (WO-145): the sim world's SkinnedMesh and palette, as the
+    {   // A pose (contract 4): the sim world's SkinnedMesh and palette, as the
         // animator leaves them, served by the host to the renderer.
         std::printf("poses\n");
         writeSkinnedCube(dir / "zombie.cmesh");
@@ -477,7 +477,7 @@ int main() {
         flecs::entity(rt->simWorld(), camera).remove<ColourGrading>();
     }
 #if ENGINE_WITH_GAME_UI
-    {   // A game's UI (WO-145): a libgui frame handed on as a draw list, drawn
+    {   // A game's UI (contract 3): a libgui frame handed on as a draw list, drawn
         // over the surface after its view.
         std::printf("UI\n");
         check((driver.provider()->caps & ENG_RENDERER_CAP_UI) != 0, "forward-bgfx draws UI");
