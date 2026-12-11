@@ -9,6 +9,8 @@ source:
 ---
 
 ## Decided
+> Amended 2026-12-11 by DR-0046: the contract is the seam for swapping renderers during development, offered to no one outside; a shipped game links one renderer.
+
 A renderer implements `EngRendererProvider` (`include/eng/eng_renderer.h`). It is
 a C table with a contract version and is provisional. This replaces the shape of
 `IRenderer` for every renderer after the bgfx one, and for that one when it moves.

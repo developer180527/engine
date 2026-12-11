@@ -18,6 +18,7 @@ touches:
   - third_party/imgui
   - third_party/ImGuizmo
 source: owner, 2026-12-02; follows WO-105
+transition: true
 ---
 ## Why
 After WO-105 the ImGui panels are a second copy of the editor. Every panel change would have to be made twice or the two would drift, and the copy that is not the default is the one that drifts.

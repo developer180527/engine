@@ -48,6 +48,8 @@ a new record that reverses it first (`docs/process/decisions/`).
 | 8 | **Every tool is a CLI over the library,** so people and agents can do what the editor does. | DR-0033a |
 | 9 | **Old data migrates, never breaks.** Unknown components are kept, not dropped. | DR-0034 |
 | 10 | **Refuse by name, never fall back silently.** A missing provider, kit or asset is an error that names it. | DR-0035 |
+| 11 | **Internal until games prove it.** No public promise before 3 to 5 shipped games; one boundary; one transition at a time; one renderer until a game needs another. | DR-0046 |
+| 12 | **No asset authoring.** Files come from other programs; the engine imports, cooks and tunes them. | DR-0046 |
 
 ## 3. Two kinds of user
 
@@ -69,13 +71,12 @@ contract.
   kits, physics, audio, animation, navigation. Programs link it (`libeng`). Kits
   look functions up by name at load, so they link nothing. `eng.hpp` wraps it for C++.
 - `include/engine/engine_api.h` and `engine_api_table.h`: the older kit ABI, still
-  loaded ([kit-abi.md](docs/contracts/kit-abi.md)).
+  loaded ([kit-abi.md](docs/contracts/kit-abi.md)); goes in WO-123 (DR-0046).
 - `include/engine/engine.h`: the C++ SDK. It includes private headers from `src/`,
-  so it is not a real boundary.
+  so it is not a real boundary; goes in WO-156 (DR-0046).
 
-**Planned:** a stable promise from 1.0, under which a kit works forever (DR-0041);
-kits that offer functions to other kits; generated bindings for Python, Swift, JS
-and Rust.
+**Planned:** one boundary, the C API, internal until 3 to 5 shipped games prove it (DR-0046);
+then a public 1.0 under which a kit works forever (DR-0041), and bindings for other languages.
 
 ## 5. Core
 

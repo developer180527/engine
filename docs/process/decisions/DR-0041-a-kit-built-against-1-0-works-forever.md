@@ -8,6 +8,8 @@ source:
 ---
 
 ## Decided
+> Amended 2026-12-11 by DR-0046: this applies from the first public 1.0, which waits for 3 to 5 shipped games.
+
 The owner, 2026-12-04: copy SQLite and Linux. From 1.0:
 
 - A public function, struct field or enum value is never removed and never

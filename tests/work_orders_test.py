@@ -161,6 +161,16 @@ for i in (5, 6, 7):
     f[f"WO-00{i}-x.md"] = order(f"WO-00{i}", state="active", touches=f"src/{i}.cpp",
                                 extra="owner: ann\nclaimed: 2026-12-01")
 rejects("WIP limit per owner", f, "ann has 3 orders active")
+f = base()   # DR-0046: two transitions active, even with two owners
+f["WO-005-x.md"] = order("WO-005", state="active", touches="src/5.cpp",
+                         extra="transition: true\nowner: ann\nclaimed: 2026-12-01")
+f["WO-006-x.md"] = order("WO-006", state="active", touches="src/6.cpp",
+                         extra="transition: true\nowner: bob\nclaimed: 2026-12-01")
+rejects("one transition at a time", f, "2 transitions active (WO-005, WO-006)")
+f["WO-005-x.md"] = order("WO-005", state="active", extra="transition: true\nowner: ann\nclaimed: 2026-12-01")
+f["WO-006-x.md"] = order("WO-006", extra="transition: true")
+rc, out, _ = run(f, ("check",))
+check(rc == 0, "one transition active and the next waiting is fine:\n" + out)
 
 # Titles: a value that STARTS with a quote but is not wrapped in quotes keeps it.
 f = with_("WO-003-c.md", order("WO-003").replace("title: Order WO-003", 'title: "Reveal" works'))

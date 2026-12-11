@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
     // contract (CAP_EDITOR, CAP_UI): forward-bgfx in this build.
     if (runtime.rendererName() != "forward-bgfx" || !cfg.contractRenderer) {
         std::fprintf(stderr, "editor: the project's renderer is '%s'; the editor runs only on "
-                     "'forward-bgfx' until another renderer has editor viewports (WO-150)\n",
+                     "'forward-bgfx' until a game needs another renderer (DR-0046)\n",
                      runtime.rendererName().c_str());
         runtime.shutdown();
         return 1;
@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
         // may name another, which this editor cannot draw on (as above).
         if (runtime.project().providers.renderer != runtime.rendererName()) {
             std::fprintf(stderr, "editor: %s chooses the renderer '%s'; the editor runs only on "
-                         "'forward-bgfx' until that renderer offers the editor's UI (WO-150)\n",
+                         "'forward-bgfx' until a game needs another renderer (DR-0046)\n",
                          picked.string().c_str(), runtime.project().providers.renderer.c_str());
             renderer.detach();
             runtime.shutdown();

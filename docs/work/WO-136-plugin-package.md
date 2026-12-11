@@ -5,7 +5,7 @@ title: A plugin is one folder with a manifest — runtime, editor and developer 
 program: providers
 priority: P2
 size: L
-state: todo
+state: parked
 depends: [WO-025, WO-141]
 touches:
   - src/project/project_context.h
@@ -16,6 +16,7 @@ touches:
   - docs/architecture/extension-model.md
   - docs/process/decisions/DR-0032-dev-machinery-is-absent-from-shipped-games.md
 source: owner 2026-12-08 ("make it properly shippable to a game"; "keep runtime code + assets separate from dev-time code + assets"); research 2026-12-08 (Unreal's .uplugin module types and loading phases, and Fab rebuilding source per engine version; Unity's Runtime/Editor assemblies and Samples~; Godot's per-platform library map and editor tag; O3DE's engine_api_dependencies; Blender's platforms, bundled wheels and declared permissions; VS Code's declared contributions and lazy activation)
+parked-until: the first public 1.0, after 3 to 5 shipped games (DR-0046)
 ---
 ## Why
 A kit today is a path to a built binary in `project.json`, the Last Rotor's pointing into the engine's own build tree (`../../../build/kits/last_rotor_kit.so`). `engine_build` builds it as a target of the engine's tree or guesses its source two folders above that path. Found 2026-12-08:

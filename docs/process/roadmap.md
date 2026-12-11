@@ -1,6 +1,6 @@
 ---
 status: decided
-verified: 2026-11-06
+verified: 2026-12-11
 ---
 # Roadmap: the order of the big pieces, and what we won't build
 
@@ -100,7 +100,12 @@ because every later step is built on those calls.
 
 Asset and shipping work (engine-owned formats, nothing built at runtime, a
 shipping build without dev machinery) does not depend on this path and fills
-the second active slot. Game UI waits until a game needs a HUD.
+the second active slot.
+
+**9. Internal until games prove it (DR-0046, 2026-12-11).** Over all of the above: no public API
+promise until 3 to 5 shipped games of different kinds; one boundary (the C API); one transition
+at a time, in DR-0046's order; one renderer, forward-bgfx, until a game needs another; one OS
+layer; no asset authoring. What a shipped game needs comes first.
 
 ## 3. Known, and deliberately not scheduled
 
@@ -108,8 +113,8 @@ the second active slot. Game UI waits until a game needs a HUD.
   transport is undecided. It waits for a game that needs it.
 - **Cascaded shadows, occlusion culling, texture streaming.** These are renderer
   phases, after the render graph (WO-133).
-- **The ImGui editor front ends are untested.** The panel logic moved into
-  GUI-free models, which are tested, and what is left is drawing.
+- **wgpu and librhi renderers, the plugin ecosystem, the API's public promise.** Parked by
+  DR-0046 until a game needs a second renderer, or until the first public 1.0.
 
 ## 4. Explicitly not being built
 
@@ -119,6 +124,7 @@ the second active slot. Game UI waits until a game needs a HUD.
 - **PSO baking.** bgfx exposes no PSO API, and every backend already caches
   internally. Revisit with the custom RHI, not before.
 - **A fiber job system.** The engine's own scheduler (DR-0036) is sufficient at this scale.
-- **A frozen ABI for third-party renderers.** Swap the backend below the
-  renderer, never the renderer through an ABI
-  (`docs/rhi/swappability.md`).
+- **A renderer ABI offered outside the engine.** The renderer contract (DR-0039) is the seam
+  for swapping renderers during development; a shipped game links one (DR-0046).
+- **Asset authoring.** Modelling, painting, sculpting, sound design: other programs make the
+  files; the engine imports, cooks and tunes them (DR-0046).

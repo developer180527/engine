@@ -5,12 +5,13 @@ title: RHI G0a baseline — what the bgfx path costs at 50 000 objects, so the R
 program: renderer
 priority: P2
 size: S
-state: todo
+state: parked
 depends: [WO-020]
 touches:
   - scripts/gen_fuzz_scene.py
   - src/render/
 source: the RHI phase plan's G0a (removed 2026-12-08, in git history); conversation 2026-09-22; re-scoped 2026-10-05 by DR-0012
+parked-until: a game needs a second renderer (DR-0046)
 ---
 ## Why
 G0a was a go/no-go spike for the whole RHI. DR-0012 took that job away: bgfx

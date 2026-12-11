@@ -619,10 +619,10 @@ add_library(engine_runtime_server STATIC
 # macOS first, where it is tested; elsewhere it is asked for by hand.
 # $ENV{ENGINE_WITH_LIBRHI} sets the default where a job cannot fetch the
 # private submodule (CI: .github/actions/submodules writes it).
+# Off by default: one renderer until a game needs another (DR-0046); on by
+# hand (-DENGINE_WITH_LIBRHI=ON) to work on it.
 if(DEFINED ENV{ENGINE_WITH_LIBRHI})
     set(_engine_librhi_default $ENV{ENGINE_WITH_LIBRHI})
-elseif(APPLE)
-    set(_engine_librhi_default ON)
 else()
     set(_engine_librhi_default OFF)
 endif()
@@ -662,15 +662,9 @@ if(ENGINE_WITH_LIBRHI)
 endif()
 
 # ── wgpu — the second renderer's GPU API, built by cargo (WO-146) ──────────
-# The renderer order is bgfx, wgpu, librhi. macOS first, where it is tested;
-# elsewhere asked for by hand until its port there is done.
-if(APPLE AND ENGINE_WITH_RUST)
-    set(_engine_wgpu_default ON)
-else()
-    set(_engine_wgpu_default OFF)
-endif()
-option(ENGINE_WITH_WGPU "Build wgpu-native (third_party/wgpu-native) for the wgpu renderer (WO-146)"
-       ${_engine_wgpu_default})
+# Off by default: one renderer, forward-bgfx, until a game needs another
+# (DR-0046); on by hand (-DENGINE_WITH_WGPU=ON, needs ENGINE_WITH_RUST) to work on it.
+option(ENGINE_WITH_WGPU "Build wgpu-native (third_party/wgpu-native) for the wgpu renderer (WO-146)" OFF)
 if(ENGINE_WITH_WGPU)
     include(${CMAKE_SOURCE_DIR}/cmake/EngineWgpu.cmake)
 endif()

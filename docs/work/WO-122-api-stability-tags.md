@@ -5,13 +5,14 @@ title: Each eng function is beta or stable, by a tag beside its name, never by r
 program: process
 priority: P1
 size: M
-state: todo
+state: parked
 depends: []
 touches:
   - include/eng/eng_base.h
   - scripts/gen_lua_eng.py
   - scripts/engine_audit.py
 source: the owner, 2026-12-05 ("api_name_beta", so real systems don't depend on an API before it is proven)
+parked-until: the first public 1.0, after 3 to 5 shipped games (DR-0046)
 ---
 ## Why
 Real systems must not depend on an API before it has earned trust, but a `_beta` suffix makes promotion a rename that breaks every caller the day the API becomes stable (Vulkan's KHR/EXT aliases are that cost). The stability goes beside the name instead.

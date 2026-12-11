@@ -6,13 +6,14 @@ program: providers
 priority: P2
 size: L
 state: todo
-depends: [WO-122, WO-135, WO-137]
+depends: [WO-099, WO-135]
 contracts: [kit-abi]
 touches:
   - include/engine/engine_api.h
   - include/engine/engine_api_table.h
   - src/runtime/scripting/engine_api.cpp
 source: retiring the Lua bindings, 2026-12-05: the kit ABI is the last second surface
+transition: true
 ---
 ## Why
 Lua now reaches the engine only through `eng`, but C kits still use `engine_api.h` and its frozen table (`engineTeleport`, `engineKeyDown`, ...), a second public surface with its own names and rules, which keeps old `ScriptHost` methods alive.

@@ -85,6 +85,7 @@ into a line in [DONE.md](DONE.md) and deletes the file. Parked orders add `parke
 | rule | why |
 |---|---|
 | **No more than 2 orders active per owner; an active order names its `owner:` and `claimed:` date, and an unstarted one has neither** | Half-finished work is what costs context, and the board must say who holds what. |
+| **One transition active at a time** (`transition: true`), whoever holds it (DR-0046) | A half-finished move doubles the cost of every change near it; the next starts once the last deleted its old path. |
 | **Two owners never hold active orders whose `touches:` overlap** | The collision is refused when work starts, not found in a merge. `claim` also reads `origin/main`'s claims. |
 | **Nothing XL unless parked** | If it's too big to start, it's too big to keep in your head. Split it first. |
 | **"Done when" must be checkboxes** | "Done" must be checkable. The ticks are also the progress shown on the board, so you can see where you stopped. |

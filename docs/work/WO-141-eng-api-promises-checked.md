@@ -5,7 +5,7 @@ title: The eng API's promise, written and checked — one generated description,
 program: providers
 priority: P1
 size: M
-state: todo
+state: parked
 depends: []
 new-contracts: [eng-api]
 touches:
@@ -15,6 +15,7 @@ touches:
   - src/capi/
   - tests/fixtures/
 source: research 2026-12-08 (Godot's lookup by name since 4.1 and its compatibility_maximum, added because forward compatibility broke even in patch releases; SDL's append-only jump table; Vulkan's vk.xml, whose externsync marks generate the thread checks; webgpu.h generated from YAML with Force32 enums; Steam serving old interface versions; libabigail's CI gate); DR-0028
+parked-until: the first public 1.0, after 3 to 5 shipped games (DR-0046)
 ---
 ## Why
 `eng` is the surface games, Lua and plugins (WO-136/137) are built against, so it is the hardest thing to change later. Much is right already: lookup by name (`engGetProc`, its table generated as `eng_procs.inc`); `eng_client.h` generated, with `ENG_CLIENT_ABSENT` for a missing function; Lua generated, every function placed or the build fails (`lua_eng_current`); growable structs (`struct_size`, `ENG_INIT`, read up to the caller's size); one `EngResult` whose values are only appended and a thread-local `engGetLastErrorMessage`; ownership written in `eng_base.h`; engine and world thread checks in every build (`checkEngine`, `checkWorld`); the version gate (`versionMismatch`: exact minor before 1.0).

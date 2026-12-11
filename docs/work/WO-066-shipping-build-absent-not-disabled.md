@@ -19,6 +19,7 @@ source: review 2026-11-06 (how engine_build strips a game); engine-architecture.
 `engine_build` already compiles the cook stack out of the player (`ENGINE_WITH_SOURCE_IMPORTERS=OFF`, checked by `player_has_no_cook_stack`). Other development machinery is still compiled into the shipped game, just switched off at runtime. Hot reload is `Reload::Never`, engine log chatter is muted by `quietForShipping()`, and the profiler and stats channels are compiled in. Files are packaged by extension, not by what the game uses. Every `.lua` and audio file under `assets/` ships, and Lua ships as source. Nothing checks the exported folder. `engine-architecture.md` §2a says a shipped game has none of this: not disabled, absent, because a flag can be flipped and absent code cannot run.
 
 ## Done when
+- [ ] one provider of each kind in a shipped game, linked statically; no other provider's code in the binary, checked as the cook stack's absence is (DR-0046)
 - [ ] one build setting, `ENGINE_SHIPPING`, set by `engine_build` for the player it builds, alongside `ENGINE_WITH_SOURCE_IMPORTERS=OFF`
 - [ ] under it the profiler and stats channels (`frame_stats_channel`, `mem_channel`, `input_latency_channel`), hot reload, and engine-category logging are compiled out; first, list what is actually live in a shipped player today, and record that list in this order
 - [ ] `player_has_no_cook_stack` grows into `player_has_no_dev_machinery`: the symbol list covers every item above, and a mutation run (put one back) makes it fail

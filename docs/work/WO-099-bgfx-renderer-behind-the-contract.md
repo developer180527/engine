@@ -5,16 +5,15 @@ title: The bgfx renderer behind EngRendererProvider, as renderer #1, the same pi
 program: renderer
 priority: P1
 size: L
-state: active
-claimed: 2026-12-09
-owner: claude
-depends: [WO-075, WO-098]
+state: todo
+depends: [WO-075, WO-098, WO-106]
 contracts: [renderer-provider, renderer]
 touches:
   - src/render/renderer.h
   - src/runtime/runtime_boot.cpp
   - src/render/renderer_interface.h
 source: DR-0039; the renderer-contract plan §5 step 3 (removed 2026-12-08, in git history)
+transition: true
 ---
 ## Why
 DR-0039 decided the contract, and only the null renderer implements it. The runtime still drives the bgfx renderer through `IRenderer`, which hands it the engine's bgfx-handle registries and asks for `homogeneousDepth`.

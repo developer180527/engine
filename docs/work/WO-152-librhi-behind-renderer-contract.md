@@ -5,8 +5,8 @@ title: The librhi renderer behind `EngRendererProvider` — both parts of `rende
 program: renderer
 priority: P2
 size: L
-state: todo
-depends: [WO-099, WO-145]
+state: parked
+depends: [WO-099]
 contracts: [renderer-provider]
 touches:
   - src/render/librhi/
@@ -14,6 +14,7 @@ touches:
   - tests/renderer_conformance/
   - tests/CMakeLists.txt
 source: WO-090's conformance item, split out 2026-12-09 (owner: "split them out and close WO-090")
+parked-until: a game needs a second renderer (DR-0046)
 ---
 ## Why
 `tests/renderer_conformance/` checks the renderer contract (`include/eng/eng_renderer.h`) on the C API alone, and only the null renderer implements it; librhi, like bgfx and wgpu, is driven through `IRenderer`, handed the engine's registries. WO-099 puts bgfx behind the table and WO-145 adds the picture part, so a librhi table before them would pass the protocol while drawing nothing and guess at what WO-099 settles (WO-149 says the same for wgpu).
@@ -23,7 +24,7 @@ librhi is the third renderer DR-0039's freeze waits for, the one with different 
 ## Done when
 - [ ] a `forward-librhi` `EngRendererProvider`: surfaces (window, offscreen, several at once), extract capturing the frame and present drawing it without reading the world, assets acquired from the host for its cook profile (metallib) and released, the optional parts it can offer (capture, stats)
 - [ ] it passes the protocol part of `renderer_conformance` beside bgfx and wgpu
-- [ ] it passes the picture part WO-145 adds, beside bgfx and wgpu
+- [ ] it passes a picture part checked against reference images, written when this order is unparked, beside bgfx and wgpu
 - [ ] what bending the contract took is recorded here (and in DR-0039's log if the contract changed)
 
 ## Contract

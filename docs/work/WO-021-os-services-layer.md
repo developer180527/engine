@@ -6,7 +6,7 @@ program: portability
 priority: P2
 size: L
 state: todo
-depends: [WO-006, WO-005]
+depends: [WO-006, WO-005, WO-156]
 new-contracts: [os-services]
 touches:
   - src/core
@@ -19,6 +19,7 @@ touches:
   - modules/assetlib/src
   - include/engine/addon_protocol.h
 source: review 2026-09-29 P2, P4, P5; platform audit 2026-10-07 (and its follow-up the same day)
+transition: true
 ---
 ## Why
 OS calls are scattered across memory, threads, module loading, process spawning, paths and editor tools.
@@ -29,6 +30,7 @@ A port should be one directory: `src/core/os/<family>/`.
 - [ ] `os::` covers: memory reserve/commit/release and aligned allocation, thread priority, dynamic libraries, process spawning, executable path and user directories, reveal in file manager
 - [x] posix, apple and win32 implementations; `mem.cpp`, `thread_qos.cpp`, `module_loader.h`, the cook workers and `engine_build` call `os::` only
 - [ ] one contract test suite that runs on every CI platform
+- [ ] providers too (DR-0046): OS-01 and OS-02 cover `modules/` and `src/editor/`, their OS checks moved into `engine::os`, and a provider gets OS services from the host's table; a vendored library's own OS code is hooked where it allows (allocators, threads, logging)
 - [x] no OS header reaches a public or widely included header: `frame_arena.h`, `module_loader.h`, `project_context.h` and `asset_path.h` include `os::` declarations only, and the OS headers live in the per-family `.cpp` files (audit 2026-10-07: these four put `<windows.h>`/`<dlfcn.h>`/`<unistd.h>` into every file that includes them)
 - [ ] no OS header reaches an INSTALLED SDK header: `include/engine/addon_protocol.h` includes `<io.h>` on Windows (for `_setmode`), so every kit author gets it. The binary-mode switch moves behind `os::` or into a .cpp (found 2026-10-07)
 - [ ] `modules/assetlib` is in scope (`task_graph.cpp`, `ddc/fs_util.cpp`, `store.cpp`, `hash.cpp`, `gc.cpp`, `cook/dispatch.cpp`, `result_file.cpp`). It is a separate module that must not include engine core, so the decision is written down first: either `os::` is its own small library both link, or assetlib keeps its own per-family files like `worker_posix.cpp`/`worker_win32.cpp` already do

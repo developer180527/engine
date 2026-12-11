@@ -32,6 +32,7 @@ touches:
   - src/editor/editor_icons.h
   - scripts/audit_baseline.json
 source: owner, 2026-12-02 ("switch properly to libgui"); experiments/libgui_sandbox and ~/Developer/engine-experiment read 2026-12-02
+transition: true
 ---
 ## Why
 The editor is ImGui: about 1 300 `ImGui::` calls in 42 files, plus ImGuizmo for the transform gizmo. libgui was chosen to replace it, and most of the work exists, outside the repository:

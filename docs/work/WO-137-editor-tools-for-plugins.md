@@ -5,13 +5,14 @@ title: Editor tools for plugins — their own windows, menus, inspectors and giz
 program: providers
 priority: P2
 size: L
-state: todo
+state: parked
 depends: [WO-105, WO-142, WO-144]
 touches:
   - include/eng/
   - src/editor/libgui/panels/plugin_view.h
   - src/editor/
 source: owner 2026-12-08 ("how a plugin would create windows and GUI, then create assets or load them into a scene")
+parked-until: the first public 1.0, after 3 to 5 shipped games (DR-0046)
 ---
 ## Why
 A plugin's editor UI today is `onEditorUI` on the old kit table: five widgets (text, button, slider, checkbox, separator) in one window the editor makes for it. A house generator needs its own windows, a menu entry, a panel per component, handles in the viewport, and a way to write meshes and prefabs into the project and place them in the open scene, undoably. WO-123 deletes `engine_api.h`, which holds today's facade, so this lands first.

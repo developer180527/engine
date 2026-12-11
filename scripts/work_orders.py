@@ -431,6 +431,13 @@ def check_owners(orders: list[Order]) -> list[str]:
         if len(ids) > WIP_LIMIT:
             errs.append(f"{who} has {len(ids)} orders active ({', '.join(ids)}); the limit is "
                         f"{WIP_LIMIT} per owner — finish or release one before claiming another")
+    # One transition at a time (DR-0046): an order replacing one way of doing
+    # something with another is `transition: true`, and only one is active,
+    # whoever holds it. The next starts once the last has deleted its old path.
+    moving = sorted(o.id for o in live if o.state == "active" and str(o.meta.get("transition", "")).lower() == "true")
+    if len(moving) > 1:
+        errs.append(f"{len(moving)} transitions active ({', '.join(moving)}); one at a time (DR-0046) — "
+                    "finish one, its old path deleted, or release the others")
     act = [o for o in live if o.state == "active"]
     for i, a in enumerate(act):
         for b in act[i + 1:]:

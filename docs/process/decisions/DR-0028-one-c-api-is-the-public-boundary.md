@@ -9,6 +9,8 @@ source:
 ---
 
 ## Decided
+> Amended 2026-12-11 by DR-0046: the one boundary is internal until 3 to 5 shipped games prove it; other languages wait with it.
+
 The engine's public surface is one C API (`eng*`, drafted in
 `docs/plans/engine-api.md`). Programs, kits, the editor, the tools and every
 language package (C++, Python, Swift, JS/WASM, Rust) use it. The C++ layer is a
