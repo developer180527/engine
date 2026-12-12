@@ -477,13 +477,19 @@ jobs:
         run: |
           crashed=$(sed -n 's/^[0-9]*:\([A-Za-z0-9_]*\).*/\1/p' build/Testing/Temporary/LastTestsFailed.log 2>/dev/null || true)
           [ -n "$crashed" ] || { echo "no failed tests recorded"; exit 0; }
-          sudo apt-get install -y --no-install-recommends gdb > /dev/null
+          sudo apt-get install -y --no-install-recommends gdb vulkan-validationlayers > /dev/null
           for t in $crashed; do
             cmd=$(ctest --test-dir build -R "^${t}\$" --show-only=json-v1 \
                   | python3 -c 'import json,sys; t=json.load(sys.stdin)["tests"]; print(" ".join(t[0]["command"]) if t and "command" in t[0] else "")')
             case "$cmd" in ""|*cmake\ *|*python*) continue ;; esac   # a script, not a binary
             echo "::group::$t under gdb"
             (cd build && timeout 600 gdb -q -batch -ex run -ex "thread apply all bt 25" --args $cmd 2>&1 | grep -vE '^\[(New|Thread) ' | tail -150) || true
+            echo "::endgroup::"
+            # Again with the graphics API's validation (ENGINE_GPU_DEBUG: bgfx's
+            # debug init, Vulkan's validation layer): a bad descriptor or an
+            # out-of-range read is named before lavapipe crashes on it.
+            echo "::group::$t with Vulkan validation"
+            (cd build && ENGINE_GPU_DEBUG=1 timeout 600 $cmd 2>&1 | grep -iE 'validation|VUID|vk[A-Z][a-zA-Z]+:|error|FAIL' | head -80) || true
             echo "::endgroup::"
           done
 

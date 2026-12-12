@@ -49,6 +49,9 @@ CORPUS = [
     ("third_party/assimp/test/models/glTF2/2CylinderEngine-glTF-Binary/2CylinderEngine.glb",
      "2CylinderEngine.glb"),
     ("tests/fixtures/scenes/every_component.disk.json", "scenes/main.scene"),
+    # The mesh that scene names. A scene naming a missing mesh is a failed
+    # cook since WO-107, and every leg's digest step failed on it.
+    ("third_party/assimp/test/models/glTF2/BoxTextured-glTF-Binary/BoxTextured.glb", "models/crate.glb"),
 ]
 
 # Not compared, and why (see the module docstring).
@@ -71,6 +74,7 @@ def cook(args):
     try:
         proj = work / "corpus"
         (proj / "assets" / "scenes").mkdir(parents=True)
+        (proj / "assets" / "models").mkdir(parents=True)
         (proj / "project.json").write_text(json.dumps({
             "version": 2, "name": "cook_digest", "engine": "0.1.0",
             "assetRoot": "assets", "lastScene": "assets/scenes/main.scene"}) + "\n")
