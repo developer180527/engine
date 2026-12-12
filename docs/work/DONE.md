@@ -100,3 +100,5 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-107 | Bad input is refused by name, not tolerated in silence | 2026-12-10 |
 | WO-100 | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | 2026-12-11 |
 | WO-110 | The API grows where games need it | 2026-12-12 |
+| WO-105 | The editor on libgui — every panel at parity, then the default | 2026-12-12 |
+| WO-106 | ImGui and ImGuizmo removed — one editor UI | 2026-12-12 |
