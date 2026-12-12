@@ -328,6 +328,57 @@ static void testMoveDetection() {
     fs::remove_all(root, ec);
 }
 
+// ── 4b. Every registry names a file the same ────────────────────────────────
+// A new asset's uuid comes from its project-relative path (WO-157): two fresh
+// registries, as on two machines or two clones, agree, so a cooked scene's
+// `meshs/<uuid>.cooked` is the same everywhere. A file moved keeps its uuid,
+// and a new file at its old path derives another one, the same each time.
+static void testUuidFromPath() {
+    std::printf("\n-- a new asset's uuid is the same in every registry --\n");
+    const fs::path root = fs::temp_directory_path() / "engine_scan_uuid_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path assets = root / "assets" / "models";
+    fs::create_directories(assets, ec);
+    { std::ofstream f(assets / "crate.glb", std::ios::binary); f << "a crate"; }
+
+    auto uuidIn = [&](const char* db, const char* rel) {
+        AssetRegistry reg;
+        if (!reg.open(root / ".cache" / db)) return std::string("(no registry)");
+        reg.scan(root / "assets", root);
+        const auto rec = reg.findBySourcePath(rel);
+        return rec ? rec->uuid.toString() : std::string("(not registered)");
+    };
+    const std::string a = uuidIn("one.db", "assets/models/crate.glb");
+    const std::string b = uuidIn("two.db", "assets/models/crate.glb");
+    CHECK(a == b && a.size() == 36, "two registries name it alike (%s, %s)", a.c_str(), b.c_str());
+    CHECK(a.size() == 36 && a[14] == '8', "a name-derived uuid, version 8 (%s)", a.c_str());
+
+    // Moved, then a new file where it was: the old path's uuid is taken.
+    auto history = [&](const char* db) {
+        fs::remove_all(root / "assets", ec);
+        fs::create_directories(assets, ec);
+        { std::ofstream f(assets / "crate.glb", std::ios::binary); f << "a crate"; }
+        AssetRegistry reg;
+        if (!reg.open(root / ".cache" / db)) return std::make_pair(std::string(), std::string());
+        reg.scan(root / "assets", root);
+        fs::rename(assets / "crate.glb", assets / "box.glb", ec);
+        reg.scan(root / "assets", root);
+        { std::ofstream f(assets / "crate.glb", std::ios::binary); f << "another crate"; }
+        reg.scan(root / "assets", root);
+        const auto moved = reg.findBySourcePath("assets/models/box.glb");
+        const auto fresh = reg.findBySourcePath("assets/models/crate.glb");
+        return std::make_pair(moved ? moved->uuid.toString() : std::string(),
+                              fresh ? fresh->uuid.toString() : std::string());
+    };
+    const auto h1 = history("three.db");
+    const auto h2 = history("four.db");
+    CHECK(h1.first == a, "the moved file keeps its uuid (%s)", h1.first.c_str());
+    CHECK(!h1.second.empty() && h1.second != a, "a new file at its old path gets another (%s)", h1.second.c_str());
+    CHECK(h1 == h2, "and the same history gives the same uuids (%s, %s)", h2.first.c_str(), h2.second.c_str());
+    fs::remove_all(root, ec);
+}
+
 // ── 5. Multi-root scans share one registry ──────────────────────────────────
 // CookService scans the PROJECT's assets and the ENGINE's own defaults against
 // the same projectRoot, so both sets of records live in one registry. The
@@ -617,6 +668,7 @@ int main() {
     testDdcEviction();
     testSchemaVersion();
     testMoveDetection();
+    testUuidFromPath();
     testMultiRootScan();
     testDamagedOutput();
 #if !defined(_WIN32)

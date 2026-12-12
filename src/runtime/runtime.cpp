@@ -431,6 +431,10 @@ void EngineRuntime::shutdown() {
     m_materials.clear();
     m_textures.clear();
     m_assets.clear();
+    // The project's asset database, after everything that reads it: a stopped
+    // engine holds no file of its project (Windows refuses to delete one).
+    if (m_assetService) m_assetService->setAssetLib(nullptr);
+    m_assetLib.close();
     m_renderer->shutdown();
     if (m_platform) { m_platform->shutdown(); m_platform.reset(); }
     // The project's packs, open since it was mounted: an engine that has shut

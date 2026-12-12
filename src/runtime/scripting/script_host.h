@@ -530,6 +530,7 @@ public:
     // looked up where the service that opens it looks.
     enum class FileKind { Script, Cooked, Scene, Audio };
     void setFileRoots(std::filesystem::path project, std::filesystem::path assets) {
+        m_fileRoot = script_paths::projectRoot(project);
         m_fileProject = std::move(project);
         m_fileAssets = std::move(assets);
     }
@@ -542,7 +543,7 @@ public:
             case FileKind::Scene:  if (m_sceneService) base = m_sceneService->cacheRoot(); break;
             case FileKind::Audio:  base = m_fileAssets; break;
         }
-        return script_paths::refuse(m_fileProject, base, name);
+        return script_paths::refuse(m_fileRoot, base, name);
     }
 
     uint32_t assetLoadMesh(const char* cookedPath) {
@@ -675,7 +676,7 @@ private:
     }
 
     PendingParents m_pendingParents;
-    std::filesystem::path m_fileProject, m_fileAssets;   // setFileRoots
+    std::filesystem::path m_fileProject, m_fileAssets, m_fileRoot;   // setFileRoots; m_fileRoot: projectRoot(m_fileProject)
     std::unordered_set<std::string> m_warnedFinite;
     bool m_warnedPhysics  = false;
     bool m_warnedAudio    = false;

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-10
+verified: 2026-12-12
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -71,6 +71,11 @@ cannot see, and writing would discard them on every `update()`. That matters
 specifically when a cache is shared between machines on different builds.
 
 ## Consumers
-- Engine runtime: read connection opened in `EngineRuntime::init`.
+A new asset's UUID is derived from its project-relative path (BLAKE3, RFC 9562 version 8), so every
+registry names it alike; a uuid already taken (a moved file kept it) derives again with a counter.
+
+- Engine runtime: read connection opened in `EngineRuntime::init`, closed in `shutdown()`.
+  `open()` closes a connection already open; `close()` finalizes any statement left
+  open first, or SQLite keeps the file (Windows then cannot delete `.cache`, WO-157).
 - `CookService` (`src/io`): write connection on the cook thread.
 - `engine_cook` CLI: synchronous one-shot cook.

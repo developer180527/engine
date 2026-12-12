@@ -37,12 +37,24 @@ inline bool inside(const std::filesystem::path& root, const std::filesystem::pat
     return !rel.empty() && *rel.begin() != ".." && !rel.is_absolute();
 }
 
-// Why a script may not open `name`, looked up under `base`, in `project`; empty
-// if it may. `name` is the whole Lua string, NULs included.
-inline std::string refuse(const std::filesystem::path& project, const std::filesystem::path& base,
+// The project folder as refuse() needs it: links resolved. Worked out once, when
+// the project is set, not on every call: a script asking for a file a million
+// times paid a realpath of the project folder each time (CI 48999601099).
+// Empty if there is no project or its folder cannot be read.
+inline std::filesystem::path projectRoot(const std::filesystem::path& project) {
+    std::error_code ec;
+    if (project.empty()) return {};
+    std::filesystem::path root = std::filesystem::weakly_canonical(project, ec);
+    return ec ? std::filesystem::path{} : root;
+}
+
+// Why a script may not open `name`, looked up under `base`, in the project whose
+// projectRoot() is `root`; empty if it may. `name` is the whole Lua string, NULs
+// included.
+inline std::string refuse(const std::filesystem::path& root, const std::filesystem::path& base,
                           std::string_view name) {
     namespace fs = std::filesystem;
-    if (project.empty()) return "there is no project, so a script opens no file";
+    if (root.empty()) return "there is no project (or its folder cannot be read), so a script opens no file";
     if (base.empty()) return "nothing here loads this kind of file";
     if (name.empty()) return "the path is empty";
     if (name.find('\0') != std::string_view::npos) return "the path has a NUL in it";
@@ -56,8 +68,6 @@ inline std::string refuse(const std::filesystem::path& project, const std::files
         at = end + 1;
     }
     std::error_code ec;
-    const fs::path root = fs::weakly_canonical(project, ec);
-    if (ec) return "the project folder cannot be read";
     const fs::path full = base / fs::path(std::string(name));
     const fs::file_status st = fs::status(full, ec);   // links followed
     if (fs::exists(st)) {

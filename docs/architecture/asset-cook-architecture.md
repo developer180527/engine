@@ -164,7 +164,7 @@ is at least 1 GB). Counting the images a mesh names would close the gap.
 
 ## 9. Every machine cooks the same bytes (WO-118)
 
-Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`); `cook-compare` fails on any file that differs. All six legs agree since d9353b4.
+Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`); `cook-compare` fails on any file that differs. All six legs agreed since d9353b4, until the corpus's scene first named a mesh (WO-157).
 
 | cause | fix |
 |---|---|
@@ -173,6 +173,7 @@ Each full-matrix CI leg cooks one corpus (`scripts/cook_digest.py`); `cook-compa
 | Optimized, `sin`+`cos` become Apple's `__sincosf_stret` (differs in the last bit); assimp at -O0 cooked FBX clips differently | assimp optimized in every configuration (no flag stops the merge) |
 | The cooked header held the asset's uuid, given to an in-process cook and not to a worker | Always zero (mesh cooker v27, BUG-0202) |
 | Assimp's unqualified `sqrt(float)` is double under libstdc++ only | assimp's C++ gets `<math.h>` first (BUG-0203) |
+| A cooked scene names each mesh's `meshs/<uuid>.cooked`, and every registry minted random uuids (differed even between two cooks on one machine) | A new asset's uuid is derived from its project-relative path (scanner, WO-157) |
 | `sin`, `pow` and the rest come from each platform's libm, none correctly rounded (Apple's `sinf` is off on 1.4% of inputs) | CORE-MATH, correctly rounded, replaces them in every program ([DR-0044](../process/decisions/DR-0044-sin-and-pow-are-correctly-rounded.md)) |
 
 **Shaders** differ by platform on purpose: the key names the profiles the host

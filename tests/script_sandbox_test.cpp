@@ -118,14 +118,15 @@ int main() {
     {
         using script_paths::refuse;
         const fs::path c = root / ".cache";
-        CHECK(refuse(root, c, "real.cmesh").empty(), "an ordinary file in the project may be opened");
-        CHECK(refuse(root, c, "not/yet/there.cmesh").empty(), "so may a name that is not there yet (the load says why)");
+        const fs::path r = script_paths::projectRoot(root);   // links resolved, once
+        CHECK(refuse(r, c, "real.cmesh").empty(), "an ordinary file in the project may be opened");
+        CHECK(refuse(r, c, "not/yet/there.cmesh").empty(), "so may a name that is not there yet (the load says why)");
         CHECK(!refuse({}, {}, "real.cmesh").empty(), "with no project, nothing: %s", refuse({}, {}, "real.cmesh").c_str());
         for (const char* bad : {"/etc/hosts", "\\\\server\\x", "C:/x", "file:x", "../x", "a/../../x", "a\\..\\x",
                                 "NUL", "nul.cmesh", "a/COM1.txt", "LPT9", "CON .x", "aux"})
-            CHECK(!refuse(root, c, bad).empty(), "'%s' is refused: %s", bad, refuse(root, c, bad).c_str());
-        CHECK(!refuse(root, c, std::string_view("real.cmesh\0x", 12)).empty(), "a name with a NUL in it is refused");
-        CHECK(refuse(root, c, "console.cmesh").empty() && refuse(root, c, "COM10").empty(),
+            CHECK(!refuse(r, c, bad).empty(), "'%s' is refused: %s", bad, refuse(r, c, bad).c_str());
+        CHECK(!refuse(r, c, std::string_view("real.cmesh\0x", 12)).empty(), "a name with a NUL in it is refused");
+        CHECK(refuse(r, c, "console.cmesh").empty() && refuse(r, c, "COM10").empty(),
               "names that only look like devices are not");
 #if !defined(_WIN32)
         fs::create_symlink(outside / "secret.cmesh", c / "out.cmesh");
@@ -136,13 +137,13 @@ int main() {
         fs::create_directories(root / "assets/scripts");
         CHECK(mkfifo((c / "pipe.cmesh").c_str(), 0600) == 0 && mkfifo((root / "assets/scripts/pipe.lua").c_str(), 0600) == 0,
               "pipes made, one a load and one a script module");
-        CHECK(!refuse(root, c, "out.cmesh").empty(), "a link to a file outside is refused: %s", refuse(root, c, "out.cmesh").c_str());
-        CHECK(!refuse(root, c, "dir/secret.cmesh").empty(), "so is a path through a linked folder outside");
-        CHECK(!refuse(root, c, "zero.cmesh").empty(), "a link to /dev/zero is refused: %s", refuse(root, c, "zero.cmesh").c_str());
-        CHECK(!refuse(root, c, "pipe.cmesh").empty(), "a pipe is refused: %s", refuse(root, c, "pipe.cmesh").c_str());
-        CHECK(!refuse(root, c, "dangling.cmesh").empty(), "a link to nothing is refused");
-        CHECK(!refuse(root, root, ".cache").empty(), "a folder is refused");
-        CHECK(refuse(root, c, "in.cmesh").empty(), "a link that stays inside the project is fine");
+        CHECK(!refuse(r, c, "out.cmesh").empty(), "a link to a file outside is refused: %s", refuse(r, c, "out.cmesh").c_str());
+        CHECK(!refuse(r, c, "dir/secret.cmesh").empty(), "so is a path through a linked folder outside");
+        CHECK(!refuse(r, c, "zero.cmesh").empty(), "a link to /dev/zero is refused: %s", refuse(r, c, "zero.cmesh").c_str());
+        CHECK(!refuse(r, c, "pipe.cmesh").empty(), "a pipe is refused: %s", refuse(r, c, "pipe.cmesh").c_str());
+        CHECK(!refuse(r, c, "dangling.cmesh").empty(), "a link to nothing is refused");
+        CHECK(!refuse(r, root, ".cache").empty(), "a folder is refused");
+        CHECK(refuse(r, c, "in.cmesh").empty(), "a link that stays inside the project is fine");
 
         // Through Lua: a refused path raises; a pipe, as a module or a load, no
         // longer blocks the game.

@@ -29,6 +29,24 @@ namespace assetlib {
 static std::string hashFile(const std::filesystem::path& p) {
     return blake3File(p);
 }
+
+// A new asset's uuid, from where it is in the project, so every machine and
+// every clone names it the same (WO-157). A random one made each registry name
+// the same file differently, and a cooked scene records `meshs/<uuid>.cooked`:
+// two fresh cooks of one project, even on one machine, gave two scenes, and a
+// scene from a shared cook cache named files the other machine did not have.
+// RFC 9562 version 8 (name-derived, our own hash): BLAKE3 of the project-
+// relative path, '/'-separated. `salt` > 0 when the plain one is taken: a file
+// moved keeps its uuid, so a new file at its old path derives again, still
+// the same on every machine that saw the same history.
+static UUID uuidFromPath(const std::string& rel, int salt) {
+    const std::string name = "engine-asset:" + rel + (salt ? "#" + std::to_string(salt) : std::string());
+    const std::string hex = blake3Bytes(name.data(), name.size());
+    UUID u = UUID::fromString(hex.substr(0, 32));
+    u.bytes[6] = uint8_t((u.bytes[6] & 0x0F) | 0x80);   // version 8
+    u.bytes[8] = uint8_t((u.bytes[8] & 0x3F) | 0x80);   // RFC variant
+    return u;
+}
 static bool isLegacyHash(const std::string& h) { return h.size() != 64; }
 
 // ── Stat helpers ─────────────────────────────────────────────────────────────
@@ -304,7 +322,11 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             }
 
             AssetRecord rec;
-            rec.uuid=UUID::generate(); rec.type=assetTypeFromExtension(ext);
+            for (int salt = 0;; ++salt) {
+                rec.uuid = uuidFromPath(rel, salt);
+                if (!claimed.count(rec.uuid.toString()) && !findByUUID(rec.uuid)) break;
+            }
+            rec.type=assetTypeFromExtension(ext);
             rec.state=AssetState::Registered; rec.sourcePath=rel;
             rec.sourceHash=newHash;
             fillStat(rec,entry);

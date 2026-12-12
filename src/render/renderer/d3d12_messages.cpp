@@ -8,6 +8,11 @@
 // (OutputDebugString) did not carry it either. ID3D12InfoQueue1's callback
 // runs inside the refused call, before bgfx sees its result.
 //
+// IGNORE_FILTERS: bgfx's storage filter denies the whole STATE_CREATION
+// category, which is where CreateGraphicsPipelineState says why it refused,
+// and a callback sees only what the filter lets through otherwise (CI run
+// 48980317047: registered, and silent).
+//
 // Errors and corruption only: the warnings bgfx provokes on every start (a
 // fence wait at zero, an initial state D3D12 ignores) would bury them.
 //
@@ -51,7 +56,7 @@ void reportD3D12Messages(void* device) {
         return;
     }
     DWORD cookie = 0;
-    if (FAILED(queue->RegisterMessageCallback(say, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie)))
+    if (FAILED(queue->RegisterMessageCallback(say, D3D12_MESSAGE_CALLBACK_IGNORE_FILTERS, nullptr, &cookie)))
         std::fprintf(stderr, "D3D12: the debug layer refused a message callback\n");
     queue->Release();   // the device keeps the queue, and the callback with it
 }

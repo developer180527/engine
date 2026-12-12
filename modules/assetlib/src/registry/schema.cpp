@@ -61,6 +61,7 @@ static const char* kMigrations[] = {
 AssetRegistry::~AssetRegistry() { close(); }
 
 bool AssetRegistry::open(const std::filesystem::path& dbPath) {
+    close();   // another project's database: let go of it, not leak its handle
     std::filesystem::create_directories(dbPath.parent_path());
     sqlite3* raw = nullptr;
     if (sqlite3_open(dbPath.string().c_str(), &raw) != SQLITE_OK)
@@ -79,8 +80,15 @@ bool AssetRegistry::open(const std::filesystem::path& dbPath) {
     if (!migrate()) { close(); return false; }
     return true;
 }
+// Closed means the file is let go: sqlite3_close refuses (SQLITE_BUSY) while
+// a statement is unfinalized and keeps the database, -wal and -shm open, and
+// Windows then refuses to delete the project's .cache (WO-157). Any statement
+// still open is finalized first.
 void AssetRegistry::close() {
-    if (m_db) { sqlite3_close(db(m_db)); m_db = nullptr; }
+    if (!m_db) return;
+    while (sqlite3_stmt* st = sqlite3_next_stmt(db(m_db), nullptr)) sqlite3_finalize(st);
+    sqlite3_close(db(m_db));
+    m_db = nullptr;
 }
 bool AssetRegistry::execSQL(const std::string& sql) {
     char* err = nullptr;
