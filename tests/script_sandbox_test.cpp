@@ -117,8 +117,8 @@ int main() {
     std::printf("-- 1. which files\n");
     {
         using script_paths::refuse;
-        const fs::path c = root / ".cache";
-        const fs::path r = script_paths::projectRoot(root);   // links resolved, once
+        const fs::path r = script_paths::resolved(root);           // links resolved, once
+        const fs::path c = script_paths::resolved(root / ".cache");
         CHECK(refuse(r, c, "real.cmesh").empty(), "an ordinary file in the project may be opened");
         CHECK(refuse(r, c, "not/yet/there.cmesh").empty(), "so may a name that is not there yet (the load says why)");
         CHECK(!refuse({}, {}, "real.cmesh").empty(), "with no project, nothing: %s", refuse({}, {}, "real.cmesh").c_str());
@@ -139,6 +139,9 @@ int main() {
               "pipes made, one a load and one a script module");
         CHECK(!refuse(r, c, "out.cmesh").empty(), "a link to a file outside is refused: %s", refuse(r, c, "out.cmesh").c_str());
         CHECK(!refuse(r, c, "dir/secret.cmesh").empty(), "so is a path through a linked folder outside");
+        CHECK(!refuse(r, c, "dir/not_there.cmesh").empty() && !refuse(r, c, "dir/no/such.cmesh").empty(),
+              "and a name not there yet in a linked folder outside, or below one");
+        CHECK(refuse(r, c, "not_there.cmesh").empty(), "a bare name not there yet passes (and costs one lstat)");
         CHECK(!refuse(r, c, "zero.cmesh").empty(), "a link to /dev/zero is refused: %s", refuse(r, c, "zero.cmesh").c_str());
         CHECK(!refuse(r, c, "pipe.cmesh").empty(), "a pipe is refused: %s", refuse(r, c, "pipe.cmesh").c_str());
         CHECK(!refuse(r, c, "dangling.cmesh").empty(), "a link to nothing is refused");

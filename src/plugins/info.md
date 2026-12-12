@@ -72,7 +72,9 @@ Both run through the same `PluginRegistry` broadcasts.
 - What all scripts share is guarded in our Lua (`lockShared`, `lua_guardtable`): the
   library tables and `eng` are read-only, the engine's globals cannot be replaced, and the
   metatables of strings and the globals are locked (WO-108). Every file a script
-  names is checked by `ScriptHost::refuseFile` (`script_paths.h`) where its service looks.
+  names is checked by `ScriptHost::refuseFile` (`script_paths.h`) where its service looks. The
+  project's and each service's folder are resolved once, not per call: a name that is not there
+  costs one `lstat`, one that is a `realpath` more (a script asking a million times took 82 s, now 22).
 - `eng` in every script is the C API (`src/capi/eng_lua.cpp`, DR-0028): `eng.createEntity` is
   `engCreateEntity`, generated from `include/eng` (`scripts/gen_lua_eng.py`; ctest `lua_eng_current`
   fails on a function neither bound nor excluded with a reason). Installed through

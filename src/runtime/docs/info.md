@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-12
+verified: 2026-12-13
 parses-external-input: true
 covers:
   - src/runtime/
@@ -199,6 +199,8 @@ them and checks the resolved names. The runtime never includes `src/plugins/`
 (audit LAYER-06).
 
 **Destroying the engine shuts it down** (BUG-0103): `~EngineRuntime()` calls `shutdown()`, which is idempotent. It was `= default`, so a host that returned early without `shutdown()` left the job pool running into static destruction and ended in std::terminate. `runtime_raii_exit_test` holds it.
+
+**Shutdown lets go of every file it opened**: the asset database (`registry.db` and its `-wal`, `-shm`) is closed and the content packs unmounted in `shutdown()`, not at destruction. Windows refuses to delete an open file, so a host that removed a project folder after `shutdown()` failed (WO-157).
 
 ## Simulation Lifecycle
 `startSimulation(InPlace|Snapshot)` / `stopSimulation()` / `tickSimulation(dt)`. InPlace simulates the runtime's own world (game: boot = play). Snapshot serializes the world and simulates a fresh copy (editor Play; Stop restores the editing world untouched). `simWorld()` returns whichever is active. The game-facing `tick(dt)` overload runs systems + simulation + a primary- camera render to the backbuffer (`renderToBackbuffer`, invalid FB target). Each fixed sim step opens with `EventSweeper::sweep` (`event_sweeper.h`) — ages every `events::declare`'d component so a message is observable for a full tick regardless of plugin order — then the interpolation snapshot (a camera keeps no PrevTransform, BUG-0297), `beginTick`, and the update/physics/post broadcasts. `stopSimulation` calls `m_eventSweeper.reset()` alongside the other cached-query releases before the sim world is destroyed (query-outlives-world crash class).

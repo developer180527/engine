@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-12
+verified: 2026-12-13
 covers:
   - src/render/
 tests:
@@ -31,7 +31,8 @@ screen, letterboxed by the editor), no longer the Scene View's. Behind the contr
 image id, so forward-bgfx binds a surface's picture at present (`ui_surface_images`, contract 7).
 `ENGINE_GPU_DEBUG=1` turns on the graphics API's own validation (`bgfx::Init::debug`: D3D12's debug
 layer, Vulkan's validation layer); the Windows CI legs set it (WO-157). On D3D12 its errors print as they
-happen (`renderer/d3d12_messages.cpp`): bgfx reads them only at a frame's end, after a refused call's fatal.
+happen (`renderer/d3d12_messages.cpp`): bgfx reads them only at a frame's end, after a refused call's fatal,
+and its storage filter denies STATE_CREATION, where a refused pipeline is reported, so the callback ignores it.
 A material listing fewer textures than the standard shader samples gets the others' fallbacks bound.
 
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside

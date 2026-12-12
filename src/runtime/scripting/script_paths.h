@@ -37,19 +37,19 @@ inline bool inside(const std::filesystem::path& root, const std::filesystem::pat
     return !rel.empty() && *rel.begin() != ".." && !rel.is_absolute();
 }
 
-// The project folder as refuse() needs it: links resolved. Worked out once, when
-// the project is set, not on every call: a script asking for a file a million
-// times paid a realpath of the project folder each time (CI 48999601099).
-// Empty if there is no project or its folder cannot be read.
-inline std::filesystem::path projectRoot(const std::filesystem::path& project) {
+// A folder as refuse() needs it: links resolved. The caller works it out once
+// per folder, not on every call: a script asking for a file a million times
+// paid two realpaths of folders that never change (CI 48999601099). Empty if
+// `folder` is empty or cannot be read.
+inline std::filesystem::path resolved(const std::filesystem::path& folder) {
     std::error_code ec;
-    if (project.empty()) return {};
-    std::filesystem::path root = std::filesystem::weakly_canonical(project, ec);
-    return ec ? std::filesystem::path{} : root;
+    if (folder.empty()) return {};
+    std::filesystem::path r = std::filesystem::weakly_canonical(folder, ec);
+    return ec ? std::filesystem::path{} : r;
 }
 
-// Why a script may not open `name`, looked up under `base`, in the project whose
-// projectRoot() is `root`; empty if it may. `name` is the whole Lua string, NULs
+// Why a script may not open `name`, looked up under `base`, in the project at
+// `root`, both resolved(); empty if it may. `name` is the whole Lua string, NULs
 // included.
 inline std::string refuse(const std::filesystem::path& root, const std::filesystem::path& base,
                           std::string_view name) {
@@ -69,15 +69,25 @@ inline std::string refuse(const std::filesystem::path& root, const std::filesyst
     }
     std::error_code ec;
     const fs::path full = base / fs::path(std::string(name));
-    const fs::file_status st = fs::status(full, ec);   // links followed
+    // As few calls as answer it: one lstat for a name that is not there, one
+    // more (realpath) for one that is or whose folder is.
+    const fs::file_status ls = fs::symlink_status(full, ec);
+    const fs::file_status st = fs::is_symlink(ls) ? fs::status(full, ec) : ls;   // links followed
     if (fs::exists(st)) {
         const fs::path real = fs::canonical(full, ec);
         if (ec || !inside(root, real)) return "the file is outside the project (through a link)";
         if (!fs::is_regular_file(st)) return "it is not an ordinary file (a device, a pipe or a folder)";
         return {};
     }
-    if (fs::is_symlink(fs::symlink_status(full, ec))) return "it is a link to nothing";
-    const fs::path where = fs::weakly_canonical(full, ec);
+    if (fs::is_symlink(ls)) return "it is a link to nothing";
+    // Not there, and not a link (lstat said so). A bare name is where it says,
+    // `base` being resolved already: no call at all. Otherwise its folder,
+    // links resolved, and its name; a folder not there either: the long way.
+    fs::path where;
+    ec.clear();   // lstat of a name not there set it
+    if (name.find_first_of("/\\") == std::string_view::npos) where = full;
+    else if (where = fs::canonical(full.parent_path(), ec); !ec) where /= full.filename();
+    else where = fs::weakly_canonical(full, ec);
     if (ec || !inside(root, where)) return "the path leads outside the project";
     return {};
 }

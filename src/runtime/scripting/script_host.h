@@ -11,7 +11,10 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <array>
 #include <cstdint>
+#include <mutex>
+#include <utility>
 #include "core/transform.h"
 #include "components/transform_hierarchy.h"   // safeReparent (depth/cycle-guarded parenting)
 #include "core/debug_draw.h"
@@ -530,7 +533,7 @@ public:
     // looked up where the service that opens it looks.
     enum class FileKind { Script, Cooked, Scene, Audio };
     void setFileRoots(std::filesystem::path project, std::filesystem::path assets) {
-        m_fileRoot = script_paths::projectRoot(project);
+        m_fileRoot = script_paths::resolved(project);
         m_fileProject = std::move(project);
         m_fileAssets = std::move(assets);
     }
@@ -543,7 +546,11 @@ public:
             case FileKind::Scene:  if (m_sceneService) base = m_sceneService->cacheRoot(); break;
             case FileKind::Audio:  base = m_fileAssets; break;
         }
-        return script_paths::refuse(m_fileRoot, base, name);
+        // Each kind's folder resolved once, again only if its service moves it.
+        std::lock_guard<std::mutex> lk(m_fileBaseLock);
+        auto& [raw, real] = m_fileBases[static_cast<size_t>(kind)];
+        if (raw != base) { raw = base; real = script_paths::resolved(base); }
+        return script_paths::refuse(m_fileRoot, real, name);
     }
 
     uint32_t assetLoadMesh(const char* cookedPath) {
@@ -676,7 +683,9 @@ private:
     }
 
     PendingParents m_pendingParents;
-    std::filesystem::path m_fileProject, m_fileAssets, m_fileRoot;   // setFileRoots; m_fileRoot: projectRoot(m_fileProject)
+    std::filesystem::path m_fileProject, m_fileAssets, m_fileRoot;   // setFileRoots; m_fileRoot: resolved(m_fileProject)
+    mutable std::mutex m_fileBaseLock;                                // refuseFile: each FileKind's folder, as given and resolved
+    mutable std::array<std::pair<std::filesystem::path, std::filesystem::path>, 4> m_fileBases;
     std::unordered_set<std::string> m_warnedFinite;
     bool m_warnedPhysics  = false;
     bool m_warnedAudio    = false;
