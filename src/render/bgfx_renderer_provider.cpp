@@ -143,9 +143,11 @@ struct BgfxProvider final : rendererkit::Renderer {
                                                  ENG_RENDERER_CAP_SURFACE_TEXTURE | ENG_RENDERER_CAP_HDR_OUTPUT |
                                                  ENG_RENDERER_CAP_EDITOR | ENG_RENDERER_CAP_DEBUG_DRAW;
 #else
+    // No UI, so no EDITOR: the contract gives the editor both (CAP_EDITOR
+    // implies CAP_UI), and the editor is libgui's, which this build cannot
+    // link (a TSan build on Apple; the conformance suite's section 8).
     static constexpr EngRendererCaps kCaps = ENG_RENDERER_CAP_WINDOW | ENG_RENDERER_CAP_HEADLESS |
-                                                 ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_EDITOR |
-                                                 ENG_RENDERER_CAP_DEBUG_DRAW;
+                                                 ENG_RENDERER_CAP_HDR_OUTPUT | ENG_RENDERER_CAP_DEBUG_DRAW;
 #endif
     // The engine's cooked formats, as assetlib writes them: a mesh, a
     // texture, a .material. Every renderer that reads these bytes declares it.

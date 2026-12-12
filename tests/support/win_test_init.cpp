@@ -37,6 +37,7 @@
 #include <crtdbg.h>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 
 namespace {
 LONG CALLBACK debugStringToStderr(EXCEPTION_POINTERS* info) {
@@ -48,6 +49,20 @@ LONG CALLBACK debugStringToStderr(EXCEPTION_POINTERS* info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// An exception nothing caught ends in abort(), and the log said only "abort()
+// has been called". Its message first: a std::filesystem::filesystem_error
+// names the file, which is how a file the engine still holds open after
+// shutdown shows (fs::remove_all at a test's end; POSIX deletes an open file,
+// Windows refuses).
+[[noreturn]] void sayWhatEscaped() {
+    if (const std::exception_ptr e = std::current_exception()) {
+        try { std::rethrow_exception(e); }
+        catch (const std::exception& x) { std::fprintf(stderr, "uncaught exception: %s\n", x.what()); }
+        catch (...) { std::fprintf(stderr, "uncaught exception (not a std::exception)\n"); }
+    }
+    std::abort();
+}
+
 struct WinTestInit {
     WinTestInit() {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -56,6 +71,7 @@ struct WinTestInit {
         // abort(): its message on stderr, no Watson report and no dialog.
         _set_abort_behavior(0, _CALL_REPORTFAULT);
         AddVectoredExceptionHandler(1, debugStringToStderr);
+        std::set_terminate(sayWhatEscaped);
 #ifdef _DEBUG   // the debug CRT's reports; in release these calls are no-ops
         const int kinds[] = {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT};
         for (const int kind : kinds) {

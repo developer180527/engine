@@ -19,7 +19,7 @@ covers:
   - src/render/null_renderer_provider.cpp
   - src/render/bgfx_renderer_provider.cpp
   - tests/renderer_conformance/
-verified: 2026-12-11
+verified: 2026-12-12
 ---
 
 # renderer-provider — any renderer, behind a C table
@@ -60,7 +60,7 @@ linear; made or refused.
 
 ## The editor (contract 7)
 `set_world` between frames: another world read from the next extract (Play's, then Stop's); the old one's streams end
-in the call, uploads and surfaces stay. `CAP_EDITOR` (the editor runs only with it): `EDITOR_VIEWPORT` surfaces,
+in the call, uploads and surfaces stay. `CAP_EDITOR` (the editor runs only with it, and it comes with `CAP_UI`): `EDITOR_VIEWPORT` surfaces,
 offscreen; `ui_surface_images` shows one as a UI image after the views and earlier UIs, black before any; a UI showing
 what it draws over is refused (the driver lists UIs over shown surfaces first). `CAP_DEBUG_DRAW`: lines in every view.
 Contract 8: what a renderer keeps for a UI goes when `ended_uis` names it, never on a frame without it (BUG-0301).

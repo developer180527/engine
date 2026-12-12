@@ -488,10 +488,12 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
         // the frame still goes to a renderer, the one that draws nothing and
         // keeps every rule, made with the world as a drawing one is.
         m_headless = true;
+#if ENGINE_PROVIDER_RENDERER_NONE   // a build without it registers no "none" (registerRenderers)
         if (cfg.rendererContract) {
             m_contractPending = true;
             m_contractProvider = engRendererNoneProvider();
         }
+#endif
         return true;
     }
 #if ENGINE_SERVER_BUILD

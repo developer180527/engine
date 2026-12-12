@@ -84,6 +84,11 @@ int exportTo(const fs::path& root) {
     std::error_code ec;
     const fs::path kit = fs::weakly_canonical(LAST_ROTOR_KIT, ec);
     const fs::path here = fs::weakly_canonical(root, ec);
+    // Relative where there is a way there; on Windows the kit (D:\a\...) and
+    // the temporary folder (C:\Users\...) are on two drives, relative() is
+    // empty, and project.json named no kit (WO-157). Absolute then.
+    fs::path module = fs::relative(kit, here, ec);
+    if (ec || module.empty()) module = kit;
     {
         std::ofstream f(root / "project.json");
         f << "{\n  \"name\": \"The Last Rotor\",\n  \"assetRoot\": \"assets\",\n"
@@ -93,7 +98,7 @@ int exportTo(const fs::path& root) {
           // opens that way (engGetProjectWindowDesc).
           << "  \"window\": {\"mode\": \"borderless_fullscreen\", \"userModeChange\": false},\n"
           << "  \"kits\": [{\"name\": \"last_rotor\", \"module\": \""
-          << fs::relative(kit, here).generic_string() << "\"}]\n}\n";
+          << module.generic_string() << "\"}]\n}\n";
     }
     // An empty scene to open, so Play builds the town.
     std::ofstream(root / "scenes" / "town_square.scene") << "{\"version\":1,\"entities\":[]}\n";

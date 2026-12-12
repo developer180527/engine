@@ -458,6 +458,20 @@ jobs:
       # keeps MSVC's linker first. The command is identical in both.
       # BUG-0009's proof (an SDL3 build, the default, links no GLFW) is ctest
       # no_glfw_in_sdl3_build in this lane; scripts/check_no_glfw.py.
+      # D3D12's debug layer (d3d12SDKLayers.dll) is Windows' optional Graphics
+      # Tools feature, absent on the runners: without it ENGINE_GPU_DEBUG asks
+      # for a layer that is not there, and a refused pipeline still says only
+      # E_INVALIDARG (WO-157). Best effort: a runner that cannot add it runs
+      # the tests as before.
+      - name: D3D12 debug layer (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          Add-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0"
+          Get-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0" | Format-List Name,State
+
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
         # Windows: D3D12's debug layer on, so a refused pipeline names its
@@ -489,7 +503,9 @@ jobs:
             # debug init, Vulkan's validation layer): a bad descriptor or an
             # out-of-range read is named before lavapipe crashes on it.
             echo "::group::$t with Vulkan validation"
-            (cd build && ENGINE_GPU_DEBUG=1 timeout 600 $cmd 2>&1 | grep -iE 'validation|VUID|vk[A-Z][a-zA-Z]+:|error|FAIL' | head -80) || true
+            # The tail: the layer's messages are the last lines before a crash.
+            # ALSA's complaints about the runner having no sound card are not.
+            (cd build && ENGINE_GPU_DEBUG=1 timeout 600 $cmd 2>&1 | grep -v '^ALSA lib' | tail -120) || true
             echo "::endgroup::"
           done
 
