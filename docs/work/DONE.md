@@ -99,3 +99,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-153 | A game's UI drawn by the librhi renderer — the screen UI and UI panels, compared with bgfx and wgpu | 2026-12-09 |
 | WO-107 | Bad input is refused by name, not tolerated in silence | 2026-12-10 |
 | WO-100 | The editor's UI (libgui) and viewports drawn through the renderer's ui part, with no GPU handle in the editor | 2026-12-11 |
+| WO-110 | The API grows where games need it | 2026-12-12 |
