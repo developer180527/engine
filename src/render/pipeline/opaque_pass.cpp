@@ -199,6 +199,7 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                         // stage keeps whatever the previous draw left there.
                         // Re-issued per draw because setTexture is encoder state.
                         float texFlags[4] = { 0, 0, 0, 0 };
+                        uint32_t boundStages = 0;
                         for (const auto& tb : mat->textureBinds) {
                             const Texture* t = tb.texture.valid()
                                              ? ctx.textures.getTexture(tb.texture) : nullptr;
@@ -220,7 +221,18 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                             // material block owns its whole register.
                             if (t && tb.stage == 0) texFlags[0] = 1.0f;
                             if (t && tb.stage == 1) texFlags[1] = 1.0f;
+                            if (tb.stage < 32) boundStages |= 1u << tb.stage;
                         }
+                        // A material that lists fewer textures than the
+                        // standard interface samples (a .cmat naming only its
+                        // base colour) still gets both stages bound: Metal
+                        // reads an empty one as black, Vulkan reads a
+                        // descriptor nothing wrote, and lavapipe crashed on it
+                        // (VUID-vkCmdDrawIndexed-None-08114, WO-157).
+                        if (!(boundStages & 1u))
+                            bgfx::setTexture(0, m_sBaseColor, gpu::toBgfx(ctx.whiteTex));
+                        if (!(boundStages & 2u))
+                            bgfx::setTexture(1, m_sNormalMap, gpu::toBgfx(ctx.flatNormalTex));
                         // A uniform, so it rides with the material — but it is
                         // computed from the walk above, which has to happen
                         // anyway for setTexture.

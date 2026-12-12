@@ -582,6 +582,7 @@ EngResult engDestroyEngine(EngEngine* e) {
             e->rt->shutdown();
         }
         unloadModules(e);
+        content::mount().clear();   // mounted in engCreateEngine, with or without a runtime
         delete e;
         return ENG_OK;
     });

@@ -12,6 +12,7 @@
 #include "render/renderer/output_pass.h"
 #include "render/gpu.h"
 #include "render/gpu_bgfx.h"   // fromBgfx — renderer-internal
+#include "render/renderer/d3d12_messages.h"
 
 #include <atomic>
 #include <cstdio>
@@ -205,6 +206,8 @@ bool Renderer::init(void* nwh, int width, int height,
             afterShutdown = true;
             return "no device: it failed, and bgfx fell back to " + made + " on its own";
         }
+        if (init.debug && type == bgfx::RendererType::Direct3D12)
+            render::reportD3D12Messages(bgfx::getInternalData()->context);
         return {};
     });
     for (const rhisel::Attempt& a : tried.failed)

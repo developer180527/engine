@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
 
 namespace {
 LONG CALLBACK debugStringToStderr(EXCEPTION_POINTERS* info) {
@@ -54,9 +55,34 @@ LONG CALLBACK debugStringToStderr(EXCEPTION_POINTERS* info) {
 // names the file, which is how a file the engine still holds open after
 // shutdown shows (fs::remove_all at a test's end; POSIX deletes an open file,
 // Windows refuses).
+//
+// The message names only the folder fs::remove_all was given, so the files
+// Windows still refuses to delete are listed after it (the folder is going
+// anyway). None refused: the folder itself is held (a handle on it, or some
+// process's current directory).
+void sayWhatIsHeld(const std::filesystem::path& root) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    int held = 0;
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        std::error_code rec;
+        if (it->is_regular_file(rec) && !fs::remove(it->path(), rec) && rec) {
+            std::fprintf(stderr, "  held: %s (%s)\n", it->path().string().c_str(), rec.message().c_str());
+            ++held;
+        }
+    }
+    if (!held) std::fprintf(stderr, "  no file inside is held: the folder itself is (current directory: %s)\n",
+                            fs::current_path(ec).string().c_str());
+}
+
 [[noreturn]] void sayWhatEscaped() {
     if (const std::exception_ptr e = std::current_exception()) {
         try { std::rethrow_exception(e); }
+        catch (const std::filesystem::filesystem_error& x) {
+            std::fprintf(stderr, "uncaught exception: %s\n", x.what());
+            if (!x.path1().empty()) sayWhatIsHeld(x.path1());
+        }
         catch (const std::exception& x) { std::fprintf(stderr, "uncaught exception: %s\n", x.what()); }
         catch (...) { std::fprintf(stderr, "uncaught exception (not a std::exception)\n"); }
     }

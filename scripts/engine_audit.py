@@ -807,6 +807,9 @@ OS_ALLOWED = {
     "src/render/metal_layer_macos.mm": "a CAMetalLayer on the engine's window for the wgpu and "
                                        "librhi renderers: each presents into a layer it is given, "
                                        "where bgfx makes its own (WO-146, WO-090)",
+    "src/render/renderer/d3d12_messages.cpp": "D3D12's debug-layer callback (ENGINE_GPU_DEBUG): a "
+                                              "graphics API's COM interface, which <d3d12.h> needs "
+                                              "<windows.h> for; no OS call (WO-157)",
     "include/engine/addon_protocol.h": "compiled into addon processes, not the engine: "
                                        "binary stdio on Windows (_setmode)",
 }

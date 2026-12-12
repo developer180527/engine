@@ -655,7 +655,8 @@ target_include_directories(renderer_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${C
 # No bgfx device: exit 77, reported as skipped.
 engine_test(renderer_conformance_bgfx_test LIB renderer_conformance engine_runtime)
 target_include_directories(renderer_conformance_bgfx_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_compile_definitions(renderer_conformance_bgfx_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(renderer_conformance_bgfx_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+                           ENGINE_WITH_GAME_UI=$<BOOL:${ENGINE_GAME_UI}>)
 set_tests_properties(renderer_conformance_bgfx_test PROPERTIES SKIP_RETURN_CODE 77)
 # The engine's side of the contract end to end: RendererHost's cooked bytes,
 # RendererDriver's frame from the primary camera, forward-bgfx drawing (WO-099).

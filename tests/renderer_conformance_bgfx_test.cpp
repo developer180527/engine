@@ -22,6 +22,7 @@
 #include <assetlib/texture_asset.h>
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <iterator>
 #include <string>
 #include "runtime/runtime.h"
@@ -678,7 +679,19 @@ void checkCookedAssets(const EngRendererProvider* P, EngEngine* engine) {
 
     // A material sampling a surface (contract 5): a world panel's shape. The
     // panel surface gets its picture from a view's clear; the cube shows it.
+#if ENGINE_WITH_GAME_UI
     check((P->caps & ENG_RENDERER_CAP_SURFACE_TEXTURE) != 0, "forward-bgfx has CAP_SURFACE_TEXTURE");
+#else
+    // A build without game UI (TSan on Apple) has no surfaces to sample.
+    if (!(P->caps & ENG_RENDERER_CAP_SURFACE_TEXTURE)) {
+        std::printf("  --    no CAP_SURFACE_TEXTURE in a build without game UI: no surface to sample\n");
+        P->destroy(self);
+        engDestroyWorld(world);
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        return;
+    }
+#endif
     EngSurface panel = 0;
     sd.width = sd.height = 16;
     P->create_surface(self, &sd, &panel);
@@ -1014,6 +1027,23 @@ int main() {
     c.world = world;
     c.other_world = other;
     c.manifest_path = ENGINE_SOURCE_DIR "/src/runtime/renderer-forward-bgfx.provider.json";
+#if !ENGINE_WITH_GAME_UI
+    // The manifest is the full build's, which hosts the editor; one without
+    // game UI cannot (no CAP_EDITOR), so it is held to the manifest without it.
+    const std::filesystem::path noUi = std::filesystem::temp_directory_path() / "forward-bgfx-no-ui.provider.json";
+    {
+        std::ifstream in(c.manifest_path);
+        nlohmann::json m = nlohmann::json::parse(in, nullptr, false);
+        if (m.is_object() && m.contains("capabilities") && m["capabilities"].is_array()) {
+            nlohmann::json caps = nlohmann::json::array();
+            for (const auto& cap : m["capabilities"]) if (cap != "editor") caps.push_back(cap);
+            m["capabilities"] = caps;
+        }
+        std::ofstream(noUi) << m.dump(2);
+    }
+    const std::string noUiPath = noUi.string();
+    c.manifest_path = noUiPath.c_str();
+#endif
     c.hash_world = hashWorld;
     c.hash_user = engine;
     g_failures += runRendererConformance(c);

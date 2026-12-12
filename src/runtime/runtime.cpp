@@ -433,4 +433,8 @@ void EngineRuntime::shutdown() {
     m_assets.clear();
     m_renderer->shutdown();
     if (m_platform) { m_platform->shutdown(); m_platform.reset(); }
+    // The project's packs, open since it was mounted: an engine that has shut
+    // down holds no file of its project. Windows refuses to delete an open
+    // file, so a shipped game's folder could not be removed (WO-157).
+    content::mount().clear();
 }

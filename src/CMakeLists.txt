@@ -479,6 +479,7 @@ add_library(engine_runtime STATIC
     render/renderer.cpp               # pipeline ownership + RenderContext
     # Renderer, one concern per TU (see src/render/info.md).
     render/renderer/device.cpp        # bgfx init/shutdown + Rendering-heap allocator
+    render/renderer/d3d12_messages.cpp # ENGINE_GPU_DEBUG: D3D12 errors as they happen
     render/renderer/targets.cpp       # framebuffers + the render* entry points
     render/scene_extractor.cpp        # ECS world -> RenderView (the hot path, every renderer)
     render/renderer/output.cpp        # linear HDR scene -> sRGB display (colour stage A)
@@ -571,6 +572,7 @@ set(ENGINE_SERVER_EXCLUDED
     render/gpu_bgfx.cpp
     render/renderer.cpp
     render/renderer/device.cpp
+    render/renderer/d3d12_messages.cpp
     render/renderer/targets.cpp
     render/scene_extractor.cpp
     render/renderer/output.cpp
