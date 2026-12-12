@@ -599,12 +599,22 @@ uint64_t trim() {
         ImmortalLock lk(h->shard->mu);
         if (h->live != 0 || h->discarded || epoch - h->lastUse < 2) continue;
         // With nothing live, TLSF holds the pool as one free block: its header
-        // and free-list links in the first page, the end sentinel in the last.
+        // and free-list links at the front, the end sentinel in the last page.
         // Everything between is bytes nobody reads, so it can go. Under the
         // shard's lock, so no allocation lands in it meanwhile.
-        if (engine::os::discardPages((char*)h + page, kBlockSize - 2 * page)) {
+        // The front kept is every page TLSF writes: our header, the pool's
+        // overhead and the free block's header (prev, size, next, prev: four
+        // words), and in the shard's first block TLSF's control structure,
+        // its free-list heads (6.5 KB on 64-bit), which spans two 4 KB pages:
+        // keeping one page zeroed half of it on Linux (a free list's head
+        // read back as nothing, then tlsf's block_locate_free assert).
+        const bool control = (uintptr_t)h->shard->tlsf - (uintptr_t)h < kBlockSize;
+        const size_t used = kHeaderSize + (control ? tlsf_size() : 0) + tlsf_pool_overhead() + 4 * sizeof(void*);
+        const size_t front = (used + page - 1) / page * page;
+        if (front + page >= kBlockSize) continue;
+        if (engine::os::discardPages((char*)h + front, kBlockSize - front - page)) {
             h->discarded = 1;
-            given += kBlockSize - 2 * page;
+            given += kBlockSize - front - page;
         }
     }
     return given;

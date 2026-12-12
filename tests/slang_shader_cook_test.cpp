@@ -418,8 +418,10 @@ int main() {
             if (r.success) assetlib::loadShader(sh, ctx.outputPath);
             return r;
         };
-#if defined(__APPLE__)
-        // The engine's triangle, and one through librhi's own modules.
+#if defined(__APPLE__) && ENGINE_TEST_LIBRHI_MODULES
+        // The engine's triangle, and one through librhi's own modules. Only
+        // where librhi is checked out: its shaders/ is the include path every
+        // librhi shader resolves on (a CI job without the private repository).
         assetlib::ShaderAsset tri;
         {
             std::ifstream f(fs::path(ENGINE_SOURCE_DIR) / "shaders" / "triangle.slang");
@@ -438,7 +440,6 @@ int main() {
                       "each slice holds its own entry point and not the other's");
             }
         }
-#if ENGINE_TEST_LIBRHI_MODULES   // librhi's rhi.* modules: the submodule is checked out
         {
             assetlib::ShaderAsset sh;
             const assetlib::CookResult r = cookRhi("bindless",
@@ -519,12 +520,12 @@ int main() {
                       && r.error.find("vertex buffers") != std::string::npos,
                   "a librhi shader reading a vertex input is refused by name: %s", r.error.c_str());
         }
-#endif  // ENGINE_TEST_LIBRHI_MODULES
 #else
+        // Off a Mac, or without librhi checked out: refused, naming librhi.
         assetlib::ShaderAsset sh;
         const assetlib::CookResult r = cookRhi("rhitri", "// unused\n", sh);
         CHECK(!r.success && r.error.find("librhi") != std::string::npos,
-              "a librhi shader off a Mac fails, naming librhi: %s", r.error.c_str());
+              "a librhi shader without librhi's shaders fails, naming librhi: %s", r.error.c_str());
 #endif
     }
 

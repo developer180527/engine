@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-08
+verified: 2026-12-12
 covers:
   - src/core/memory/
 tests:
@@ -28,7 +28,8 @@ std::free/std::realloc.
 
 ## Allocators
 - **TLSF** (third_party/tlsf, vendored) per tag heap; grows 2MB at a time; blocks stay mapped,
-  but `mem::trim()` (once a second) gives an idle empty block's pages back (`os::discardPages`).
+  but `mem::trim()` (once a second) gives an idle empty block's pages back (`os::discardPages`),
+  all but those TLSF writes: its control structure (6.5 KB, two 4 KB pages) and the free block's header (BUG-0302).
 - **Large path** (>= 1MB): dedicated aligned mapping, unmapped on free. Every
   mapping is `engine::os::mapAligned` (`src/core/os/`): mmap, or VirtualAlloc.
 - **FrameArena** (core/frame_arena.h) stays the per-frame linear allocator.

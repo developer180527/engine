@@ -86,7 +86,9 @@ int main() {
         CHECK(false, "a device and a Ui for the atlas checks");
     } else {
         LibguiUi* au = libgui_ui_new(font.data(), font.size());
-        LibguiBgfx renderer;
+        LibguiBgfx renderer;   // initialised: render() draws with its vertex layout
+        std::string why;
+        CHECK(renderer.init(why), "the renderer initialises on the Noop device%s%s", why.empty() ? "" : ": ", why.c_str());
         renderer.prepareUi(au);
         auto frameWith = [&](const char* text) {
             libgui_begin_frame(au, 320.0f, 200.0f, 1.0f, 1.0f / 60.0f);
@@ -103,6 +105,7 @@ int main() {
         CHECK(bgfx::isValid(grown) && grown.idx != first.idx, "new glyphs: the page is a new texture, made with them");
         renderer.releaseUi(au);
         libgui_ui_free(au);
+        renderer.shutdown();
         bgfx::frame();
         shutdownTestDevice();
     }

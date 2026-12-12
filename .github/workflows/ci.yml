@@ -461,6 +461,27 @@ jobs:
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
 
+      # A test that crashed says where. The unit lane prints a crash as
+      # "SEGFAULT" with nothing after the last line the test wrote, and a crash
+      # that only happens on a runner (lavapipe, 4 KB pages) cannot be read
+      # anywhere else. Linux only: gdb is one apt package there. Each crashed
+      # test is run again under gdb, which prints every thread's backtrace.
+      - name: Backtraces of crashed tests (Linux)
+        if: ${{ failure() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          crashed=$(sed -n 's/^[0-9]*:\([A-Za-z0-9_]*\).*/\1/p' build/Testing/Temporary/LastTestsFailed.log 2>/dev/null || true)
+          [ -n "$crashed" ] || { echo "no failed tests recorded"; exit 0; }
+          sudo apt-get install -y --no-install-recommends gdb > /dev/null
+          for t in $crashed; do
+            cmd=$(ctest --test-dir build -R "^${t}\$" --show-only=json-v1 \
+                  | python3 -c 'import json,sys; t=json.load(sys.stdin)["tests"]; print(" ".join(t[0]["command"]) if t and "command" in t[0] else "")')
+            case "$cmd" in ""|*cmake\ *|*python*) continue ;; esac   # a script, not a binary
+            echo "::group::$t under gdb"
+            (cd build && timeout 600 gdb -q -batch -ex run -ex "thread apply all bt 25" --args $cmd 2>&1 | grep -vE '^\[(New|Thread) ' | tail -150) || true
+            echo "::endgroup::"
+          done
+
       # The seeded regression corpus: every input that has ever broken a parser,
       # replayed deterministically. 65 seeds across 5 domains, and it is the
       # oldest piece of institutional memory in the repo — see

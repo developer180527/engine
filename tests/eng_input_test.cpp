@@ -16,6 +16,7 @@
 #include "plugins/jolt_plugin.h"
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_sources.h"
+#include "project/project_scaffold.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
 #include "runtime/take.h"
@@ -25,6 +26,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 static int g_failures = 0;
 #define CHECK(c, ...) do { const bool good_ = (c); std::printf(good_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
@@ -125,7 +127,14 @@ int main() {
     EngineConfig cfg;
     cfg.openAssetDatabase = cfg.autoDetectProject = cfg.defaultScene = false;
     cfg.projectRoot = std::filesystem::temp_directory_path() / "eng_input_test";
-    std::filesystem::create_directories(cfg.projectRoot);
+    {   // a real project, made fresh: the runtime opens nothing else (WO-107)
+        std::string why;
+        std::filesystem::remove_all(cfg.projectRoot);
+        if (!project::create(cfg.projectRoot, "EngInput", "empty", why)) {
+            std::printf("  FAIL  the project could not be made: %s\n", why.c_str());
+            return 1;
+        }
+    }
     EngineRuntime rt;
     if (!rt.init(cfg, std::make_unique<HeadlessPlatform>())) return 1;
     auto src = std::make_unique<input::ReplaySource>();

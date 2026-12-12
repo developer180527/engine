@@ -6,6 +6,7 @@
 #include "capi/eng_internal.h"
 #include "components/light.h"
 #include "core/transform.h"
+#include "project/project_scaffold.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
 
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 static int g_failures = 0;
 #define CHECK(c, ...) do { const bool good_ = (c); std::printf(good_ ? "  ok    " : "  FAIL  "); std::printf(__VA_ARGS__); \
@@ -42,7 +44,14 @@ int main() {
     EngineConfig cfg;
     cfg.openAssetDatabase = cfg.autoDetectProject = cfg.defaultScene = false;
     cfg.projectRoot = std::filesystem::temp_directory_path() / "eng_growth_test";
-    std::filesystem::create_directories(cfg.projectRoot);
+    {   // a real project, made fresh: the runtime opens nothing else (WO-107)
+        std::string why;
+        std::filesystem::remove_all(cfg.projectRoot);
+        if (!project::create(cfg.projectRoot, "EngGrowth", "empty", why)) {
+            std::printf("  FAIL  the project could not be made: %s\n", why.c_str());
+            return 1;
+        }
+    }
     EngineRuntime rt;
     if (!rt.init(cfg, std::make_unique<HeadlessPlatform>())) return 1;
     CHECK(rt.startSimulation(EngineRuntime::SimMode::Snapshot), "a session");

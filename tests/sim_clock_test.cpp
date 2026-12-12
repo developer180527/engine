@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <flecs.h>
@@ -33,6 +34,7 @@
 #include "core/transform.h"
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_sources.h"
+#include "project/project_scaffold.h"
 #include "runtime/platform/headless_platform.h"
 #include "runtime/runtime.h"
 #include "runtime/sim_clock.h"
@@ -86,7 +88,14 @@ int main() {
         cfg.autoDetectProject = false;
         cfg.defaultScene      = false;
         cfg.projectRoot       = std::filesystem::temp_directory_path() / "engine_sim_clock_root";
-        std::filesystem::create_directories(cfg.projectRoot);
+        {   // a real project, made fresh: the runtime opens nothing else (WO-107)
+            std::string why;
+            std::filesystem::remove_all(cfg.projectRoot);
+            if (!project::create(cfg.projectRoot, "SimClock", "empty", why)) {
+                std::printf("  FAIL  the project could not be made: %s\n", why.c_str());
+                return 1;
+            }
+        }
         EngineRuntime engine;
         CHECK(engine.init(cfg, std::make_unique<HeadlessPlatform>()), "a headless runtime");
 

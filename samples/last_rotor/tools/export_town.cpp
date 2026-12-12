@@ -29,6 +29,8 @@
 #include "runtime/runtime.h"
 #include "scene/scene_serializer.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -211,6 +213,38 @@ nlohmann::json comparable(const fs::path& root, std::string& why) {
     return out;
 }
 
+// Equal but for float rounding: the town's rotations come from atan2, sin and
+// cos, whose last bit differs between C libraries (glibc, Apple's), so an
+// export on Linux is not byte for byte the one committed from a Mac. Numbers
+// agree within 1e-5 of their size; everything else exactly. `at` gets the
+// first place they differ.
+bool sameTown(const nlohmann::json& a, const nlohmann::json& b, std::string& at, const std::string& path = "") {
+    if (a.is_number() && b.is_number()) {
+        const double x = a.get<double>(), y = b.get<double>();
+        if (std::fabs(x - y) <= 1e-5 * std::max(1.0, std::max(std::fabs(x), std::fabs(y)))) return true;
+        at = path + ": " + a.dump() + " here, " + b.dump() + " committed";
+        return false;
+    }
+    if (a.type() != b.type() || a.size() != b.size()) {
+        at = (path.empty() ? "/" : path) + ": " + a.dump().substr(0, 80) + " here, " + b.dump().substr(0, 80) + " committed";
+        return false;
+    }
+    if (a.is_object()) {
+        for (auto it = a.begin(); it != a.end(); ++it) {
+            if (!b.contains(it.key())) { at = path + "/" + it.key() + ": not in the committed copy"; return false; }
+            if (!sameTown(it.value(), b[it.key()], at, path + "/" + it.key())) return false;
+        }
+        return true;
+    }
+    if (a.is_array()) {
+        for (size_t i = 0; i < a.size(); ++i)
+            if (!sameTown(a[i], b[i], at, path + "/" + std::to_string(i))) return false;
+        return true;
+    }
+    if (a != b) { at = path + ": " + a.dump() + " here, " + b.dump() + " committed"; return false; }
+    return true;
+}
+
 // --check <committed dir>: export afresh, then the committed project must be
 // what it wrote, and every block must keep its mesh.
 int check(const fs::path& committed) {
@@ -233,10 +267,11 @@ int check(const fs::path& committed) {
     }
     const nlohmann::json b = comparable(committed, why);
     if (!why.empty()) { std::fprintf(stderr, "export_town: %s: %s\n", committed.string().c_str(), why.c_str()); return 1; }
-    if (a != b) {
-        std::fprintf(stderr, "export_town: %s is not what the town builds now (level.cpp or the looks changed?).\n"
+    if (std::string at; !sameTown(a, b, at)) {
+        std::fprintf(stderr, "export_town: %s is not what the town builds now (level.cpp or the looks changed?)\n"
+                             "  first difference: %s\n"
                              "  Run: last_rotor_export_town %s   and commit what it writes.\n",
-                     committed.string().c_str(), committed.string().c_str());
+                     committed.string().c_str(), at.c_str(), committed.string().c_str());
         return 1;
     }
     // The committed scene, opened as the editor opens it (a copy, so nothing

@@ -13,12 +13,14 @@
 #include "scene/scene_serializer.h"
 #include "runtime/services/async_loader.h"
 #include "runtime/services/scene_assets_host.h"
+#include "runtime/platform/headless_platform.h"
 
 #include "cli_args.h"
 #include "core/json_read.h"
 
 #include <cstdio>
 #include <fstream>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -107,8 +109,14 @@ static int toolMain(int argc, char** argv) {
     EngineConfig cfg;
     if (argc > 1) cfg.projectRoot = argv[1];
 
+    // Headless: a tool that reads and writes files needs no window, and on a
+    // machine with no display the windowed platform could not start (CI's
+    // Linux legs), which ended the run here without a word.
     EngineRuntime engine;
-    if (!engine.init(cfg)) return 1;
+    if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) {
+        std::fprintf(stderr, "scene_resave: the engine did not start\n");
+        return 1;
+    }
     if (!engine.hasProject()) {
         std::fprintf(stderr, "scene_resave: no project found\n");
         return 2;
