@@ -12,9 +12,6 @@
 #include "editor/panels/asset_browser/model.h"
 #include "editor/panels/asset_browser/actions.h"
 
-#ifdef IMGUI_VERSION
-#error "asset_browser/model.h must not include ImGui: it is shared by every GUI front end"
-#endif
 
 #include <cstdio>
 #include <filesystem>

@@ -27,11 +27,8 @@ touches:
   - tests/empty_game_budget_test.cpp
   - tests/CMakeLists.txt
   - tests/platform_parity_test.cpp
-  - src/editor/main.cpp
-  - src/editor/editor_app.h
-  - src/editor/imgui/imgui_bgfx.h
-  - src/editor/imgui/imgui_bgfx.cpp
-  - src/editor/panels/game_view_panel.h
+  - src/editor/libgui/main.cpp
+  - src/editor/libgui/libgui_editor.h
   - scripts/editor_smoke.py
   - modules/hid
   - .gitmodules

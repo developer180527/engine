@@ -27,14 +27,8 @@ REPO = Path(__file__).resolve().parent.parent
 # include bgfx, and src/render/gpu.cpp is the door the asset path goes through.
 ALLOWED_PREFIXES = (
     "src/render/",
-    # The editor's ImGui backend is a RENDERING backend that happens to live
-    # next to the editor; it draws with bgfx by nature. It is not the asset
-    # path, and porting it is the editor rewrite's problem, not G1's.
-    "src/editor/imgui/",
-    "src/editor/panels/game_view_panel.h",
-    # The libgui editor's drawing (WO-105): one file, behind a header that
-    # names no bgfx, as the ImGui backend above. WO-100 moves both behind the
-    # renderer.
+    # The editor's drawing (WO-105): one file, behind a header that names no
+    # bgfx. WO-099 moves it behind the renderer.
     "src/editor/libgui/ui_draw.cpp",
     # Test fixtures that stand up a Noop device on purpose. They go through
     # tests/gpu_test_device.h, which is itself listed here.

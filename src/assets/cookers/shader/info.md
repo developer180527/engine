@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-10
+verified: 2026-12-12
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp
@@ -69,6 +69,8 @@ stages in one file, `vsMain`/`fsMain`) or `"vertex"` and `"fragment"` (entry `ma
 `"vertexEntry"`/`"fragmentEntry"` override. `slangc_invoke` runs slangc (pinned by DR-0013, fetched by
 `cmake/EngineSlang.cmake`; `$ENGINE_SLANGC` at cook time) once per stage and feature combination, warnings as
 errors; its version is in the key. A manifest value of the wrong type is that file's error, never the cook's.
+The sources it names are joined to its directory in the platform's separators: on Windows a `\\?\` root
+joined to `bgfx/vs.slang` named no file (WO-157).
 **bgfx** (`metal`, `spirv`, `dxbc` on Windows only; cshader v5): SPIR-V by way of GLSL, the built-in programs'
 flags; `bgfx_container` wraps it in bgfx's v14 container (uniforms from spirv-cross, MSL for Metal), and the
 cook fails when the stages' varyings hashes differ. The `.cshader` names its renderer (`profilesFor`) and its

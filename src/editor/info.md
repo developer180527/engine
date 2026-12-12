@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-11
+verified: 2026-12-12
 covers:
   - src/editor/
 tests:
@@ -19,7 +19,7 @@ tests:
 # Editor
 
 ## Tested surface
-Two lanes, both headless — no window, no ImGui context, no GPU.
+Two lanes, both headless — no window, no UI context, no GPU.
 
 **`editor_undo_test`** — `UndoStack`. The most consequential logic in the
 editor: a wrong undo silently destroys authored work, and the user's only
@@ -52,11 +52,10 @@ That was the fourth instance of one defect (five sites in
 shared `core/json_read.h` rather than a fourth copy of the same three lines.
 
 ## Purpose
-The editor application on top of the `engine_runtime` SDK: `build/editor` is the libgui one wherever libgui links (`ENGINE_EDITOR_UI` empty; game UI on), the ImGui one otherwise or when asked (`-DENGINE_EDITOR_UI=imgui`), and the other front end builds beside it as `editor_imgui` or `editor_libgui`. ImGui is deprecated (DR-0045): nothing new is built in it; new editor UI is libgui's (WO-105). What a front end does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `EditorApp` is the ImGui front end over it; `LibguiEditor` (`libgui/`, WO-105) is the libgui one (panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place, the transform gizmo drawn with libgui's painter over `core/transform_gizmo.h`, which the ImGui gizmo shares), built as `editor` or `editor_libgui` by `ENGINE_EDITOR_UI`. This is the
-only layer that links ImGui/ImGuizmo — the runtime stays UI-free. The libgui editor draws through the renderer behind the contract (WO-099): `libgui/editor_views.h` makes the Scene and Game Views editor-viewport surfaces shown as UI images, and `libgui/ui_draw.cpp` hands each window's frame on as a UI list; Play's world is read while it runs. The ImGui editor keeps `IRenderer` until WO-106.
+The editor application on top of the `engine_runtime` SDK, on libgui alone (`build/editor`; DR-0045, WO-106 removed ImGui and ImGuizmo). It is built where libgui links (game UI on: Rust, and not a TSan build on Apple); elsewhere the build has no editor and says so. What it does that is not drawing (the project, Play, Pause, Stop, Save, the commands, when to draw, the scene target's size, the world's tick) is `EditorSession` (`core/session.h`); `LibguiEditor` (`libgui/`) draws it: panels torn off into OS tool windows, the layout saved per user, its own project hub, the menu bar in the hidden title bar's place, the transform gizmo drawn with libgui's painter over `core/transform_gizmo.h`. The panels' logic is in UI-free models (`panels/*/model.h`), tested without a window. It draws through the renderer behind the contract (WO-099): `libgui/editor_views.h` makes the Scene and Game Views editor-viewport surfaces shown as UI images, and `libgui/ui_draw.cpp` hands each window's frame on as a UI list; Play's world is read while it runs. No ImGui anywhere (audit UI-03).
 
 ## Laying out (WO-126)
-`core/layout.h`, GUI-free, both front ends: the pointer's ray; `pick` (a mesh
+`core/layout.h`, GUI-free: the pointer's ray; `pick` (a mesh
 by its bounds, turned, scaled and parented; an entity with no mesh by a
 0.3 m sphere; the demo grid never); `restOn`/`placeOn` (an entity's bounds
 against a surface along its normal, in its parent's space); grid snapping
@@ -71,7 +70,7 @@ the parent on undo (`editor_undo_test`).
 
 ## Links (WO-126)
 A kit component's entity field ("this key opens that door") shows its
-target's name in the inspector, both front ends; a hierarchy row dropped on
+target's name in the inspector; a hierarchy row dropped on
 it sets it, Clear empties it, each one undo step (`core/entity_link.h`). The
 reference is saved by the target's stable id, so it holds through save and
 load; Duplicate and prefabs point one inside the copied tree at the copy and
@@ -168,9 +167,8 @@ Two kinds of isolation, by construction:
 - **Input / interaction** — this is the part that leaks if you're not careful.
   Rule: while playing, the *game* owns input and editor-authoring tools are
   inert. The predicate is `EditorState::playing()`. Enforced today:
-  the mouse gate is skipped while the game locks the cursor (so ImGui's
-  `WantCaptureMouse` can't eat clicks); the gizmo's tool commands and its edit
-  (`core/transform_gizmo.h`, both editors) early-out. **Any new editor-authoring feature must gate on `playing()`** —
+  a captured cursor is the game's, so the panels do not see it; the gizmo's
+  tool commands and its edit (`core/transform_gizmo.h`) early-out. **Any new editor-authoring feature must gate on `playing()`** —
   that's the one check that keeps the boundary clean. (The Scene-View free
   camera is deliberately *not* gated: flying it during play is a debug view.)
 
@@ -182,16 +180,14 @@ Two kinds of isolation, by construction:
   sees an edit. The inspector marks every frame it is shown, which reports one
   entity that may not have changed: the allowed direction.
 - `EngineContext` is stack-only, one frame lifetime.
-- `imguiNewFrame()` before any ImGui call; gizmo BeginFrame outside any
-  Begin/End block.
 - Editor camera reads input only when the Scene View is hovered (or during
-  right-drag); ImGui keyboard/mouse capture gates gameplay input.
+  right-drag), and never while playing.
 - Scene saves also cook the binary scene (keeps both formats in sync).
 
 ## Two consoles, because there are two audiences
 
-`panels/console_panel.h` is the **Console** a game developer sees: their content,
-their scripts, and any warning or error from anywhere. `panels/internal_console_panel.h`
+The **Console** (`libgui/panels/tool_views.h`, `ConsoleView`) is what a game developer sees: their content,
+their scripts, and any warning or error from anywhere. `InternalConsoleView`
 is the **Internal Console** — subsystem targeting (Solo streams one subsystem at
 every level and drops the rest to warnings/errors), per-category volume, and the
 log ring's own health (occupancy, evicted, truncated). It is **off by default**

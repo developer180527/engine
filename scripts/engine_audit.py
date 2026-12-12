@@ -155,7 +155,6 @@ def module_of(path: str | None) -> str | None:
 
 THIRD_PARTY = {
     "bgfx": "bgfx", "bimg": "bgfx",          # bx is MATH, deliberately not here
-    "imgui": "imgui", "ImGuizmo": "imgui",
     "flecs": "flecs",
     "Jolt": "jolt", "lua": "lua", "ozz": "ozz",
     "GLFW": "glfw", "SDL": "sdl", "assimp": "assimp",
@@ -183,7 +182,7 @@ def rule_core_purity() -> Rule:
             tp = third_party_of(inc)
             # bx/math.h is the MATH library, not the renderer. check_gpu_seam.py
             # makes the same exclusion for the same reason.
-            if tp in ("bgfx", "imgui", "flecs"):
+            if tp in ("bgfx", "flecs"):
                 r.findings.append(Finding(r.id, f"{rel}:<{inc}>",
                                           f"{rel} includes {tp} (<{inc}>)"))
         for inc in q:
@@ -198,20 +197,16 @@ def rule_editor_isolation() -> Rule:
     r = Rule("LAYER-02", "the editor is a leaf",
              "docs/process/engineering-standards.md §7 — src/editor is "
              "\"deliberately contained (nothing else depends on it)\".",
-             "an editor dependency in engine code puts ImGui and editor state "
+             "an editor dependency in engine code puts the editor's UI and state "
              "into the runtime, the player and the cook tools.")
     for rel in tracked("src/*"):
         if not rel.endswith(SRC_EXT) or rel.startswith("src/editor/"):
             continue
-        q, a = includes(rel)
+        q, _ = includes(rel)
         for inc in q:
             if module_of(resolve(inc)) == "src/editor":
                 r.findings.append(Finding(r.id, f"{rel}:{inc}",
                                           f"{rel} includes src/editor ({inc})"))
-        for inc in a:
-            if third_party_of(inc) == "imgui":
-                r.findings.append(Finding(r.id, f"{rel}:<{inc}>",
-                                          f"{rel} includes imgui (<{inc}>)"))
     return r
 
 
@@ -655,7 +650,7 @@ def rule_bx_creep() -> Rule:
              "every new use outside the renderer widens what a future swap has "
              "to break. New uses should be a decision, not a default.")
     for rel in tracked("src/*", "include/*"):
-        if not rel.endswith(SRC_EXT) or rel.startswith(("src/render/", "src/editor/imgui/")):
+        if not rel.endswith(SRC_EXT) or rel.startswith("src/render/"):
             continue
         _, angled = includes(rel)
         for inc in angled:
@@ -809,7 +804,6 @@ OS_ALLOWED = {
     "src/core/os/": "the OS layer itself",
     "src/runtime/platform/": "the window and input backends (SDL3, GLFW, native "
                              "title bar and HDR surface): the windowing layer itself",
-    "src/editor/imgui/imgui_impl_glfw.cpp": "Dear ImGui's GLFW backend, vendored unchanged",
     "src/render/metal_layer_macos.mm": "a CAMetalLayer on the engine's window for the wgpu and "
                                        "librhi renderers: each presents into a layer it is given, "
                                        "where bgfx makes its own (WO-146, WO-090)",
@@ -855,7 +849,7 @@ def rule_one_camera_convention() -> Rule:
              "left-to-right, and grew sign compensations in the editor camera "
              "and the cull state instead of noticing.")
     for rel in tracked("src/*", "include/*"):
-        if not rel.endswith(SRC_EXT) or rel == VIEW_MATH or rel.startswith("src/editor/imgui/"):
+        if not rel.endswith(SRC_EXT) or rel == VIEW_MATH:
             continue
         if _BX_CAMERA.search(_STRIP.sub("", read(rel))):
             r.findings.append(Finding(r.id, rel,
@@ -1173,9 +1167,7 @@ def rule_rhi_stands_alone() -> Rule:
     return r
 
 
-# The libgui editor's files: its own and every src/editor file they include.
-# The ImGui front end (src/editor/imgui, editor_app.h, panels/) keeps bgfx
-# until it is removed (WO-106); it is outside this closure.
+# The editor's files: its own and every src/editor file they include.
 _GPU_NAMES = re.compile(r'\b(bgfx|gpu)::')
 _GPU_HEADERS = ("render/gpu", "gpu.h", "gpu_backend.h", "gpu_bgfx.h")
 
@@ -1199,6 +1191,24 @@ def libgui_editor_files() -> list[str]:
     return sorted(seen)
 
 
+_IMGUI = re.compile(r'#\s*include\s*[<"](imgui|ImGuizmo)|\bImGui(zmo)?::|\bIMGUI_')
+
+
+def rule_one_editor_ui() -> Rule:
+    r = Rule("UI-03", "one editor UI: no ImGui anywhere",
+             "docs/work/WO-106; DR-0045 (the editor UI is libgui only).",
+             "a second UI library is a second copy of every panel, and the copy "
+             "that is not the default is the one that drifts. ImGui was removed "
+             "with its submodule; a file that brings it back fails here before "
+             "it fails to build.")
+    for rel in tracked("src/*", "include/*", "modules/*", "samples/*", "tests/*"):
+        if not rel.endswith(SRC_EXT):
+            continue
+        if _IMGUI.search(_STRIP.sub("", read(rel))):
+            r.findings.append(Finding(r.id, rel, f"{rel} uses ImGui"))
+    return r
+
+
 def rule_editor_holds_no_gpu_handle() -> Rule:
     r = Rule("UI-02", "the libgui editor names no bgfx and no gpu:: handle",
              "docs/contracts/renderer-provider.md (The editor, contract 7); "
@@ -1220,7 +1230,7 @@ def rule_editor_holds_no_gpu_handle() -> Rule:
     return r
 
 
-RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_editor_holds_no_gpu_handle, rule_declared_edges,
+RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_editor_holds_no_gpu_handle, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,

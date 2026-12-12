@@ -246,8 +246,9 @@ void  engineLookTotal(double* x, double* y) {
 }
 
 // ── Editor UI facade ───────────────────────────────────────────────────────
-// Routed to a host-registered backend (the editor, over ImGui). No backend
-// (engine_host / headless) => no-op. The kit never sees ImGui.
+// Routed to a host-registered backend (the editor's plug-in panel, over
+// libgui). No backend (engine_host / headless) => no-op. The kit never sees
+// the UI library.
 static const EngineUiBackend* g_ui = nullptr;
 void engineUiSetBackend(const EngineUiBackend* backend) { g_ui = backend; }
 // Host-internal: is a UI widget backend live right now? Drives live capability

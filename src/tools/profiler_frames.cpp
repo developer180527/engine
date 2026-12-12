@@ -7,6 +7,7 @@
 //
 // With a project: loads its scene, starts simulation (manifest kits load), and
 // profiles real game frames — the honest CPU picture minus GPU/vsync.
+#include <cstdio>
 #include "runtime/runtime.h"
 #include "runtime/platform/headless_platform.h"
 #include "core/profiler.h"
@@ -32,7 +33,12 @@ static int toolMain(int argc, char** argv) {
     }
 
     EngineRuntime engine;
-    if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) return 1;
+    if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) {
+        // Said on stderr: the runtime's own log may not say why (a project
+        // path it cannot open is refused before the log names it).
+        std::fprintf(stderr, "profiler_frames: the engine did not start\n");
+        return 1;
+    }
 
     float dt = 0.016f;
     if (engine.hasProject()) {

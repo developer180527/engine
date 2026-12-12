@@ -1,0 +1,40 @@
+---
+status: plan
+id: WO-157
+title: The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12
+program: providers
+priority: P1
+size: L
+state: active
+depends: []
+touches:
+  - src/core/os/win32.cpp
+  - src/runtime/platform
+  - src/render/renderer/device.cpp
+  - src/editor/libgui/chrome.h
+  - src/tools
+  - tests/os_contract_test.cpp
+  - .github/workflows/ci.yml
+source: the owner, 2026-12-12 ("work on the windows port properly"); CI run 48841765286, the first in which Windows compiled
+claimed: 2026-12-12
+owner: claude
+---
+## Why
+The C++ first compiled on Windows on 2026-12-11; until then no test had ever run there. Both Windows legs (x64, arm64) then failed 22 unit tests, 13 of them Windows' own. A game cannot ship on a platform whose tests never ran.
+
+## Done when
+- [ ] both Windows legs pass the unit lane, with no test skipped for being on Windows. The first run's own failures, each fixed or explained here:
+  - forward-bgfx on Direct3D 12: `CreateGraphicsPipelineState` refused (E_INVALIDARG), failing `render_golden_*`, `renderer_driver_test`, `renderer_conformance_bgfx_test`
+  - `eng_user_data_dir_test` and the editor's headless tests (`editor_session`, `_gizmo`, `_link`, `_nav`, `_prefab`, `_libgui_panels`) time out at 120 s
+  - `os_contract_test`: the child's working directory is spelled another way (`fs::weakly_canonical` against what Windows reports)
+  - `cooked_format_conformance`: the shader cook produces no output
+  - `cli_bad_input_test`: `profiler_frames` and `scene_resave` exit 1 with nothing on stderr
+- [ ] the libgui editor runs on Windows: `editor_smoke` on a Windows leg, and the title bar's drawn buttons (minimise, maximise and restore, close) work (from WO-105)
+- [ ] a game packaged by `engine_build` runs from a folder outside the repository
+- [ ] the known blockers from the first port attempt (July 2026) checked: Slang's HLSL for shadow sampling in a loop, `dlopen` left in samples, the memory manager's aligned reservations
+
+## Contract
+Nothing changes for a game on macOS or Linux.
+
+## Log
+- 2026-12-12 first pass, from CI run 48841765286 (both Windows legs failed the same tests). Fixed, to be confirmed by the next run: renderer_driver_test's "the loaded mesh shared" (a sync load keyed `C:\…` apart from the async `C:/…`; the key is `/` only now); os_contract_test's cwd (an 8.3 temp path spelled two ways; compared with `fs::equivalent`); cooked_format_conformance's shader cook (a `\\?\` root joined to `bgfx/…` names no file; manifest paths take the platform's separators); profiler_frames and scene_resave exiting 1 in silence. Made visible, not yet fixed: every test on Windows now prints unbuffered, the CRT reports on stderr instead of a dialog (the likely cause of the silent timeouts in the Debug build), and with `ENGINE_GPU_DEBUG=1` (set on the Windows legs) the D3D12 debug layer says why it refuses a pipeline (`tests/support/win_test_init.cpp`). The pipeline failure, the timeouts and libgui_bgfx_render_test wait on that output.

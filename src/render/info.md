@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-11
+verified: 2026-12-12
 covers:
   - src/render/
 tests:
@@ -29,6 +29,8 @@ editor's Play) the screen UI goes over the Game View's display target instead
 of the backbuffer, and that target is `setGameViewSize`'s size (the game's
 screen, letterboxed by the editor), no longer the Scene View's. Behind the contract a prepared draw keeps its
 image id, so forward-bgfx binds a surface's picture at present (`ui_surface_images`, contract 7).
+`ENGINE_GPU_DEBUG=1` turns on the graphics API's own validation (`bgfx::Init::debug`: D3D12's debug
+layer, Vulkan's validation layer); the Windows CI legs set it (WO-157).
 
 `wgpu/` is the second renderer, `forward-wgpu` on wgpu-native (WO-146), beside
 this one and chosen per project; the third is librhi's (`librhi/`, below). What both

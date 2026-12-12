@@ -55,6 +55,15 @@ bool readDefaults(const json& j, uint32_t comps, float (&out)[4],
 
 namespace {
 
+// A source the manifest names, under the manifest's directory, in the
+// platform's separators. On Windows a "bgfx/vs.slang" joined to a \\?\ root
+// (Rust's canonicalize gives one, and so can a user's shell) names no file:
+// that prefix turns off the '/' translation (cooked_format_conformance,
+// "shader source not found: \\?\D:\...\shaders\bgfx/vs_triangle.slang"; WO-157).
+std::filesystem::path under(const std::filesystem::path& baseDir, const std::string& rel) {
+    return (baseDir / std::filesystem::path(rel)).make_preferred();
+}
+
 ManifestParseResult parseManifest(const std::string& text, const std::filesystem::path& baseDir,
                                   ShaderManifest& out) {
     ManifestParseResult r;
@@ -89,7 +98,7 @@ ManifestParseResult parseManifest(const std::string& text, const std::filesystem
                       "\"fragment\" one each: not both";
             return r;
         }
-        out.vertexPath = out.fragmentPath = baseDir / sl;
+        out.vertexPath = out.fragmentPath = under(baseDir, sl);
         out.vsEntry = j.value("vertexEntry",   std::string{"vsMain"});
         out.fsEntry = j.value("fragmentEntry", std::string{"fsMain"});
     } else {
@@ -97,8 +106,8 @@ ManifestParseResult parseManifest(const std::string& text, const std::filesystem
         const std::string fs = j.value("fragment", std::string{});
         if (vs.empty()) { r.error = "missing \"vertex\" (or \"slang\")"; return r; }
         if (fs.empty()) { r.error = "missing \"fragment\""; return r; }
-        out.vertexPath   = baseDir / vs;
-        out.fragmentPath = baseDir / fs;
+        out.vertexPath   = under(baseDir, vs);
+        out.fragmentPath = under(baseDir, fs);
         out.vsEntry = j.value("vertexEntry",   std::string{"main"});
         out.fsEntry = j.value("fragmentEntry", std::string{"main"});
     }

@@ -285,7 +285,15 @@ MeshHandle AssetService::loadMesh(const char* cookedPath, MeshSkin* outSkin,
     // per resource kind is the point: a sync load and an async load of the same
     // path must not each create buffers. When async is absent (tools, tests) this
     // degrades to the old no-dedup behaviour rather than silently doing nothing.
-    const std::string key = cookedPath;
+    // Spelled as resolvePath spells the async key: '/' only. On Windows one
+    // file arrives as "C:\a\b.cmesh" and as "C:/a/b.cmesh" (std::filesystem
+    // gives the first, resolvePath the second), and keyed apart a sync load
+    // after a background one made a second mesh of the same file
+    // (renderer_driver_test, "the loaded mesh shared"; WO-157). A relative
+    // path stays apart from the async key: this load opens it against the
+    // working directory, the async one against the cache root.
+    std::string key = cookedPath;
+    std::replace(key.begin(), key.end(), '\\', '/');
     {
         std::lock_guard<std::mutex> lk(m_loadedMtx);
         auto it = m_loadedMeshes.find(key);

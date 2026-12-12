@@ -12,9 +12,6 @@
 #include "editor/panels/hierarchy/model.h"
 #include "editor/panels/inspector_panel/model.h"
 
-#ifdef IMGUI_VERSION
-#error "the panel models must not include ImGui: every GUI front end shares them"
-#endif
 
 #include "project/project_context.h"
 #include "render/asset_registry.h"

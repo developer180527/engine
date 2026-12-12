@@ -174,6 +174,11 @@ bool Renderer::init(void* nwh, int width, int height,
         init.swapChain.width   = m_offscreen ? 0u : (uint32_t)width;
         init.swapChain.height  = m_offscreen ? 0u : (uint32_t)height;
         init.reset             = resetFlags();
+        // ENGINE_GPU_DEBUG=1: the graphics API's own validation (D3D12's debug
+        // layer, Vulkan's validation layer, where installed). Off by default:
+        // it costs every call. The Windows CI legs turn it on, so a refused
+        // pipeline names its reason (WO-157).
+        if (const char* e = std::getenv("ENGINE_GPU_DEBUG"); e && *e && *e != '0') init.debug = true;
         // No depth on the swap chain: nothing drawn into the back buffer tests
         // depth (the output pass, game UI and editor UI write colour only; 3D
         // draws into the views' own targets). bgfx's default, D24S8, is a

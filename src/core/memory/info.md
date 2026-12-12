@@ -47,7 +47,6 @@ std::free/std::realloc.
 | GLFW (window backend)      | not routed (deleted by WO-103)           | — |
 | ozz                        | SetDefaulAllocator [sic] at runtime init | Animation |
 | miniaudio                  | engine config allocationCallbacks        | Audio |
-| ImGui                      | SetAllocatorFunctions (imgui_bgfx.cpp)   | Editor |
 | Recast/Detour              | rc/dtAllocSetCustom (nav_service.cpp)     | NavBake (Recast, Detour TEMP), Nav (the navmesh) |
 | AsyncLoader thread         | MEM_SCOPE(Assets) around the worker loop | Assets |
 | Tick command/intent buffers, command ring | MEM_SCOPE(Sim) on the growth path (sim_command.cpp, sim_intent.cpp, runtime_sim.cpp) | Sim |

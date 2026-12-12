@@ -5,8 +5,8 @@
 // FontAwesome as a fallback face, as the ImGui editor has, and a third face
 // from the OS, if it has one, for the shortcut glyphs (⌘ ⇧ ⌥ ⌃).
 #include "core/logger.h"
-#include "editor/imgui/fa_solid_900.ttf.h"   // the ImGui editor's fonts: data only,
-#include "editor/imgui/roboto_regular.ttf.h" // no ImGui in them
+#include "editor/fonts/fa_solid_900.ttf.h"   // the editor's fonts: data only
+#include "editor/fonts/roboto_regular.ttf.h"
 #include "editor/libgui/input.h"
 #include "editor/libgui/theme.h"
 

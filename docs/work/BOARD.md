@@ -12,9 +12,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 ## In progress
 
-- [WO-105](WO-105-editor-on-libgui.md) **The editor on libgui — every panel at parity, then the default** — developer180527, since 2026-12-06; 19/21 done; systems: editor, runtime, scene, tests, tooling. Still open:
-  - parity, each item against the ImGui editor and checked off here as it lands:
-  - window chrome: the hidden title bar on macOS, and the drawn buttons on Windows. macOS done (slice 5); the Windows buttons are drawn but unchecked on Windows
 - [WO-124](WO-124-the-last-rotor.md) **The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone** — developer180527, since 2026-12-06; 1/7 done; systems: physics, public API (eng), runtime, samples/last_rotor. Still open:
   - **Puzzle and exit:** keys open locked doors, one escape route found by a puzzle; the level's exit unloads it and loads the next scene
   - **UI:** HUD (health, ammo, objective), pause, game over and title screens on game UI; keyboard, mouse and gamepad
@@ -22,25 +19,30 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
+- [WO-157](WO-157-windows-port.md) **The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12** — claude, since 2026-12-12; 0/4 done; systems: .github, core, editor, render, runtime, src, tests. Still open:
+  - both Windows legs pass the unit lane, with no test skipped for being on Windows. The first run's own failures, each fixed or explained here:
+  - the libgui editor runs on Windows: `editor_smoke` on a Windows leg, and the title bar's drawn buttons (minimise, maximise and restore, close) work (from WO-105)
+  - a game packaged by `engine_build` runs from a folder outside the repository
+  - the known blockers from the first port attempt (July 2026) checked: Slang's HLSL for shadow sampling in a loop, `dlopen` left in samples, the memory manager's aligned reservations
 
 ## Next up
 
-1. [WO-142](WO-142-scene-identity-and-upgrades.md) **Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats** · P1 · size M — Most of the upgrade machinery exists: DR-0034 (old data migrates; unknown components are kept and saved back unchanged, which Unity does not do), a revision and migrations per component (`component_schema.h`, `"$rev"`), prefab part ids derived from the instance (`prefab::partId`), asset references as UUID plus path, fixtures that `scene_schema_test` reads. Asset identity itself is WO-144.
-2. [WO-143](WO-143-determinism-guarantee.md) **Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof** · P1 · size L — Determinism cannot be added once games depend on iteration order, clocks or unseeded randomness; it can only be kept. The instrument exists and is ahead of most engines: `simhash::hashWorld` over classified components, `determinism_gate_test` (7 tiers, A vs A' and 1 vs 2 frames per tick, all 14 pairs gating), takes (`take.h`, replay R1, a command digest and world hash per tick), commands that record intent (`sim_command.h`), no clock in the step (DET-01), ids minted in the sim from the world (WO-097), sorted contacts (DR-0038), `-ffp-contract=off` everywhere, correctly rounded `sin` and `pow`.
-3. [WO-144](WO-144-asset-identity-is-committed.md) **An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID** · P1 · size M — An asset's UUID is made by `UUID::generate()` (`random_device`) on its first scan (`modules/assetlib/src/registry/scanner.cpp`) and kept only in assetlib's SQLite database under `.cache/`, which git ignores. Every clone, machine or cleared cache gives the same file a different UUID: a scene saved on one machine carries a UUID another cannot resolve, so references fall back to the path and every resave rewrites the UUID. Move detection by content hash works on one machine, and only for a file unchanged by the move. Prefab instances name their file by path alone (`"prefab": {"path": ...}`). Nothing breaks yet only because the Last Rotor's scenes use primitives and material names; the first real model, or a second person, starts it. Every engine that referenced by path paid for it later.
+1. [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) **The bgfx renderer behind EngRendererProvider, as renderer** · P1 · size L — DR-0039 decided the contract, and only the null renderer implements it. The runtime still drives the bgfx renderer through `IRenderer`, which hands it the engine's bgfx-handle registries and asks for `homogeneousDepth`.
+2. [WO-142](WO-142-scene-identity-and-upgrades.md) **Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats** · P1 · size M — Most of the upgrade machinery exists: DR-0034 (old data migrates; unknown components are kept and saved back unchanged, which Unity does not do), a revision and migrations per component (`component_schema.h`, `"$rev"`), prefab part ids derived from the instance (`prefab::partId`), asset references as UUID plus path, fixtures that `scene_schema_test` reads. Asset identity itself is WO-144.
+3. [WO-143](WO-143-determinism-guarantee.md) **Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof** · P1 · size L — Determinism cannot be added once games depend on iteration order, clocks or unseeded randomness; it can only be kept. The instrument exists and is ahead of most engines: `simhash::hashWorld` over classified components, `determinism_gate_test` (7 tiers, A vs A' and 1 vs 2 frames per tick, all 14 pairs gating), takes (`take.h`, replay R1, a command digest and world hash per tick), commands that record intent (`sim_command.h`), no clock in the step (DET-01), ids minted in the sim from the world (WO-097), sorted contacts (DR-0038), `-ffp-contract=off` everywhere, correctly rounded `sin` and `pow`.
 
 ## P1 — cheap, and makes everything after it cheaper (process, gates, small fixes).
 
 | order | title | area | systems | size | status | owner |
 |---|---|---|---|---|---|---|
-| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | blocked by WO-106 | — |
-| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | Providers & modules | editor, runtime, scene, tests, tooling | L | **active** 19/21 | developer180527 |
+| [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
-| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125, WO-105 | — |
+| [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125 | — |
 | [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **ready** | — |
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | physics, plugins, public API (eng), runtime, tests, third_party/lua, tooling | L | **ready** | — |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
 | [WO-155](WO-155-frame-as-a-job-graph.md) | The frame as a job graph, and the renderer off the main thread — a design first | Providers & modules | core/jobs, public API (eng), render, runtime | L | **ready** | — |
+| [WO-157](WO-157-windows-port.md) | The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12 | Providers & modules | .github, core, editor, render, runtime, src, tests | L | **active** 0/4 | claude |
 
 ## P2 — the planned programmes, in dependency order.
 
@@ -63,7 +65,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082, WO-143 | — |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | .github, .gitmodules, CMakeLists.txt, editor, runtime, src, third_party/glfw | S | blocked by WO-102 | — |
-| [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | Providers & modules | CMakeLists.txt, editor, runtime, third_party/ImGuizmo, third_party/imgui | S | blocked by WO-105 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | core/memory, tests | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | public API (engine), runtime | L | blocked by WO-099, WO-135 | — |
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | capi, components, editor, public API (eng), runtime, tests | L | **ready** | — |
@@ -110,3 +111,10 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 91 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-106](WO-106-imgui-and-imguizmo-removed.md) | ImGui and ImGuizmo removed — one editor UI | 2026-12-12 | audit UI-03; editor_smoke and editor_libgui_panels_test on libgui alone; the full suite without third_party/imgui |
+| [WO-105](WO-105-editor-on-libgui.md) | The editor on libgui — every panel at parity, then the default | 2026-12-12 | editor_libgui_smoke, editor_libgui_panels_test; libgui the default since 2026-12-08; Windows buttons moved to WO-157 |

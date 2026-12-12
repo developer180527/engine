@@ -19,9 +19,6 @@
 #include "editor/panels/script_viewer/model.h"
 #include "editor/panels/terminal/model.h"
 
-#ifdef IMGUI_VERSION
-#error "the tool-panel models must not include ImGui: every GUI front end shares them"
-#endif
 
 #include <cstdio>
 #include <filesystem>

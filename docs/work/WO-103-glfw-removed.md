@@ -16,7 +16,6 @@ touches:
   - src/runtime/platform/window_ops_glfw.cpp
   - src/runtime/runtime_boot.cpp
   - src/runtime/input/input_system.h
-  - src/editor/imgui/imgui_impl_glfw.cpp
   - third_party/glfw
   - .gitmodules
   - .github/workflows/ci.yml
@@ -27,7 +26,7 @@ After WO-102, GLFW is a second backend that every platform change must be writte
 
 ## Done when
 - [ ] SDL3 has been the default for at least two weeks of commits with no backend regression open, or the reason to delete earlier is written here
-- [ ] `glfw_platform.*`, `window_ops_glfw.cpp`, `imgui_impl_glfw.cpp` (if the ImGui editor still exists then; WO-106 may have deleted it first), the `third_party/glfw` submodule and the `glfw` CI lane are gone
+- [ ] `glfw_platform.*`, `window_ops_glfw.cpp` (`imgui_impl_glfw.cpp` went with the ImGui editor, WO-106), the `third_party/glfw` submodule and the `glfw` CI lane are gone
 - [ ] `ENGINE_WINDOW_BACKEND` is removed, or it keeps only `sdl3` plus `none` for embedders that supply their own window, with the choice recorded
 - [ ] no file under `src/` or `modules/` names GLFW, and an architecture-audit rule keeps it that way
 - [ ] the `open-questions.md` allocator item is closed (GLFW's half is gone)

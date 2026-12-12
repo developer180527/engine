@@ -131,12 +131,6 @@ option(ENGINE_WITH_SOURCE_IMPORTERS
 # All default ON: a normal dev build is unchanged. Tests use CTest's own
 # standard BUILD_TESTING rather than inventing a parallel switch.
 option(ENGINE_BUILD_EDITOR  "Build the editor application"          ON)
-# Which UI the editor binary (build/editor) has (WO-105, DR-0045). The other
-# front end is built too, as editor_imgui or editor_libgui, so neither rots
-# while both exist. Empty, the default: libgui wherever this build can link it
-# (game UI on), else ImGui. WO-106 removes ImGui.
-set(ENGINE_EDITOR_UI "" CACHE STRING "The editor's UI: libgui or imgui; empty: libgui where it builds")
-set_property(CACHE ENGINE_EDITOR_UI PROPERTY STRINGS "" libgui imgui)
 option(ENGINE_BUILD_TOOLS   "Build the CLI tools (cook/build/host/…)" ON)
 option(ENGINE_BUILD_SAMPLES "Build the sample games and kits"      ON)
 
@@ -575,36 +569,11 @@ endforeach()
 # the platform's threads. enkiTS was removed on 2026-11-14 (WO-079).
 find_package(Threads REQUIRED)
 
-# ImGui — editor-only UI library. The runtime never links this.
-add_library(imgui STATIC
-    third_party/imgui/imgui.cpp
-    third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp
-    third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/imgui_demo.cpp
-    third_party/ImGuizmo/src/ImGuizmo.cpp
-)
-# ABSOLUTE, and it has to be: a relative path in an INTERFACE include
-# directory is resolved against the CONSUMING target's source dir, not this
-# one. That worked by luck for `editor` and broke the moment anything outside
-# src/editor linked imgui (tests/editor_prefs_test.cpp: "imgui.h not found").
-target_include_directories(
-    imgui PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/ImGuizmo/src
-)
-# No obsolete ImGui API, in the editor or in ImGuizmo. ImGui 1.92.8 swapped the
-# last two arguments of AddRect/AddPolyline/PathStroke and kept the old order
-# behind inline redirects; with this define the old signatures are deleted, so
-# every call in the old order fails to compile instead of binding a float as
-# flags (WO-101 stage 6).
-target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-
 # ── Engine targets ──────────────────────────────────────────────────────────
 #   engine_runtime  — static library: ECS, content, render, animation, audio,
 #                     physics plugins, asset pipeline. The SDK a game links
 #                     (alias: engine::runtime). API: include/engine/*.h
-#   editor          — executable: ImGui editor application on top of the SDK.
+#   editor          — executable: the editor, on libgui, on top of the SDK.
 #   engine_cook     — CLI asset cooker.
 add_subdirectory(src)
 

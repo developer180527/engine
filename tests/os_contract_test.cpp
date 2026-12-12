@@ -246,7 +246,18 @@ static void spawned(const fs::path& exe) {
     CHECK(os::spawnProcess(exe, {"--child", "cwd"}, opt, c, why) && c.running());
     os::ProcessResult r = os::waitProcess(c);
     CHECK(!c.running() && r.exited && r.exitCode == 0);
-    CHECK(slurp(log).find("cwd[" + fs::weakly_canonical(tmp).string() + "]") != std::string::npos);
+    {   // The same directory, not the same spelling: Windows' temp directory is
+        // an 8.3 short name (C:\Users\RUNNER~1\...) that canonical expands and
+        // the child's working directory does not, and macOS's /var is /private/var.
+        const std::string out = slurp(log);
+        // The line's last ']': a path may hold one, and Windows' text-mode
+        // stdout ends the line "\r\n".
+        const size_t a = out.find("cwd[");
+        const size_t b = a == std::string::npos ? a : out.rfind(']', out.find('\n', a));
+        std::error_code eq;
+        CHECK(a != std::string::npos && b != std::string::npos && b > a &&
+              fs::equivalent(fs::path(out.substr(a + 4, b - a - 4)), tmp, eq));
+    }
 
     CHECK(!os::spawnProcess(tmp / "no_such_program", {}, opt, c, why) && !why.empty() && !c.running());
 

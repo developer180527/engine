@@ -1,0 +1,69 @@
+// win_test_init — every test on Windows says what it did and never waits for
+// a click (WO-157).
+//
+// Two Windows behaviours turned a crash into a silent 120-second timeout on
+// the CI legs (eng_user_data_dir_test and the editor's headless tests,
+// "***Timeout", no output at all):
+//
+//   - stdout into a pipe is fully buffered, and MSVC has no line buffering:
+//     a test killed at its timeout loses every line it printed;
+//   - the debug CRT reports an assert, an abort() and an invalid-parameter
+//     call in a modal dialog, and Windows reports a crash in one too. On a
+//     runner nobody clicks it.
+//
+// So, before main: both streams unbuffered, the CRT's reports on stderr, and
+// no dialog. A failure then ends the test at once, with its output and the
+// CRT's message.
+//
+// And OutputDebugString onto stderr. The D3D12 debug layer (ENGINE_GPU_DEBUG)
+// says why it refused a pipeline only there, and without a debugger attached
+// that text went nowhere: bgfx's fatal "CreateGraphicsPipelineState FAILED
+// 0x80070057" was all a CI log showed. OutputDebugString raises
+// DBG_PRINTEXCEPTION_C whether or not a debugger listens, and a vectored
+// handler sees it first; it is let through, so a debugger still gets it.
+// Only the narrow form is printed: a wide message, unhandled, is raised again
+// narrow, so each message prints once.
+//
+// Compiled into each test executable (the end of tests/CMakeLists.txt) rather
+// than a library, so the linker cannot drop it as unreferenced.
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <crtdbg.h>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+LONG CALLBACK debugStringToStderr(EXCEPTION_POINTERS* info) {
+    const EXCEPTION_RECORD* r = info->ExceptionRecord;
+    if (r->ExceptionCode == DBG_PRINTEXCEPTION_C && r->NumberParameters >= 2) {
+        const char* text = reinterpret_cast<const char*>(r->ExceptionInformation[1]);
+        if (text) std::fprintf(stderr, "[debug] %s", text);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+struct WinTestInit {
+    WinTestInit() {
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+        std::setvbuf(stderr, nullptr, _IONBF, 0);
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+        // abort(): its message on stderr, no Watson report and no dialog.
+        _set_abort_behavior(0, _CALL_REPORTFAULT);
+        AddVectoredExceptionHandler(1, debugStringToStderr);
+#ifdef _DEBUG   // the debug CRT's reports; in release these calls are no-ops
+        for (int kind : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT}) {
+            _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
+            _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
+        }
+#endif
+    }
+};
+const WinTestInit g_winTestInit;
+}   // namespace
+#endif

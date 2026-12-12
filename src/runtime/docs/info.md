@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-11
+verified: 2026-12-12
 parses-external-input: true
 covers:
   - src/runtime/
@@ -77,6 +77,8 @@ lists without presenting). `simulationTicks()` counts fixed steps. `setSimulatio
 primitive has its bounds and no GPU buffers. Behind the renderer contract the boot turns `AssetService`
 uploads off before the first load: every load keeps a record and no GPU object (`Texture::live`), and a
 scene's streamed mesh is its cooked file loaded through the service (`sceneAssetsFor`).
+A cooked mesh loaded now and one requested in the background share one record: both key the file with
+`/` separators, as Windows hands one path both ways (`renderer_driver_test`, WO-157).
 `assetService().addStandardMaterial`
 is `engCreateMaterial`'s: a material from a colour, no project, no simulation.
 Display modes cross the C API in pixels: the platform's `MonitorDesc::modePixelScale`

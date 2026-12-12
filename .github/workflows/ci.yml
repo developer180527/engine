@@ -460,6 +460,11 @@ jobs:
       # no_glfw_in_sdl3_build in this lane; scripts/check_no_glfw.py.
       - name: Test (unit lane)
         run: ctest --test-dir build -L unit --output-on-failure --timeout 600
+        # Windows: D3D12's debug layer on, so a refused pipeline names its
+        # reason; tests/support/win_test_init.cpp puts the layer's
+        # OutputDebugString text on stderr (WO-157). Empty elsewhere: off.
+        env:
+          ENGINE_GPU_DEBUG: ${{ runner.os == 'Windows' && '1' || '' }}
 
       # A test that crashed says where. The unit lane prints a crash as
       # "SEGFAULT" with nothing after the last line the test wrote, and a crash
@@ -983,7 +988,7 @@ jobs:
           max-size: 2G
           evict-old-files: job
 
-      # Editor OFF: it needs ImGui + a window, contributes no coverage the unit
+      # Editor OFF: it needs libgui + a window, contributes no coverage the unit
       # lane does not already have, and doubles the instrumented build.
       - name: Configure
         run: |

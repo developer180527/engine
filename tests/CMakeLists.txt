@@ -919,13 +919,6 @@ add_dependencies(os_contract_test os_library_fixture)
 # texture in the scene. The contract sentence in gpu.h claimed the opposite
 # until review caught it.
 engine_test(gpu_seam_test)
-# The editor's ImGui shaders load in this bgfx (they were v11 binaries that bgfx
-# 1.172 refused, WO-101 stage 5). Built only where the editor's shaders are.
-if(TARGET editor_imgui_shaders)
-    engine_test(editor_imgui_shaders_test)
-    add_dependencies(editor_imgui_shaders_test editor_imgui_shaders)
-    target_include_directories(editor_imgui_shaders_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-endif()
 # libgui's bgfx renderer (src/render/ui) agrees with the linked libgui: ABI,
 # render contract, vertex layout; its shader blobs load (WO-104).
 if(TARGET engine_libgui_bgfx)
@@ -979,16 +972,6 @@ if(TARGET editor AND TARGET engine_project AND Python3_EXECUTABLE)
                      $<TARGET_FILE:editor> $<TARGET_FILE:engine_project>)
     set_tests_properties(editor_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
-# The other front end, while both exist (ENGINE_EDITOR_UI, WO-105): its own
-# --smoke, through the same script.
-foreach(_ed editor_libgui editor_imgui)
-    if(TARGET ${_ed} AND TARGET engine_project AND Python3_EXECUTABLE)
-        add_test(NAME ${_ed}_smoke
-                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/editor_smoke.py
-                         $<TARGET_FILE:${_ed}> $<TARGET_FILE:engine_project>)
-        set_tests_properties(${_ed}_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
-    endif()
-endforeach()
 # The null renderer's BEHAVIOUR. Its completeness is already the compiler's job —
 # IRenderer is pure virtual, so a new method is a build failure until
 # NullRenderer implements it. What a compiler cannot see is the three queries
@@ -2332,4 +2315,18 @@ if(ENGINE_BUILD_SAMPLES AND TARGET engine_cooking)
     target_include_directories(editor_play_from_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
     target_compile_definitions(editor_play_from_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
     add_dependencies(editor_play_from_test last_rotor_kit)
+endif()
+
+# ── Windows: every test says what it did, and never waits for a click ────────
+# Each executable made here gets support/win_test_init.cpp: stdout unbuffered
+# and the CRT's assert/abort reports on stderr, not in a modal dialog. Without
+# it a crash on the Windows legs was a silent 120 s timeout (WO-157).
+if(WIN32)
+    get_property(_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_t IN LISTS _test_targets)
+        get_target_property(_type ${_t} TYPE)
+        if(_type STREQUAL "EXECUTABLE")
+            target_sources(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support/win_test_init.cpp)
+        endif()
+    endforeach()
 endif()

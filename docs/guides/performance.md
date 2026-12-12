@@ -103,7 +103,7 @@ destroys the debugging tools). And own transient allocation with a frame arena
 
 ### Roadmap
 
-- **P2** ✅ — editor overlay panel (`editor/panels/profiler_panel.h`,
+- **P2** ✅ — editor panel (`editor/libgui/panels/tool_views.h` over `editor/panels/profiler/model.h`,
   menubar → Profiler → Frame Profiler): rolling frame-time graph, per-phase
   table (parent-ID tree), flamegraph, and a Memory section (C++/flecs alloc
   counts + frame-arena usage/high-water). Walks the channel registry.

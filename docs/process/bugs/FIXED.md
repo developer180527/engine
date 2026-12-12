@@ -111,9 +111,9 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0104 | memory | bgfx was handed 8-byte-aligned blocks where it assumes 16 | tests/eng_window_test.c |
 | BUG-0105 | threading | A TSan suppression hid races in every Metal handler, and bgfx's GPU timer had four | tests/eng_window_test.c |
 | BUG-0106 | memory | A short ozz count read left it indeterminate, and ozz allocated from it | tests/cooked_skin_truncation_test.cpp |
-| BUG-0107 | build | The editor's UI shaders were a format bgfx 1.172 refuses | tests/editor_imgui_shaders_test.cpp |
+| BUG-0107 | build | The editor's UI shaders were a format bgfx 1.172 refuses (the ImGui editor's; libgui's are checked the same way since WO-106) | tests/libgui_bgfx_render_test.cpp |
 | BUG-0108 | memory | libeng handed libc++ engine-heap memory, and a Release libeng aborted at engine start | scripts/check_eng_global_new.py, tests/eng_shared_test.c |
-| BUG-0109 | logic | the SDL3 editor took ImGui's window IDs for windows: no Scene View camera, and a crash on tearing off a panel | scripts/editor_smoke.py, src/editor/main.cpp |
+| BUG-0109 | logic | the SDL3 editor took ImGui's window IDs for windows: no Scene View camera, and a crash on tearing off a panel (that editor went with WO-106) | scripts/editor_smoke.py |
 | BUG-0110 | coverage | CI's "Assimp is not linked in" check printed OK exactly when Assimp was linked | scripts/check_no_assimp.py, tests/CMakeLists.txt |
 | BUG-0111 | build | an SDL3 build had no raw mouse on macOS | tests/raw_mouse_backend_test.cpp, CMakeLists.txt |
 | BUG-0112 | memory | a skeleton archive with fewer names than joints gave the leftover joints a pointer past ozz's allocation | tests/cooked_skin_truncation_test.cpp |

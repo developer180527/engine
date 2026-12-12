@@ -1100,11 +1100,9 @@ if(ENGINE_BUILD_EDITOR)
     add_subdirectory(editor)
     # Spawners locate the worker next to their own binary at runtime — make
     # sure it exists whenever they build.
-    foreach(_ed editor editor_imgui editor_libgui)
-        if(TARGET ${_ed})
-            add_dependencies(${_ed} engine_cook_worker)
-        endif()
-    endforeach()
+    if(TARGET editor)
+        add_dependencies(editor engine_cook_worker)
+    endif()
 endif()
 
 if(ENGINE_BUILD_TOOLS)
