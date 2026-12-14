@@ -279,6 +279,19 @@ if(TARGET engine_crmath)
     target_link_libraries(engine_core PUBLIC engine_crmath)
     target_link_options(engine_core INTERFACE "${_crmath_whole}")
 endif()
+# The main thread's stack is the executable's, set when it is linked: 8 MB on
+# Linux and macOS, 1 MB on Windows unless asked. Every thread the engine starts
+# gets 8 MB (core/thread_start.h, kStackBytes), so every program on the engine
+# asks for 8 MB on Windows too. Lua's deep C recursion and a job chain waiting
+# 2000 deep overflowed a Windows main thread and nothing else (WO-157).
+if(WIN32)
+    set(_main_stack "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:")
+    if(MSVC)
+        target_link_options(engine_core INTERFACE "${_main_stack}/STACK:8388608>")
+    else()
+        target_link_options(engine_core INTERFACE "${_main_stack}LINKER:--stack,8388608>")
+    endif()
+endif()
 # Same policy for the single-header decode/parse TUs: stb decodes 4K PNGs,
 # cgltf parses GLB buffers — both byte-at-a-time loops that crawl at -O0,
 # both vendored code with no engine symbols to debug.

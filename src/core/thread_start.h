@@ -9,7 +9,8 @@
 //     macOS secondary thread, 1 MB on Windows, 8 MB on Linux), so a job that
 //     recursed fine on Linux, or wherever the main thread happened to run it,
 //     overflowed on a macOS worker (torture case worker_stack_2mb). It is a
-//     reservation: pages are committed as they are touched.
+//     reservation: pages are committed as they are touched. The main thread
+//     is sized at link time: 8 MB on Windows too (engine_core's /STACK).
 //   * It is where a thread is given its scheduling class (core/thread_qos.h).
 //     The overload without one keeps the OS default, and is there for threads
 //     that classify themselves or have not been classified yet.

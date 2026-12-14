@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-12
+verified: 2026-12-15
 covers:
   - src/core/
 tests:
@@ -32,3 +32,7 @@ it is the math library, the same exclusion `check_gpu_seam.py` makes.
   with `ENGINE_OS_POSIX` defined once in `os_family.h`. A `#else` that suits any
   OS says `// any OS: <why>` on the same line. Audit rule OS-01 enforces both,
   and `docs/process/porting.md` is the generated list of every `port:` item.
+- **Every thread has an 8 MB stack, on every OS** (`thread_start.h`, `kStackBytes`):
+  the engine's threads ask for it, and the main thread, sized when a program is
+  linked, gets it on Windows through `engine_core`'s `/STACK` (1 MB otherwise; Lua
+  and job-system torture cases overflowed there alone, WO-157).
