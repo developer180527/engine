@@ -1,14 +1,9 @@
 // ── window_ops_sdl3 — SDL3 implementation of the per-window seam ─────────────
-// The SDL3 counterpart of window_ops_glfw.cpp. See window_ops.h.
-//
-// Compiled whenever ENGINE_WINDOW_BACKEND=sdl3. Building the EDITOR on SDL3
-// additionally needs the ImGui SDL3 platform backend wired, with event
-// forwarding out of Sdl3Platform::pollEvents; src/CMakeLists.txt gates the
-// editor accordingly. The runtime itself is complete on SDL3.
+// See window_ops.h. Compiled in every build with windows.
 //
 // The key mapping below is the real work here, not the boilerplate: SDL indexes
-// keyboard state by SCANCODE while the engine's code space mirrors GLFW's, so
-// this backend translates where the GLFW one casts.
+// keyboard state by SCANCODE while the engine has its own code space, so this
+// backend translates.
 #include "runtime/platform/window_ops.h"
 
 #include "runtime/input/sdl3_keymap.h"
@@ -28,9 +23,8 @@ using sdl3keys::toScancode;
 
 wsi::InputSink g_sink{};
 
-// SDL delivers text as UTF-8; the engine's text stream is codepoints, because
-// GLFW's char callback provides those and no consumer should have to know which
-// backend it is behind. Malformed sequences are SKIPPED rather than emitted as
+// SDL delivers text as UTF-8; the engine's text stream is codepoints, so no
+// consumer has to know an encoding. Malformed sequences are SKIPPED rather than emitted as
 // replacement characters: a text field should drop garbage, not insert it.
 void emitUtf8AsCodepoints(const char* utf8) {
     if (!utf8 || !g_sink.onText) return;
@@ -86,7 +80,7 @@ bool isMouseButtonDown(WindowHandle w, MouseButton b) {
 void cursorPos(WindowHandle w, double& x, double& y) {
     if (!w) { x = 0.0; y = 0.0; return; }
     float fx = 0.0f, fy = 0.0f;
-    SDL_GetMouseState(&fx, &fy);          // window-relative, like GLFW's
+    SDL_GetMouseState(&fx, &fy);          // window-relative
     x = fx; y = fy;
 }
 
@@ -139,7 +133,7 @@ const char* keyName(Key k) {
     if (sc == SDL_SCANCODE_UNKNOWN) return nullptr;
     // Layout-aware label for the key at that physical position. SDL returns ""
     // (not null) for keys with no name — normalize to null so callers fall
-    // back to their own table, matching the GLFW backend's contract.
+    // back to their own table.
     const char* n = SDL_GetKeyName(SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false));
     return (n && *n) ? n : nullptr;
 }

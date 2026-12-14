@@ -34,7 +34,6 @@ touches:
   - .gitmodules
   - third_party/SDL
   - cmake/EngineRuntimeConfig.cmake
-  - scripts/check_no_glfw.py
   - tests/raw_mouse_backend_test.cpp
   - src/tools/input_ab.cpp
   - src/tools/mouse_accel.h
@@ -64,3 +63,6 @@ What SDL3 is and is not here does not change. Gameplay binds to actions through 
 
 ## Contract
 Nothing in a contract. A host that sets nothing gets SDL3 windows. `ENGINE_WINDOW_BACKEND=glfw` still works until WO-103. The installed SDK gains a dependency on SDL3, which the CMake package config has to find; that is part of the CI lane.
+
+## Log
+- 2026-12-15 WO-103 removed GLFW, early (its reasons are there). The open item above needs no GLFW: it measures SDL3's relative mode against the macOS `hid_iohid` figure. BUG-0009's symbol test (`no_glfw_in_sdl3_build`, `scripts/check_no_glfw.py`) went with GLFW, since there is no GLFW left to link; the audit rule PLAT-01 keeps the name out of the tree instead.

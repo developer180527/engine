@@ -44,20 +44,12 @@ std::free/std::realloc.
 | Lua                        | lua_newstate alloc fn                    | Scripting |
 | flecs                      | ecs_os_set_api at static init (runtime.cpp) | ECS |
 | SDL3 (window backend)      | SDL_SetMemoryFunctions (sdl3_platform.cpp) | Platform |
-| GLFW (window backend)      | not routed (deleted by WO-103)           | — |
 | ozz                        | SetDefaulAllocator [sic] at runtime init | Animation |
 | miniaudio                  | engine config allocationCallbacks        | Audio |
 | Recast/Detour              | rc/dtAllocSetCustom (nav_service.cpp)     | NavBake (Recast, Detour TEMP), Nav (the navmesh) |
 | AsyncLoader thread         | MEM_SCOPE(Assets) around the worker loop | Assets |
 | Tick command/intent buffers, command ring | MEM_SCOPE(Sim) on the growth path (sim_command.cpp, sim_intent.cpp, runtime_sim.cpp) | Sim |
 | Takes (record, loaded take, encode/decode) | MEM_SCOPE(Replay) around the appends only (take.cpp, runtime_sim.cpp) | Replay |
-
-**Not routed, and known:** GLFW (3.5 vendored, `glfwInitAllocator` exists and is
-unused) and SDL3 (`SDL_SetMemoryFunctions`). Both are the WINDOW backend, both
-allocate at init and window creation rather than per frame, and only one of them
-is compiled into any given build. Deferred as one item rather than half-done:
-fixing GLFW alone leaves the same hole for whichever backend ships. See
-`open-questions.md`.
 
 **Nav, Sim and Replay have tests.** `nav_test` asserts the navmesh lands on
 `Tag::Nav` and the bake's scratch on `Tag::NavBake`, which ends empty.

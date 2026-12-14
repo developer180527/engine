@@ -2,12 +2,11 @@
 #include <cstdint>
 
 // ── Key / MouseButton — engine-owned input constants ────────────────────────
-// Numeric values are identical to GLFW3 key codes (a stable, documented
-// mapping), but this header deliberately does NOT include GLFW: the semantic
-// input layer (Key, Input::, InputMap) is backend-free public API. The
-// GLFW-backed implementation (input_system.h) static_asserts the values
-// match, so a backend swap is a new implementation — not a gameplay-code
-// migration.
+// The engine's own key codes: fixed numbers, saved in bindings and scripts,
+// that no windowing library defines. The semantic input layer (Key, Input::,
+// InputMap) is backend-free public API; a window backend translates its own
+// codes into these (sdl3_keymap.h), so a backend swap is a new translation,
+// not a gameplay-code migration.
 enum class Key : int {
     Unknown   = -1,
     Space     = 32,
@@ -53,9 +52,7 @@ enum class MouseButton : int {
     Middle = 2,
 };
 
-// Bounds of the code spaces above, so state tables can be sized without a
-// windowing library's constants (these were GLFW_KEY_LAST / _MOUSE_BUTTON_LAST,
-// which forced every consumer of the input state to include GLFW).
-// Values match GLFW's so the GLFW-backed path is byte-identical.
-static constexpr int kKeyCodeMax      = 348;   // GLFW_KEY_LAST
-static constexpr int kMouseButtonMax  = 7;     // GLFW_MOUSE_BUTTON_LAST
+// Bounds of the code spaces above, so state tables are sized by the engine's
+// own constants and no consumer of the input state includes a window library.
+static constexpr int kKeyCodeMax      = 348;   // the highest Key (Menu)
+static constexpr int kMouseButtonMax  = 7;     // the highest MouseButton

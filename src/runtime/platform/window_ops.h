@@ -13,28 +13,21 @@
 // This header is that second seam. Everything is a free function taking an
 // opaque handle, and exactly one implementation TU is compiled in:
 //
-//   window_ops_glfw.cpp   GLFWwindow* handles
-//   window_ops_sdl3.cpp   SDL_Window*  handles
+//   window_ops_sdl3.cpp   SDL_Window* handles
+//   window_ops_null.cpp   the server build, no windows
 //
-// selected by ENGINE_WINDOW_BACKEND, alongside the IPlatform implementation it
-// belongs beside.
+// alongside the IPlatform implementation it belongs beside.
 //
 // ── Why this lives in the runtime and not in the editor ─────────────────────
 // It used to be `src/editor/window_ops.h`, namespace `edwin`, and that was a
 // mistake with a consequence: it made multi-window support an ImGui-editor
 // privilege. Anyone building a different editor — Qt, a Rust tool, a custom
 // launcher — got the single-window IPlatform and had to reinvent this from
-// scratch, against GLFW or SDL directly, which is precisely the coupling the
+// scratch, against SDL directly, which is precisely the coupling the
 // SDK exists to prevent.
 //
 // The editor is a CONSUMER of the engine SDK, not a layer of it. Anything the
 // editor needs in order to drive windows, every other host needs too.
-//
-// NOTE ON GLFW LINKAGE, so this is not mistaken for a fix it is not: moving
-// this file does NOT make GLFW conditional. engine_runtime still links GLFW in
-// both backends because runtime/input/input_system.h is GLFW-callback based and
-// is pulled in by runtime.cpp. That is the input stack's problem, tracked
-// separately; this change makes the WINDOW seam reusable, nothing more.
 //
 // ── SCOPE — this is TOOLING input, not gameplay input ───────────────────────
 // A host application may poll its own windows. Engine systems and kits must
@@ -44,8 +37,7 @@
 // instead.
 namespace wsi {
 
-// An opaque windowing-library window — a `GLFWwindow*` or `SDL_Window*`,
-// depending on which implementation TU was compiled. Never dereferenced outside
+// An opaque windowing-library window (an `SDL_Window*`). Never dereferenced outside
 // that TU.
 //
 // WHOEVER MADE THE WINDOW OWNS IT. Nothing here creates or destroys one: this
@@ -94,31 +86,23 @@ void pollKeyboard(WindowHandle w, bool* out, int count);
 void pollMouseButtons(WindowHandle w, bool* out, int count);
 
 // ── Scroll and text ─────────────────────────────────────────────────────────
-// The two inputs NEITHER backend can poll. GLFW delivers them as callbacks and
-// SDL as events, and that difference is the single reason input_system.h used
-// to carry `#if defined(ENGINE_WINDOW_BACKEND_SDL3)` and a raw <GLFW/glfw3.h>
-// include — which is what linked GLFW into every build of engine_runtime,
-// including SDL3 ones. Both shapes reduce to "call me when this happens", so
-// the seam takes a sink and the backends reconcile the rest.
+// The two inputs that cannot be polled: SDL delivers them as events. The seam
+// takes a sink ("call me when this happens") so input_system.h never sees an
+// event type.
 //
-// Text is delivered as CODEPOINTS. GLFW's char callback already provides them;
-// the SDL backend decodes its UTF-8 before calling, so no consumer ever sees
-// an encoding.
+// Text is delivered as CODEPOINTS: the SDL backend decodes its UTF-8 before
+// calling, so no consumer ever sees an encoding.
 struct InputSink {
     void* ctx;
     void (*onScroll)(void* ctx, double dx, double dy);
     void (*onText)(void* ctx, uint32_t codepoint);
 };
 
-// Installs the sink for `w`. On GLFW this chains to any previously-registered
-// scroll/char callbacks (ImGui's), which is why it must be called AFTER the UI
-// backend initialises. On SDL there is nothing to chain — events arrive through
-// feedNativeEvent instead.
+// Installs the sink for `w`. Events arrive through feedNativeEvent.
 void installInputSink(WindowHandle w, InputSink sink);
 
-// Feeds one native event (an SDL_Event* on SDL3) to the installed sink.
-// A no-op on GLFW, which has no event struct to forward. The host wires this to
-// IPlatform::setNativeEventHook.
+// Feeds one native event (an SDL_Event*) to the installed sink. The host wires
+// this to IPlatform::setNativeEventHook.
 void feedNativeEvent(const void* nativeEvent);
 
 } // namespace wsi

@@ -12,7 +12,7 @@
 //   • The hot path (ENGINE_PROFILE_SCOPE) NEVER touches the hub or a channel
 //     vtable — it checks one relaxed atomic and writes to a thread-local
 //     buffer. Adding channels cannot tax the per-scope cost.
-//   • Lives in core/ — pure std, zero bgfx/flecs/GLFW. So it times the boot
+//   • Lives in core/ — pure std, zero bgfx/flecs/SDL. So it times the boot
 //     sequence before the renderer exists and works in engine_core CLI tools.
 //   • Channels own their own data shape and presentation; the hub only
 //     orchestrates frame begin/end and enumerates channels for consumers.

@@ -11,7 +11,7 @@
 // simultaneously from the same physical motion.
 //
 // Build (needs SDL3 for one side and IOHIDManager for the other):
-//   cmake -B build-ab -DENGINE_WINDOW_BACKEND=sdl3 -DHID_BACKEND=iohid
+//   cmake -B build-ab -DHID_BACKEND=iohid
 //   cmake --build build-ab --target input_ab && ./build-ab/input_ab
 //
 // WHAT IT CANNOT MEASURE: true end-to-end motion-to-photon latency needs

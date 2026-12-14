@@ -11,7 +11,7 @@ implementations:
   - real: src/runtime/input/input_latency_channel.h#InputLatencyChannel
 covers:
   - src/core/profiler.h
-verified: 2026-09-27
+verified: 2026-12-15
 ---
 
 # profiler-channel — a subsystem's own numbers, in the profiler

@@ -7,21 +7,19 @@ owner: src/runtime/platform
 header: src/runtime/platform/platform.h
 implementations:
   - real: src/runtime/platform/sdl3_platform.h
-  - real: src/runtime/platform/glfw_platform.h
   - null: src/runtime/platform/headless_platform.h
 covers:
   - src/runtime/platform/platform.h
   - src/runtime/platform/ui_input.h
-verified: 2026-12-07
+verified: 2026-12-15
 ---
 
 # platform — the OS window, events, and everything a GUI needs from them
 
-**Backends.** `makeDefaultPlatform()` returns the one `ENGINE_WINDOW_BACKEND`
-selects: `Sdl3Platform` by default since 2026-12-03 (WO-102), `GlfwPlatform`
-when a build asks for `glfw`, until WO-103 removes it. Both are held to this
-contract by the same tests (`platform_parity_test`, `eng_window_test`), run on
-each backend's CI lane.
+**Backend.** `makeDefaultPlatform()` returns `Sdl3Platform`, the one window
+backend (WO-102 made it the default; WO-103 removed the other, GLFW), or
+`HeadlessPlatform` in a server build. `platform_parity_test` and
+`eng_window_test` hold it to this contract on every OS CI builds.
 
 `IPlatform` (one window and the event pump), `IToolWindow` (secondary windows
 for torn-off panels), and UI input (`ui_input.h`: pointer, wheel, keys, text,
@@ -29,9 +27,8 @@ IME, focus; clipboard, cursor, text-input area; keyboard convention), and
 main-window control (WO-070: mode, monitors, size, position, limits, aspect,
 flags, show, focus, window events), which is what the C API's `eng_window.h`
 stands on. A monitor reports `modePixelScale`, the factor from one of its display
-modes to pixels (GLFW: the content scale on macOS, 1 elsewhere; SDL3: 1 everywhere,
-because it reports modes in pixels), because backends do not agree on what a
-mode is measured in. A new OS implements `IPlatform` once; every GUI and the renderer come
+modes to pixels (1 on SDL3, which reports modes in pixels), because window libraries do not
+agree on what a mode is measured in. A new OS implements `IPlatform` once; every GUI and the renderer come
 along.
 
 ## Nothing
@@ -42,7 +39,7 @@ main window), `globalPointer` returns false, HDR returns false, and
 `windowControl()` is false with every window setter returning false and no
 monitors listed — so a platform that has not implemented something delivers
 nothing rather than failing, and the C API reports it as unavailable by name
-(GLFW and SDL3 both implement it; SDL3 since WO-102).
+(SDL3 implements it, since WO-102).
 
 ## Ownership
 The platform owns its window and native handles. A tool window is owned by the

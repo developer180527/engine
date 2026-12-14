@@ -25,8 +25,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         pkg-config \
         git \
         ccache \
-        # GLFW: X11 + Wayland + xkbcommon. xorg-dev is the umbrella that
-        # pulls the Xrandr/Xinerama/Xcursor/Xi headers GLFW probes for.
+        # SDL3: X11 + Wayland + xkbcommon. xorg-dev is the umbrella that
+        # pulls the Xrandr/Xinerama/Xcursor/Xi headers SDL probes for.
         xorg-dev \
         libx11-dev \
         libgl1-mesa-dev \

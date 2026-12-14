@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-13
+verified: 2026-12-15
 parses-external-input: true
 covers:
   - src/runtime/
@@ -283,7 +283,7 @@ unload, after its stop (BUG-0101).
 Four libraries (WO-017):
 - `engine_core` (`engine::core`): the GPU-free layer underneath: memory, the
   tick command record, project scaffolding, the stb/cgltf decode TUs. Links
-  assetlib and ozz; no bgfx, no GLFW, no Jolt/Lua, **no cook stack**.
+  assetlib and ozz; no bgfx, no SDL, no Jolt/Lua, **no cook stack**.
 - `engine_cooking` (`engine::cooking`, dev trees only): the cookers, the
   import front ends, the encoders, package closure. Links `engine_core`,
   Assimp and bimg's encoders. `engine_cook`, `engine_cook_worker` and
@@ -301,7 +301,7 @@ Four libraries (WO-017):
   is how `engine_player` carried Assimp and every encoder (33.6 MB; 24.4 MB
   without).
 
-Keep new sources on the right side: data processing with no bgfx/GLFW goes
+Keep new sources on the right side: data processing with no bgfx/SDL goes
 in `engine_core` if a shipped game needs it, `engine_cooking` if only a cook
 does.
 

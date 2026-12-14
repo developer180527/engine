@@ -44,7 +44,6 @@
 #if ENGINE_PROVIDER_RENDERER_FORWARD_LIBRHI
 #include "render/librhi/librhi_renderer.h"   // the third renderer, on librhi (WO-090)
 #endif
-#include "runtime/platform/glfw_platform.h"
 #include "core/logger.h"
 #include "runtime/scripting/script_host.h"
 #include "runtime/services/anim_service.h"
@@ -87,7 +86,7 @@ OzzMemAllocator g_ozzAllocator;
 } // namespace
 
 bool EngineRuntime::init(const EngineConfig& cfg) {
-    // Whichever backend this build selected (ENGINE_WINDOW_BACKEND).
+    // The platform this build has (SDL3, or none in a server build).
     return init(cfg, makeDefaultPlatform());
 }
 

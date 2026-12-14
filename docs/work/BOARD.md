@@ -64,7 +64,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | tests | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
 | [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082, WO-143 | — |
-| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | Providers & modules | .github, .gitmodules, CMakeLists.txt, editor, runtime, src, third_party/glfw | S | blocked by WO-102 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | core/memory, tests | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | public API (engine), runtime | L | blocked by WO-099, WO-135 | — |
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | capi, components, editor, public API (eng), runtime, tests | L | **ready** | — |
@@ -111,3 +110,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 93 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | 2026-12-15 | local macOS build on SDL3 and the full suite; audit rule PLAT-01 shown failing on a planted name; CI's Linux, Windows and sanitizer legs on the next push |

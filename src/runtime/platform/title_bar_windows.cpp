@@ -50,7 +50,7 @@ namespace platwin {
 namespace {
 
 // The original window procedure of each window hooked, so the subclass can
-// chain rather than replace. GLFW and SDL both do real work in theirs — input,
+// chain rather than replace. SDL does real work in its own — input,
 // focus, DPI — and swallowing any of it is how a "cosmetic" change breaks the
 // keyboard. Several: the editor's window and each torn-off panel's.
 struct Hooked { HWND hwnd; WNDPROC original; };

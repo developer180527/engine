@@ -61,7 +61,7 @@ set(ENGINE_SHADER_SOURCES ${ENGINE_BGFX_SHADER_HEADERS})
 
 # ── engine_core — GPU-free layer ─────────────────────────────────────────────
 # Pure-CPU code: memory, the tick command record, project scaffolding,
-# single-header decoders. No bgfx, no GLFW, no window, and (WO-017) no cook
+# single-header decoders. No bgfx, no window library, no window, and (WO-017) no cook
 # stack: that is engine_cooking, below.
 # The cook stack's sources (Assimp cookers/importers) — compiled only in
 # dev trees. ENGINE_WITH_SOURCE_IMPORTERS=OFF is the shipping posture: a
@@ -408,32 +408,18 @@ endif()
 # ── engine_runtime — the full game SDK ───────────────────────────────────────
 # Public API surface: include/engine/*.h umbrella headers. Everything under
 # src/ is implementation detail unless re-exported there.
-# ── Window backend selection (ENGINE_WINDOW_BACKEND, root CMakeLists) ────────
-# Only the chosen backend's TU is compiled: the other one's library isn't
-# necessarily even available. platform_factory.cpp resolves the choice.
-#
-# window_ops_*.cpp rides along with its matching IPlatform: they are the same
-# choice made twice — one models the single window a game has, the other the
-# many windows a TOOL has. Keeping them in one branch is what stops a build
-# pairing a GLFW platform with an SDL window seam.
-#
-# These moved here from src/editor/. Multi-window support had been an
-# ImGui-editor privilege, so any other host — Qt, a Rust tool, a custom
-# launcher — had to reinvent it against GLFW or SDL directly, which is exactly
-# the coupling the SDK exists to prevent.
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    set(ENGINE_PLATFORM_SOURCES
-        runtime/platform/sdl3_platform.cpp
-        runtime/platform/window_ops_sdl3.cpp)
-else()
-    set(ENGINE_PLATFORM_SOURCES
-        runtime/platform/glfw_platform.cpp
-        runtime/platform/window_ops_glfw.cpp)
-endif()
+# ── The window backend: SDL3, the only one (WO-103) ─────────────────────────
+# window_ops_sdl3.cpp rides along with the SDL3 IPlatform: one models the
+# single window a game has, the other the many windows a TOOL has. They moved
+# here from src/editor/: multi-window support had been an editor privilege, so
+# any other host (Qt, a Rust tool, a custom launcher) had to reinvent it
+# against SDL directly, the coupling the SDK exists to prevent.
+set(ENGINE_PLATFORM_SOURCES
+    runtime/platform/sdl3_platform.cpp
+    runtime/platform/window_ops_sdl3.cpp)
 
 # Title-bar suppression is a WINDOW-SYSTEM concern, not a windowing-LIBRARY
-# one: it reaches past GLFW/SDL to the native window, so it is selected by OS
-# rather than by backend. Unimplemented platforms link the stub and keep a
+# one: it reaches past SDL to the native window, so it is selected by OS. Unimplemented platforms link the stub and keep a
 # normal title bar (title_bar.h explains why that beats a borderless window).
 if(APPLE)
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_macos.mm)
@@ -453,12 +439,8 @@ else()
     # Linux/BSD: there is no portable "hide the title bar but keep the window"
     # call (decorations are the compositor's). With SDL3 the window draws its
     # own, as Chrome does, and SDL's hit test hands moves and resizes back to
-    # the WM (title_bar_linux_sdl3.cpp). GLFW has no hit test: a normal bar.
-    if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-        list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_linux_sdl3.cpp)
-    else()
-        list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_stub.cpp)
-    endif()
+    # the WM (title_bar_linux_sdl3.cpp).
+    list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/title_bar_linux_sdl3.cpp)
     list(APPEND ENGINE_PLATFORM_SOURCES runtime/platform/native_menu_stub.cpp)   # menus in the window
     # SDR only (see the stub's header). Colour stage C added this to the Apple
     # and Windows branches and not this one, so every Linux link failed on the
@@ -834,7 +816,7 @@ elseif(WIN32)
         gdi32
         shell32
         user32
-        winmm          # timeGetTime — used by GLFW + miniaudio
+        winmm          # timeGetTime — used by miniaudio
         dwmapi         # DwmExtendFrameIntoClientArea — custom title bar
     )
 elseif(UNIX)
@@ -857,23 +839,11 @@ endif()
 
 # Namespaced alias — what consumers link:
 #   target_link_libraries(my_game PRIVATE engine::runtime)
-# ── The window library, and ONLY the one selected ───────────────────────────
-# GLFW used to be linked in BOTH backends, because input_system.h was
-# GLFW-callback based and every TU that touched input pulled <GLFW/glfw3.h>
-# through it. An SDL3 build therefore still linked GLFW, and — worse for the
-# SDK's actual promise — so did a host that supplies its own window: a Qt or
-# Rust editor dragged in a windowing library it had no use for.
-#
-# input_system.h now goes through wsi:: (runtime/platform/window_ops.h) and
-# names no backend at all, so each library is reachable from exactly two TUs —
-# its IPlatform and its window_ops — and both are already excluded by the
-# branch above. Which makes this the whole fix: one library, chosen once.
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    target_link_libraries(engine_runtime PUBLIC SDL3::SDL3)
-    target_compile_definitions(engine_runtime PUBLIC ENGINE_WINDOW_BACKEND_SDL3=1)
-else()
-    target_link_libraries(engine_runtime PUBLIC glfw)
-endif()
+# ── The window library ───────────────────────────────────────────────────────
+# SDL3, reachable from exactly two TUs (its IPlatform and its window_ops):
+# input_system.h goes through wsi:: (runtime/platform/window_ops.h) and names
+# no backend.
+target_link_libraries(engine_runtime PUBLIC SDL3::SDL3)
 
 add_library(engine::runtime ALIAS engine_runtime)
 
@@ -1125,10 +1095,10 @@ if(ENGINE_BUILD_TOOLS)
 # ── engine_cook — CLI asset cooker ───────────────────────────────────────────
 # Cooks a project's assets without the editor: engine_cook [project-dir].
 # Game build scripts call this as a pre-build step. Links the cook stack only —
-# no bgfx, no GLFW, no Jolt/Lua in the binary.
+# no bgfx, no window library, no Jolt/Lua in the binary.
 add_executable(engine_cook tools/engine_cook.cpp)
 # flecs for the scene layer's schemas, which pack scenes (WO-092): header-only
-# code over flecs and the core, so still no bgfx, GLFW, Jolt or Lua.
+# code over flecs and the core, so still no bgfx, window library, Jolt or Lua.
 target_link_libraries(engine_cook PRIVATE engine_cooking flecs_static)
 set_target_properties(engine_cook PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
@@ -1139,8 +1109,8 @@ add_dependencies(engine_cook engine_cook_worker)
 # Settles whether SDL3 can be the raw-input provider for mouse/keyboard or only
 # for gamepads (backlog Phase F #26). Needs SDL3 for one side and a real native
 # hid backend for the other, so it only builds when both are present:
-#   cmake -B build-ab -DENGINE_WINDOW_BACKEND=sdl3 -DHID_BACKEND=iohid
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND NOT HID_BACKEND_RESOLVED STREQUAL "sdl3")
+#   cmake -B build-ab -DHID_BACKEND=iohid
+if(NOT HID_BACKEND_RESOLVED STREQUAL "sdl3")
     add_executable(input_ab tools/input_ab.cpp)
     target_link_libraries(input_ab PRIVATE hid SDL3::SDL3)
     set_target_properties(input_ab PROPERTIES

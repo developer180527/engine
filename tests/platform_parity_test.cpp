@@ -1,9 +1,8 @@
-// ── platform_parity_test — the same checks on whichever backend is built ─────
-// WO-102 flips the window backend from GLFW to SDL3. Nothing tested the parts
-// of IPlatform a GUI depends on — sizes and DPI, the clipboard, cursor modes,
-// tool windows, positions — on EITHER backend, so "parity" was a claim. This
-// runs one set of assertions against makeDefaultPlatform(): CI's main legs run
-// it on GLFW and the sdl3 lane on SDL3, so a difference fails one of them.
+// ── platform_parity_test — the window system's contract, on every OS ───────
+// Written for WO-102's backend switch: nothing tested the parts of IPlatform a
+// GUI depends on — sizes and DPI, the clipboard, cursor modes, tool windows,
+// positions. This runs one set of assertions against makeDefaultPlatform(), and
+// CI runs it on each OS, so a difference between them fails one.
 //
 // Every window is created HIDDEN, so a run does not flash windows on a
 // developer's screen. The clipboard is read first and restored afterwards.

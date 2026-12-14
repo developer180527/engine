@@ -1,7 +1,7 @@
 #pragma once
 // ── HID usage <-> engine translations ───────────────────────────────────────
 // The hid module speaks HID usages (keyboard page 0x07). These helpers are
-// the ONLY place the engine translates: GLFW keycodes -> usages (fallback
+// the ONLY place the engine translates: Key codes -> usages (fallback
 // WindowSource) and binding-spec key names -> usages (input.json).
 #include <cstdint>
 #include <cstdlib>
@@ -9,8 +9,8 @@
 
 namespace input {
 
-// GLFW keycode -> HID keyboard usage. 0 = unmapped (event dropped).
-inline uint16_t usageFromGlfw(int key) {
+// Key code -> HID keyboard usage. 0 = unmapped (event dropped).
+inline uint16_t usageFromKey(int key) {
     if (key >= 65 && key <= 90)  return (uint16_t)(0x04 + (key - 65));   // A..Z
     if (key >= 49 && key <= 57)  return (uint16_t)(0x1E + (key - 49));   // 1..9
     if (key == 48)               return 0x27;                            // 0
@@ -70,12 +70,12 @@ inline uint16_t usageFromName(const char* n) {
 // (GenericDesktop 0x30..0x39) -> stable pad-axis names, and the
 // GCController/XInput curation mapping. See docs/plans/infrastructure-backlog.md.
 
-// GLFW keycode -> binding-spec key name (FULL reverse of usageFromGlfw —
+// Key code -> binding-spec key name (FULL reverse of usageFromKey —
 // audit M.7: F7-F12 and the right-side/Super modifiers were missing, so the
 // editor's capture-a-key rebind flow silently dropped those keys while the
 // forward maps supported them; a round-trip unit test now pins all three
 // tables together — see tests/keymap_test.cpp).
-inline const char* nameFromGlfw(int key) {
+inline const char* nameFromKey(int key) {
     static char buf[2];
     if (key >= 65 && key <= 90) { buf[0] = (char)key; buf[1] = 0; return buf; }
     if (key >= 48 && key <= 57) { buf[0] = (char)key; buf[1] = 0; return buf; }

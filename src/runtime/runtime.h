@@ -181,7 +181,7 @@ public:
     EngineRuntime(const EngineRuntime&)            = delete;
     EngineRuntime& operator=(const EngineRuntime&) = delete;
 
-    // Default platform (GlfwPlatform — stock OS window). Pass your own
+    // Default platform (Sdl3Platform — stock OS window). Pass your own
     // IPlatform to embed the engine elsewhere or run headless: a platform
     // whose nativeWindowHandle() is null skips renderer init entirely.
     bool init(const EngineConfig& cfg = {});
@@ -640,7 +640,7 @@ public:
     float           fov()    const { return m_fov; }
 
 private:
-    // Platform — abstract; default is GlfwPlatform, swappable at init()
+    // Platform — abstract; default is Sdl3Platform, swappable at init()
     std::unique_ptr<IPlatform> m_platform;
     // gameUi(): owned, deleted in shutdown() before the renderer and the
     // window. A pointer in every build, so this header's layout never depends

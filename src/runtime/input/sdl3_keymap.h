@@ -1,14 +1,14 @@
 #pragma once
 // ── sdl3_keymap — Key <-> SDL_Scancode, in ONE place ────────────────────────
-// The engine's Key values are GLFW's numbers (input_event.h), so the GLFW
-// backend can cast. SDL uses its own enumeration, so every SDL-backed input
-// path must TRANSLATE — and there is more than one such path (the window input
-// source and the editor's window-ops seam). Two copies of a keymap is exactly
-// the thing that silently drifts, so both include this.
+// The engine's Key values are its own (input_event.h). SDL uses its own
+// enumeration, so every SDL-backed input path must TRANSLATE — and there is
+// more than one such path (the window input source and the editor's window-ops
+// seam). Two copies of a keymap is exactly the thing that silently drifts, so
+// both include this.
 //
-// SCANCODES, not keycodes: scancodes are physical key positions, which is what
-// glfwGetKey() reports. Mapping to keycodes instead would move WASD for AZERTY
-// or Dvorak users — the classic version of this bug.
+// SCANCODES, not keycodes: scancodes are physical key positions. Mapping to
+// keycodes instead would move WASD for AZERTY or Dvorak users — the classic
+// version of this bug.
 #include "runtime/input/input_event.h"
 
 #include <SDL3/SDL.h>
@@ -108,9 +108,8 @@ inline SDL_Scancode toScancode(Key k) {
     }
 }
 
-// Every Key the engine defines. The SDL path cannot "poll all keycodes" the way
-// the GLFW path does (its state array is indexed by SCANCODE, not by our code
-// space), so it iterates this list instead. Keep in sync with Key.
+// Every Key the engine defines. SDL's state array is indexed by SCANCODE, not
+// by our code space, so the SDL path iterates this list. Keep in sync with Key.
 inline const Key* allKeys(size_t& count) {
     static const Key kKeys[] = {
         Key::Space, Key::Escape, Key::Enter, Key::Tab, Key::Backspace,

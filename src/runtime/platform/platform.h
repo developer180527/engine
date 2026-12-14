@@ -88,7 +88,7 @@ struct WindowEvent {
 // Owns the OS window and the event pump. EngineRuntime talks to the platform
 // only through this interface, so SDK consumers can swap implementations:
 //
-//   GlfwPlatform      — default; creates a GLFW window (what the editor uses)
+//   Sdl3Platform      — default; creates an SDL3 window (what the editor uses)
 //   HeadlessPlatform  — no window, no GPU; for dedicated servers and CLI tools
 //   (your own)        — embed the engine in an existing native window by
 //                       returning its handle from nativeWindowHandle()
@@ -100,13 +100,13 @@ enum class CursorMode { Normal, Captured };
 // ── IToolWindow — a secondary OS window for tools ────────────────────────────
 // A torn-off panel is its own OS window. Games never need one; an editor does,
 // and before this only ImGui could make them (through ImGui's own backends), so
-// any other GUI had to create windows with GLFW or SDL directly — the coupling
+// any other GUI had to create windows with SDL directly — the coupling
 // IPlatform exists to prevent, and a port to a new OS meant porting each GUI.
 //
 // Created by the platform, so it shares the platform's event pump: SDL has one
 // process-wide queue, and the platform routes each event to the window it
 // belongs to. UI events are in THIS window's points. Positions are in desktop
-// points (the unit GLFW and SDL both use for window placement), the same space
+// points (the unit SDL uses for window placement), the same space
 // as IPlatform::globalPointer and contentOrigin.
 class IToolWindow {
 public:
@@ -195,8 +195,7 @@ public:
     // This exists because SDL has ONE process-wide event queue: the ImGui
     // platform backend and the window input source both need to SEE events,
     // but only one component may own the pump. So the platform pumps and
-    // everyone else observes. GLFW dispatches through per-window callbacks
-    // instead and has no event objects, so this is simply never called there.
+    // everyone else observes.
     using NativeEventHook = std::function<void(const void* nativeEvent)>;
     virtual void setNativeEventHook(NativeEventHook) {}
 
@@ -210,10 +209,10 @@ public:
     using LiveResizeHook = std::function<void()>;
     virtual void setLiveResizeHook(LiveResizeHook) {}
 
-    // The WINDOWING LIBRARY's window object (GLFWwindow* / SDL_Window*), as
+    // The WINDOWING LIBRARY's window object (an SDL_Window*), as
     // opposed to nativeWindowHandle()'s OS-level handle. Opaque on purpose:
     // apps hand it to whichever ImGui platform backend and window-ops
-    // implementation are compiled in, without naming GLFW or SDL themselves.
+    // implementation are compiled in, without naming SDL themselves.
     // Null when there is no window (headless).
     virtual void* backendWindowHandle() const { return nullptr; }
 
@@ -287,13 +286,12 @@ public:
     virtual void takeWindowEvents(std::vector<WindowEvent>& /*out*/) {}
 };
 
-// The platform for the backend this build selected (ENGINE_WINDOW_BACKEND).
-// Every app constructs its window through here rather than naming a concrete
-// class, so flipping the CMake option switches the whole engine over.
+// The platform this build has: SDL3's, or none in a server build. Every app
+// constructs its window through here rather than naming a concrete class.
 // Headless tools keep constructing HeadlessPlatform directly — that is a
 // deliberate choice, not a default.
 std::unique_ptr<IPlatform> makeDefaultPlatform();
 
-// Human-readable name of the compiled-in window backend ("glfw" / "sdl3"),
+// Human-readable name of the compiled-in window backend ("sdl3" / "headless"),
 // for logs and --version output.
 const char* windowBackendName();

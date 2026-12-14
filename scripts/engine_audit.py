@@ -157,7 +157,7 @@ THIRD_PARTY = {
     "bgfx": "bgfx", "bimg": "bgfx",          # bx is MATH, deliberately not here
     "flecs": "flecs",
     "Jolt": "jolt", "lua": "lua", "ozz": "ozz",
-    "GLFW": "glfw", "SDL": "sdl", "assimp": "assimp",
+    "SDL": "sdl", "assimp": "assimp",
 }
 
 
@@ -785,7 +785,7 @@ def rule_unknown_os_is_an_error() -> Rule:
 # The engine asks the OS through src/core/os (memory, the allocator's lock,
 # thread classes and stacks, shared libraries, the executable, child processes,
 # sleep), implemented once per family. Windows and input are the platform
-# backends' (src/runtime/platform, over SDL3 or GLFW). Anywhere else an OS
+# backends' (src/runtime/platform, over SDL3). Anywhere else an OS
 # header is a direct OS call: the job system, the allocator or a tool that one
 # port has and the next does not (WO-021).
 OS_HEADER = re.compile(
@@ -802,7 +802,7 @@ OS_HEADER = re.compile(
 # Where an OS header belongs, each with why. A path ending in "/" is a directory.
 OS_ALLOWED = {
     "src/core/os/": "the OS layer itself",
-    "src/runtime/platform/": "the window and input backends (SDL3, GLFW, native "
+    "src/runtime/platform/": "the window and input backends (SDL3, native "
                              "title bar and HDR surface): the windowing layer itself",
     "src/render/metal_layer_macos.mm": "a CAMetalLayer on the engine's window for the wgpu and "
                                        "librhi renderers: each presents into a layer it is given, "
@@ -1212,6 +1212,24 @@ def rule_one_editor_ui() -> Rule:
     return r
 
 
+_GLFW = re.compile(r"glfw", re.I)
+
+
+def rule_one_window_backend() -> Rule:
+    r = Rule("PLAT-01", "one window backend: nothing names GLFW",
+             "docs/work/WO-103 (GLFW removed; SDL3 is the only window backend).",
+             "a second window backend is every platform change written twice "
+             "and built twice, and the copy that is not the default is the one "
+             "that drifts. GLFW was removed with its submodule; a file that "
+             "names it again, in code or in a comment that still describes it, "
+             "fails here.",
+             baselinable=False)
+    for rel in tracked("src/*", "include/*", "modules/*", "samples/*", "cmake/*"):
+        if _GLFW.search(read(rel)):
+            r.findings.append(Finding(r.id, rel, f"{rel} names GLFW"))
+    return r
+
+
 def rule_editor_holds_no_gpu_handle() -> Rule:
     r = Rule("UI-02", "the libgui editor names no bgfx and no gpu:: handle",
              "docs/contracts/renderer-provider.md (The editor, contract 7); "
@@ -1233,7 +1251,7 @@ def rule_editor_holds_no_gpu_handle() -> Rule:
     return r
 
 
-RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_editor_holds_no_gpu_handle, rule_declared_edges,
+RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_one_window_backend, rule_editor_holds_no_gpu_handle, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,

@@ -9,7 +9,7 @@
 
 int main() {
     EngineRuntime engine;
-    if (!engine.init({})) return 1; // auto-detect project, GLFW window
+    if (!engine.init({})) return 1; // auto-detect project, SDL3 window
 
     // Stock plugins — UI-free backends, no ImGui anywhere in this program.
     engine.plugins().add(std::make_shared<JoltPlugin>());

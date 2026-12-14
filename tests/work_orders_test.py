@@ -270,7 +270,7 @@ qs = wo.open_questions(oq_md)
 check([q["title"] for q in qs] == ["Resize redraw on Wayland", "Cook determinism", "Unrelated thing",
       "Not a question"], f"open_questions titles: {[q['title'] for q in qs]}")
 check(qs[0]["where"] == ["src/runtime/platform/"], "the where trailer is read")
-check(wo.overlapping(qs, ["src/runtime/platform/glfw_platform.cpp"]) == ["Resize redraw on Wayland"],
+check(wo.overlapping(qs, ["src/runtime/platform/sdl3_platform.cpp"]) == ["Resize redraw on Wayland"],
       "a file under a question's `where` directory matches")
 check(wo.overlapping(qs, ["src/assets/cookers/mesh/mesh_cooker.cpp"]) == ["Cook determinism"],
       "a path named in the question's text matches")

@@ -1,10 +1,10 @@
 #pragma once
 // ── The libgui editor's input: the engine's UI events <-> libgui (WO-105) ────
 //
-// libgui owns no window and binds no keys. The engine's IPlatform (SDL3, GLFW,
+// libgui owns no window and binds no keys. The engine's IPlatform (SDL3,
 // headless) turns native events into runtime/platform/ui_input.h once; this
 // file hands them to libgui, and libgui's requests (cursor, text input,
-// clipboard) back. It names neither SDL nor GLFW. First written for the
+// clipboard) back. It never names SDL. First written for the
 // owner's sandbox (experiments/libgui_sandbox/libgui_platform.h).
 #include "runtime/platform/platform.h"
 

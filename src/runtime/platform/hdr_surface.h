@@ -3,8 +3,8 @@
 //
 // Colour pipeline stage C. A WINDOW-SYSTEM concern, not a windowing-LIBRARY one,
 // so it is selected by OS rather than by backend — exactly like title_bar.h.
-// GLFW and SDL3 both hand back an NSWindow* on macOS, so one implementation
-// serves both.
+// The window backend hands back an NSWindow* on macOS, which is all this
+// needs.
 //
 // ── macOS: configure the layer BEFORE bgfx initialises ──────────────────────
 // bgfx's Metal backend never enables EDR itself. Given an NSWindow it looks at

@@ -34,7 +34,7 @@ that becomes planned work moves into its order and leaves this page.
   until transparency is sorted by depth.
   - **where** src/render/world/sort_key.h
 
-Moved into orders: GLFW's allocations (WO-103), cache manifest names, cook
+Moved into orders: cache manifest names, cook
 diagnostics (WO-117), cook determinism across machines (WO-118), id truncation
 (WO-115), the uniform limit (WO-090), pixel tests (WO-098), kit load, `devMu`
 and world matrices (WO-121), vendored libraries' heaps (WO-119), and physics

@@ -89,7 +89,7 @@ then a public 1.0 under which a kit works forever (DR-0041), and bindings for ot
 | Change stream | the renderer's retained-scene table (WO-019) | one per component type, free without subscribers (§5) |
 | Assets | cooked-only loading; a missing cook becomes a cook request in the editor | engine-owned animation and audio formats (WO-069) |
 | Frame loop | `EngineRuntime::frameBegin/tick/frameEnd`; fixed-step simulation, replays (`take.h`) | `engStep` as the primitive; the engine paces itself (WO-061) |
-| Platform | `IPlatform` (GLFW, SDL3, headless): one game window | first-class windows, monitors and events for games (§8) |
+| Platform | `IPlatform` (SDL3, headless): one game window | first-class windows, monitors and events for games (§8) |
 | Input | actions from `input.json`; intents for replayable simulation; raw HID (`modules/hid`) | per-window routing; actions fed from any source |
 | Logging, profiling | categorised log ring; profiler channels | compiled out of shipped games (WO-066) |
 | Crash reporting | | in every shipped desktop and server build (crash-reporting.md) |

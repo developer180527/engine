@@ -39,7 +39,7 @@ constexpr const char* kDefaultConfig = R"({
   ]
 })";
 
-// Window-motion suppression window after raw motion. The GLFW echo of a raw
+// Window-motion suppression window after raw motion. The window's echo of a raw
 // mouse arrives within a frame or two, so a short window kills double-counts;
 // a long one reads as trackpad lag on the raw->window handoff (user-felt at
 // 1s, imperceptible at 250ms).

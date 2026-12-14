@@ -9,9 +9,7 @@ union  SDL_Event;
 class  Sdl3ToolWindow;
 
 // ── Sdl3Platform ─────────────────────────────────────────────────────────────
-// IPlatform on SDL3. Selected with -DENGINE_WINDOW_BACKEND=sdl3; GLFW remains
-// the default while this is brought up, so both backends stay compiling and
-// `main` is never broken by the migration.
+// IPlatform on SDL3, the engine's window backend.
 //
 // WHY SDL3 at all: it is the window + raw-input PROVIDER, nothing more. The
 // draw is its controller support — the community gamepad mapping database,

@@ -2,7 +2,7 @@
 """The build uses no installed SDL3, only third_party/SDL (BUG-0113).
 
 The engine builds SDL3 from its submodule. Before BUG-0113 a checkout without
-that submodule, or a GLFW build with HID_BACKEND=sdl3, configured cleanly
+that submodule, or a build of the time without SDL as its window, configured cleanly
 against whatever SDL3 the machine had (brew's, here) and linked it, with no
 warning. This reads the generated build.ninja, which names every library each
 target links and every CMake file the configure read, and fails on any SDL3

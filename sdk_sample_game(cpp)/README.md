@@ -9,7 +9,7 @@ primitive (cube / sphere / plane) plus lights.
 
 ## What it exercises
 
-- Engine init + OS window (`EngineRuntime` + `GlfwPlatform`)
+- Engine init + OS window (`EngineRuntime` + `Sdl3Platform`)
 - Input: named axes (`Input::getAxis`) + raw mouse delta + cursor capture
 - `PrimitiveLibrary` meshes — no files on disk
 - Lights: directional sun, two colored point lights, one spot light

@@ -13,7 +13,7 @@ touches:
   - src/runtime/runtime_frame.cpp
   - src/runtime/runtime.h
   - src/runtime/platform/platform.h
-  - src/runtime/platform/glfw_platform.cpp
+  - src/runtime/platform/sdl3_platform.cpp
   - src/capi/eng_capi.cpp
   - include/eng/engine.h
   - src/tools/engine_player.cpp

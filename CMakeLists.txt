@@ -140,60 +140,47 @@ option(ENGINE_BUILD_SAMPLES "Build the sample games and kits"      ON)
 # hotplug, rumble, gyro), which is the one part of raw input not worth writing
 # three times. It is vendored at third_party/SDL; nothing needs installing.
 #
-# GLFW stays selectable, and its CI lane stays green, until WO-103 removes it:
-#
-#   cmake -B build-glfw -DENGINE_WINDOW_BACKEND=glfw
-#
-# An existing build directory keeps the backend it was configured with (it is
-# a cache variable); a new one gets SDL3.
-set(ENGINE_WINDOW_BACKEND "sdl3" CACHE STRING
-    "Window/input backend: sdl3 (default) or glfw (until WO-103)")
-set_property(CACHE ENGINE_WINDOW_BACKEND PROPERTY STRINGS glfw sdl3)
-if(NOT ENGINE_WINDOW_BACKEND MATCHES "^(glfw|sdl3)$")
+# SDL3 is the only window backend: GLFW was removed by WO-103. A build that
+# still asks for another (an old cache, a script) is told so.
+if(DEFINED ENGINE_WINDOW_BACKEND AND NOT ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
     message(FATAL_ERROR
-        "ENGINE_WINDOW_BACKEND must be 'glfw' or 'sdl3', got "
-        "'${ENGINE_WINDOW_BACKEND}'")
+        "ENGINE_WINDOW_BACKEND=${ENGINE_WINDOW_BACKEND}: the engine's only window backend is SDL3; "
+        "GLFW was removed (docs/work/WO-103-glfw-removed.md). Drop the option; a build "
+        "directory configured before then still holds it:\n"
+        "  cmake -U ENGINE_WINDOW_BACKEND -B <build dir>")
 endif()
+unset(ENGINE_WINDOW_BACKEND CACHE)
 # The engine never uses an installed SDL3 (brew, a distro, vcpkg), only the
 # vendored one: a system copy is another version, built another way, and it
-# was taken silently whenever the submodule was missing or hid asked for SDL3
-# in a GLFW build (BUG-0113). This turns every find_package(SDL3) in the build,
+# was taken silently whenever the submodule was missing (BUG-0113). This turns every find_package(SDL3) in the build,
 # hid's included, into "not found".
 set(CMAKE_DISABLE_FIND_PACKAGE_SDL3 TRUE)
-if(HID_BACKEND STREQUAL "sdl3" AND NOT ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
+# SDL3 is vendored at third_party/SDL, pinned to a release tag, like every
+# other dependency (WO-102, owner's choice 2026-12-02): a fresh clone
+# builds with nothing installed. Static, no SDL tests or examples. SDL
+# installs itself into the SDK (its own CMake package carries the system
+# libraries and frameworks a static SDL needs), which
+# cmake/EngineRuntimeConfig.cmake finds there.
+if(NOT EXISTS ${CMAKE_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
     message(FATAL_ERROR
-        "HID_BACKEND=sdl3 needs ENGINE_WINDOW_BACKEND=sdl3: the engine builds "
-        "SDL3 only from third_party/SDL, for the SDL3 window backend.")
+        "third_party/SDL is not checked out: the engine's window backend.\n"
+        "  git submodule update --init third_party/SDL\n"
+        "An installed SDL3 is never used (BUG-0113).")
 endif()
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    # SDL3 is vendored at third_party/SDL, pinned to a release tag, like every
-    # other dependency (WO-102, owner's choice 2026-12-02): a fresh clone
-    # builds with nothing installed. Static, no SDL tests or examples. SDL
-    # installs itself into the SDK (its own CMake package carries the system
-    # libraries and frameworks a static SDL needs), which
-    # cmake/EngineRuntimeConfig.cmake finds there.
-    if(NOT EXISTS ${CMAKE_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
-        message(FATAL_ERROR
-            "ENGINE_WINDOW_BACKEND=sdl3 but third_party/SDL is not checked out.\n"
-            "  git submodule update --init third_party/SDL\n"
-            "An installed SDL3 is never used (BUG-0113).")
-    endif()
-    set(SDL_SHARED        OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC        ON  CACHE BOOL "" FORCE)
-    set(SDL_TEST_LIBRARY  OFF CACHE BOOL "" FORCE)
-    set(SDL_TESTS         OFF CACHE BOOL "" FORCE)
-    set(SDL_EXAMPLES      OFF CACHE BOOL "" FORCE)
-    set(SDL_INSTALL       ON  CACHE BOOL "" FORCE)
-    set(SDL_INSTALL_CPACK OFF CACHE BOOL "" FORCE)
-    set(SDL_INSTALL_DOCS  OFF CACHE BOOL "" FORCE)
-    add_subdirectory(third_party/SDL)
-    # SDL 3.4 carries its own stb_image for SDL_LoadPNG and camera MJPG
-    # decoding. The engine uses neither, and a shipped player must carry
-    # no source-image decoder (player_has_no_cook_stack failed on it: 261
-    # stb symbols from SDL_stb.c). SDL_DISABLE_STB is SDL's own switch.
-    target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
-endif()
-message(STATUS "engine: window backend = ${ENGINE_WINDOW_BACKEND}")
+set(SDL_SHARED        OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC        ON  CACHE BOOL "" FORCE)
+set(SDL_TEST_LIBRARY  OFF CACHE BOOL "" FORCE)
+set(SDL_TESTS         OFF CACHE BOOL "" FORCE)
+set(SDL_EXAMPLES      OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL       ON  CACHE BOOL "" FORCE)
+set(SDL_INSTALL_CPACK OFF CACHE BOOL "" FORCE)
+set(SDL_INSTALL_DOCS  OFF CACHE BOOL "" FORCE)
+add_subdirectory(third_party/SDL)
+# SDL 3.4 carries its own stb_image for SDL_LoadPNG and camera MJPG
+# decoding. The engine uses neither, and a shipped player must carry
+# no source-image decoder (player_has_no_cook_stack failed on it: 261
+# stb symbols from SDL_stb.c). SDL_DISABLE_STB is SDL's own switch.
+target_compile_definitions(SDL3-static PRIVATE SDL_DISABLE_STB)
 
 # ── Sanitizer lanes (tests/docs/engine-compiler-test-sheet.md §3) ───────────
 # Whole-program instrumentation: applied before every subdirectory so vendored
@@ -380,16 +367,6 @@ set_target_properties(flecs_static PROPERTIES
 # a real exported symbol. Cost: an inline hint on a few calls — irrelevant
 # next to a working module ABI.
 target_compile_definitions(flecs_static PUBLIC FLECS_NO_ALWAYS_INLINE)
-
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "")
-set(GLFW_BUILD_TESTS OFF CACHE BOOL "")
-set(GLFW_BUILD_DOCS OFF CACHE BOOL "")
-# GLFW installs itself by default; an SDL3 SDK must not ship it (WO-102). The
-# GLFW SDK installs its archive explicitly (see Install below).
-if(NOT ENGINE_WINDOW_BACKEND STREQUAL "glfw")
-    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-endif()
-add_subdirectory(third_party/glfw)
 
 # ---- Assimp (multi-format mesh importer) ----
 # Disable ALL importers/exporters by default, then opt-in only what we need.
@@ -669,16 +646,8 @@ endif()
 install(TARGETS engine_runtime engine_core assetlib bgfx bimg bx
                 flecs_static Jolt lua
         ARCHIVE DESTINATION lib)
-# The window backend's library. GLFW's archive is installed here; SDL3, when
-# vendored, installs itself (SDL_INSTALL above) with its own CMake package.
-# EngineRuntimeBackend.cmake tells the SDK's config which one this SDK has.
-if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
-    install(TARGETS glfw ARCHIVE DESTINATION lib)
-endif()
-file(WRITE ${CMAKE_BINARY_DIR}/EngineRuntimeBackend.cmake
-     "set(ENGINE_WINDOW_BACKEND \"${ENGINE_WINDOW_BACKEND}\")\n")
-install(FILES ${CMAKE_BINARY_DIR}/EngineRuntimeBackend.cmake
-        DESTINATION lib/cmake/EngineRuntime)
+# SDL3, the window backend, installs itself (SDL_INSTALL above) with its own
+# CMake package, which the SDK's config finds.
 if(ENGINE_WITH_SOURCE_IMPORTERS)
     # Dev SDK only — shipping posture has no cooker CLI. No assimp archive:
     # the SDK's libraries do not link it (WO-017); the cook binaries below
@@ -701,9 +670,6 @@ install(DIRECTORY src/ DESTINATION include
 install(DIRECTORY third_party/flecs/include/ DESTINATION include)
 install(DIRECTORY third_party/bx/include/ DESTINATION include)
 install(DIRECTORY third_party/bgfx/include/ DESTINATION include)
-if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
-    install(DIRECTORY third_party/glfw/include/ DESTINATION include)
-endif()
 install(DIRECTORY third_party/JoltPhysics/Jolt DESTINATION include
         FILES_MATCHING PATTERN "*.h" PATTERN "*.inl")
 install(DIRECTORY third_party/nlohmann/ DESTINATION include
@@ -728,9 +694,6 @@ endif()
 # config replays them. Generator expressions resolve for this build's config,
 # which matches the single set of archives we install.
 set(_sdk_def_targets Jolt bx bgfx bimg flecs_static lua assetlib)
-if(ENGINE_WINDOW_BACKEND STREQUAL "glfw")
-    list(APPEND _sdk_def_targets glfw)
-endif()
 set(_sdk_defs_genex "")
 foreach(_t ${_sdk_def_targets})
     string(APPEND _sdk_defs_genex "$<TARGET_PROPERTY:${_t},INTERFACE_COMPILE_DEFINITIONS>;")

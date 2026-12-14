@@ -3,7 +3,7 @@
 //
 // The editor wants its content edge-to-edge with the menu bar where the title
 // bar used to be. The obvious way to get that is an UNDECORATED window
-// (`GLFW_DECORATED=false` / `SDL_WINDOW_BORDERLESS`), and it is the wrong way:
+// (`SDL_WINDOW_BORDERLESS`), and it is the wrong way:
 // undecorating throws away move, resize, minimise, maximise, close, snapping,
 // double-click-to-zoom, and the window-manager animations, and every one of
 // those then has to be re-implemented by hand, per platform, badly. That is

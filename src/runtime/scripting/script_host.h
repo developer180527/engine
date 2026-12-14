@@ -40,10 +40,9 @@
 struct lua_State;
 
 // ── keyFromName ────────────────────────────────────────────────────────────
-// Map a script-facing key name ("W", "Space", "Left") to a Key. Key mirrors
-// GLFW codes, so single letters/digits ARE their ASCII uppercase code and
-// named keys use documented GLFW3 constants — no dependency on enum member
-// names. Unknown -> (Key)0, a never-set slot, so isKeyDown returns false.
+// Map a script-facing key name ("W", "Space", "Left") to a Key. Single
+// letters/digits ARE their ASCII uppercase code and named keys use Key's
+// fixed numbers (input_event.h) — no dependency on enum member names. Unknown -> (Key)0, a never-set slot, so isKeyDown returns false.
 inline Key keyFromName(const char* name) {
     if (!name || !name[0]) return (Key)0;
     if (!name[1]) { // single char

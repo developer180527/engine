@@ -14,7 +14,7 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0006 | memory | warned[7] guarded nine API groups | tests/api_abi_compat_test.cpp |
 | BUG-0007 | abi | sample rate and host clock could not be correlated | tests/audio_conformance/src/lib.rs |
 | BUG-0008 | logic | miniaudio's node-graph clock reported as a device clock | tests/audio_conformance/src/lib.rs |
-| BUG-0009 | build | GLFW was linked into every build, including SDL3 ones | scripts/check_no_glfw.py, src/CMakeLists.txt |
+| BUG-0009 | build | GLFW was linked into every build, including SDL3 ones | scripts/engine_audit.py, src/CMakeLists.txt |
 | BUG-0010 | coverage | kit_lifecycle_test could never pass in CI | tests/CMakeLists.txt |
 | BUG-0011 | logic | two material representations, and which one ran was incidental | tests/material_form_test.cpp |
 | BUG-0012 | logic | glTF's absent-factor default reaches a renderer that cannot use it | tests/cooked_format/tests/gltf_pbr_factors.rs |

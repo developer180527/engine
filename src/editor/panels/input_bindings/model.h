@@ -92,7 +92,7 @@ public:
     // for a key with no binding-spec name.
     bool acceptCapturedKey(Key k) {
         if (!m_capturing) return false;
-        const char* n = input::nameFromGlfw((int)k);   // Key values are GLFW's
+        const char* n = input::nameFromKey((int)k);
         if (!n) return false;
         setBinding(m_capture, std::string("key:") + n);
         m_capturing = false;

@@ -6,9 +6,7 @@
 #include "runtime/platform/platform.h"
 #include "runtime/runtime.h"
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
 #include <SDL3/SDL.h>
-#endif
 
 #include "components/camera.h"
 #include "core/transform.h"
@@ -41,13 +39,11 @@ static Run empty(EngineRuntime& rt, double seconds) {
     return {n / w, 100.0 * (cpu() - c0) / w};
 }
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
 // OS events wake the wait, as they should, and the OS may send any number of
 // them (a display changing brightness: 87 HDR events in a second). The gates
 // below are on wake-ups nothing asked for, so these are subtracted.
 static std::atomic<int> g_events{0};
 static bool countEvent(void*, SDL_Event*) { ++g_events; return true; }
-#endif
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -86,7 +82,6 @@ int main() {
     plat->windowState(st);
     if (st.focused) CHECK(c.fps > 25, "focused: the unfocused cap is not applied (%.1f fps)", c.fps);
     else            CHECK(c.fps < 22, "unfocused: its own cap is applied (%.1f fps)", c.fps);
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
     if (st.focused) {   // take the focus away and ask again
         SDL_Window* other = SDL_CreateWindow("other", 200, 120, 0);
         SDL_RaiseWindow(other);
@@ -99,7 +94,6 @@ int main() {
         }
         SDL_DestroyWindow(other);
     }
-#endif
     rt.setFrameCap(0);
 
     // 3b. Vsync off: no limit of the engine's own; a cap that does not
@@ -133,7 +127,6 @@ int main() {
     rt.setVsync(true);
     rt.setFrameCap(0);
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
     {   // 3c. Fully covered by another window: not drawn. Only where the OS
         // says so (macOS, X11, Wayland); elsewhere this is skipped.
         auto* own = (SDL_Window*)plat->backendWindowHandle();
@@ -171,9 +164,7 @@ int main() {
         do { plat->waitEvents(0.05); plat->windowState(st); } while (st.occluded && wall() < back);
         CHECK(!st.occluded && rt.canPresent(), "uncovered: drawn again");
     }
-#endif
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
     // 4. Minimised: nothing can be presented, and nothing polls.
     auto* win = (SDL_Window*)plat->backendWindowHandle();
     SDL_MinimizeWindow(win);
@@ -246,7 +237,6 @@ int main() {
         CHECK(frames >= 5 && rt.framesPresented() == shown0,
               "minimised, run() runs %d frame(s) and presents %d", frames, (int)(rt.framesPresented() - shown0));
     }
-#endif
     rt.shutdown();
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
     return g_bad ? 1 : 0;

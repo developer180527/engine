@@ -130,7 +130,7 @@ set_tests_properties(rhi_standalone PROPERTIES LABELS unit TIMEOUT 300)
 # Uses SDL's VIRTUAL joystick, so it needs no controller and runs in CI.
 # macOS compiles hid_iohid (BUG-0111), so hid does not make this target there;
 # build it here from the same sources to keep the coverage.
-if(APPLE AND ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND NOT TARGET hid_sdl3_gamepad_test)
+if(APPLE AND NOT TARGET hid_sdl3_gamepad_test)
     add_executable(hid_sdl3_gamepad_test
         ${CMAKE_SOURCE_DIR}/modules/hid/tests/sdl3_gamepad_test.cpp
         ${CMAKE_SOURCE_DIR}/modules/hid/src/hid_sdl3.cpp)
@@ -142,7 +142,7 @@ if(TARGET hid_sdl3_gamepad_test)
     set_tests_properties(hid_sdl3_gamepad_test PROPERTIES LABELS unit TIMEOUT 60)
 endif()
 
-# macOS raw mouse comes from hid_iohid on either window backend (BUG-0111).
+# macOS raw mouse comes from hid_iohid (BUG-0111).
 if(APPLE)
     add_executable(raw_mouse_backend_test raw_mouse_backend_test.cpp)
     target_link_libraries(raw_mouse_backend_test PRIVATE hid)
@@ -156,39 +156,20 @@ target_include_directories(mouse_accel_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME mouse_accel_test COMMAND mouse_accel_test)
 set_tests_properties(mouse_accel_test PROPERTIES LABELS unit TIMEOUT 30)
 
-# SDL3 event plumbing — only meaningful (and only compilable) on sdl3 builds.
+# SDL3 event plumbing.
 # Catches "renders fine, receives no input": nothing crashes or logs when the
 # native-event hook wiring breaks, so it needs an explicit test.
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    engine_test(sdl3_input_test TIMEOUT 60)
-    target_link_libraries(sdl3_input_test PRIVATE SDL3::SDL3)
-    # BUG-0260: a program's SDL3 window got no input through the C API.
-    engine_test(eng_sdl3_window_input_test LIB engine_capi LABEL gui TIMEOUT 60)
-    target_link_libraries(eng_sdl3_window_input_test PRIVATE SDL3::SDL3)
-    set_tests_properties(eng_sdl3_window_input_test PROPERTIES SKIP_RETURN_CODE 77)
-    target_include_directories(eng_sdl3_window_input_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
-    # SDL's own allocations are counted in mem::Tag::Platform (WO-102).
-    engine_test(sdl3_platform_memory_test TIMEOUT 60)
-    target_link_libraries(sdl3_platform_memory_test PRIVATE SDL3::SDL3)
-endif()
-# BUG-0009's proof: an SDL3 build links no GLFW (scripts/check_no_glfw.py reads
-# the symbol tables of the player and the editor). nm is not on an MSVC runner.
+engine_test(sdl3_input_test TIMEOUT 60)
+target_link_libraries(sdl3_input_test PRIVATE SDL3::SDL3)
+# BUG-0260: a program's SDL3 window got no input through the C API.
+engine_test(eng_sdl3_window_input_test LIB engine_capi LABEL gui TIMEOUT 60)
+target_link_libraries(eng_sdl3_window_input_test PRIVATE SDL3::SDL3)
+set_tests_properties(eng_sdl3_window_input_test PROPERTIES SKIP_RETURN_CODE 77)
+target_include_directories(eng_sdl3_window_input_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# SDL's own allocations are counted in mem::Tag::Platform (WO-102).
+engine_test(sdl3_platform_memory_test TIMEOUT 60)
+target_link_libraries(sdl3_platform_memory_test PRIVATE SDL3::SDL3)
 find_package(Python3 COMPONENTS Interpreter QUIET)
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND Python3_EXECUTABLE AND NOT MSVC)
-    set(_no_glfw_bins "")
-    foreach(_t engine_player editor)
-        if(TARGET ${_t})
-            list(APPEND _no_glfw_bins $<TARGET_FILE:${_t}>)
-        endif()
-    endforeach()
-    if(_no_glfw_bins)
-        add_test(NAME no_glfw_in_sdl3_build
-                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_glfw.py
-                         ${_no_glfw_bins})
-        set_tests_properties(no_glfw_in_sdl3_build PROPERTIES
-                             LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
-    endif()
-endif()
 
 # BUG-0110: CI's "Assimp is not linked in" check could not fail. This runs the
 # same script on a tool that does link Assimp, and it must find it there.
@@ -210,7 +191,7 @@ if(Python3_EXECUTABLE)
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_no_system_sdl.py
                      ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
     set_tests_properties(no_system_sdl3 PROPERTIES LABELS unit TIMEOUT 60 SKIP_RETURN_CODE 77)
-    if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3" AND NOT MSVC AND NOT ENGINE_SANITIZE)
+    if(NOT MSVC AND NOT ENGINE_SANITIZE)
         add_test(NAME sdk_uses_its_own_sdl3
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/check_sdk_sdl3.py
                          ${CMAKE_COMMAND} ${CMAKE_BINARY_DIR})
@@ -358,9 +339,7 @@ engine_test(frame_pacer_test)
 # for a few seconds and reads the clock, so `gui`, not `unit`.
 engine_test(frame_pacing_window_test LABEL gui TIMEOUT 60)
 set_tests_properties(frame_pacing_window_test PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL ON)
-if(ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
-    target_link_libraries(frame_pacing_window_test PRIVATE SDL3::SDL3)
-endif()
+target_link_libraries(frame_pacing_window_test PRIVATE SDL3::SDL3)
 # WO-010: the import-frontend contract. The ImportedScene invariants, each shown
 # failing on a scene broken its way; and the contract suite every front end must
 # pass (tests/import_contract.h), shown passing the fake AND failing front ends
@@ -480,8 +459,7 @@ set_tests_properties(eng_window_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RET
 # WO-062: bgfx's heap for an empty game, in a real hidden window, against the
 # measured figure plus a margin. Skips (77) without a display, like the above.
 # WO-102: one set of window-system checks (sizes and scale, clipboard, cursor
-# modes, tool windows, positions) run on whichever backend this build uses, so
-# the GLFW lanes and the sdl3 lane each hold the backend to the same contract.
+# modes, tool windows, positions), held on every OS.
 engine_test(platform_parity_test TIMEOUT 60)
 set_tests_properties(platform_parity_test PROPERTIES SKIP_RETURN_CODE 77)
 engine_test(device_heap_budget_test)
@@ -962,10 +940,10 @@ if(ENGINE_GAME_UI)
     add_test(NAME eng_ui_test COMMAND eng_ui_test)
     set_tests_properties(eng_ui_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RETURN_CODE 77)
 endif()
-# The editor end to end — open, Play, Stop, a detached Scene View, quit — on the
-# backend this build uses (WO-102; scripts/editor_smoke.py). Needs a display and
+# The editor end to end — open, Play, Stop, a detached Scene View, quit
+# (WO-102; scripts/editor_smoke.py). Needs a display and
 # a GPU, so it is `gui`, not `unit`: CI runners do not reliably have either.
-# Run it locally with `ctest -L gui` on the GLFW and the SDL3 build.
+# Run it locally with `ctest -L gui`.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(TARGET editor AND TARGET engine_project AND Python3_EXECUTABLE)
     add_test(NAME editor_smoke

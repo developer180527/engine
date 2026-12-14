@@ -8,9 +8,9 @@
 // IME's composition, focus loss, plus a few services back to the OS
 // (clipboard, cursor shape, where the IME popup goes).
 //
-// Before this, only ImGui had any of that, through ImGui's own GLFW/SDL
+// Before this, only ImGui had any of that, through ImGui's own window
 // backends — so every other GUI (libgui, a Qt or Rust tool) had to talk to
-// GLFW or SDL directly, and a port to a new OS meant porting each GUI's
+// SDL directly, and a port to a new OS meant porting each GUI's
 // backend. Now the IPlatform implementation translates its native events into
 // these ONCE, and any GUI consumes them. A new OS implements IPlatform; the
 // GUIs come along unchanged.

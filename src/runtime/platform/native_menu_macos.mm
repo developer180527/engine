@@ -21,7 +21,7 @@ namespace {
 struct State {
     platwin::MenuProvider provider;
     platwin::MenuRunner   runner;
-    NSMenu*               previous = nil;   // the bar SDL / GLFW installed
+    NSMenu*               previous = nil;   // the bar SDL installed
     std::vector<platwin::Menu> titles;      // the shape: titles, kinds, order
 };
 std::unique_ptr<State> g_state;

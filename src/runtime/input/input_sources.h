@@ -7,7 +7,7 @@
 //                 backend initializes (macOS IOHIDManager today; needs the
 //                 Input Monitoring grant).
 //   WindowSource  engine-side fallback synthesizing hid::Events from the
-//                 GLFW-polled InputSystem — for platforms without a native
+//                 window-polled InputSystem — for platforms without a native
 //                 backend yet, and for hosts denied Input Monitoring. Cooked
 //                 (OS-accelerated) but functional. Lives HERE, not in the
 //                 hid module, by project rule.
@@ -84,7 +84,7 @@ public:
     static constexpr hid::DeviceId kWinMouse = 0xFFFF0001;
     static constexpr hid::DeviceId kWinKbd   = 0xFFFF0002;
 
-    const char* name() const override { return "window(glfw fallback)"; }
+    const char* name() const override { return "window"; }
 
     size_t poll(hid::Event* out, size_t max) override {
         auto& in = InputSystem::get();
@@ -92,7 +92,7 @@ public:
         size_t n = 0;
         auto push = [&](hid::Event e) { if (n < max) out[n++] = e; };
 
-        // Fractional carry: GLFW deltas are floats (retina sub-pixel, smooth
+        // Fractional carry: window deltas are floats (retina sub-pixel, smooth
         // trackpad scroll). Truncating each frame silently eats slow, precise
         // aim adjustments — carry the remainder instead so every fraction
         // eventually lands as a count.
@@ -117,7 +117,7 @@ public:
                 push({t, kWinMouse, hid::EventType::Button, 0, (uint16_t)b, 0, 0});
         }
         for (int k = 32; k <= 348; ++k) {
-            const uint16_t usage = usageFromGlfw(k);
+            const uint16_t usage = usageFromKey(k);
             if (!usage) continue;
             if (in.isKeyPressed(k))
                 push({t, kWinKbd, hid::EventType::Key, 0, usage, 1, 0});

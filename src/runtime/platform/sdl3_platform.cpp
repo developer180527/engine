@@ -31,7 +31,7 @@ bool Sdl3Platform::init(const PlatformConfig& cfg) {
         std::printf("[Platform] SDL_CreateWindow failed: %s\n", SDL_GetError());
         return false;
     }
-    // Same seam as the GLFW backend, and for the same reason: the window stays
+    // The window stays
     // decorated (no SDL_WINDOW_BORDERLESS), only the bar's drawing is
     // suppressed. See runtime/platform/title_bar.h.
     if (cfg.hideTitleBar && !platwin::hideTitleBar(nativeWindowHandle()))
@@ -160,8 +160,7 @@ bool Sdl3Platform::liveResizeWatch(void* self, SDL_Event* e) {
 }
 
 void Sdl3Platform::pollEvents() {
-    // SDL has ONE process-wide event queue, unlike GLFW's per-window
-    // callbacks: whoever pumps it sees every window's events. Drain it fully
+    // SDL has ONE process-wide event queue: whoever pumps it sees every window's events. Drain it fully
     // here and fan every event out to the hook, since ImGui and the window
     // input source both need to see them but only one component can own the
     // pump.
@@ -238,7 +237,7 @@ void Sdl3Platform::setTitle(const std::string& title) {
 void Sdl3Platform::setCursorMode(CursorMode mode) {
     if (!m_window) return;
     // Relative mode hides the cursor, confines it, and switches SDL to raw
-    // relative deltas — the same bundle GLFW's CURSOR_DISABLED gives.
+    // relative deltas.
     SDL_SetWindowRelativeMouseMode(m_window, mode == CursorMode::Captured);
 }
 
@@ -519,12 +518,11 @@ void Sdl3Platform::setTextInput(bool active, float x, float y, float w, float h)
     m_textInputOn = active;
 }
 
-// ── Main-window control (WO-070 on GLFW; on SDL3 since WO-102) ──────────────
-// The same contract as GlfwPlatform's, and found the same way: window events
-// are the difference between the window's state after each pump and before
-// it, so both backends report the same events in the same order for the same
-// change. SDL does send its own window events; using them would make the two
-// backends disagree on what a "move" is during a fullscreen switch.
+// ── Main-window control (WO-070; on SDL3 since WO-102) ──────────────────────
+// Window events are the difference between the window's state after each pump
+// and before it, so the same change reports the same events in the same order
+// on every OS. SDL does send its own window events, but they disagree between
+// OSes on what a "move" is during a fullscreen switch.
 //
 // Display modes are reported in PIXELS (modePixelScale 1). SDL's modes are in
 // points with a density per mode, and macOS lists a 1x and a 2x mode of the
@@ -549,7 +547,7 @@ DisplayModeDesc pixelsOf(const SDL_DisplayMode* m) {
 }
 
 // Settle a request before returning, so a state read right after a setter
-// sees it, as on GLFW. Bounded by SDL (it gives up after a short timeout).
+// sees it. Bounded by SDL (it gives up after a short timeout).
 void settle(SDL_Window* w) { SDL_SyncWindow(w); }
 
 }  // namespace
@@ -719,7 +717,7 @@ bool Sdl3Platform::setWindowMode(WindowMode mode, uint32_t monitorId,
 bool Sdl3Platform::setWindowSize(int w, int h) {
     if (!m_window || w <= 0 || h <= 0) return false;
     // The limits are the window's, whoever asks, so a size from code is
-    // clamped too, as on GLFW.
+    // clamped too.
     if (m_minW) w = std::max(w, m_minW);
     if (m_minH) h = std::max(h, m_minH);
     if (m_maxW) w = std::min(w, m_maxW);

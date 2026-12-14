@@ -14,17 +14,13 @@
 // the backend's, so everything below the poll is backend-independent.
 //
 // ── This header names NO windowing library, and that is load-bearing ────────
-// It used to `#include <GLFW/glfw3.h>` and branch on ENGINE_WINDOW_BACKEND_SDL3
-// in six places. Because input.h, input_map.h, input_sources.h, runtime.cpp and
-// the editor all include it, that single include linked GLFW into every build
-// of engine_runtime — including SDL3 ones, and including a host that supplies
-// its own window. A Qt or Rust editor dragged in a windowing library it had no
-// use for, which is precisely the vendor-lock the SDK exists to avoid.
-//
-// Everything backend-specific now lives behind wsi:: in
-// runtime/platform/window_ops.h, so each library is reachable from exactly two
-// TUs and CMake links only the one selected. Keep it that way: an #include of
-// GLFW or SDL here silently re-couples every consumer of this header.
+// input.h, input_map.h, input_sources.h, runtime.cpp and the editor all
+// include it, so a window library's header here would reach every build of
+// engine_runtime, a host that supplies its own window included: a Qt or Rust
+// editor would drag in a windowing library it has no use for, the vendor-lock
+// the SDK exists to avoid. Everything backend-specific lives behind wsi:: in
+// runtime/platform/window_ops.h, reachable from exactly two TUs. Keep it that
+// way: an #include of SDL here silently re-couples every consumer.
 class InputSystem {
 public:
     static InputSystem& get() {
@@ -32,9 +28,7 @@ public:
         return inst;
     }
 
-    // Call once after window creation AND after the UI backend initialises —
-    // on GLFW the sink chains to ImGui's scroll/char callbacks, so installing
-    // first would let ImGui displace it.
+    // Call once after window creation AND after the UI backend initialises.
     //
     // Opaque handle for the same reason as setActiveWindow(): no caller needs a
     // windowing-library type to hand its window to the input source.
@@ -55,14 +49,14 @@ public:
     }
 
     // Feed one native event (an SDL_Event* on SDL3). Wired by the app to
-    // IPlatform::setNativeEventHook; a no-op on GLFW, which uses callbacks.
-    // Which of those is true is the seam's business, not this class's.
+    // IPlatform::setNativeEventHook. What the event is, is the seam's
+    // business, not this class's.
     void processNativeEvent(const void* nativeEvent) {
         wsi::feedNativeEvent(nativeEvent);
     }
 
     // Call AFTER the platform has pumped its events, before any gameplay code.
-    // Polls window state directly — no callback interference with ImGui.
+    // Polls window state directly.
     void processEvents() {
         if (!m_window) return;
 
@@ -71,8 +65,8 @@ public:
         std::memcpy(m_prevMouse, m_curMouse, sizeof(m_curMouse));
 
         // One call each, into the engine's own code space. How the backend
-        // gets there — casting on GLFW, a scancode table on SDL — is the
-        // seam's problem and no longer visible from here.
+        // gets there (a scancode table on SDL) is the seam's problem and not
+        // visible from here.
         wsi::pollKeyboard(m_window, m_cur, kKeyCodeMax + 1);
         wsi::pollMouseButtons(m_window, m_curMouse, kMouseButtonMax + 1);
 
@@ -144,8 +138,8 @@ public:
 private:
     InputSystem() = default;
 
-    // Opaque: GLFWwindow* or SDL_Window* depending on the backend. This class
-    // never learns which.
+    // Opaque: the backend's window (an SDL_Window*). This class never learns
+    // what it is.
     void* m_window = nullptr;
 
     bool m_cur [kKeyCodeMax + 1] = {};

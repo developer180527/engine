@@ -17,7 +17,7 @@
 // Granular headers if you don't want everything:
 //   <engine/components.h>  ECS components (Transform, Camera, Light, ...)
 //   <engine/plugin.h>      IEnginePlugin + PluginRegistry
-//   <engine/platform.h>    IPlatform implementations (GLFW, headless)
+//   <engine/platform.h>    IPlatform implementations (SDL3, headless)
 //   <engine/input.h>       action/axis input bindings
 //   <engine/services.h>    AssetService + SceneService
 //   <engine/render.h>      IRenderPipeline extension point

@@ -245,11 +245,10 @@ jobs:
         shell: bash
         run: ./scripts/apply_third_party_patches.sh
 
-      # SDL3 (the window backend, vendored) and GLFW (the glfw lane) need X11 +
-      # Wayland + xkbcommon; SDL also wants libdecor (Wayland decorations), udev
+      # SDL3 (the window backend, vendored) needs X11 + Wayland + xkbcommon; SDL also wants libdecor (Wayland decorations), udev
       # (device hotplug) and dbus. miniaudio needs ALSA; bgfx needs GL headers.
       # `xorg-dev` is the umbrella for the X11 extension headers
-      # (Xrandr/Xinerama/Xcursor/Xi) both look for individually.
+      # (Xrandr/Xinerama/Xcursor/Xi) it looks for individually.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -456,8 +455,6 @@ jobs:
       #
       # Letting each runner use its default shell (bash on Unix, pwsh on Windows)
       # keeps MSVC's linker first. The command is identical in both.
-      # BUG-0009's proof (an SDL3 build, the default, links no GLFW) is ctest
-      # no_glfw_in_sdl3_build in this lane; scripts/check_no_glfw.py.
       # D3D12's debug layer (d3d12SDKLayers.dll) is Windows' optional Graphics
       # Tools feature, absent on the runners: without it ENGINE_GPU_DEBUG asks
       # for a layer that is not there, and a refused pipeline still says only
@@ -1070,121 +1067,6 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/ci_cache_prune.py --leg "san-${{ matrix.slug }}-macos"
 
-  # ── The GLFW window backend, until WO-103 (WO-102) ─────────────────────────
-  # SDL3 became the default on 2026-12-02 and the main matrix builds it. GLFW
-  # stays selectable until WO-103 deletes it, and this lane keeps it from
-  # rotting meanwhile: the full suite on a GLFW build, macOS nightly and on
-  # demand, Linux and Windows when the plan runs every leg.
-  glfw:
-    name: GLFW backend (${{ matrix.name }})
-    needs: plan
-    if: needs.plan.outputs.full == '1'
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-      actions: write   # deletes its own old cache
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '{"include":[{"name":"macOS","slug":"glfw-macos","os":"macos-latest"},{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}' || '{"include":[{"name":"Linux x64","slug":"glfw-linux-x64","os":"ubuntu-latest"},{"name":"Windows x64","slug":"glfw-windows-x64","os":"windows-latest","msvc_arch":"x64"}]}') }}
-    steps:
-      - name: Disable git line-ending conversion (Windows)
-        if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v4
-        with:
-          submodules: false   # .github/actions/submodules fetches them, librhi apart
-          fetch-depth: 1
-      - name: Submodules
-        uses: ./.github/actions/submodules
-        with:
-          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
-
-      - name: Apply third-party patches
-        if: hashFiles('third_party/patches/*.patch') != ''
-        shell: bash
-        run: ./scripts/apply_third_party_patches.sh
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ninja-build pkg-config \
-            xorg-dev libx11-dev libgl1-mesa-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
-            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
-            libsqlite3-dev \
-            libvulkan1 mesa-vulkan-drivers
-          # mesa-vulkan-drivers is lavapipe, a CPU Vulkan driver: with it the
-          # bgfx renderer has a device on a GPU-less runner, so
-          # render_golden_test compares pixels here instead of skipping (WO-098).
-
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        run: brew install ninja
-
-      - name: Set up MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
-
-      - name: Ensure Ninja (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (Get-Command ninja -ErrorAction SilentlyContinue) { ninja --version; exit 0 }
-          choco install ninja -y --no-progress
-
-      - name: Compiler cache
-        continue-on-error: true
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: ${{ matrix.slug }}
-          variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
-          max-size: ${{ runner.os == 'Windows' && '600M' || '1G' }}
-          evict-old-files: job
-
-      - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - name: Configure (ENGINE_WINDOW_BACKEND=glfw)
-        shell: bash
-        run: |
-          tool=""
-          for c in sccache ccache; do command -v "$c" >/dev/null 2>&1 && { tool="$c"; break; }; done
-          launch=()
-          [ -n "$tool" ] && launch=(-DCMAKE_C_COMPILER_LAUNCHER="$tool" -DCMAKE_CXX_COMPILER_LAUNCHER="$tool")
-          cmake -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DENGINE_WINDOW_BACKEND=glfw \
-            "${launch[@]}"
-
-      - name: Build
-        run: cmake --build build --parallel
-
-      - name: Test (unit lane)
-        run: ctest --test-dir build -L unit --output-on-failure --timeout 600
-
-      # Just before the cache is saved (the action's post step): the old copy
-      # goes first. See scripts/ci_cache_prune.py.
-      - name: Drop this leg's old compiler cache
-        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          PY=$(command -v python3 || command -v python)
-          "$PY" scripts/ci_cache_prune.py --leg "${{ matrix.slug }}"
-
-  # ── One compiler cache per leg (WO-038) ──────────────────────────────────
   # Every leg saves a new cache each run (the key carries a timestamp), about
   # 8 GB a run against the repository's 10 GB, so GitHub evicted the oldest:
   # always Windows arm64's, the one leg that runs only on the full matrix, which
@@ -1194,7 +1076,7 @@ jobs:
   # main only: a pull request's token cannot delete caches.
   cache-prune:
     name: Prune old compiler caches
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw]
+    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers]
     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1243,7 +1125,7 @@ jobs:
   # test_alarm checks the path itself, with the issue titled as a test.
   nightly-alarm:
     name: Nightly alarm
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, glfw, cook-compare]
+    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, cook-compare]
     if: always() && (github.event_name == 'schedule' || inputs.test_alarm)
     runs-on: ubuntu-latest
     timeout-minutes: 5

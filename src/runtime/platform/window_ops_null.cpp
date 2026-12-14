@@ -1,8 +1,8 @@
 // ── window_ops_null — the per-window seam on a machine with no windows ──────
 //
 // The SERVER BUILD's implementation of wsi:: (G1c step B). window_ops.h says
-// exactly one implementation TU is compiled in — glfw, sdl3, or this one — and
-// this is the third case: no windowing library linked at all, which on Linux is
+// exactly one implementation TU is compiled in — sdl3 or this one — and this
+// is the other case: no windowing library linked at all, which on Linux is
 // the difference between a binary that starts on a headless box and one that
 // fails to load libX11.
 //

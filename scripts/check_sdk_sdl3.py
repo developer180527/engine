@@ -12,7 +12,7 @@ SDL3_DIR pointing at the fake, builds it, and checks its build.ninja names no
 SDL3 file from outside the SDK (scripts/check_no_system_sdl.py).
 
 Run: python3 scripts/check_sdk_sdl3.py <cmake> <build dir>
-Exit 0 ok, 1 failed, 77 the build is not an SDL3 one.
+Exit 0 ok, 1 failed.
 """
 from __future__ import annotations
 
@@ -34,10 +34,6 @@ def main() -> int:
         print(__doc__.strip().splitlines()[-2], file=sys.stderr)
         return 1
     cmake, build = sys.argv[1], Path(sys.argv[2])
-    backend = build / "EngineRuntimeBackend.cmake"
-    if not backend.is_file() or '"sdl3"' not in backend.read_text():
-        print("SKIP not an SDL3 build")
-        return 77
     with tempfile.TemporaryDirectory(prefix="sdk_sdl3_", dir=build) as tmp:
         return check(cmake, build, Path(tmp))
 

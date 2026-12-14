@@ -1,14 +1,13 @@
 // eng_wait_events_window_test — engWaitEvents' timeouts and engStep's wait,
-// with a real window, on either backend (review of WO-061). Label `gui`: it
+// with a real window (review of WO-061). Label `gui`: it
 // needs a display; skips (77) without one.
 //
 //   1. 0 does not wait; 0.25 s waits about that long
 //   2. negative, infinite, and longer-than-SDL-can-count all wait until an
-//      event (one is posted from another thread after 0.3 s). On SDL3 the last
-//      two were undefined conversions to Sint32 (UBSan), and infinity aborted
-//      a debug GLFW build on GLFW's own assert.
+//      event (one is posted from another thread after 0.3 s). The last two
+//      were undefined conversions to SDL's Sint32 (UBSan).
 //   3. NaN is refused, without waiting
-//   4. SDL3: minimised, engStep's wait takes OS events off the queue, and the
+//   4. minimised, engStep's wait takes OS events off the queue, and the
 //      host's next pump still gets every one (a restore, here)
 //   5. ENG_PACING_HOST: engSetFrameCap and EngStepInfo.next_frame_seconds
 //   6. a running world at rest presents nothing and still steps at 60 Hz
@@ -19,11 +18,7 @@
 #include "runtime/platform/platform.h"
 #include "runtime/runtime.h"
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
 #include <SDL3/SDL.h>
-#else
-#include <GLFW/glfw3.h>
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -42,12 +37,8 @@ static double wall() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static void postEvent() {   // thread-safe on both backends
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
+static void postEvent() {   // thread-safe
     SDL_Event ev{}; ev.type = SDL_EVENT_USER; SDL_PushEvent(&ev);
-#else
-    glfwPostEmptyEvent();
-#endif
 }
 
 static void drain(EngEngine* e) {
@@ -121,7 +112,6 @@ int main() {
     t = timedWait(e, std::numeric_limits<double>::quiet_NaN(), -1, &r);
     CHECK(r == ENG_ERROR_INVALID_ARGUMENT && t < 0.05, "NaN is refused without waiting (%d, %.1f ms)", (int)r, t * 1000);
 
-#if defined(ENGINE_WINDOW_BACKEND_SDL3)
     // 4. engStep's wait while minimised.
     IPlatform& plat = engInternalRuntime(e)->platform();
     auto* win = (SDL_Window*)plat.backendWindowHandle();
@@ -147,7 +137,6 @@ int main() {
         }
         CHECK(restored, "minimised, engStep's wait loses no event: the restore reaches the host's pump");
     }
-#endif
     // 5. Host pacing is told when the next frame is due, and never sleeps.
     //    Sleeping exactly that long holds the cap.
     {

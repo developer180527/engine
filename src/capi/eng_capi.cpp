@@ -284,8 +284,7 @@ EngResult start(EngEngine* e, const EngWindowDesc* wd) {
     if (wd) {
         InputSystem::get().init(plat->backendWindowHandle());
         // SDL3 has one event queue, the platform's: the wheel and text reach
-        // the input source only through this hook (as in both editors). GLFW
-        // uses callbacks, and never calls it.
+        // the input source only through this hook (as in the editor).
         plat->setNativeEventHook([](const void* ev) { InputSystem::get().processNativeEvent(ev); });
     }
     if (!addProviders(*rt)) {

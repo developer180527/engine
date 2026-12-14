@@ -1,10 +1,10 @@
 // ── keymap_test — hid_keymap tables must agree (audit M.7) ──────────────────
-// Three hand-written tables translate keys: usageFromGlfw (window fallback
-// events), nameFromGlfw (editor capture-a-key rebind), usageFromName
-// (input.json specs). They drifted: nameFromGlfw stopped at F6/LAlt and
+// Three hand-written tables translate keys: usageFromKey (window fallback
+// events), nameFromKey (editor capture-a-key rebind), usageFromName
+// (input.json specs). They drifted: nameFromKey stopped at F6/LAlt and
 // usageFromName lacked RAlt/RSuper — captured keys silently produced dead
 // bindings and hand-written "key:RAlt" silently failed. The round trip
-//   usageFromGlfw(k) -> nameFromGlfw(k) -> usageFromName(name)
+//   usageFromKey(k) -> nameFromKey(k) -> usageFromName(name)
 // must agree for EVERY key the forward map knows. Exits non-zero on first
 // failure.
 #include <cstdio>
@@ -23,17 +23,17 @@ int main() {
     // Unbuffered: ctest redirects stdout, which makes it block-buffered,
     // and a test killed on timeout loses everything still in the buffer.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::printf("keymap_test: GLFW<->name<->usage round-trip gauntlet\n");
+    std::printf("keymap_test: Key<->name<->usage round-trip gauntlet\n");
 
-    // Every GLFW keycode usageFromGlfw resolves. Ranges mirror its own cases.
+    // Every Key code usageFromKey resolves. Ranges mirror its own cases.
     int covered = 0, roundTripped = 0;
     auto probe = [&](int key) {
-        const uint16_t direct = input::usageFromGlfw(key);
+        const uint16_t direct = input::usageFromKey(key);
         if (!direct) return;                     // unmapped — nothing to pin
         ++covered;
-        const char* name = input::nameFromGlfw(key);
+        const char* name = input::nameFromKey(key);
         if (!name) {
-            std::printf("  FAIL  nameFromGlfw(%d) null but usageFromGlfw=0x%02X\n",
+            std::printf("  FAIL  nameFromKey(%d) null but usageFromKey=0x%02X\n",
                         key, direct);
             ++g_failures;
             return;
@@ -59,9 +59,9 @@ int main() {
     // The two M.7 gap classes, pinned explicitly:
     CHECK(input::usageFromName("RAlt")   == 0xE6, "'key:RAlt' resolves");
     CHECK(input::usageFromName("RSuper") == 0xE7, "'key:RSuper' resolves");
-    CHECK(input::nameFromGlfw(301) && input::usageFromName(input::nameFromGlfw(301)) == 0x45,
+    CHECK(input::nameFromKey(301) && input::usageFromName(input::nameFromKey(301)) == 0x45,
           "F12 captures and round-trips");
-    CHECK(input::nameFromGlfw(344) && input::usageFromName(input::nameFromGlfw(344)) == 0xE5,
+    CHECK(input::nameFromKey(344) && input::usageFromName(input::nameFromKey(344)) == 0xE5,
           "RShift captures and round-trips");
 
     // Case-insensitive single letters (documented usageFromName behavior).

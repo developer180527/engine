@@ -4,7 +4,7 @@
 // The engine's code outside src/core/os never includes an OS header (audit rule
 // OS-02): it calls these, and each OS family implements them in
 // src/core/os/<family>.cpp (posix, apple, linux, win32). Windowing and input
-// are the platform backends' (src/runtime/platform, over SDL3 or GLFW); threads
+// are the platform backends' (src/runtime/platform, over SDL3); threads
 // start in core/thread_start.h, are classified by core/thread_qos.h and given
 // a stack by core/thread_stack.h, all three implemented here too. Memory is
 // os_memory.h. An OS that implements none of it fails to compile with the list

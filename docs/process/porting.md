@@ -12,7 +12,7 @@ with this list instead of compiling and misbehaving. Windows, macOS and
 Linux implement all of it. An OS that really is POSIX-family is one line in
 `src/core/os_family.h`.
 
-**17 item(s)**
+**14 item(s)**
 
 | file | the port must provide |
 |---|---|
@@ -27,9 +27,6 @@ Linux implement all of it. An OS that really is POSIX-family is one line in
 | `src/core/os/port.cpp` | src/core/os/os_memory.h: page size, aligned map/unmap, a zero-initialised lock |
 | `src/core/os/port.cpp` | src/core/os/os_system.h: executablePath, physicalMemoryBytes, backgroundThisProcess |
 | `src/core/os/port.cpp` | src/core/os/os_system.h: shared libraries, process id, child processes, sleep |
-| `src/runtime/platform/glfw_platform.cpp` | GLFW tool windows need native window handle retrieval |
-| `src/runtime/platform/glfw_platform.cpp` | the GLFW main window needs native window handle retrieval |
 | `src/runtime/platform/sdl3_platform.cpp` | SDL3 tool windows need native window handle retrieval |
 | `src/runtime/platform/sdl3_platform.cpp` | the SDL3 main window needs native window handle retrieval |
-| `src/runtime/platform/window_ops_glfw.cpp` | window_ops (GLFW) needs native window handle retrieval |
 | `src/runtime/platform/window_ops_sdl3.cpp` | window_ops (SDL3) needs native window handle retrieval |

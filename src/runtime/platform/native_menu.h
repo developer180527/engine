@@ -77,7 +77,7 @@ using MenuRunner   = std::function<void(const std::string& command)>;
 // Installs the menu bar. The provider must return the same menus (titles and
 // order) every time; their items may change. False where the OS has no
 // separate menu bar: draw the menus in the window. Call after the window
-// exists (on macOS SDL and GLFW install a default bar of their own first).
+// exists (on macOS SDL installs a default bar of its own first).
 bool installNativeMenuBar(MenuProvider provider, MenuRunner runner);
 // Puts the OS's default bar back and forgets the callbacks.
 void removeNativeMenuBar();
