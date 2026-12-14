@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-10
+verified: 2026-12-14
 covers:
   - src/plugins/
 tests:

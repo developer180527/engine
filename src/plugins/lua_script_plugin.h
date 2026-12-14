@@ -535,7 +535,7 @@ private:
 
         std::error_code ec;
         for (const fs::path& script : scripts) {
-            std::string relPath = fs::relative(script, m_projectRoot, ec).string();
+            std::string relPath = fs::relative(script, m_projectRoot, ec).generic_string();   // / on every OS
             if (ec) continue;
 
             // Create a headless entity for this autorun script

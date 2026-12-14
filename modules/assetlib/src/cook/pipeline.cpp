@@ -209,7 +209,9 @@ void CookPipeline::commitResult(const UUID& uuid, const CookResult& res,
         // error_code overload: the throwing one would propagate out of the
         // graph's drain lane on a filesystem hiccup mid-commit.
         std::error_code relEc;
-        rec->cookedPath  = std::filesystem::relative(outPath, m_cacheRoot, relEc).string();
+        // generic_string(): the cooked scene copies this, and a Windows cook wrote
+        // meshs\<uuid>.cooked where every other machine wrote / (WO-157).
+        rec->cookedPath  = std::filesystem::relative(outPath, m_cacheRoot, relEc).generic_string();
         rec->state       = AssetState::Ready;
         rec->errorMessage.clear();
     } else {

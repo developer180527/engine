@@ -192,7 +192,7 @@ struct ProjectContext {
         }
         j["name"]        = name;
         j["version"]     = version;
-        j["assetRoot"]   = std::filesystem::relative(assetsRoot, projectRoot).string();
+        j["assetRoot"]   = std::filesystem::relative(assetsRoot, projectRoot).generic_string();   // / on every OS
         j["lastScene"]   = lastScene;
         nlohmann::json jk = nlohmann::json::array();
         for (const auto& k : kits) {

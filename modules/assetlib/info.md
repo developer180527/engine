@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-13
+verified: 2026-12-14
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -73,6 +73,8 @@ specifically when a cache is shared between machines on different builds.
 ## Consumers
 A new asset's UUID is derived from its project-relative path (BLAKE3, RFC 9562 version 8), so every
 registry names it alike; a uuid already taken (a moved file kept it) derives again with a counter.
+Paths it stores (`sourcePath`, `cookedPath`) are written with `/` on every OS: a cooked scene copies
+`cookedPath`, and Windows' `\` made its scenes differ from every other machine's (WO-157).
 
 - Engine runtime: read connection opened in `EngineRuntime::init`, closed in `shutdown()`.
   `open()` closes a connection already open; `close()` finalizes any statement left

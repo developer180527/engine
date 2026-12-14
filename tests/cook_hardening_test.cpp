@@ -635,6 +635,10 @@ static void testDamagedOutput() {
     CHECK(rec && pipe.cookOne(rec->uuid).success, "it cooks");
     if (!rec) { reg.close(); fs::remove_all(root, ec); return; }
     rec = reg.findBySourcePath("assets/m.png");
+    // Written into cooked scenes as it is: '/' on every OS, or a Windows cook
+    // differs from every other machine's (cook digest, CI run 49205044117).
+    CHECK(rec->cookedPath.find('\\') == std::string::npos && rec->cookedPath.find('/') != std::string::npos,
+          "its cooked path is written with '/' on every OS: %s", rec->cookedPath.c_str());
     const fs::path out = root / ".cache" / rec->cookedPath;
     const fs::path tex = out.parent_path() / (rec->uuid.toString() + "_t0.ctex");
     const auto whole = fs::file_size(out, ec);
