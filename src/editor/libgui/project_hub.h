@@ -36,8 +36,10 @@ class ProjectHubView {
 public:
     explicit ProjectHubView(void* nativeWindow = nullptr) : m_bar(nativeWindow) {
         m_projects = project::KnownProjects::load();
-        const char* home = std::getenv("HOME");
-        m_location = (std::filesystem::path(home ? home : ".") / "Projects").string();
+        // The user's home as every other editor file finds it: HOME has no
+        // meaning on Windows, where this made ./Projects wherever the editor
+        // was started (WO-157).
+        m_location = (ProjectContext::homeDir() / "Projects").string();
     }
 
     // One frame of the page. The picked project's root, or empty.

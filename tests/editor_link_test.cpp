@@ -169,6 +169,7 @@ int main() {
     }
 
     engInternalReleaseKitWorld(kit);
+    rt.shutdown();   // lets go of the project's files: Windows deletes no open file
     fs::remove_all(root);
     if (g_failures) {
         std::printf("\neditor_link_test: %d FAILURE(S)\n", g_failures);

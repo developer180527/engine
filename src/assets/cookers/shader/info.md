@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-12
+verified: 2026-12-14
 covers:
   - src/assets/cookers/shader/
   - modules/assetlib/src/formats/shader_asset.cpp
@@ -92,6 +92,10 @@ semantic comes from Slang's reflection, the location from the WGSL itself:
 slangc 2026.19 reflects other indices than it writes when a struct input sits
 beside a loose one. An input of another semantic, two of one, or one a feature
 adds, removes or moves fails the cook by name.
+
+**Instance data (bgfx).** `i_data0` to `i_data3` take `TEXCOORD31` counting down, as this bgfx's
+`BGFX_CONFIG_INSTANCE_DATA_FIRST_TEXCOORD` says. D3D matches inputs by semantic, so bgfx's old `TEXCOORD7`
+refused every instanced pipeline on D3D12 while Metal and Vulkan, which map by name, drew (WO-157).
 
 A bgfx `.shader` keeps the earlier form: parameters packed into uniforms by
 offset, samplers with their `uniform` and `stage`. A wgpu `.shader` may not

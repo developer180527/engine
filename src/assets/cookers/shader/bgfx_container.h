@@ -27,7 +27,8 @@
 //     (one only loaded has none); the uniform is <name> (s_baseColor), as
 //     SAMPLER2D(s_baseColor, n) made it;
 //   - vertex inputs are bgfx's attribute names (a_position, a_texcoord0,
-//     i_data0), with their HLSL semantics (POSITION, TEXCOORD7) for D3D.
+//     i_data0), with their HLSL semantics (POSITION; i_data0 is TEXCOORD31,
+//     counting down, BGFX_CONFIG_INSTANCE_DATA_FIRST_TEXCOORD) for D3D.
 // Anything else is refused by name, here, at build time.
 #include <cstdint>
 #include <string>

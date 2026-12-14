@@ -156,6 +156,7 @@ int main() {
         CHECK(rt.navMesh().findPath(c, d, path, 32) == 2, "and straight through the sensor");
         rt.stopSimulation();
     }
+    rt.shutdown();   // lets go of the project's files: Windows deletes no open file
     if (!g_failures) fs::remove_all(root);
     std::printf("editor_nav_test: %s\n", g_failures ? "FAIL" : "PASS");
     return g_failures ? 1 : 0;

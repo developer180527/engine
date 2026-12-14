@@ -174,6 +174,7 @@ int main() {
         CHECK(d2 && lampOf(d2).get<Light>().intensity == 3.0f, "the reverted one as the file has it");
     }
 
+    rt.shutdown();   // lets go of the project's files: Windows deletes no open file
     fs::remove_all(root);
     if (g_failures) {
         std::printf("\neditor_prefab_test: %d FAILURE(S)\n", g_failures);

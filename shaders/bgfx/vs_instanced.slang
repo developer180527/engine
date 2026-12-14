@@ -15,10 +15,12 @@ struct VsIn {
     float3 a_normal    : NORMAL;
     float4 a_tangent   : TANGENT;
     float2 a_texcoord0 : TEXCOORD0;
-    float4 i_data0     : TEXCOORD7;   // bgfx's instance semantics: TEXCOORD7 down
-    float4 i_data1     : TEXCOORD6;
-    float4 i_data2     : TEXCOORD5;
-    float4 i_data3     : TEXCOORD4;
+    float4 i_data0     : TEXCOORD31;   // bgfx's instance semantics: TEXCOORD31 down (BGFX_CONFIG_INSTANCE_DATA_FIRST_TEXCOORD).
+                                      // D3D matches them by name: TEXCOORD7, bgfx's old first, failed every
+                                      // instanced pipeline on D3D12 (WO-157); the other backends map by name.
+    float4 i_data1     : TEXCOORD30;
+    float4 i_data2     : TEXCOORD29;
+    float4 i_data3     : TEXCOORD28;
 };
 
 [shader("vertex")]

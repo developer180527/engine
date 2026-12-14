@@ -7,10 +7,10 @@ import surface;
 
 struct VsIn {
     float3 a_position : POSITION;
-    float4 i_data0    : TEXCOORD7;
-    float4 i_data1    : TEXCOORD6;
-    float4 i_data2    : TEXCOORD5;
-    float4 i_data3    : TEXCOORD4;
+    float4 i_data0    : TEXCOORD31;   // as vs_instanced.slang: bgfx's first instance semantic
+    float4 i_data1    : TEXCOORD30;
+    float4 i_data2    : TEXCOORD29;
+    float4 i_data3    : TEXCOORD28;
 };
 
 [shader("vertex")]
