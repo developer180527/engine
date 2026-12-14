@@ -567,16 +567,15 @@ set_target_properties(eng_cpp_exceptions_test PROPERTIES RUNTIME_OUTPUT_DIRECTOR
 add_test(NAME eng_cpp_exceptions_test COMMAND eng_cpp_exceptions_test)
 set_tests_properties(eng_cpp_exceptions_test PROPERTIES LABELS unit TIMEOUT 120)
 # WO-112: an absent function from two threads, logged once and race-free.
-if(NOT WIN32)
-    add_executable(eng_client_absent_race_test eng_client_absent_race_test.c)
-    target_include_directories(eng_client_absent_race_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
-    find_package(Threads REQUIRED)
-    target_link_libraries(eng_client_absent_race_test PRIVATE Threads::Threads)
-    set_target_properties(eng_client_absent_race_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
-                          C_STANDARD 99 C_STANDARD_REQUIRED ON)
-    add_test(NAME eng_client_absent_race_test COMMAND eng_client_absent_race_test)
-    set_tests_properties(eng_client_absent_race_test PROPERTIES LABELS unit TIMEOUT 60)
-endif()
+# pthreads, or Win32 threads on Windows (WO-157).
+add_executable(eng_client_absent_race_test eng_client_absent_race_test.c)
+target_include_directories(eng_client_absent_race_test PRIVATE ${CMAKE_SOURCE_DIR}/include)
+find_package(Threads REQUIRED)
+target_link_libraries(eng_client_absent_race_test PRIVATE Threads::Threads)
+set_target_properties(eng_client_absent_race_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+                      C_STANDARD 99 C_STANDARD_REQUIRED ON)
+add_test(NAME eng_client_absent_race_test COMMAND eng_client_absent_race_test)
+set_tests_properties(eng_client_absent_race_test PROPERTIES LABELS unit TIMEOUT 60)
 add_executable(eng_cpp_lifetime_test eng_cpp_lifetime_test.cpp)
 target_link_libraries(eng_cpp_lifetime_test PRIVATE engine_capi)
 target_compile_options(eng_cpp_lifetime_test PRIVATE $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-exceptions -fno-rtti -Wall -Wextra>)
@@ -813,8 +812,9 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(guide_program PROPERTIES LABELS unit TIMEOUT 120)
     # The guide's kit steps, followed as written: its CMake file and commands,
     # its project.json line, the layout engine_build rebuilds from, and a play
-    # with no kit error (BUG-0169, BUG-0170). A .so, so not on Windows.
-    if(NOT WIN32 AND TARGET engine_project AND TARGET engine_cook AND TARGET engine_player)
+    # with no kit error (BUG-0169, BUG-0170). On Windows a .dll, its commands
+    # in PowerShell, as the guide says (WO-157).
+    if(TARGET engine_project AND TARGET engine_cook AND TARGET engine_player)
         add_test(NAME guide_kit_steps
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/guide_kit_check.py
                          --build $<TARGET_FILE_DIR:engine_player> --work ${CMAKE_CURRENT_BINARY_DIR}/guide_kit_work)
@@ -2212,13 +2212,13 @@ add_test(NAME cli_bad_input_test
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_bad_input_test.cmake)
 set_tests_properties(cli_bad_input_test PROPERTIES LABELS unit TIMEOUT 600)
 
-# Hostile Lua scripts, one process each (scripts/script_torture.py). POSIX only:
-# the runner reads a process's memory with ps.
+# Hostile Lua scripts, one process each (scripts/script_torture.py). On every OS:
+# what the runner asks of one is in scripts/torture_proc.py (WO-157).
 add_executable(script_torture_host torture/script_torture_host.cpp)
 target_link_libraries(script_torture_host PRIVATE engine_capi)
 target_include_directories(script_torture_host PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_target_properties(script_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-if(NOT WIN32 AND Python3_EXECUTABLE)
+if(Python3_EXECUTABLE)
     set(_torture_args --check)
     if(ENGINE_SANITIZE)
         list(APPEND _torture_args --asan)
@@ -2239,7 +2239,7 @@ endif()
 add_executable(native_torture_host torture/native_torture_host.cpp)
 target_link_libraries(native_torture_host PRIVATE engine_capi)
 set_target_properties(native_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-if(NOT WIN32 AND Python3_EXECUTABLE)
+if(Python3_EXECUTABLE)
     set(_native_args --check)
     if(ENGINE_SANITIZE)
         list(APPEND _native_args --sanitized)
@@ -2255,7 +2255,7 @@ endif()
 add_executable(jobs_torture_host torture/jobs_torture_host.cpp)
 target_link_libraries(jobs_torture_host PRIVATE engine_runtime)
 set_target_properties(jobs_torture_host PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-if(NOT WIN32 AND Python3_EXECUTABLE)
+if(Python3_EXECUTABLE)
     add_test(NAME jobs_native_torture
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/native_torture.py
                      $<TARGET_FILE:jobs_torture_host> ${_native_args})

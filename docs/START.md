@@ -185,13 +185,15 @@ add_library(mygame MODULE mygame.c)
 target_include_directories(mygame PRIVATE ${ENGINE_ROOT}/include)
 target_compile_definitions(mygame PRIVATE ENG_CLIENT)
 set_target_properties(mygame PROPERTIES PREFIX "" C_STANDARD 99
-                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+                      LIBRARY_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}>)
 ```
 
-Build it from the engine checkout:
+(`$<1:...>` keeps Visual Studio from putting the file in a `Debug` folder.)
+Build it from the engine checkout; on Windows, the same in PowerShell, with
+your project's full path for `~/MyGame`:
 
 ```bash kit
-cmake -S ~/MyGame/kits/mygame -B ~/MyGame/kits/mygame/build -DENGINE_ROOT=$PWD
+cmake -S ~/MyGame/kits/mygame -B ~/MyGame/kits/mygame/build "-DENGINE_ROOT=$PWD"
 ```
 
 ```bash kit

@@ -18,10 +18,11 @@ import concurrent.futures
 import os
 import pathlib
 import re
-import signal
 import subprocess
 import tempfile
 import time
+
+from torture_proc import child_env, crash_name, rss_mb
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "tests" / "torture" / "scripts"
@@ -72,13 +73,8 @@ return M
 """
 
 
-def rss_mb(pid: int) -> float:
-    out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
-    return int(out.split()[0]) / 1024 if out.split() else 0.0
-
-
 def run(host: str, script: pathlib.Path) -> dict:
-    with tempfile.TemporaryDirectory(prefix="torture_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="torture_", ignore_cleanup_errors=True) as tmp:
         root = pathlib.Path(tmp)
         auto = root / "assets" / "scripts" / "autorun"
         auto.mkdir(parents=True)
@@ -89,7 +85,7 @@ def run(host: str, script: pathlib.Path) -> dict:
         # One line, so a script's own line numbers move by a fixed amount.
         where.write_text(PRELUDE + text if text.strip() else text)
         log = root / "log.txt"
-        env = dict(os.environ, HOME=tmp)
+        env = child_env(tmp)
         why, peak, t0 = "", 0.0, time.time()
         size, moved = 0, t0
         with open(log, "wb") as out:
@@ -122,7 +118,7 @@ def run(host: str, script: pathlib.Path) -> dict:
     elif why: what = "FILLED THE DISK"
     elif p.returncode != 0 or not clean:
         rc = p.returncode
-        name = signal.Signals(-rc).name if rc < 0 else f"exit {rc}"
+        name = crash_name(rc) or f"exit {rc}"
         what = f"CRASHED ({name})"
     else: what = "survived"
     notes = []

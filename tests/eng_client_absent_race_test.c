@@ -6,15 +6,34 @@
 #define ENG_CLIENT_IMPLEMENTATION
 #include <eng/eng_client.h>
 
-#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+
+/* Two threads and a counter, on each OS's own: pthreads, or Win32 (WO-157). */
+#if defined(_WIN32)
+#  define WIN32_LEAN_AND_MEAN
+#  include <windows.h>
+#  define COUNT_ONE(p) InterlockedIncrement(p)
+typedef HANDLE Thread;
+#  define THREAD_FN DWORD WINAPI
+#  define THREAD_RETURN 0
+#  define START(t, fn) ((t) = CreateThread(NULL, 0, (fn), NULL, 0, NULL))
+#  define JOIN(t) (WaitForSingleObject((t), INFINITE), CloseHandle(t))
+#else
+#  include <pthread.h>
+#  define COUNT_ONE(p) __atomic_fetch_add((p), 1L, __ATOMIC_RELAXED)
+typedef pthread_t Thread;
+#  define THREAD_FN void*
+#  define THREAD_RETURN NULL
+#  define START(t, fn) pthread_create(&(t), NULL, (fn), NULL)
+#  define JOIN(t) pthread_join((t), NULL)
+#endif
 
 static volatile long g_logged = 0;
 static uint32_t ver(void) { return ENG_API_VERSION; }
 static void logged(EngLogLevel level, const char* category, const char* message) {
     (void)level; (void)category; (void)message;
-    __atomic_fetch_add(&g_logged, 1L, __ATOMIC_RELAXED);
+    COUNT_ONE(&g_logged);
 }
 static const char* lastError(void) { return ""; }
 /* An engine with three functions: everything else is absent. */
@@ -24,21 +43,21 @@ static void* proc(const char* name) {
     if (!strcmp(name, "engGetLastErrorMessage")) return (void*)lastError;
     return NULL;
 }
-static void* caller(void* unused) {
+static THREAD_FN caller(void* unused) {
     const EngVec3 z = {0, 0, 0};
     int i;
     (void)unused;
     for (i = 0; i < 2000; ++i) (void)engDrawLine(NULL, z, z, z);
-    return NULL;
+    return THREAD_RETURN;
 }
 int main(void) {
-    pthread_t a, b;
+    Thread a, b;
     int bad = 0;
     if (engClientLoad((EngGetProcFn)proc, NULL) != ENG_OK) { printf("FAIL  the client did not load\n"); return 1; }
-    pthread_create(&a, NULL, caller, NULL);
-    pthread_create(&b, NULL, caller, NULL);
-    pthread_join(a, NULL);
-    pthread_join(b, NULL);
+    START(a, caller);
+    START(b, caller);
+    JOIN(a);
+    JOIN(b);
     if (g_logged != 1) { printf("FAIL  logged %ld times, not once\n", (long)g_logged); bad = 1; }
     else printf("ok    4000 calls from two threads, logged once\n");
     if (engDrawLine(NULL, (EngVec3){0, 0, 0}, (EngVec3){0, 0, 0}, (EngVec3){0, 0, 0}) != ENG_ERROR_UNSUPPORTED) {

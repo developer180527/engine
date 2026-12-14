@@ -17,9 +17,10 @@ import concurrent.futures
 import os
 import pathlib
 import re
-import signal
 import subprocess
 import tempfile
+
+from torture_proc import child_env, crash_name
 
 TIMEOUT = 60.0   # seconds
 # These end the program's world or its run themselves, so the witness stops.
@@ -27,13 +28,13 @@ ENDS_WITNESS = ("callback_quit_and_run", "after_world_destroyed")
 
 
 def run(host: str, case: str) -> dict:
-    with tempfile.TemporaryDirectory(prefix="torture_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="torture_", ignore_cleanup_errors=True) as tmp:
         log = pathlib.Path(tmp, "log.txt")
         rc = None
         with open(log, "wb") as out:
             try:
                 rc = subprocess.run([host, case], stdout=out, stderr=subprocess.STDOUT, cwd=tmp,
-                                    env=dict(os.environ, HOME=tmp), timeout=TIMEOUT).returncode
+                                    env=child_env(tmp), timeout=TIMEOUT).returncode
             except subprocess.TimeoutExpired:
                 pass
         data = log.read_text(errors="replace")
@@ -44,7 +45,7 @@ def run(host: str, case: str) -> dict:
     elif "AddressSanitizer" in data or "runtime error:" in data:
         e = re.search(r"AddressSanitizer:? (\S+)|runtime error: (.{0,60})", data)
         what = f"MEMORY ERROR ({(e.group(1) or e.group(2)) if e else '?'})"
-    elif rc < 0: what = f"CRASHED ({signal.Signals(-rc).name})"
+    elif crash_name(rc): what = f"CRASHED ({crash_name(rc)})"
     elif not m: what = f"EXITED ({rc})"
     else: what = "survived"
     if races: what += f", {races} DATA RACES"

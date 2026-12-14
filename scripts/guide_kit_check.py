@@ -9,8 +9,10 @@ found" (BUG-0169, BUG-0170). So this takes the page's own blocks tagged `kit`:
   ```c kit       the kit            -> <project>/kits/mygame/mygame.c
   ```cmake kit   its CMake file     -> <project>/kits/mygame/CMakeLists.txt
   ```bash kit    the build commands, run from the engine checkout as the page
-                 says, with ~/MyGame standing for the scratch project
-  ```json kit    the project.json line, merged into the project
+                 says, with ~/MyGame standing for the scratch project; on
+                 Windows in PowerShell, as the page tells a Windows reader
+  ```json kit    the project.json line, merged into the project (its .so a
+                 .dll on Windows, as the page says)
 
 and then:
   1. the module project.json names exists, relative to the project;
@@ -32,6 +34,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+WINDOWS = sys.platform == "win32"
 
 
 def blocks(md: str, tag: str) -> list[tuple[str, str]]:
@@ -77,7 +80,9 @@ def main() -> int:
             if not line.strip():
                 continue
             cmd = line.replace("~/MyGame", str(project))
-            r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True)
+            # Windows: PowerShell, where the page's $PWD means what it says.
+            argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd] if WINDOWS else cmd
+            r = subprocess.run(argv, shell=not WINDOWS, cwd=ROOT, capture_output=True, text=True)
             if r.returncode != 0:
                 print(f"FAIL  the guide's command failed: {line}\n{r.stdout}{r.stderr}")
                 return 1
@@ -85,7 +90,10 @@ def main() -> int:
 
     pj = project / "project.json"
     proj = json.loads(pj.read_text(encoding="utf-8"))
-    proj.update(json.loads("{" + by["json"][0] + "}"))
+    line = by["json"][0]
+    if WINDOWS:
+        line = line.replace(".so\"", ".dll\"")
+    proj.update(json.loads("{" + line + "}"))
     pj.write_text(json.dumps(proj, indent=2), encoding="utf-8")
 
     bad = 0
