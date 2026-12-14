@@ -150,6 +150,14 @@ if(DEFINED ENGINE_WINDOW_BACKEND AND NOT ENGINE_WINDOW_BACKEND STREQUAL "sdl3")
         "  cmake -U ENGINE_WINDOW_BACKEND -B <build dir>")
 endif()
 unset(ENGINE_WINDOW_BACKEND CACHE)
+# Every vendored library is linked statically, so a game is one executable
+# and no DLL has to sit beside it. Said here, before any add_subdirectory:
+# libraries default BUILD_SHARED_LIBS their own way (Assimp's option defaults
+# ON), and the first one to declare it sets it for all that follow. GLFW used
+# to, OFF; when WO-103 removed it Assimp's ON took over, every library after
+# it became a DLL, and on Windows each program exited 0xc0000135 (DLL not
+# found). FORCE repairs a cache that already holds ON.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Vendored libraries are static (the engine's choice)" FORCE)
 # The engine never uses an installed SDL3 (brew, a distro, vcpkg), only the
 # vendored one: a system copy is another version, built another way, and it
 # was taken silently whenever the submodule was missing (BUG-0113). This turns every find_package(SDL3) in the build,

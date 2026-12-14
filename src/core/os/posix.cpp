@@ -130,7 +130,19 @@ bool spawnProcess(const std::filesystem::path& exe, const std::vector<std::strin
         posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
         posix_spawnattr_setpgroup(&attr, 0);
     }
-    if (!opt.cwd.empty()) posix_spawn_file_actions_addchdir_np(&fa, opt.cwd.c_str());
+    if (!opt.cwd.empty()) {
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+        // Bionic has addchdir_np from Android 14 (API 34) only, and the engine
+        // targets 29: there a child cannot be given a working directory, so it
+        // is refused by name rather than started in the wrong one.
+        posix_spawnattr_destroy(&attr);
+        posix_spawn_file_actions_destroy(&fa);
+        why = "a child's working directory needs Android 14 (API 34)";
+        return false;
+#else   // any OS: every other POSIX libc (glibc, musl, macOS) has addchdir_np
+        posix_spawn_file_actions_addchdir_np(&fa, opt.cwd.c_str());
+#endif
+    }
     if (!opt.outputLog.empty()) {
         posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, opt.outputLog.c_str(),
                                          O_WRONLY | O_CREAT | O_TRUNC, 0644);

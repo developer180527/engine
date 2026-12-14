@@ -245,7 +245,8 @@ jobs:
         shell: bash
         run: ./scripts/apply_third_party_patches.sh
 
-      # SDL3 (the window backend, vendored) needs X11 + Wayland + xkbcommon; SDL also wants libdecor (Wayland decorations), udev
+      # SDL3 (the window backend, vendored) needs X11 + Wayland + xkbcommon;
+      # SDL also wants libdecor (Wayland decorations), udev
       # (device hotplug) and dbus. miniaudio needs ALSA; bgfx needs GL headers.
       # `xorg-dev` is the umbrella for the X11 extension headers
       # (Xrandr/Xinerama/Xcursor/Xi) it looks for individually.
@@ -1067,6 +1068,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/ci_cache_prune.py --leg "san-${{ matrix.slug }}-macos"
 
+  # ── One compiler cache per leg (WO-038) ──────────────────────────────────
   # Every leg saves a new cache each run (the key carries a timestamp), about
   # 8 GB a run against the repository's 10 GB, so GitHub evicted the oldest:
   # always Windows arm64's, the one leg that runs only on the full matrix, which
