@@ -645,8 +645,21 @@ inline void writeV(Category* c, Level level, const char* fmt, va_list args) {
     s.stamp.store(seq + 1, std::memory_order_release);
 
     if (c) c->written.fetch_add(1, std::memory_order_relaxed);
-    if (g_toStdout.load(std::memory_order_relaxed))
-        std::printf("[%s] %s\n", r.cat, whole.empty() ? r.msg : whole.c_str());
+    if (g_toStdout.load(std::memory_order_relaxed)) {
+        // One write per line: the line is put together here and written whole.
+        // printf("[%s] %s\n") into an unbuffered stdout (every test host, so a
+        // crash loses nothing) is a write per piece on Windows' C runtime, five
+        // a line: a script logging 2.4 million lines took over 240 s there and
+        // 16 s on a Mac (script_torture runaway_log, WO-157).
+        const char* msg = whole.empty() ? r.msg : whole.c_str();
+        char line[kMsgMax + 64];
+        const int n = std::snprintf(line, sizeof line, "[%s] %s\n", r.cat, msg);
+        if (n >= 0 && size_t(n) < sizeof line) std::fwrite(line, 1, size_t(n), stdout);
+        else {                                    // a long line (whole): its own buffer
+            std::string big = std::string("[") + r.cat + "] " + msg + "\n";
+            std::fwrite(big.data(), 1, big.size(), stdout);
+        }
+    }
 }
 
 inline void write(Category* c, Level level, const char* fmt, ...) {
