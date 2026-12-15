@@ -400,6 +400,18 @@ jobs:
       # complete list. The build still exits non-zero, so nothing is hidden — it
       # just stops rationing the diagnosis. Applied to every leg: the same
       # argument holds anywhere a build can fail in more than one place.
+      # The D3D12 debug layer installs while the build runs (waited for before
+      # the tests, below): about 4 minutes off every Windows leg.
+      - name: D3D12 debug layer (Windows, start)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $log  = Join-Path $env:RUNNER_TEMP "d3d12-layer.log"
+          $done = Join-Path $env:RUNNER_TEMP "d3d12-layer.done"
+          $cmd = "try { Add-WindowsCapability -Online -Name 'Tools.Graphics.DirectX~~~~0.0.1.0' *> '$log' } finally { New-Item -ItemType File '$done' | Out-Null }"
+          Start-Process pwsh -ArgumentList '-NoProfile','-NonInteractive','-Command',$cmd -WindowStyle Hidden
+
       - name: Build
         id: build
         shell: bash
@@ -460,18 +472,23 @@ jobs:
       # Tools feature, absent on the runners: without it ENGINE_GPU_DEBUG asks
       # for a layer that is not there, and a refused pipeline still says only
       # E_INVALIDARG (WO-157). Best effort: a runner that cannot add it runs
-      # the tests as before.
-      - name: D3D12 debug layer (Windows)
+      # the tests as before. Installing takes about 4 minutes, so it starts
+      # before the build, in its own process, and this waits for it.
+      - name: D3D12 debug layer (Windows, wait for it)
         if: runner.os == 'Windows'
         continue-on-error: true
         timeout-minutes: 15
         shell: pwsh
         run: |
-          Add-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0"
+          $done = Join-Path $env:RUNNER_TEMP "d3d12-layer.done"
+          while (-not (Test-Path $done)) { Start-Sleep -Seconds 5 }
+          Get-Content (Join-Path $env:RUNNER_TEMP "d3d12-layer.log") -ErrorAction SilentlyContinue
           Get-WindowsCapability -Online -Name "Tools.Graphics.DirectX~~~~0.0.1.0" | Format-List Name,State
 
       - name: Test (unit lane)
-        run: ctest --test-dir build -L unit --output-on-failure --timeout 600
+        # Every core: the runners have 4 (macOS 3), and the lane ran one test at
+        # a time. Tests that must run alone are RUN_SERIAL.
+        run: ctest --test-dir build -L unit --output-on-failure --timeout 600 --parallel ${{ runner.os == 'macOS' && '3' || '4' }}
         # Windows: D3D12's debug layer on, so a refused pipeline names its
         # reason; tests/support/win_test_init.cpp puts the layer's
         # OutputDebugString text on stderr (WO-157). Empty elsewhere: off.
@@ -557,8 +574,13 @@ jobs:
       # scripts/shipped_player_check.py. Two Release builds of the engine, so
       # only when every leg runs (nightly, on demand, portability-sensitive
       # pushes); its step summary records how long each took.
+      # One leg per OS on a push; every leg on the schedule and on demand.
+      # It builds a second, Release engine: 5 to 9 minutes a leg.
       - name: Shipped player (WO-088)
-        if: needs.plan.outputs.full == '1'
+        if: >-
+          needs.plan.outputs.full == '1' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+           contains(fromJSON('["macos-appleclang","linux-x64-gcc","windows-x64-msvc"]'), matrix.slug))
         shell: bash
         env:
           ENGINE_BUILD_JOBS: '4'
@@ -1031,7 +1053,9 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
           TSAN_OPTIONS: halt_on_error=0:second_deadlock_stack=1
-        run: ctest -L unit --output-on-failure --timeout 600 --parallel 2
+        # All three of the macOS runner's cores; script_torture is four tests
+        # of two, so they overlap with the rest (WO-157's CI speed round).
+        run: ctest -L unit --output-on-failure --timeout 600 --parallel 3
 
       # The committed fuzz corpora, instrumented. Hostile-input parsers are
       # where sanitizers find the most, and this job ran the unit lane only:

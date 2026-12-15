@@ -2204,13 +2204,18 @@ if(Python3_EXECUTABLE)
     if(ENGINE_SANITIZE MATCHES "thread")
         list(APPEND _torture_args --tsan)
     endif()
-    add_test(NAME script_torture
-             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
-                     $<TARGET_FILE:script_torture_host> ${_torture_args})
-    set_tests_properties(script_torture PROPERTIES LABELS unit TIMEOUT 600 PROCESSORS 4)
-    if(ENGINE_SANITIZE)   # one script may take LONGEST_SANITIZED (480 s) by itself
-        set_tests_properties(script_torture PROPERTIES TIMEOUT 1200)
-    endif()
+    # Four tests of every fourth script, two at a time each, so ctest runs
+    # them beside the rest of the suite instead of one 190 s test (420 s under
+    # TSan) holding the queue.
+    foreach(_shard 1 2 3 4)
+        add_test(NAME script_torture_${_shard}of4
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
+                         $<TARGET_FILE:script_torture_host> ${_torture_args} -j 2 --shard ${_shard}/4)
+        set_tests_properties(script_torture_${_shard}of4 PROPERTIES LABELS unit TIMEOUT 600 PROCESSORS 2)
+        if(ENGINE_SANITIZE)   # one script may take LONGEST_SANITIZED (480 s) by itself
+            set_tests_properties(script_torture_${_shard}of4 PROPERTIES TIMEOUT 1200)
+        endif()
+    endforeach()
 endif()
 
 # Hostile C and C++ against the C API, one process each (scripts/native_torture.py).

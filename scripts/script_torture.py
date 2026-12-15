@@ -146,13 +146,20 @@ def main() -> int:
     ap.add_argument("-j", type=int, default=4)
     ap.add_argument("--check", action="store_true"); ap.add_argument("--asan", action="store_true")
     ap.add_argument("--tsan", action="store_true")
+    # i/n: every n-th script from the i-th (1-based), so ctest can run the
+    # list as n tests side by side with the rest of the suite; one test of
+    # 165 scripts held a CI leg's queue for 190 s, 420 s under TSan.
+    ap.add_argument("--shard", default="1/1")
     a = ap.parse_args()
+    shard, shards = (int(x) for x in a.shard.split("/"))
+    if not 1 <= shard <= shards: ap.error("--shard is i/n with 1 <= i <= n")
     global TIMEOUT, LONGEST
     if a.asan: TIMEOUT, LONGEST = 90.0, LONGEST_SANITIZED
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
     if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING + NO_LIMIT)]
     if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]
     if a.tsan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_TSAN)]
+    scripts = scripts[shard - 1::shards]
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         res = list(ex.map(lambda s: run(a.host, s), scripts))
     rows = []
