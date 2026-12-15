@@ -192,14 +192,25 @@ bool EngineRuntime::init(const EngineConfig& cfg,
     return true;
 }
 
+void EngineRuntime::setVsync(bool on) {
+    m_vsync = on;
+    m_refreshReadNs = 0;
+    if (m_renderer) m_renderer->setVsync(on);
+    if (!m_rendererDriver) return;
+    const auto* p = static_cast<const EngRendererPresent*>(m_rendererDriver->part(ENG_RENDERER_PRESENT, 1));
+    if (p && p->struct_size >= sizeof(EngRendererPresent) && p->set_vsync &&
+        p->set_vsync(m_rendererDriver->self(), on ? ENG_TRUE : ENG_FALSE) != ENG_OK)
+        LOG_WARN("Renderer", "vsync %s: the renderer refused it", on ? "on" : "off");
+}
+
 void EngineRuntime::registerRenderers(providers::Registry& r) {
     if (!r.claimList("renderers")) return;   // once per registry
 #if ENGINE_PROVIDER_RENDERER_FORWARD_BGFX
-    r.addRenderer("forward-bgfx", "the bgfx forward renderer",
-                  [](const providers::ProviderContext& pc) {
-                      auto r = std::make_unique<Renderer>();
-                      r->setDevice(pc.device);   // backend order, device capabilities (WO-089)
-                      return std::unique_ptr<IRenderer>(std::move(r)); });
+    // A name only: forward-bgfx is made behind EngRendererProvider
+    // (initRenderer, attachContractRenderer), never through IRenderer
+    // (WO-099 slice 13), so nothing calls this.
+    r.addRenderer("forward-bgfx", "the bgfx forward renderer, behind EngRendererProvider",
+                  [](const providers::ProviderContext&) { return std::unique_ptr<IRenderer>(); });
 #endif
 #if ENGINE_PROVIDER_RENDERER_FORWARD_WGPU
     r.addRenderer("forward-wgpu", "the wgpu renderer (WO-146, WO-148: the forward passes and a game's UI)",
@@ -367,6 +378,7 @@ bool EngineRuntime::attachContractRenderer(EngWorld* world, std::string& why) {
                                                              m_platform->nativeDisplayHandle(), uint32_t(m_width),
                                                              uint32_t(m_height), m_contractHdr, m_hdrOutput, note, why);
         if (!note.empty()) LOG_WARN("Renderer", "HDR output requested: %s; SDR", note.c_str());
+        if (m_windowSurface && !m_vsync) setVsync(false);   // asked before it was here
     }
     if (!m_windowSurface) {
         // Still waiting: a program that asks again (engCreateWorld) is refused
@@ -453,6 +465,19 @@ bool EngineRuntime::initRenderer(const EngineConfig& cfg) {
         m_contractHdr = cfg.hdrOutput;   // asked of the window surface when it is made
         LOG_INFO("Renderer", "forward-bgfx behind EngRendererProvider (WO-099)");
         return true;
+    }
+    if (name == "forward-bgfx") {
+        // forward-bgfx draws only behind the contract (WO-099 slice 13): it
+        // reads the world through the C API, over a C world only the host can
+        // make, so the host must hand it over. engCreateEngine (and so every
+        // game), engine_host and the editor do; a program made on
+        // EngineRuntime directly gets this, naming the way.
+        m_bootError = "the renderer 'forward-bgfx' draws behind EngRendererProvider only: start the "
+                      "engine through the C API (engCreateEngine, <eng/engine.h>), or set "
+                      "EngineConfig::rendererContract and contractRenderer and attach it over a C "
+                      "world, as engine_host does";
+        LOG_ERROR("Renderer", "%s", m_bootError.c_str());
+        return false;
     }
     providers::ProviderContext pc;
     if (hasProject()) { pc.projectRoot = m_project.projectRoot; pc.assetsRoot = m_project.assetsRoot; }

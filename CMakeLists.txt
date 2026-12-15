@@ -584,11 +584,12 @@ if(BUILD_TESTING)
 endif()
 
 # ── Samples — prove the SDK builds games without the editor ─────────────────
-# sample_minimal builds on every dev build deliberately: ~30 lines against the
-# public API only, so it fails the moment the SDK surface stops being honest.
+# sample_minimal builds on every dev build deliberately: a few lines against
+# the C API only (include/eng), so it fails the moment that API stops being
+# honest.
 if(ENGINE_BUILD_SAMPLES)
     add_executable(sample_minimal samples/minimal_game/main.cpp)
-    target_link_libraries(sample_minimal PRIVATE engine::runtime)
+    target_link_libraries(sample_minimal PRIVATE engine_capi)
     set_target_properties(sample_minimal PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     )

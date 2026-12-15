@@ -16,6 +16,7 @@
 #include "render/device_heap.h"
 #include "runtime/runtime.h"
 #include "runtime/platform/platform.h"
+#include "support/contract_runtime.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -53,9 +54,10 @@ int main() {
     cfg.startHidden       = true;    // no window flashing on a developer's screen
     cfg.width = 640; cfg.height = 360;
     EngineRuntime rt;
-    if (!rt.init(cfg, std::move(platform))) {
-        std::printf("SKIP the engine could not open a window here\n");
-        return 77;
+    ContractRuntime contract;   // forward-bgfx draws behind the contract only (WO-099)
+    if (!contract.init(rt, cfg, std::move(platform))) {
+        std::printf("FAIL the engine did not start with a display present\n");
+        return 1;
     }
 
     // Enough frames for both of bgfx's frame buffers to have been used, and a
@@ -68,6 +70,7 @@ int main() {
     }
     const double peakMB = rdev::deviceHeapPeak() / 1048576.0;
     rt.shutdown();
+    contract.release();
     fs::remove_all(root, ec);
 
     const bool ok = peakMB > 0.0 && peakMB <= kBudgetMB;

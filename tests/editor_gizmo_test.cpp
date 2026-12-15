@@ -200,7 +200,6 @@ int main() {
             CHECK(!tgz::target(ctx, false, t), "nothing to manipulate while playing");
         }
         s.stop();
-        s.shutdown();
     }
     rt.shutdown();
     fs::remove_all(root);

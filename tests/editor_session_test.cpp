@@ -211,7 +211,6 @@ int main() {
         s.findReasons({});
         CHECK(s.redraw().active(EditorSession::seconds()), "and so is playing");
         s.stop();
-        s.shutdown();
     }
     rt.shutdown();
     fs::remove_all(root);

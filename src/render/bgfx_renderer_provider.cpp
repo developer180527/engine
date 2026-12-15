@@ -1166,6 +1166,27 @@ struct BgfxProvider final : rendererkit::Renderer {
         return ENG_OK;
     }
 
+    // bgfx's vsync is one flag for the device; a window's swap chain takes it
+    // when made, so each is made again, as a resize does.
+    EngResult setVsync(bool on) {
+        if (on == renderer->vsync()) return ENG_OK;
+        renderer->setVsync(on);
+        for (auto& [id, t] : targets) {
+            if (!t.window) continue;
+            unsample(id, t);
+            release(t);
+            const bool hdr = t.hdr;
+            const uint32_t w = t.w, h = t.h;
+            void* nw = t.nativeWindow;
+            void* nd = t.nativeDisplay;
+            t = Target{};
+            t.w = w; t.h = h; t.window = true; t.hdr = hdr;
+            t.nativeWindow = nw; t.nativeDisplay = nd;
+            t.remakeAt = renderer->bgfxFrameNumber() + 2;
+        }
+        return ENG_OK;
+    }
+
     void surfaceGone(EngSurface id) override {
         auto it = targets.find(id);
         if (it == targets.end()) return;
@@ -1389,6 +1410,12 @@ EngResult stats(void* p, EngRendererFrameStats* out) {
     });
 }
 
+EngResult setVsync(void* p, EngBool on) {
+    return rendererkit::call<BgfxProvider>(p, "present.set_vsync",
+                                           [&](BgfxProvider* r) { return r->setVsync(on != ENG_FALSE); });
+}
+
+const EngRendererPresent kPresent = {(uint32_t)sizeof(EngRendererPresent), 1u, setVsync};
 const EngRendererCapture kCapture = {(uint32_t)sizeof(EngRendererCapture), 1u, capture};
 const EngRendererStats kStats = {(uint32_t)sizeof(EngRendererStats), 1u, stats};
 
@@ -1396,6 +1423,7 @@ const void* BgfxProvider::part(const char* name, uint32_t version) {
     if (version != 1) return nullptr;
     if (std::strcmp(name, ENG_RENDERER_CAPTURE) == 0) return &kCapture;
     if (std::strcmp(name, ENG_RENDERER_STATS) == 0) return &kStats;
+    if (std::strcmp(name, ENG_RENDERER_PRESENT) == 0) return &kPresent;
     return nullptr;
 }
 

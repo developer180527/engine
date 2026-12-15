@@ -704,7 +704,6 @@ int main() {
 #endif
             CHECK(!ui.poisoned(), "libgui reported no misuse in Build Game");
         }
-        s.shutdown();
     }
     rt.shutdown();
     fs::remove_all(root);

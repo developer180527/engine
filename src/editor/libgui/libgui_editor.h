@@ -596,7 +596,6 @@ public:
     void shutdown() {
         if (m_s.editor().simState != SimState::Editing) m_s.stop();
         saveLayout();
-        m_s.shutdown();
         freeUi();
         m_draw.shutdown();
         m_views.shutdown();

@@ -467,6 +467,18 @@ typedef struct EngRendererCapture {
     EngResult (*read_pixels)(void* self, EngSurface surface, void* rgba8, uint64_t* size);
 } EngRendererCapture;
 
+/* "present" 1: how frames reach windows. set_vsync: every window the
+ * renderer presents to waits for the display's refresh (ENG_TRUE, what a
+ * renderer starts with) or does not (a frame shows as soon as it is done, and
+ * may tear). From the next frame presented. A renderer without this part
+ * always waits. */
+#define ENG_RENDERER_PRESENT "present"
+typedef struct EngRendererPresent {
+    uint32_t struct_size;
+    uint32_t version;              /* 1 */
+    EngResult (*set_vsync)(void* self, EngBool on);
+} EngRendererPresent;
+
 /* "reload" 1: rebuild shaders from source, keeping every resource. */
 #define ENG_RENDERER_RELOAD "reload"
 typedef struct EngRendererReload {

@@ -1,8 +1,8 @@
 # ── sdk_sample_game ──────────────────────────────────────────────────────────
-# Standalone SDK exercise: window, input, primitives, lights, fly camera.
-# Links engine::runtime only — exactly what an external game would do.
+# Standalone exercise of the C API from C++: window, input actions,
+# primitives, lights, a fly camera. Links the C API only, as a game would.
 add_executable(sdk_sample_game main.cpp)
-target_link_libraries(sdk_sample_game PRIVATE engine::runtime)
+target_link_libraries(sdk_sample_game PRIVATE engine_capi)
 # Binary lands at build/sdk_sample (build/sdk_sample_game is this target's
 # object directory — same name would collide).
 set_target_properties(sdk_sample_game PROPERTIES

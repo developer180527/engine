@@ -1,5 +1,16 @@
 #pragma once
-// ── Engine SDK ───────────────────────────────────────────────────────────────
+// ── DEPRECATED: use <eng/engine.h> ───────────────────────────────────────────
+// This header is not a boundary: it includes the engine's private headers
+// (runtime/runtime.h, flecs and the rest), so whatever includes it is built
+// against the engine's insides and breaks when they move. The engine's one
+// API is the C API in include/eng/ (DR-0028, DR-0046), with eng.hpp for C++.
+// WO-156 removes this header, with no shim: the samples are already on
+// <eng/engine.h> (WO-099 slice 13), and the engine's own tools are to include
+// the private headers they use. Nothing new may include it
+// (scripts/engine_audit.py, API-01); today's users are engine_host and
+// scene_resave.
+//
+// ── Engine SDK (the old description) ─────────────────────────────────────────
 // Single include to build a game:
 //
 //   #include <engine/engine.h>
@@ -22,9 +33,7 @@
 //   <engine/services.h>    AssetService + SceneService
 //   <engine/render.h>      IRenderPipeline extension point
 //
-// This file (and everything it includes) is the supported API surface.
-// Headers under src/ not re-exported here are internal and may change
-// without notice.
+// It was once called the supported API surface. It is not: see above.
 
 #include "runtime/runtime.h"
 #include "runtime/camera_util.h"

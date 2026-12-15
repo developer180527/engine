@@ -5,6 +5,7 @@
 #include "core/memory/mem.h"
 #include "runtime/platform/platform.h"
 #include "runtime/runtime.h"
+#include "support/contract_runtime.h"
 
 #include <SDL3/SDL.h>
 
@@ -56,7 +57,8 @@ int main() {
     auto owned = makeDefaultPlatform();
     IPlatform* plat = owned.get();
     EngineRuntime rt;
-    if (!rt.init(cfg, std::move(owned))) { std::printf("SKIP no window or GPU\n"); return 77; }
+    ContractRuntime contract;   // forward-bgfx draws behind the contract only (WO-099)
+    if (!contract.init(rt, cfg, std::move(owned))) { std::printf("FAIL the engine did not start\n"); return 1; }
 
     WindowState st;
     plat->pollEvents();
@@ -122,6 +124,16 @@ int main() {
         const double fps = ms.empty() ? 0 : 1000.0 * (double)ms.size() / sum;
         CHECK(fps > 28 && fps < 31.5, "vsync off, a 30 fps cap, drawing: %.1f fps; p50 %.2f, p99 %.2f ms", fps,
               ms.empty() ? 0 : ms[ms.size() / 2], ms.empty() ? 0 : ms[ms.size() * 99 / 100]);
+        // And no cap: the window itself must not wait for the display (the
+        // renderer's "present" part reached its swap chain).
+        rt.setFrameCap(0);
+        for (int i = 0; i < 10 && rt.frameBegin(dt); ++i) { rt.tick(dt); rt.frameEnd(); }
+        const double t0 = wall();
+        int n = 0;
+        while (wall() - t0 < 1.5 && rt.frameBegin(dt)) { rt.tick(dt); rt.frameEnd(); ++n; }
+        const double drawnFps = n / (wall() - t0);
+        CHECK(drawnFps > refresh * 1.3, "vsync off, no cap, drawing: %.0f fps on a %.0f Hz display", drawnFps,
+              refresh);
         rt.ctx().ecs.delete_with<Camera>();
     }
     rt.setVsync(true);
@@ -238,6 +250,7 @@ int main() {
               "minimised, run() runs %d frame(s) and presents %d", frames, (int)(rt.framesPresented() - shown0));
     }
     rt.shutdown();
+    contract.release();
     std::printf(g_bad ? "FAILED (%d)\n" : "PASSED (%d failures)\n", g_bad);
     return g_bad ? 1 : 0;
 }

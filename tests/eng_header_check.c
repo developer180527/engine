@@ -80,5 +80,6 @@ int eng_header_check_anchor(void) {
         + sizeof(EngRendererFrameStats)
         + sizeof(EngRendererStats)
         + sizeof(EngRendererCapture)
+        + sizeof(EngRendererPresent)
         + sizeof(EngRendererReload));
 }

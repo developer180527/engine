@@ -92,7 +92,7 @@ EngineRuntime::NextFrame EngineRuntime::planNextFrame() {
             LOG_WARN("Runtime", "the display's refresh rate is unknown: pacing at 60 Hz");
         }
         const double cap = (!m_pacedFocused && m_unfocusedCapFps > 0) ? m_unfocusedCapFps : m_capFps;
-        m_pacer.setRate(milliHz, cap, m_renderer->vsync());
+        m_pacer.setRate(milliHz, cap, m_vsync);
     }
     f.untilNs = m_pacer.next(now);
     return f;

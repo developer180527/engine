@@ -246,7 +246,9 @@ public:
         m_capFps = fps; m_unfocusedCapFps = unfocusedFps; m_refreshReadNs = 0;
     }
     // Starts as the project's graphics.vsync.
-    void setVsync(bool on) { if (m_renderer) m_renderer->setVsync(on); m_refreshReadNs = 0; }
+    // To the renderer in use: the old interface's, or the contract's "present"
+    // part. Kept, so a renderer attached later starts with it.
+    void setVsync(bool on);
     double frameRate() const { return m_pacer.rate(); }   // the rate in use
     void frameEnd();
     void run(const std::function<void(float dt)>& frame);
@@ -719,6 +721,7 @@ private:
     bool m_contractHdr = false;   // the game asked for an HDR window (EngineConfig::hdrOutput)
     std::unique_ptr<RendererHost> m_rendererHost;
     std::unique_ptr<RendererDriver> m_rendererDriver;
+    bool m_vsync = true;   // what setVsync last asked
     EngSurface m_windowSurface = 0;
     EngSurface m_gameUiSurface = 0;   // 0: the window's
     EngWorld* m_contractWorld = nullptr;   // attachContractRenderer's

@@ -50,6 +50,7 @@ rule nobody agreed to.
 | `UI-02` | the libgui editor's files (`src/editor/libgui/`, and every `src/editor` file they include) name no bgfx and no `gpu::` handle, nor include them; not baselinable | `docs/contracts/renderer-provider.md`, WO-099 |
 | `UI-03` | no ImGui anywhere: no `imgui`/`ImGuizmo` include, `ImGui::` or `IMGUI_` under `src/`, `include/`, `modules/`, `samples/` or `tests/` | DR-0045, WO-106 |
 | `PLAT-01` | one window backend: no file under `src/`, `include/`, `modules/`, `samples/` or `cmake/` names GLFW, in code or comment; not baselinable | WO-103 |
+| `API-01` | nothing new includes the deprecated `<engine/engine.h>` (it includes the engine's private headers); today's four users are debt until WO-156 | DR-0046, WO-156 |
 | `LAYER-03` | no new module→module edge without a decision | `docs/plans/subsystem-audit.md` §2 |
 | `LAYER-04` | `src/render/world` is GPU-free *and* runtime-free | `src/render/world/info.md` |
 | `LAYER-06` | the module graph has no cycle; **not baselinable** — every cycle fails, naming its modules and the files behind each edge | §4 below (the layer order) |

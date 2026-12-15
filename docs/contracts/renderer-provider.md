@@ -19,7 +19,7 @@ covers:
   - src/render/null_renderer_provider.cpp
   - src/render/bgfx_renderer_provider.cpp
   - tests/renderer_conformance/
-verified: 2026-12-12
+verified: 2026-12-15
 ---
 
 # renderer-provider — any renderer, behind a C table
@@ -65,6 +65,12 @@ offscreen; `ui_surface_images` shows one as a UI image after the views and earli
 what it draws over is refused (the driver lists UIs over shown surfaces first). `CAP_DEBUG_DRAW`: lines in every view.
 Contract 8: what a renderer keeps for a UI goes when `ended_uis` names it, never on a frame without it (BUG-0301).
 Contract 9: the table's `max_ui_count` (CAP_UI) caps a packet's UIs; the editor's tool windows are what it leaves.
+
+## Present
+The optional part `"present"` 1: `set_vsync` for every window the renderer presents to, from the next frame; a
+renderer starts waiting for the display, and one without the part always does. The engine passes on
+`EngineRuntime::setVsync` (project.json's `graphics.vsync`, the editor's Play) and asks it again of a renderer that
+attaches later. forward-bgfx makes its window swap chains again, as a resize does (`frame_pacing_window_test`).
 
 ## Threading
 Every call is on the frame thread (`create`'s); any other thread gets `ENG_ERROR_WRONG_THREAD` and changes nothing,

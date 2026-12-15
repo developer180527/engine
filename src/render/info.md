@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-13
+verified: 2026-12-15
 covers:
   - src/render/
 tests:
@@ -125,6 +125,11 @@ bgfx runs views in id order, so the output views sit after every engine view and
 before ImGui. That caps `allocView` below 190, and `allocView` **asserts** it; the
 number is `RenderContext::kFirstOutputView`, which the renderer's output view
 constants are defined from.
+
+## Vsync behind the contract
+forward-bgfx's `"present"` part (`set_vsync`) sets `Renderer::setVsync`, one flag
+for the bgfx device, and makes each window's swap chain again two bgfx frames
+on, as a resize does: a swap chain takes the flag when it is made.
 
 ## Reading pixels back (WO-098)
 `Renderer::readPixels` is the contract's `capture` part on today's renderer: the

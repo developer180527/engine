@@ -25,7 +25,7 @@ The contract names no graphics API, GPU handle, mesh layout or render pass.
   cooked for the profiles it declares, and owns what it uploads.
 - **Output.** The engine gives surfaces: windows, offscreen targets, and editor
   viewports for renderers with `CAP_EDITOR`.
-- **Optional parts.** Picking, stats, capture and reload are found by name and
+- **Optional parts.** Picking, stats, capture, reload and present are found by name and
   version.
 - **The frame.** `extract`, then `present`, once each.
 - **Proof.** Each renderer passes `tests/renderer_conformance/`.

@@ -337,7 +337,7 @@ engine_test(empty_game_budget_test)
 engine_test(frame_pacer_test)
 # WO-061's gate: an empty game in a real window must not spin. Opens a window
 # for a few seconds and reads the clock, so `gui`, not `unit`.
-engine_test(frame_pacing_window_test LABEL gui TIMEOUT 60)
+engine_test(frame_pacing_window_test LABEL gui TIMEOUT 60 LIB engine_capi engine_runtime)
 set_tests_properties(frame_pacing_window_test PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL ON)
 target_link_libraries(frame_pacing_window_test PRIVATE SDL3::SDL3)
 # WO-010: the import-frontend contract. The ImportedScene invariants, each shown
@@ -462,7 +462,7 @@ set_tests_properties(eng_window_test PROPERTIES LABELS unit TIMEOUT 120 SKIP_RET
 # modes, tool windows, positions), held on every OS.
 engine_test(platform_parity_test TIMEOUT 60)
 set_tests_properties(platform_parity_test PROPERTIES SKIP_RETURN_CODE 77)
-engine_test(device_heap_budget_test)
+engine_test(device_heap_budget_test LIB engine_capi engine_runtime)
 set_tests_properties(device_heap_budget_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 # BUG-0116: C API calls that crashed are refused (headless).
 engine_test(eng_api_misuse_test LIB engine_capi TIMEOUT 120)

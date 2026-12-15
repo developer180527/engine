@@ -39,7 +39,6 @@
 #include "runtime/platform/window_ops.h"
 #include "runtime/runtime.h"
 #include "runtime/services/async_loader.h"
-#include "runtime/services/lut_library.h"   // resolveDisplayTransform
 #include "runtime/services/scene_assets_host.h"
 #include "scene/scene_serializer.h"
 
@@ -226,7 +225,6 @@ public:
     void stop() {
         if (m_editor.simState == SimState::Editing) return;
         m_rt.stopSimulation();
-        m_cameraFinder.reset();   // the sim world died: drop its cached query
         m_editor.simState = SimState::Editing;
     }
     void togglePlay() { m_editor.simState == SimState::Editing ? play() : pause(); }
@@ -469,28 +467,6 @@ public:
     }
     bool navigationStale() const { return m_navStale; }
 
-    // The Game View: the primary camera of the world being shown (the
-    // simulation's while it runs), drawn into the game target with its grade.
-    // False: no camera to draw from.
-    bool renderGameView() {
-        float view[16], proj[16], clear[4];
-        // The game's screen's shape (the editor sets the target from it).
-        const IRenderer& r = m_rt.renderer();
-        const float aspect = r.gameViewW() > 0 && r.gameViewH() > 0 ? (float)r.gameViewW() / (float)r.gameViewH()
-                                                                    : 16.0f / 9.0f;
-        const bool inSim = m_editor.simState != SimState::Editing && m_rt.simulating();
-        flecs::world& camWorld = inSim ? m_rt.simWorld() : m_rt.ctx().ecs;
-        const ColourGrading* grading = nullptr;
-        if (!m_cameraFinder.find(camWorld, view, proj, aspect, clear, m_rt.renderer().homogeneousDepth(), &grading))
-            return false;
-        // The game view shows the camera's grade, as the player will; the scene
-        // view keeps the defaults.
-        m_rt.renderer().setDisplayTransform(
-            DisplayView::Game, resolveDisplayTransform(grading, m_rt.luts(), m_rt.project().projectRoot));
-        m_rt.renderGameView(view, proj, clear, inSim ? &m_rt.simWorld() : nullptr);
-        return true;
-    }
-
     // This frame's panels' context. Valid only for the frame.
     EngineContext buildCtx() {
         auto& rc = m_rt.ctx();
@@ -498,9 +474,6 @@ public:
                              rc.assetLib, rc.primitives, rc.assetService, rc.sceneService, rc.skeletons,
                              rc.clips, rc.clipLibrary};
     }
-
-    // Before the runtime shuts down: cached queries die before their worlds.
-    void shutdown() { m_cameraFinder.reset(); }
 
     // ── What the front ends read and drive ──────────────────────────────────
     EngineRuntime& runtime() { return m_rt; }
@@ -691,7 +664,6 @@ private:
     EditorCamera m_cam;
     lay::TreeCopy m_clipboard;       // Copy's tree, for Paste
     bool m_stepPending = false;      // Step Frame, at the next tick
-    PrimaryCameraFinder m_cameraFinder;   // the game view's camera (a cached query)
     EditorState m_editor;
     GizmoState m_gizmo;
     shortcuts::ShortcutMap m_shortcuts;

@@ -1230,6 +1230,23 @@ def rule_one_window_backend() -> Rule:
     return r
 
 
+_OLD_SDK = re.compile(r'^\s*#\s*include\s*[<"]engine/engine\.h[>"]', re.M)
+
+
+def rule_old_sdk_header() -> Rule:
+    r = Rule("API-01", "nothing new includes the deprecated <engine/engine.h>",
+             "DR-0046 (one boundary); docs/work/WO-156 (the header retired).",
+             "the header includes the engine's private headers, so whatever "
+             "includes it reaches the engine's insides, flecs included: a third "
+             "boundary beside the C API and the kit ABI, and not a real one. "
+             "Today's users are accepted debt until WO-156 moves them to "
+             "<eng/engine.h>; a new one fails here.")
+    for rel in tracked("src/*", "modules/*", "samples/*", "tests/*", "sdk_sample_game(cpp)/*"):
+        if rel.endswith(SRC_EXT) and _OLD_SDK.search(_STRIP.sub("", read(rel))):
+            r.findings.append(Finding(r.id, rel, f"{rel} includes <engine/engine.h>"))
+    return r
+
+
 def rule_editor_holds_no_gpu_handle() -> Rule:
     r = Rule("UI-02", "the libgui editor names no bgfx and no gpu:: handle",
              "docs/contracts/renderer-provider.md (The editor, contract 7); "
@@ -1251,7 +1268,7 @@ def rule_editor_holds_no_gpu_handle() -> Rule:
     return r
 
 
-RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_one_window_backend, rule_editor_holds_no_gpu_handle, rule_declared_edges,
+RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_one_window_backend, rule_old_sdk_header, rule_editor_holds_no_gpu_handle, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
          rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,
