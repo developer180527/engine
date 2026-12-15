@@ -199,8 +199,27 @@ int main() {
             for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) ogg.insert(ogg.end(), buf, buf + n);
             std::fclose(f);
         }
-        uint64_t liveBefore, allocsBefore;
-        { std::lock_guard<std::mutex> lk(counters.m); liveBefore = counters.live; allocsBefore = counters.allocs; }
+        // The device thread lets go of what earlier sounds left it on its own
+        // time: on Windows a 64-byte block of the WAV destroyed above came
+        // back inside this section and read as -64 bytes kept (CI run
+        // 49469455803). Each count is taken once the host's live bytes have
+        // held still for 100 ms (at most 3 s), so only this stream's blocks
+        // are in it, and still every one of them must come back.
+        const auto settledLive = [&] {
+            uint64_t last = ~uint64_t(0);
+            int still = 0;
+            for (int i = 0; i < 150 && still < 5; ++i) {
+                uint64_t now;
+                { std::lock_guard<std::mutex> lk(counters.m); now = counters.live; }
+                still = now == last ? still + 1 : 0;
+                last = now;
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            return last;
+        };
+        const uint64_t liveBefore = settledLive();
+        uint64_t allocsBefore;
+        { std::lock_guard<std::mutex> lk(counters.m); allocsBefore = counters.allocs; }
         EngineSoundId music = 0;
         const EngineAudioResult rm = p->createSound(self, ogg.data(), (uint64_t)ogg.size(),
                                                     ENGINE_AUDIO_F_STREAM, "loop.ogg", &music);
@@ -231,8 +250,7 @@ int main() {
         }
         if (v) p->stop(self, v, 0);
         if (music) p->destroySound(self, music);
-        uint64_t liveAfter;
-        { std::lock_guard<std::mutex> lk(counters.m); liveAfter = counters.live; }
+        const uint64_t liveAfter = settledLive();
         CHECK(counters.badFrees == 0 && liveAfter == liveBefore,
               "every block stb_vorbis took came back to the host (%lld bytes kept, %llu foreign frees)",
               (long long)(liveAfter - liveBefore), (unsigned long long)counters.badFrees);
