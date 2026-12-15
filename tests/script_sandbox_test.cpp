@@ -21,6 +21,7 @@
 #include "runtime/scripting/script_paths.h"
 
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -49,7 +50,8 @@ static int g_failures = 0;
 
 // Seconds for the best of five runs of `src`, in a state whose globals are
 // locked as the engine locks them (lockShared: every name there now kept).
-static double globalWrites(bool lock, const char* src) {
+// A state with the globals locked as the engine locks them, or open.
+static lua_State* globalsState(bool lock) {
     lua_State* L = luaL_newstate();
     luaL_openlibs(L);
     if (lock) {
@@ -63,14 +65,28 @@ static double globalWrites(bool lock, const char* src) {
         lua_guardtable(L, -1); lua_pop(L, 1);
         lua_guardtable(L, -1); lua_pop(L, 1);
     }
-    double best = 1e9;
-    for (int k = 0; k < 5; ++k) {
+    return L;
+}
+
+// The best of nine runs of `src` in each state, the two taking turns, so a
+// busy machine (CI runs tests side by side) slows both alike rather than one
+// state's block of runs. {open, locked} seconds; a failed run: {-1, -1}.
+static std::pair<double, double> globalWrites(const char* src) {
+    lua_State* S[2] = {globalsState(false), globalsState(true)};
+    double best[2] = {1e9, 1e9};
+    for (int k = 0; k < 18; ++k) {
+        lua_State* L = S[k & 1];
         const auto a = std::chrono::steady_clock::now();
-        if (luaL_dostring(L, src) != 0) { std::printf("  lua: %s\n", lua_tostring(L, -1)); best = -1; break; }
-        best = std::min(best, std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+        if (luaL_dostring(L, src) != 0) {
+            std::printf("  lua: %s\n", lua_tostring(L, -1));
+            best[0] = best[1] = -1;
+            break;
+        }
+        best[k & 1] = std::min(best[k & 1], std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
     }
-    lua_close(L);
-    return best;
+    lua_close(S[0]);
+    lua_close(S[1]);
+    return {best[0], best[1]};
 }
 
 static void write(const fs::path& p, const std::string& s) {
@@ -225,7 +241,7 @@ int main() {
 #if !defined(SANDBOX_SANITIZED)
     {
         const char* loop = "for i = 1, 3e6 do own_global = i end";
-        const double open = globalWrites(false, loop), locked = globalWrites(true, loop);
+        const auto [open, locked] = globalWrites(loop);
         // Fixed, 2.1 to 2.2 times; three lookups, 4.3 unoptimised and 5.6 at -O2.
         CHECK(open > 0 && locked > 0 && locked < open * 3.2,
               "a script's own global costs one check more to write under the lock: %.1f times as long",

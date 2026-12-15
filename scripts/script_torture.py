@@ -34,6 +34,12 @@ LONGEST = 240.0           # seconds, whatever it logs
 # not stuck, and reported as frozen. A script that stops logging is still
 # caught by TIMEOUT.
 LONGEST_SANITIZED = 480.0
+# Windows: every path a script names costs a file-system check, many times a
+# Mac's. runaway_async_loads names 4000 new ones a frame (so no per-frame
+# answer helps) and passed 240 s alone, then stopped at tick 30 of its second
+# session beside the other shards (CI runs 49436350005, 49449081891): slow, not
+# stuck. Frozen is still TIMEOUT.
+LONGEST_WINDOWS = 480.0
 MAX_RSS_MB = 1500         # killed above this: the script runs the machine out of memory
 # Known, agreed, and not fixed yet. Take a line out with its fix. Empty since
 # WO-108's shared tables became read-only.
@@ -155,6 +161,7 @@ def main() -> int:
     if not 1 <= shard <= shards: ap.error("--shard is i/n with 1 <= i <= n")
     global TIMEOUT, LONGEST
     if a.asan: TIMEOUT, LONGEST = 90.0, LONGEST_SANITIZED
+    elif os.name == "nt": LONGEST = LONGEST_WINDOWS
     scripts = sorted(s for s in SCRIPTS.glob("*.lua") if a.k in s.stem)
     if a.check: scripts = [s for s in scripts if not s.stem.startswith(PENDING + NO_LIMIT)]
     if a.asan: scripts = [s for s in scripts if not s.stem.startswith(NOT_UNDER_ASAN)]

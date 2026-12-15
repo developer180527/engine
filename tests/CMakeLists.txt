@@ -2212,7 +2212,7 @@ if(Python3_EXECUTABLE)
                  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/script_torture.py
                          $<TARGET_FILE:script_torture_host> ${_torture_args} -j 2 --shard ${_shard}/4)
         set_tests_properties(script_torture_${_shard}of4 PROPERTIES LABELS unit TIMEOUT 600 PROCESSORS 2)
-        if(ENGINE_SANITIZE)   # one script may take LONGEST_SANITIZED (480 s) by itself
+        if(ENGINE_SANITIZE OR WIN32)   # one script may take LONGEST_SANITIZED or LONGEST_WINDOWS (480 s) by itself
             set_tests_properties(script_torture_${_shard}of4 PROPERTIES TIMEOUT 1200)
         endif()
     endforeach()
