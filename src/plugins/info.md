@@ -75,6 +75,9 @@ Both run through the same `PluginRegistry` broadcasts.
   names is checked by `ScriptHost::refuseFile` (`script_paths.h`) where its service looks. The
   project's and each service's folder are resolved once, not per call: a name that is not there
   costs one `lstat`, one that is a `realpath` more (a script asking a million times took 82 s, now 22).
+  Each path's answer is kept for the frame (at most 100 ms without frames, 4096 names): a
+  file system query is far dearer on Windows, where a script asking for one mesh 4000 times
+  a frame passed 240 s (WO-157).
 - `eng` in every script is the C API (`src/capi/eng_lua.cpp`, DR-0028): `eng.createEntity` is
   `engCreateEntity`, generated from `include/eng` (`scripts/gen_lua_eng.py`; ctest `lua_eng_current`
   fails on a function neither bound nor excluded with a reason). Installed through

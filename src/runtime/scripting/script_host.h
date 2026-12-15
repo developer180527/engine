@@ -12,6 +12,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <utility>
@@ -548,8 +549,29 @@ public:
         // Each kind's folder resolved once, again only if its service moves it.
         std::lock_guard<std::mutex> lk(m_fileBaseLock);
         auto& [raw, real] = m_fileBases[static_cast<size_t>(kind)];
-        if (raw != base) { raw = base; real = script_paths::resolved(base); }
-        return script_paths::refuse(m_fileRoot, real, name);
+        if (raw != base) { raw = base; real = script_paths::resolved(base); m_fileAnswers.clear(); }
+        // One answer per path per frame. Every check asks the file system
+        // (an lstat at least), and on Windows that is many times dearer: a
+        // script requesting one mesh 4000 times a frame took 20 s on a Mac
+        // and over 240 s on Windows (script_torture async_same_key_hammer,
+        // CI run 49416503253). A file that appears, goes or becomes a link
+        // during a frame is seen from the next one, and within 100 ms when no
+        // frames run (the editor, loading), so a path that became a link out
+        // of the project is never allowed on an old answer for long. Bounded:
+        // a script naming endless new paths clears it instead of growing it.
+        const auto now = std::chrono::steady_clock::now();
+        if (m_fileAnswersFrame != m_frame || now - m_fileAnswersSince > kFileAnswersFor ||
+            m_fileAnswers.size() >= kFileAnswersMax) {
+            m_fileAnswers.clear();
+            m_fileAnswersFrame = m_frame;
+            m_fileAnswersSince = now;
+        }
+        std::string key(1, static_cast<char>(kind));
+        key.append(name.data(), name.size());   // NULs included: refuse() names them
+        if (auto it = m_fileAnswers.find(key); it != m_fileAnswers.end()) return it->second;
+        std::string why = script_paths::refuse(m_fileRoot, real, name);
+        m_fileAnswers.emplace(std::move(key), why);
+        return why;
     }
 
     uint32_t assetLoadMesh(const char* cookedPath) {
@@ -685,6 +707,11 @@ private:
     std::filesystem::path m_fileProject, m_fileAssets, m_fileRoot;   // setFileRoots; m_fileRoot: resolved(m_fileProject)
     mutable std::mutex m_fileBaseLock;                                // refuseFile: each FileKind's folder, as given and resolved
     mutable std::array<std::pair<std::filesystem::path, std::filesystem::path>, 4> m_fileBases;
+    static constexpr size_t kFileAnswersMax = 4096;
+    mutable std::unordered_map<std::string, std::string> m_fileAnswers;   // refuseFile, this frame's answers
+    mutable uint64_t m_fileAnswersFrame = ~uint64_t(0);
+    mutable std::chrono::steady_clock::time_point m_fileAnswersSince{};
+    static constexpr std::chrono::milliseconds kFileAnswersFor{100};
     std::unordered_set<std::string> m_warnedFinite;
     bool m_warnedPhysics  = false;
     bool m_warnedAudio    = false;
