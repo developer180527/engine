@@ -509,6 +509,24 @@ jobs:
         env:
           ENGINE_GPU_DEBUG: ${{ runner.os == 'Windows' && '1' || '' }}
 
+      # The renderer contract with a real window (WO-099 slice 14): runners
+      # have no display, so the suite's window checks said "skip" everywhere.
+      # Xvfb gives one; lavapipe (installed above) presents into it through
+      # Vulkan's X11 surface. ENGINE_CONFORMANCE_WINDOW=require: no window is
+      # a failure here, not a skip. One leg: the checks are the renderer's,
+      # and this is the leg with lavapipe and the shortest build.
+      - name: Renderer conformance with a window (Xvfb)
+        if: matrix.slug == 'linux-x64-gcc'
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth > /dev/null
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            ctest --test-dir build -R '^renderer_conformance_bgfx_test$' --output-on-failure --timeout 300 -V \
+            | grep -vE '^[0-9]+: \[' | tail -80
+          exit ${PIPESTATUS[0]}
+        env:
+          ENGINE_CONFORMANCE_WINDOW: require
+
       # A test that crashed says where. The unit lane prints a crash as
       # "SEGFAULT" with nothing after the last line the test wrote, and a crash
       # that only happens on a runner (lavapipe, 4 KB pages) cannot be read

@@ -977,6 +977,68 @@ void checkReadOnly(const RendererConformance& c, void* self, EngSurface s, const
 }
 
 // ── 8. Optional parts ──
+// ── 7b. A real window (WO-099 slice 14) ──
+// What a game does with its window: frames drawn and presented into it, the
+// window resized and drawn again, vsync turned off and on where the renderer
+// offers "present", the surface destroyed and the frames going on without it.
+// Only with a window given (RendererConformance::native_window) and CAP_WINDOW.
+void checkWindow(const RendererConformance& c, void* self, EngSurface s, EngEntity camera) {
+    std::printf("7b. a real window\n");
+    if (!c.native_window || !hasCap(ENG_RENDERER_CAP_WINDOW)) {
+        if (g_verbose) std::printf("  skip  no window given, or no CAP_WINDOW\n");
+        return;
+    }
+    EngSurfaceDesc wd = offscreen(320, 180);
+    wd.kind = ENG_SURFACE_WINDOW;
+    wd.native_window = c.native_window;
+    wd.native_display = c.native_display;
+    EngSurface win = 0;
+    CHECK(P->create_surface(self, &wd, &win) == ENG_OK && win, "a window surface, 320 x 180");
+    if (!win) return;
+    static uint64_t frame = 200;
+    // Frames into the window and the offscreen surface beside it, until one
+    // reaches the window (a renderer may skip a window's first frames while
+    // its swap chain is made), at most 30: how many presented.
+    const auto frames = [&](int n) {
+        int presented = 0;
+        bool ok = true;
+        for (int i = 0; i < n; ++i) {
+            const EngRenderView views[2] = {viewOf(win, camera), viewOf(s, camera)};
+            const EngFramePacket f = packetOf(views, 2, frame++);
+            EngPresentInfo info{};
+            info.struct_size = sizeof info;
+            ok = ok && P->extract(self, &f) == ENG_OK && P->present(self, &info) == ENG_OK;
+            if (info.presented) ++presented;
+        }
+        return ok ? presented : -1;
+    };
+    int n = frames(30);
+    CHECK(n > 0, "30 frames drawn into it: every call OK, %d reached the window", n);
+    CHECK(P->resize_surface(self, win, 200, 120) == ENG_OK, "the window resized to 200 x 120");
+    n = frames(30);
+    CHECK(n > 0, "30 frames after the resize: %d reached the window", n);
+    if (auto* pr = static_cast<const EngRendererPresent*>(P->query_interface(self, ENG_RENDERER_PRESENT, 1))) {
+        CHECK(pr->set_vsync(self, ENG_FALSE) == ENG_OK, "'present': vsync off");
+        n = frames(30);
+        CHECK(n > 0, "30 frames with vsync off: %d reached the window", n);
+        CHECK(pr->set_vsync(self, ENG_TRUE) == ENG_OK, "'present': vsync on again");
+        n = frames(30);
+        CHECK(n > 0, "30 frames with vsync on again: %d reached the window", n);
+    } else if (g_verbose) {
+        std::printf("  --    'present' 1: not offered (the window always waits)\n");
+    }
+    P->destroy_surface(self, win);
+    const EngRenderView gone = viewOf(win, camera);
+    const EngFramePacket g = packetOf(&gone, 1, frame++);
+    CHECK(P->extract(self, &g) == ENG_ERROR_STALE_HANDLE, "a view of the destroyed window: STALE_HANDLE");
+    const EngRenderView alone = viewOf(s, camera);
+    const EngFramePacket a = packetOf(&alone, 1, frame++);
+    EngPresentInfo info{};
+    info.struct_size = sizeof info;
+    CHECK(P->extract(self, &a) == ENG_OK && P->present(self, &info) == ENG_OK && !info.presented,
+          "the frames go on offscreen, reaching no window");
+}
+
 void checkOptional(void* self, EngSurface s) {
     std::printf("8. optional parts\n");
     CHECK(P->query_interface(self, "no.such.part", 1) == nullptr, "an unknown name: NULL");
@@ -984,7 +1046,8 @@ void checkOptional(void* self, EngSurface s) {
     if (hasCap(ENG_RENDERER_CAP_EDITOR))   // the editor's UI, and its thumbnails and checks
         CHECK(hasCap(ENG_RENDERER_CAP_UI) && P->query_interface(self, ENG_RENDERER_CAPTURE, 1),
               "with CAP_EDITOR: CAP_UI and 'capture' 1 too");
-    const char* names[] = {ENG_RENDERER_PICKING, ENG_RENDERER_STATS, ENG_RENDERER_CAPTURE, ENG_RENDERER_RELOAD};
+    const char* names[] = {ENG_RENDERER_PICKING, ENG_RENDERER_STATS, ENG_RENDERER_CAPTURE, ENG_RENDERER_RELOAD,
+                           ENG_RENDERER_PRESENT};
     for (const char* n : names) {
         CHECK(P->query_interface(self, n, 0) == nullptr && P->query_interface(self, n, 999) == nullptr,
               "'%s' at versions 0 and 999: NULL", n);
@@ -1015,6 +1078,10 @@ void checkOptional(void* self, EngSurface s) {
             const EngResult r = cp->read_pixels(self, s, nullptr, &size);
             CHECK(r == ENG_ERROR_BUFFER_TOO_SMALL && size == 64u * 32u * 4u, "capture with no room: BUFFER_TOO_SMALL and the size (%llu)",
                   (unsigned long long)size);
+        } else if (std::strcmp(n, ENG_RENDERER_PRESENT) == 0) {
+            auto* pr = static_cast<const EngRendererPresent*>(part);
+            CHECK(pr->struct_size >= sizeof *pr && pr->set_vsync, "'present' is well-formed");
+            CHECK(pr->set_vsync(self, ENG_TRUE) == ENG_OK, "present: vsync on, as it starts, is OK");
         } else {
             auto* rl = static_cast<const EngRendererReload*>(part);
             CHECK(rl->struct_size >= sizeof *rl && rl->reload_shaders, "'reload' is well-formed");
@@ -1069,6 +1136,7 @@ int runRendererConformance(const RendererConformance& c) {
     checkUiLimit(self, s, content.camera);
     checkAssets(fake, self, s, content.camera);
     checkReadOnly(c, self, s, content);
+    checkWindow(c, self, s, content.camera);
     checkOptional(self, s);
     checkErrors(self);
 

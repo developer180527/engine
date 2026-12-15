@@ -8,6 +8,11 @@
 // sRGB-encoded, over its whole surface or only its viewport, and each
 // surface its own picture.
 //
+// With a display, a real window too (the engine's own platform, as a game's
+// window is made), so the suite's window checks run: frames into it, a
+// resize, vsync off and on (WO-099 slice 14). Without one they say "skip";
+// CI's Linux leg gives it Xvfb.
+//
 // No bgfx device here: exit 77, reported as skipped.
 #include "renderer_conformance/renderer_conformance.h"
 
@@ -26,6 +31,7 @@
 #include <iterator>
 #include <string>
 #include "runtime/runtime.h"
+#include "runtime/platform/platform.h"
 #include "runtime/sim_hash.h"
 
 #include <bx/math.h>
@@ -1022,8 +1028,29 @@ int main() {
         std::printf("FAIL: no second headless engine: %s\n", engGetLastErrorMessage());
         return 1;
     }
+    // A window, where there is a display: hidden, as the engine makes a
+    // game's before its first frame. ENGINE_CONFORMANCE_WINDOW=require makes
+    // its absence a failure (CI's Xvfb leg: a skip there would hide the point).
+    std::unique_ptr<IPlatform> platform = makeDefaultPlatform();
+    PlatformConfig pcfg;
+    pcfg.title = "renderer_conformance_bgfx_test";
+    pcfg.width = 320;
+    pcfg.height = 180;
+    pcfg.startHidden = true;
+    const bool haveDisplay = platform && platform->windowControl() && !platform->monitors().empty();
+    const bool windowed = haveDisplay && platform->init(pcfg) && platform->nativeWindowHandle();
+    const char* need = std::getenv("ENGINE_CONFORMANCE_WINDOW");
+    if (!windowed) {
+        std::printf("%s a real window: %s\n", need && std::strcmp(need, "require") == 0 ? "FAIL" : "skip",
+                    haveDisplay ? "the platform made none" : "no display");
+        if (need && std::strcmp(need, "require") == 0) ++g_failures;
+    }
     RendererConformance c;
     c.provider = P;
+    if (windowed) {
+        c.native_window = platform->nativeWindowHandle();
+        c.native_display = platform->nativeDisplayHandle();
+    }
     c.world = world;
     c.other_world = other;
     c.manifest_path = ENGINE_SOURCE_DIR "/src/runtime/renderer-forward-bgfx.provider.json";
@@ -1047,6 +1074,8 @@ int main() {
     c.hash_world = hashWorld;
     c.hash_user = engine;
     g_failures += runRendererConformance(c);
+    if (windowed) platform->shutdown();
+    platform.reset();
     engDestroyWorld(other);
     engDestroyEngine(engine2);
     checkPictures(P, world);

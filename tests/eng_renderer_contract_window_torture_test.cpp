@@ -94,6 +94,11 @@ struct Torture {
         if (caps.max_windows == 0) { std::printf("SKIP no display\n"); return 77; }
         EngWindowDesc wd = ENG_INIT(EngWindowDesc);
         wd.title = "torture";
+        // On top: the checks need what it draws, and the engine rightly draws
+        // nothing into a window other windows cover (SDL3 reports it; GLFW
+        // never did). Moved and resized under a developer's other windows it
+        // stopped drawing, and every check after failed (2026-12-15).
+        wd.flags |= ENG_WINDOW_ALWAYS_ON_TOP;
         wd.width = 480;
         wd.height = 320;
         if (engCreateWindow(e, &wd, &win) != ENG_OK) { std::printf("SKIP no window: %s\n", engGetLastErrorMessage()); return 77; }

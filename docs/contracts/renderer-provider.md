@@ -31,7 +31,7 @@ its profile, and draws into surfaces the engine gives. It replaces `IRenderer`'s
 window (the C API's, `engine_host`'s) and the libgui editor are drawn through it; the ImGui editor keeps `IRenderer` (WO-106).
 The kit, `src/render/renderer_provider_kit.h`, keeps the shared rules. The contract changes with
 `ENG_RENDERER_CONTRACT_VERSION`: the seam for swapping renderers in development, promised to no one (DR-0046).
-`tests/renderer_conformance/` plays the engine's side on the C API alone; every renderer passes it.
+`tests/renderer_conformance/` plays the engine's side on the C API alone; every renderer passes it. Given a window (`native_window`), it draws 30 frames into it, resizes it and draws again, turns vsync off and on through `"present"`, and destroys it with frames going on offscreen; CI's Linux x64 GCC leg gives forward-bgfx one under Xvfb, where its absence fails (`ENGINE_CONFORMANCE_WINDOW=require`).
 
 ## Nothing
 `engRendererNoneProvider()` ("none") draws nothing and keeps every rule: it refuses what a real renderer refuses,
