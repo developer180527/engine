@@ -376,6 +376,20 @@ jobs:
         with:
           path: ${{ runner.temp }}/engine-tools
           key: engine-tools-${{ matrix.slug }}-${{ hashFiles('cmake/EngineSlang.cmake') }}
+      # libgui's Rust build (WO-157): its crates.io dependencies compiled from
+      # scratch on every leg, about 2 min, where sccache already covers C++.
+      # cargo's own fingerprints decide what is stale: the workspace crates,
+      # checked out new, build again; serde and the rest do not. NON-FATAL.
+      - name: Rust cache (libgui)
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/libgui-cargo
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: libgui-cargo-${{ matrix.slug }}-${{ hashFiles('third_party/libgui/Cargo.lock') }}
+          restore-keys: libgui-cargo-${{ matrix.slug }}-
 
       - name: Configure
         shell: bash

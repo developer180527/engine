@@ -2314,3 +2314,24 @@ if(WIN32)
         endif()
     endforeach()
 endif()
+
+# ── The long tests first ──────────────────────────────────────────────────────
+# A CI machine starts with no Testing/Temporary/CTestCostData.txt, so ctest
+# ran tests in the order they are registered, and the longest are registered
+# last: the torture shards started at test 280 of 283 and ran on alone. TSan's
+# unit lane took 28 min for 45 min of tests on 3 slots (CI run 49449081891).
+# COST (seconds, as measured under TSan there) orders them first; ctest uses it
+# only where it has no measured time of its own, as on CI.
+foreach(_costly IN ITEMS
+        "script_torture_1of4:300" "script_torture_2of4:300" "script_torture_3of4:300"
+        "script_torture_4of4:300" "render_list_torture_test:230" "determinism_gate_gating:110"
+        "native_torture:100" "player_has_no_cook_stack:70" "cli_bad_input_test:50"
+        "eng_api_misuse_test:45" "jobs_native_torture:45" "jobs_native_torture_small_pool:45"
+        "guide_kit_steps:40" "eng_renderer_contract_window_torture_test:30" "jobs_lifecycle_test:25")
+    string(REPLACE ":" ";" _pair "${_costly}")
+    list(GET _pair 0 _name)
+    list(GET _pair 1 _cost)
+    if(TEST ${_name})
+        set_tests_properties(${_name} PROPERTIES COST ${_cost})
+    endif()
+endforeach()
