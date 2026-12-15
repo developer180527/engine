@@ -104,6 +104,11 @@ struct Torture {
         if (engCreateWindow(e, &wd, &win) != ENG_OK) { std::printf("SKIP no window: %s\n", engGetLastErrorMessage()); return 77; }
         engSetPrimaryWindow(e, win);
         rt = engInternalRuntime(e);
+        // Vsync off (the renderer's "present" part): each step presents, and
+        // waiting for the display made a step one refresh, 100 000 steps
+        // 758 s on a 120 Hz screen. The checks are what is drawn, not when.
+        // A world made again keeps it (the runtime gives it to each renderer).
+        rt->setVsync(false);
         return beginWorld() ? 0 : 1;
     }
 

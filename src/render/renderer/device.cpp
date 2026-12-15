@@ -364,7 +364,10 @@ void Renderer::resize(int w, int h) {
     sc.height      = (uint32_t)h;
     sc.formatColor = m_hdrBackbuffer ? bgfx::TextureFormat::RGBA16F
                                      : bgfx::TextureFormat::Count;
-    bgfx::reset(resetFlags(), &sc);
+    // Offscreen (forward-bgfx behind the contract): bgfx made no main swap
+    // chain, and a reset may name none (bgfx asserts it). The flags still
+    // reach bgfx: vsync for the windows' own swap chains, made after it.
+    bgfx::reset(resetFlags(), m_offscreen ? nullptr : &sc);
     // The standalone game's HDR target follows the backbuffer; ensureBackHdrFB
     // notices the size mismatch and recreates it on the next frame.
 }

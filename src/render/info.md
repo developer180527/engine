@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-15
+verified: 2026-12-16
 covers:
   - src/render/
 tests:
@@ -129,7 +129,8 @@ constants are defined from.
 ## Vsync behind the contract
 forward-bgfx's `"present"` part (`set_vsync`) sets `Renderer::setVsync`, one flag
 for the bgfx device, and makes each window's swap chain again two bgfx frames
-on, as a resize does: a swap chain takes the flag when it is made.
+on, as a resize does: a swap chain takes the flag when it is made. The device is offscreen (no main swap chain), so `Renderer::resize` resets
+bgfx naming none: bgfx asserts on one in a Debug build.
 
 ## Reading pixels back (WO-098)
 `Renderer::readPixels` is the contract's `capture` part on today's renderer: the
