@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-14
+verified: 2026-12-16
 covers:
   - src/plugins/
 tests:
@@ -84,8 +84,8 @@ Both run through the same `PluginRegistry` broadcasts.
   `ScriptHost::setLuaLibrary` (the host calls `engInternalHostLua` before attaching plugins) before
   `lockShared`, so it is read-only; its world is taken at the first call of a Play and let go at the
   stop. It is the only API: the hand-written tables (`World`, `Input`, `self.entity:`…) were retired
-  on 2026-12-05. Entities are integers, so each Play gets a fresh Lua state (closed and reopened at
-  the stop): no handle outlives its Play, as the old entities' epoch stamps ensured.
+  on 2026-12-05. Entities are integers, so each Play gets a fresh Lua state (opened at
+  Play with the session's seed, WO-143, closed at the stop): no handle outlives its Play, as the old entities' epoch stamps ensured.
 - A script given mid-Play (a spawned template, a clone) starts at the next update, and one
   removed gets `onDestroy`: an observer on `ScriptComponent` notes it (BUG-0286).
 - `eng.setEntityParent` checks cycles against the parents the scripts queued in this scope

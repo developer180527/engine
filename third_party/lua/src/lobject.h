@@ -459,6 +459,7 @@ typedef union UValue {
 typedef struct Udata {
   CommonHeader;
   unsigned short nuvalue;  /* number of user values */
+  unsigned int id;  /* ENGINE CHANGE (WO-143): see lua_identity */
   size_t len;  /* number of bytes */
   struct Table *metatable;
   GCObject *gclist;
@@ -478,6 +479,7 @@ typedef struct Udata {
 typedef struct Udata0 {
   CommonHeader;
   unsigned short nuvalue;  /* number of user values */
+  unsigned int id;  /* as in Udata */
   size_t len;  /* number of bytes */
   struct Table *metatable;
   union {LUAI_MAXALIGN;} bindata;
@@ -642,7 +644,9 @@ typedef struct UpVal {
 
 
 #define ClosureHeader \
-	CommonHeader; lu_byte nupvalues; GCObject *gclist
+	CommonHeader; lu_byte nupvalues; \
+	unsigned int id;  /* ENGINE CHANGE (WO-143): see lua_identity */ \
+	GCObject *gclist
 
 typedef struct CClosure {
   ClosureHeader;
@@ -748,6 +752,7 @@ typedef struct Table {
   Node *lastfree;  /* any free position is before this position */
   struct Table *metatable;
   GCObject *gclist;
+  unsigned int id;  /* ENGINE CHANGE (WO-143): see lua_identity */
 } Table;
 
 

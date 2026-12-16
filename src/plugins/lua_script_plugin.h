@@ -54,7 +54,6 @@ public:
         }
         if (!m_host) { LOG_ERROR("Script", "the scripting provider was created with no ScriptHost"); return; }
         m_host->setFileRoots(m_projectRoot, m_assetsRoot);   // what scripts may open
-        if (!openState()) return;
         m_host->setStartScripts([this](flecs::world& w) { startScripts(w); });
         LOG_SUCCESS("Script", "%s online%s", LUA_RELEASE,
                     m_host->luaLibrary().install ? "" : " — with no `eng`: this host did not give scripts the C API (engInternalHostLua)");
@@ -62,10 +61,12 @@ public:
 
     void onDetach() override {
         endScriptStream();   // detached mid-Play: its observer calls into this plugin
-        if (m_L && m_host) m_host->setStartScripts(nullptr);
+        if (m_host) m_host->setStartScripts(nullptr);
         closeState();
     }
 
+    // Opened at Play with the session's seed, closed at Stop: every Play starts
+    // from nothing a script kept, and a host that is not playing holds no state.
     // A Lua state, with the safe libraries and `eng`, and what all scripts
     // share locked.
     bool openState() {
@@ -77,7 +78,7 @@ public:
                 if (!p) return mem::alloc(nsize, 16, mem::Tag::Scripting);
                 return mem::realloc(p, nsize);
             },
-            nullptr);
+            nullptr, (lua_Unsigned)m_host->simSeed());
         if (!m_L) { LOG_ERROR("Script", "Failed to create Lua state"); return false; }
         // Found again from any coroutine: Lua copies this pointer to each.
         *static_cast<ScriptWatchdog**>(lua_getextraspace(m_L)) = &m_watchdog;
@@ -98,7 +99,9 @@ public:
     }
 
     void onSimulationStart(flecs::world& gw) override {
-        if (!m_L || !m_host) return;
+        if (!m_host) return;
+        closeState();
+        if (!openState()) return;
         // World binding, session epoch and frame state are runtime-owned now
         // (EngineRuntime::startSimulation / tickSimulation) — the host is
         // already bound to gw when this broadcast arrives.
@@ -157,8 +160,7 @@ public:
         }
         m_autorunEntities.clear();
         m_host->stopLuaLibrary();   // what `eng` took of this world is let go
-        closeState();               // the next Play starts from nothing a script kept
-        openState();
+        closeState();
         // World/services unbind runtime-side after this broadcast completes.
     }
 
@@ -343,7 +345,10 @@ private:
             LOG_ERROR("Script", "load %s: cannot be read", path.c_str());
             return LUA_NOREF;
         }
-        const std::string chunk = "@" + full.string();
+        // Named by its path in the project: where the project lies would be in
+        // every message a script catches, and its length moves the collector,
+        // which a weak table shows (WO-143).
+        const std::string chunk = "@" + std::filesystem::path(path).generic_string();
         if (luaL_loadbufferx(m_L, reinterpret_cast<const char*>(source.data()), source.size(), chunk.c_str(), "t") != LUA_OK) {
             LOG_ERROR("Script", "load %s: %s", path.c_str(), lua_tostring(m_L, -1));
             lua_pop(m_L, 1); return LUA_NOREF;

@@ -28,11 +28,14 @@
 // and adds them one tier at a time — a divergence is attributed to a subsystem
 // instead of reported as "the world differs".
 //
-// ── TWO COMPARISONS ─────────────────────────────────────────────────────────
+// ── THREE COMPARISONS ───────────────────────────────────────────────────────
 //   A vs A'  two sequential runs, same process. CHEAP SAME-PROCESS
 //            reproducibility. It does NOT cover process-level variation: ASLR
 //            context, allocator history and global state are shared between
-//            the two runs. A cross-process variant is future work.
+//            the two runs.
+//   A vs X   the same run in another process (this binary, --child). Other
+//            addresses, another start time: anything keyed by a pointer or
+//            seeded from a clock shows here and may not above (WO-143).
 //   A vs B   1 frame/tick vs 2 frames/tick, same total simulated time.
 //            Catches RENDER-RATE COUPLING. The more valuable of the two: A/A'
 //            finds implementation accidents, A/B finds architectural coupling
@@ -81,6 +84,8 @@
 // on the tick they arrive in and it does not exercise the boundaries;
 // sim_clock_test does, with a catch-up frame whose events straddle them.
 #include <algorithm>
+#include <array>
+#include <cinttypes>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -94,6 +99,8 @@
 #include <ozz/animation/offline/raw_animation.h>
 
 #include "animation/clip_registry.h"
+#include "capi/eng_internal.h"             // engInternalHostLua: `eng` in the tiers' script
+#include "core/os/os_system.h"             // the second process
 #include "animation/ozz_bridge.h"
 #include "animation/skeleton_registry.h"
 #include "components/animator.h"
@@ -514,10 +521,10 @@ static const std::vector<Known> kKnown = {
     // someone updates that number deliberately.
 };
 // How many (tier, comparison) pairs the gating lane is expected to cover. It is
-// kTiers x 2 minus kKnown's size, and it is written down rather than computed
+// kTiers x 3 minus kKnown's size, and it is written down rather than computed
 // so that SHRINKING the gating lane is a deliberate act. Without it, adding a
 // kKnown row would quietly demote a pair and every lane would still be green.
-static constexpr int kExpectGating = 14;   // 7 tiers x 2 comparisons, 0 known
+static constexpr int kExpectGating = 21;   // 7 tiers x 3 comparisons, 0 known
 
 static const Known* findKnown(const char* tier, const char* cmp) {
     for (const auto& k : kKnown)
@@ -696,16 +703,108 @@ static void buildWorld(flecs::world& w, const Tier& t, EngineRuntime& engine) {
     }
 }
 
-// A directory with no project.json, no scripts and no assets — created once and
-// reused, so every run of every tier sees the same (empty) content.
+// ── The script every tier with scripting runs (WO-143) ──────────────────────
+// Until it was here the project was empty, so those tiers ran a Lua state with
+// no script in it and reported scripting reproducible. Each line of onUpdate
+// is one way a script's answer can depend on the process it runs in, and each
+// goes into its own field of a hashed component, so a failure names itself
+// (kScriptFields).
+static const char* kGateScript = R"lua(
+local M = {}
+
+-- Folded in iteration order: another order, another number. Under 2^24, so a
+-- float holds it exactly.
+local function fold(h, v) return (h * 31 + v) % 1000003 end
+local function order(t)
+    local h = 7
+    for _, v in pairs(t) do h = fold(h, v) end
+    return h
+end
+local function bytes(s)
+    local h = 7
+    for i = 1, #s do h = fold(h, s:byte(i)) end
+    return h
+end
+
+-- An order table.sort partitions as badly as it can (McIlroy's adversary), so
+-- it reaches the pivots it picks "at random"; then the same items with ties.
+local function sortTies()
+    local n, solid, candidate, val, at = 1000, 0, 0, {}, {}
+    for i = 1, n do val[i] = n + 1; at[i] = i end
+    table.sort(at, function(a, b)
+        if val[a] == n + 1 and val[b] == n + 1 then
+            local f = (a == candidate) and a or b
+            val[f] = solid; solid = solid + 1
+        end
+        if val[a] == n + 1 then candidate = a elseif val[b] == n + 1 then candidate = b end
+        return val[a] < val[b]
+    end)
+    local items = {}
+    for i = 1, n do items[i] = { key = val[i] // 4, id = i } end
+    table.sort(items, function(a, b) return a.key < b.key end)
+    local h = 7
+    for i = 1, n do h = fold(h, items[i].id) end
+    return h
+end
+
+function M:onStart()
+    self.names, self.objects, self.functions = {}, {}, {}
+    self.weak = setmetatable({}, { __mode = "v" })
+    for i = 1, 40 do
+        self.names["key_" .. i] = i
+        self.objects[{}] = i
+        self.objects[coroutine.create(function() end)] = 100 + i
+        self.functions[function() return i end] = i
+    end
+    for i, f in ipairs({ print, pairs, math.sin, math.cos, string.format, table.sort, eng.log, eng.getComponent }) do
+        self.functions[f] = 100 + i
+    end
+end
+
+function M:onUpdate(dt)
+    self.n = (self.n or 0) + 1
+    self.names["tick_" .. self.n] = self.n      -- and as they grow
+    self.objects[{}] = 200 + self.n
+    if self.n % 60 == 1 then self.sorted = sortTies() end
+    if self.n == 100 then math.randomseed() end
+    -- What the collector has not taken yet; the messages make long strings.
+    for i = 1, 20 do self.weak[self.n * 20 + i] = { self.n } end
+    local _, caught = pcall(error, "a message long enough to be a long string in Lua, number " .. self.n)
+    local _, bad = pcall(function() local x = nil; return x.y end)
+    local alive = 0
+    for _ in pairs(self.weak) do alive = alive + 1 end
+    self.heard = fold(fold(fold(self.heard or 7, alive), bytes(caught)), bytes(bad))
+    local ok, why = eng.setComponent(self.entity, "core.Transform", {
+        position = { x = order(self.names), y = order(self.objects), z = order(self.functions) },
+        scale    = { x = math.random(0, 1000000), y = self.sorted, z = bytes(tostring({}) .. string.format("%p", print)) },
+        rotation = { x = self.heard, y = 0, z = 0, w = 1 },
+    })
+    if not ok then error("the gate's script wrote nothing: " .. tostring(why)) end
+end
+
+return M
+)lua";
+static const char* const kScriptFields[7] = {
+    "pairs over string keys", "pairs over table and coroutine keys", "pairs over function keys",
+    "math.random", "table.sort's order of ties", "tostring and %p",
+    "the collector's timing and error messages" };
+
+// A directory with the one script above and no other content — made once a
+// process, so every run of every tier sees the same content. Each process its
+// own: two gates may run at once under ctest -j, and where a project lies must
+// not matter either, so the child's path is longer.
+static bool g_child = false;
 static const std::filesystem::path& hermeticRoot() {
     static const std::filesystem::path p = [] {
         std::filesystem::path d = std::filesystem::temp_directory_path()
-                                / "engine_determinism_gate_root";
+                                / ((g_child ? "engine_determinism_gate_root_of_the_other_process_" : "engine_determinism_gate_root_")
+                                   + std::to_string(engine::os::processId()));
         std::error_code ec;
         std::filesystem::remove_all(d, ec);
         std::filesystem::create_directories(d / "assets", ec);
+        std::filesystem::create_directories(d / "assets" / "scripts" / "autorun", ec);
         std::ofstream(d / "project.json") << "{}\n";   // a project: the runtime makes none (WO-107)
+        std::ofstream(d / "assets" / "scripts" / "autorun" / "gate.lua", std::ios::binary) << kGateScript;
         return d;
     }();
     return p;
@@ -714,6 +813,8 @@ static const std::filesystem::path& hermeticRoot() {
 struct RunResult {
     std::vector<uint64_t> perTick;
     std::vector<std::string> unclassifiedStart, unclassifiedEnd;
+    std::array<float, 7> script{};   // what the script last wrote (kScriptFields)
+    bool scriptRan = false;
     bool ok = false;
 };
 
@@ -785,6 +886,8 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
         contrib->bind(&engine.commands());
         engine.plugins().add(contrib);
     }
+    if (t.scripting) engInternalHostLua(&engine);   // `eng`, before the provider attaches
+    engine.setSimSeed(0x57AB1E);                    // what a player would be given at random
     engine.attachPlugins();
 
     flecs::world& w = engine.simWorld();
@@ -903,6 +1006,13 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     // spawning something) is absent at the start and present here.
     simhash::auditCoverage(w, out.unclassifiedEnd);
 
+    w.query_builder<const Transform, const Name>().build()
+        .each([&](const Transform& tr, const Name& n) {
+            if (n.value != "[autorun] gate") return;
+            out.script = { tr.position.x, tr.position.y, tr.position.z, tr.scale.x, tr.scale.y, tr.scale.z, tr.rotation.x };
+            out.scriptRan = tr.position.x != 0.0f;
+        });
+
     if (t.moves) {
         // Accepted-by-the-buffer is not delivered-to-physics: resolving an
         // EntityId back to a live entity is new in stage 2 and can fail
@@ -953,11 +1063,60 @@ static void explain(const Tier& t, int fptA, int fptB, int tick) {
 
 static int g_unexpected = 0, g_fixed = 0;
 
-static void compare(const Tier& t, const char* cmp, int fptA, int fptB,
-                    int nTicks) {
-    RunResult a, b;
-    runOnce(t, fptA, nTicks, a, -1, nullptr);
-    runOnce(t, fptB, nTicks, b, -1, nullptr);
+// ── The second process ──────────────────────────────────────────────────────
+// This binary with --child <tier> <ticks>: one run, its hashes on stdout.
+static int childMain(const char* tier, int nTicks) {
+    for (const Tier& t : kTiers) {
+        if (std::strcmp(t.name, tier)) continue;
+        RunResult r;
+        runOnce(t, 1, nTicks, r, -1, nullptr);
+        std::error_code ec;
+        std::filesystem::remove_all(hermeticRoot(), ec);
+        for (uint64_t h : r.perTick) std::printf("GATE-HASH %016" PRIx64 "\n", h);
+        for (float f : r.script)     std::printf("GATE-SCRIPT %.9g\n", (double)f);
+        std::printf("GATE-END %d\n", r.ok ? 1 : 0);
+        return r.ok ? 0 : 1;
+    }
+    return 2;
+}
+
+static void runInAnotherProcess(const Tier& t, int nTicks, RunResult& out) {
+    const std::filesystem::path log = hermeticRoot() / (std::string(t.name) + "_child.txt");
+    const engine::os::ProcessResult p = engine::os::runProcess(engine::os::executablePath(),
+                                               { "--child", t.name, std::to_string(nTicks) }, log);
+    if (!p.started || !p.exited || p.exitCode != 0) {
+        std::printf("       the other process did not finish (exit %d) %s\n", p.exitCode, p.error.c_str());
+        return;
+    }
+    std::ifstream f(log);
+    size_t field = 0;
+    for (std::string line; std::getline(f, line);) {
+        if (line.rfind("GATE-HASH ", 0) == 0) out.perTick.push_back(std::strtoull(line.c_str() + 10, nullptr, 16));
+        else if (line.rfind("GATE-SCRIPT ", 0) == 0 && field < out.script.size())
+            out.script[field++] = std::strtof(line.c_str() + 12, nullptr);
+        else if (line.rfind("GATE-END 1", 0) == 0) out.ok = true;
+    }
+}
+
+// Each tier's run A, made once: every comparison is against it.
+static const RunResult& runA(const Tier& t, int nTicks) {
+    static std::vector<std::pair<const Tier*, RunResult>> made;
+    for (const auto& m : made) if (m.first == &t) return m.second;
+    made.reserve(sizeof(kTiers) / sizeof(kTiers[0]));   // references stay good
+    made.emplace_back(&t, RunResult{});
+    runOnce(t, 1, nTicks, made.back().second, -1, nullptr);
+    return made.back().second;
+}
+
+// fptB 0: B is run A in another process.
+static void compare(const Tier& t, const char* cmp, int fptB, int nTicks) {
+    const int fptA = 1;
+    const RunResult& a = runA(t, nTicks);
+    RunResult b;
+    if (fptB) runOnce(t, fptB, nTicks, b, -1, nullptr);
+    else      runInAnotherProcess(t, nTicks, b);
+    if (t.scripting && a.ok)
+        CHECK(a.scriptRan, "tier=%s %s its script ran: with none, scripting is reproducible because nothing ran", t.name, cmp);
     if (!a.ok || !b.ok) {
         std::printf("  FAIL  tier=%-9s %-4s could not run\n", t.name, cmp);
         ++g_failures;
@@ -1006,7 +1165,12 @@ static void compare(const Tier& t, const char* cmp, int fptA, int fptB,
         ++g_unexpected;
         ++g_failures;
     }
-    explain(t, fptA, fptB, d);
+    if (t.scripting)
+        for (size_t i = 0; i < a.script.size(); ++i)
+            if (a.script[i] != b.script[i])
+                std::printf("       the script's %s: A %.9g  B %.9g\n", kScriptFields[i],
+                            (double)a.script[i], (double)b.script[i]);
+    if (fptB) explain(t, fptA, fptB, d);   // another process cannot be asked again per entity
 }
 
 // ── --gating ────────────────────────────────────────────────────────────────
@@ -1026,6 +1190,7 @@ static bool gatingOnly(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc == 4 && !std::strcmp(argv[1], "--child")) { g_child = true; return childMain(argv[2], std::atoi(argv[3])); }
     const bool gating = gatingOnly(argc, argv);
     std::printf("determinism_gate_test: ECS-observable determinism%s\n",
                 gating ? " [--gating: only pairs with no known divergence]" : "");
@@ -1072,20 +1237,26 @@ int main(int argc, char** argv) {
     std::printf("\n-- 3. A vs A' (same process, two sequential runs) --\n");
     for (const auto& t : kTiers) {
         if (gating && findKnown(t.name, "A/A'")) continue;
-        compare(t, "A/A'", 1, 1, kTicks);
+        compare(t, "A/A'", 1, kTicks);
     }
 
     std::printf("\n-- 4. A vs B (1 frame/tick vs 2 — render-rate coupling) --\n");
     for (const auto& t : kTiers) {
         if (gating && findKnown(t.name, "A/B")) continue;
-        compare(t, "A/B", 1, 2, kTicks);
+        compare(t, "A/B", 2, kTicks);
+    }
+
+    std::printf("\n-- 5. A vs X (the same run in another process) --\n");
+    for (const auto& t : kTiers) {
+        if (gating && findKnown(t.name, "A/X")) continue;
+        compare(t, "A/X", 0, kTicks);
     }
 
     // ── The gating lane must not have shrunk ────────────────────────────────
     {
         int covered = 0;
         for (const auto& t : kTiers)
-            for (const char* c : { "A/A'", "A/B" })
+            for (const char* c : { "A/A'", "A/B", "A/X" })
                 if (!findKnown(t.name, c)) ++covered;
         CHECK(covered == kExpectGating,
               "the gating lane covers %d of %d tier/comparison pairs "
@@ -1093,7 +1264,7 @@ int main(int argc, char** argv) {
               "quietly DEMOTED a pair that used to be gated. That is allowed, "
               "but it has to be a deliberate act: update kExpectGating in the "
               "same change and say why",
-              covered, (int)(sizeof(kTiers) / sizeof(kTiers[0])) * 2,
+              covered, (int)(sizeof(kTiers) / sizeof(kTiers[0])) * 3,
               kExpectGating);
     }
 
@@ -1158,5 +1329,7 @@ int main(int argc, char** argv) {
                 "%d assertion failure(s)\n",
                 "determinism_gate_test", g_unexpected, g_fixed, g_failures);
 
+    std::error_code ec;
+    std::filesystem::remove_all(hermeticRoot(), ec);
     return g_failures ? 1 : 0;
 }

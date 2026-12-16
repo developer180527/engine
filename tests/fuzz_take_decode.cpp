@@ -26,12 +26,13 @@
 
 namespace {
 
-constexpr uint32_t kGeneratorVersion = 1;
+constexpr uint32_t kGeneratorVersion = 2;
 
 take::Take generate(fuzz::Rng& rng) {
     take::Take t;
     t.actionHash      = rng.next();
     t.localController = rng.chance(20) ? 0 : rng.next();
+    t.seed            = rng.next();
     t.simDt           = rng.chance(80) ? 1.0f / 60.0f : (float)rng.range(1, 1000) * 1e-4f;
     const uint32_t startLen = rng.chance(20) ? 0u : (uint32_t)rng.range(1, 400);
     for (uint32_t i = 0; i < startLen; ++i) t.start.push_back((char)rng.range(0, 255));

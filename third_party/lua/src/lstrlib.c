@@ -1334,12 +1334,11 @@ static int str_format (lua_State *L) {
           break;
         }
         case 'p': {
-          const void *p = lua_topointer(L, arg);
+          char id[LUA_IDENTITYSIZE];  /* ENGINE CHANGE (WO-143): not the address */
+          const char *p = lua_identity(L, arg, id);
           checkformat(L, form, L_FMTFLAGSC, 0);
-          if (p == NULL) {  /* avoid calling 'printf' with argument NULL */
-            p = "(null)";  /* result */
-            form[strlen(form) - 1] = 's';  /* format it as a string */
-          }
+          if (p == NULL) p = "(null)";
+          form[strlen(form) - 1] = 's';  /* format it as a string */
           nb = l_sprintf(buff, maxitem, form, p);
           break;
         }

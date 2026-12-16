@@ -9,6 +9,7 @@
 //                  the SAME string, so the two runs start from byte-identical
 //                  input, and even an EntityId minted at random when the snapshot
 //                  was taken cannot make them differ.
+//   seed           what the session's random numbers come from (math.random)
 //   ticks[i]       per fixed step:
 //     intents        what the DEVICE SAMPLER produced — the only input that is
 //                    not derived. Everything else (kit intents, AI, commands,
@@ -73,9 +74,10 @@ struct Tick {
 };
 
 struct Take {
-    static constexpr uint32_t kVersion = 1;
+    static constexpr uint32_t kVersion = 2;   // 2: the seed
     uint64_t          actionHash = 0;       // ActionSet::declarationHash at record
     uint64_t          localController = 0;  // EntityId whose device was sampled
+    uint64_t          seed = 0;             // the session's (EngineRuntime::simSeed)
     float             simDt = 0.0f;         // the fixed step it was recorded at
     std::string       start;                // the scene snapshot it began from
     std::vector<simintent::Intent> intents; // every tick's, back to back

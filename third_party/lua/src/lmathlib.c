@@ -14,7 +14,6 @@
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
-#include <time.h>
 
 #include "lua.h"
 
@@ -620,14 +619,10 @@ static void setseed (lua_State *L, Rand64 *state,
 }
 
 
-/*
-** Set a "random" seed. To get some randomness, use the current time
-** and the address of 'L' (in case the machine does address space layout
-** randomization).
-*/
+/* ENGINE CHANGE (WO-143): from the state's seed, not the time and an address. */
 static void randseed (lua_State *L, RanState *state) {
-  lua_Unsigned seed1 = (lua_Unsigned)time(NULL);
-  lua_Unsigned seed2 = (lua_Unsigned)(size_t)L;
+  lua_Unsigned seed1 = lua_nextseed(L);
+  lua_Unsigned seed2 = lua_nextseed(L);
   setseed(L, state->s, seed1, seed2);
 }
 

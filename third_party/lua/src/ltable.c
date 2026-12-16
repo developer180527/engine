@@ -174,10 +174,21 @@ static Node *mainpositionTV (const Table *t, const TValue *key) {
       void *p = pvalue(key);
       return hashpointer(t, p);
     }
-    case LUA_VLCF: {
-      lua_CFunction f = fvalue(key);
-      return hashpointer(t, f);
-    }
+    /* ENGINE CHANGE (WO-143): not by address, which another process does not
+    ** share, so 'pairs' over such keys had another order there. An object
+    ** hashes by its id. A C function has none, so all of them share one chain:
+    ** tables keyed by many C functions are rare, and only slower. (Scripts are
+    ** never given a light userdata, above.) */
+    case LUA_VLCF:
+      return hashpow2(t, 0);
+    case LUA_VTABLE:
+      return hashint(t, cast(lua_Integer, hvalue(key)->id));
+    case LUA_VLCL: case LUA_VCCL:
+      return hashint(t, cast(lua_Integer, clvalue(key)->c.id));
+    case LUA_VUSERDATA:
+      return hashint(t, cast(lua_Integer, uvalue(key)->id));
+    case LUA_VTHREAD:
+      return hashint(t, cast(lua_Integer, thvalue(key)->id));
     default: {
       GCObject *o = gcvalue(key);
       return hashpointer(t, o);
@@ -626,6 +637,7 @@ static void rehash (lua_State *L, Table *t, const TValue *ek) {
 Table *luaH_new (lua_State *L) {
   GCObject *o = luaC_newobj(L, LUA_VTABLE, sizeof(Table));
   Table *t = gco2t(o);
+  t->id = ++G(L)->lastid;  /* ENGINE CHANGE (WO-143) */
   t->metatable = NULL;
   t->flags = cast_byte(maskflags);  /* table has no metamethod fields */
   t->array = NULL;

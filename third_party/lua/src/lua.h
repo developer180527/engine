@@ -160,7 +160,15 @@ extern const char lua_ident[];
 /*
 ** state manipulation
 */
-LUA_API lua_State *(lua_newstate) (lua_Alloc f, void *ud);
+/* ENGINE CHANGE (WO-143): 'seed' is all that is random in the state: the string
+** hashes, math.random's first state, math.randomseed() and table.sort's pivots. */
+LUA_API lua_State *(lua_newstate) (lua_Alloc f, void *ud, lua_Unsigned seed);
+LUA_API lua_Unsigned (lua_nextseed) (lua_State *L);  /* the next number from it */
+/* ENGINE CHANGE (WO-143): what tostring and "%p" show for a value: an object's
+** id, in the order they were made, not its address. Into 'buff'; NULL for a
+** value with no identity (a number, a string). */
+#define LUA_IDENTITYSIZE	40
+LUA_API const char *(lua_identity) (lua_State *L, int idx, char *buff);
 LUA_API void       (lua_close) (lua_State *L);
 LUA_API lua_State *(lua_newthread) (lua_State *L);
 LUA_API int        (lua_closethread) (lua_State *L, lua_State *from);

@@ -262,6 +262,8 @@ typedef struct global_State {
   TValue l_registry;
   TValue nilvalue;  /* a nil value */
   unsigned int seed;  /* randomized seed for hashes */
+  unsigned int lastid;  /* ENGINE CHANGE (WO-143): id of the last object made */
+  unsigned long long randstate;  /* ENGINE CHANGE (WO-143): see lua_nextseed */
   lu_byte currentwhite;
   lu_byte gcstate;  /* state of garbage collector */
   lu_byte gckind;  /* kind of GC running */
@@ -311,6 +313,7 @@ struct lua_State {
   lu_byte status;
   lu_byte allowhook;
   unsigned short nci;  /* number of items in 'ci' list */
+  unsigned int id;  /* ENGINE CHANGE (WO-143): see lua_identity */
   StkIdRel top;  /* first free slot in the stack */
   global_State *l_G;
   CallInfo *ci;  /* call info for current function */

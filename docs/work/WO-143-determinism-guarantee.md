@@ -5,16 +5,11 @@ title: Determinism in levels — replay across processes, any thread count, Mac 
 program: providers
 priority: P1
 size: L
-state: todo
+state: active
+claimed: 2026-12-16
+owner: claude
 depends: []
-touches:
-  - src/runtime/
-  - src/plugins/lua_script_plugin.h
-  - third_party/lua/src/lstate.c
-  - src/physics/
-  - include/eng/
-  - tests/determinism_gate_test.cpp
-  - scripts/engine_audit.py
+touches: [src/runtime/runtime.h, src/runtime/runtime_sim.cpp, src/runtime/take.h, src/runtime/take.cpp, src/runtime/sim_hash.h, src/runtime/sim_classification.cpp, src/runtime/sim_command.cpp, src/runtime/scripting/script_host.h, src/plugins/lua_script_plugin.h, src/capi/eng_lua.cpp, src/physics/jolt_jobs_adapter.h, third_party/lua/src/, tests/determinism_gate_test.cpp, scripts/engine_audit.py]   # 2026-12-16: not include/eng nor jolt_provider.cpp while WO-124 holds them; engRandom and the cross-platform mode need them, agreed with its owner then
 source: research 2026-12-08 (Box2D 3.1's three levels and its float rules; Jolt's cross-platform mode and its push_heap tie bug; Rapier's enhanced-determinism; Factorio FFF #415, a thread-order desync hidden since 2017; Frontier at GDC 2024, "protect the programmer"; Riot's record-and-replay); DR-0044
 ---
 ## Why
@@ -40,8 +35,8 @@ Each level is a promise in the decision this order writes, held by a test that f
 
 ## Done when
 **L1**
-- [ ] Lua seeded per world: `luai_makeseed` returns the world's seed (recorded in `third_party/lua/ENGINE_CHANGES.md`); `math.random` reseeded from the world's stream at Play; a test shows `pairs` order and `math.random` equal across two processes
-- [ ] the gate's A vs A' runs in two processes and compares hash lists; the scripting tier iterates string-keyed tables and draws random numbers, so gap 1 fails it before the fix
+- [x] Lua seeded per world (2026-12-16): the state opens at Play with the session's seed, which a take records (version 2), and all its randomness comes from it: string hashes, `math.random`, `math.randomseed()`, `table.sort`'s pivots. Objects hash and print by an id, not an address; the collector's timing no longer depends on one, nor on where the project lies (`third_party/lua/ENGINE_CHANGES.md`). About 1 ns per object made. BUG-0305
+- [x] the gate compares run A with the same run in another process (A vs X, 21 pairs gating), and its script tiers run a script: before the fix all 12 script pairs diverged at tick 0, A vs A' in one process included, which had passed because no script ran
 - [ ] `engRandom` (C, Lua): streams seeded from the world and a name, recorded in takes; the audit refuses `rand`, `time`, `std::random_device` and clocks in simulation code
 - [ ] every component is classified (hashed, or exempt with its reason) or the world refuses to start, naming it
 

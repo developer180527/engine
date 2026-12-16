@@ -81,6 +81,7 @@ std::vector<uint8_t> encode(const Take& t) {
     w.u32(Take::kVersion);
     w.u64(t.actionHash);
     w.u64(t.localController);
+    w.u64(t.seed);
     uint32_t dtBits = 0;
     std::memcpy(&dtBits, &t.simDt, sizeof dtBits);
     w.u32(dtBits);
@@ -128,7 +129,7 @@ bool decode(const uint8_t* p, size_t n, Take& out, std::string* err) {
     if (!r.u32(ver) || ver != Take::kVersion) return fail("unsupported take version");
 
     Take t;
-    if (!r.u64(t.actionHash) || !r.u64(t.localController) ||
+    if (!r.u64(t.actionHash) || !r.u64(t.localController) || !r.u64(t.seed) ||
         !r.u32(dtBits) || !r.u32(pad))
         return fail("truncated header");
     // Padding must be ZERO. Without this, two files that differ byte for byte

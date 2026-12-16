@@ -285,6 +285,12 @@ public:
 
     bool startSimulation(SimMode mode = SimMode::InPlace);
     void stopSimulation();
+    // The session's seed: what its random numbers come from (a script's
+    // math.random). Not set, each session draws its own, logs it, and a take
+    // records it. Set (any value but 0), every later session uses that one;
+    // 0 goes back to drawing. A running session keeps the one it has.
+    void     setSimSeed(uint64_t seed) { m_nextSimSeed = seed; }
+    uint64_t simSeed() const { return m_simSeed; }   // this session's, or the last one's
     // Plugin phases (update -> physics -> post-physics) on the sim world.
     // No-op unless simulating — the host decides pause by not calling it.
     void tickSimulation(float dt);
@@ -817,6 +823,8 @@ private:
     std::string                   m_simSnapshot;
     // Takes (R1). The override lets startReplay hand startSimulation the take's
     // start instead of snapshotting the edit world — one load path for both.
+    uint64_t                       m_nextSimSeed = 0;   // setSimSeed; 0: drawn
+    uint64_t                       m_simSeed = 0;
     bool                           m_takeRecording = false;
     take::Take                     m_take;
     bool                           m_replaying = false;

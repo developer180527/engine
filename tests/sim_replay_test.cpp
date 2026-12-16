@@ -41,12 +41,14 @@
 
 #include "core/memory/mem.h"
 #include "shell_run.h"   // runShell: std::system with one meaning on every OS
+#include "capi/eng_internal.h"   // engInternalHostLua
 #include "components/character_controller.h"
 #include "components/entity_id.h"
 #include "components/name.h"
 #include "components/rigid_body.h"
 #include "core/transform.h"
 #include "plugins/jolt_plugin.h"
+#include "plugins/lua_script_plugin.h"
 #include "runtime/input/input_manager.h"
 #include "runtime/input/input_sources.h"
 #include "runtime/platform/headless_platform.h"
@@ -159,6 +161,16 @@ static const std::filesystem::path& hermeticRoot() {
         std::filesystem::remove_all(d, ec);
         std::filesystem::create_directories(d / "assets", ec);
         std::ofstream(d / "project.json") << "{}\n";   // a project: the runtime makes none (WO-107)
+        // Random numbers in the world, from the session's seed (WO-143): no
+        // take replays unless it carries the seed it was recorded with.
+        std::filesystem::create_directories(d / "assets" / "scripts" / "autorun", ec);
+        std::ofstream(d / "assets" / "scripts" / "autorun" / "dice.lua", std::ios::binary) <<
+            "local M = {}\n"
+            "function M:onUpdate(dt)\n"
+            "  local ok, why = eng.setComponent(self.entity, 'core.Transform', { position = { x = math.random() } })\n"
+            "  if not ok then error(why) end\n"
+            "end\n"
+            "return M\n";
         return d;
     }();
     return p;
@@ -196,6 +208,8 @@ static int childReplay(const char* takePath, const char* outPath) {
     auto ctl = std::make_shared<Controller>(/*viaCAbi=*/true);
     ctl->bind(nullptr, &engine.commands());
     engine.plugins().add(std::make_shared<JoltPlugin>());
+    engInternalHostLua(&engine);
+    engine.plugins().add(std::make_shared<LuaScriptPlugin>());
     engine.plugins().add(ctl);
     engine.attachPlugins();
 
@@ -227,7 +241,7 @@ int main(int argc, char** argv) {
     {
         std::printf("\n-- 1. the take format --\n");
         take::Take t;
-        t.actionHash = 7; t.localController = 9; t.simDt = kDt;
+        t.actionHash = 7; t.localController = 9; t.seed = 13; t.simDt = kDt;
         t.start = R"({"entities":[]})";
         t.ticks.push_back({ 1, 11, 22, 0, 0 });
         simintent::Intent in{}; in.entity = 9; in.lookDx = 3.5f; in.held = 0x5;
@@ -237,7 +251,7 @@ int main(int argc, char** argv) {
         const std::vector<uint8_t> bytes = take::encode(t);
         take::Take back; std::string err;
         CHECK(take::decode(bytes.data(), bytes.size(), back, &err) &&
-              back.actionHash == 7 && back.localController == 9 &&
+              back.actionHash == 7 && back.localController == 9 && back.seed == 13 &&
               back.simDt == kDt && back.start == t.start &&
               back.ticks.size() == 2 && back.ticks[1].worldHash == 44 &&
               back.intents.size() == 1 && back.ticks[1].intentCount == 1 &&
@@ -282,6 +296,8 @@ int main(int argc, char** argv) {
     auto ctl  = std::make_shared<Controller>();
     ctl->bind(&engine.intents(), &engine.commands());
     engine.plugins().add(jolt);
+    engInternalHostLua(&engine);
+    engine.plugins().add(std::make_shared<LuaScriptPlugin>());
     engine.plugins().add(ctl);
     engine.attachPlugins();
 
@@ -484,6 +500,24 @@ int main(int argc, char** argv) {
         CHECK(!engine.startReplay(holey) && !engine.simulating(),
               "and so is one whose intent runs do not tile the intent array — a "
               "tick would otherwise be fed another tick's input");
+
+        // The same take with another seed: the script rolls other numbers.
+        take::Take reseeded = rec; reseeded.seed ^= 1;
+        const EngineRuntime::ReplayStatus other2 = replay(engine, reseeded);
+        CHECK(other2.firstDivergentTick == 1 && other2.kind == EngineRuntime::ReplayStatus::Divergence::World,
+              "with another seed it diverges at tick 1, in the world (%llu): the script's "
+              "math.random is in the take's reach, and the seed is what carries it",
+              (unsigned long long)other2.firstDivergentTick);
+
+        // Each session draws its own seed, until one is asked for.
+        auto seedOf = [&] { engine.startSimulation(EngineRuntime::SimMode::Snapshot);
+                            engine.stopSimulation(); return engine.simSeed(); };
+        const uint64_t one = seedOf(), two = seedOf();
+        engine.setSimSeed(99);
+        const uint64_t asked = seedOf(), again = seedOf();
+        engine.setSimSeed(0);
+        CHECK(one && two && one != two && asked == 99 && again == 99 && seedOf() != 99,
+              "each Play draws a new seed; setSimSeed holds one, and 0 lets go of it");
 
         // A replay drives the take's controller, then hands the runtime back.
         engine.setLocalController(0x55);

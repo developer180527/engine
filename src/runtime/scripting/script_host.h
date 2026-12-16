@@ -124,6 +124,9 @@ public:
             m_nameIndex[n.value] = e.id();
         });
     }
+    // The session's seed, from the runtime before any script starts.
+    void     setSimSeed(uint64_t s) { m_simSeed = s; }
+    uint64_t simSeed() const        { return m_simSeed; }
     void     beginSession() { ++m_epoch; } // invalidates entity refs from prior plays
     uint32_t epoch() const  { return m_epoch; }
 
@@ -729,6 +732,7 @@ private:
     float    m_dt      = 0.0f;
     double   m_elapsed = 0.0;
     uint64_t m_frame   = 0;
+    uint64_t m_simSeed = 0;
     uint32_t m_epoch   = 0;
     std::function<void(flecs::world&)> m_startScripts;
     LuaLibrary m_luaLibrary;

@@ -93,6 +93,16 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         m_playStart.entity = copy ? copy.id() : 0;
     }
 
+    // Before any plugin, kit or script starts: one may draw a number at once.
+    // A replay's is the take's; a drawn one is said, so a run seen once can be
+    // asked for again (setSimSeed).
+    if (m_replaying)        m_simSeed = m_replayTake.seed;
+    else if (m_nextSimSeed) m_simSeed = m_nextSimSeed;
+    else {
+        m_simSeed = generateEntityId();   // 64 random bits, never 0
+        LOG_INFO("Sim", "seed %llu", (unsigned long long)m_simSeed);
+    }
+    m_scriptHost->setSimSeed(m_simSeed);
     m_simulating = true;
     m_simElapsed = 0.0;
     m_simFrame   = 0;
@@ -659,6 +669,7 @@ bool EngineRuntime::startTakeRecording() {
     m_take.actionHash      = m_actionSet.declarationHash();
     m_take.localController = m_localController;
     m_take.simDt           = kSimDt;
+    m_take.seed            = m_simSeed;
     m_take.start           = m_simSnapshot;
     m_take.ticks.reserve(kReserveTicks);
     m_take.intents.reserve(kReserveTicks);

@@ -997,7 +997,7 @@ engine_test(mesh_ownership_test)
 engine_test(sim_command_test LIB engine_core)
 engine_test(move_composition_test LIB engine_core)
 
-engine_test(determinism_gate_test LABEL determinism TIMEOUT 300)
+engine_test(determinism_gate_test LIB engine_capi engine_runtime LABEL determinism TIMEOUT 300)
 
 # ── ...and the half of it that already holds, GATING ────────────────────────
 # Same binary, --gating: it runs only the (tier, comparison) pairs with no known
@@ -1200,7 +1200,7 @@ engine_test(snapshot_skinned_test)
 # Replay R1: record a take, replay it with no device, identical per-tick
 # command digests and world hashes — the test the command architecture has
 # named since its first stage.
-engine_test(sim_replay_test)
+engine_test(sim_replay_test LIB engine_capi engine_runtime)
 engine_test(keymap_test)
 engine_test(nav_test)
 # The PRIMITIVE tier of the engine API table (jobs / memory / drawSubmit) — the

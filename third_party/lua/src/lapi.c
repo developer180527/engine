@@ -12,6 +12,7 @@
 
 #include <limits.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "lua.h"
@@ -487,6 +488,29 @@ LUA_API const void *lua_topointer (lua_State *L, int idx) {
   }
 }
 
+
+
+/* ENGINE CHANGE (WO-143) */
+LUA_API const char *lua_identity (lua_State *L, int idx, char *buff) {
+  const TValue *o = index2value(L, idx);
+  unsigned int id;
+  switch (ttypetag(o)) {
+    case LUA_VTABLE: id = hvalue(o)->id; break;
+    case LUA_VLCL: case LUA_VCCL: id = clvalue(o)->c.id; break;
+    case LUA_VUSERDATA: id = uvalue(o)->id; break;
+    case LUA_VTHREAD: id = thvalue(o)->id; break;
+    case LUA_VLCF:  /* from a function of ours: the same wherever we are loaded */
+      snprintf(buff, LUA_IDENTITYSIZE, "builtin%+lld",
+               (long long)(cast_sizet(fvalue(o)) - cast_sizet(&lua_identity)));
+      return buff;
+    case LUA_VLIGHTUSERDATA:
+      snprintf(buff, LUA_IDENTITYSIZE, "%p", pvalue(o));
+      return buff;
+    default: return NULL;
+  }
+  snprintf(buff, LUA_IDENTITYSIZE, "0x%08x", id);
+  return buff;
+}
 
 
 /*

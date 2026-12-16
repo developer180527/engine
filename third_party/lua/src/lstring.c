@@ -243,6 +243,11 @@ TString *luaS_new (lua_State *L, const char *str) {
   unsigned int i = point2uint(str) % STRCACHE_N;  /* hash */
   int j;
   TString **p = G(L)->strcache[i];
+  /* ENGINE CHANGE (WO-143): a long string is not cached. A hit is by address,
+  ** and saves an allocation only for these: the collector's timing, which a
+  ** weak table shows to a script, depended on where strings lay. */
+  size_t len = strlen(str);
+  if (len > LUAI_MAXSHORTLEN) return luaS_newlstr(L, str, len);
   for (j = 0; j < STRCACHE_M; j++) {
     if (strcmp(str, getstr(p[j])) == 0)  /* hit? */
       return p[j];  /* that is it */
@@ -251,7 +256,7 @@ TString *luaS_new (lua_State *L, const char *str) {
   for (j = STRCACHE_M - 1; j > 0; j--)
     p[j] = p[j - 1];  /* move out last element */
   /* new element is first in the list */
-  p[0] = luaS_newlstr(L, str, strlen(str));
+  p[0] = luaS_newlstr(L, str, len);
   return p[0];
 }
 
@@ -264,6 +269,7 @@ Udata *luaS_newudata (lua_State *L, size_t s, int nuvalue) {
     luaM_toobig(L);
   o = luaC_newobj(L, LUA_VUSERDATA, sizeudata(nuvalue, s));
   u = gco2u(o);
+  u->id = ++G(L)->lastid;  /* ENGINE CHANGE (WO-143) */
   u->len = s;
   u->nuvalue = nuvalue;
   u->metatable = NULL;
