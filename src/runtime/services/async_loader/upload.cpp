@@ -85,18 +85,10 @@ bool AsyncLoader::drainOne(AssetStorage& storage) {
                 norm = storage.textures.addTexture(std::move(tex));
             }
         }
-        // mg.roughness / mg.metallic are carried here but were NEVER APPLIED:
-        // this path only ever memcpy'd baseColorFactor, so the material kept the
-        // struct defaults. (It was the source-import path's upload until WO-018;
-        // it now uploads only cooked content, and still drops these.)
-        //
-        // That the cooked values are dropped on this path looks like a real
-        // defect and is recorded as one (BUG-0013) rather than fixed in passing
-        // — it needs its own before/after on real content.
-        Material mat = Material::standard(mg.baseColorFactor,
-                                          Material::kStdDefaultRoughness,
-                                          Material::kStdDefaultMetallic,
-                                          base, norm);
+        // The cooked roughness and metallic, as AssetService's drain and
+        // cooked_upload apply them (BUG-0013: this path used the defaults).
+        Material mat = Material::standard(mg.baseColorFactor, mg.roughness,
+                                          mg.metallic, base, norm);
         mat.baseColorName = mg.baseColorName;
         mat.normalMapName = mg.normalMapName;
         matHandles[i] = storage.materials.addMaterial(std::move(mat));

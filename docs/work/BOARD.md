@@ -76,7 +76,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | **ready** | — |
 | [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
 | [WO-156](WO-156-cpp-sdk-header-retired.md) | The C++ SDK header retired — samples on the C API, tools on the engine's own headers | Providers & modules | public API (engine), samples/minimal_game, tools | M | blocked by WO-123 | — |
-| [WO-158](WO-158-async-loader-keeps-roughness-and-metallic.md) | One cooked material, one look — the AsyncLoader's upload keeps roughness and metallic (BUG-0013) | Asset import & cooking | docs, runtime | S | **ready** | — |
+| [WO-158](WO-158-async-loader-keeps-roughness-and-metallic.md) | One cooked material, one look — the AsyncLoader's upload keeps roughness and metallic (BUG-0013) | Asset import & cooking | docs, runtime, tests | S | **ready** | — |
 | [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | Process & context | .github, CMakeLists.txt | M | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.

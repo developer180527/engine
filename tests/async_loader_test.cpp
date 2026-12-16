@@ -15,6 +15,7 @@
 // with the real MeshCooker first (this test links the cook stack for that;
 // the loader itself does not). §1's missing file is "not cooked", and with no
 // cooker set that is a failure, which is still the waiter path under test.
+#include <cmath>
 #include <cstdio>
 #include <chrono>
 #include <filesystem>
@@ -239,6 +240,85 @@ int main() {
         // Close the registry first: Windows cannot delete registry.db while it
         // is open, and the throwing remove_all terminated a test that had passed
         // (0xc0000409, Windows CI, WO-038). Cleanup cannot fail the test.
+        reg.close();
+        { std::error_code ec; fs::remove_all(root, ec); }
+    }
+
+    // ── 5. One cooked material, one look (WO-158, BUG-0013) ──────────────────
+    // A cooked material reaches the engine by three paths: AssetService's sync
+    // load (cooked::buildMesh), its async drain, and this loader. The loader's
+    // upload built the material with the default roughness and metallic, so the
+    // same mesh was matte or shiny by who loaded it. One glTF, cooked with values
+    // far from the defaults, loaded all three ways: each must read them.
+    {
+        const fs::path root = fs::temp_directory_path() / "engine_asyncldr_material";
+        fs::remove_all(root);
+        fs::create_directories(root / "assets");
+        const fs::path src = root / "assets" / "tri.gltf";
+        constexpr float kR = 0.25f, kM = 0.8f;   // the defaults are 0.7 and 0
+        {
+            auto scene = impcontract::expected(impcontract::Case::UnitTriangle);
+            CHECK(!scene.materials.empty(), "the fixture has a material");
+            for (auto& m : scene.materials) { m.roughness = kR; m.metallic = kM; }
+            std::ofstream(src) << gltfw::write(scene);
+        }
+        assetlib::AssetRegistry reg;
+        CHECK(reg.open(root / ".cache" / "registry.db"), "a project registry");
+        reg.scan(root / "assets", root);
+        assetlib::CookPipeline pipe(reg, root, root / ".cache");
+        pipe.registerCooker(std::make_unique<MeshCooker>());
+        pipe.cookAll();
+
+        AsyncLoader loader;
+        loader.setRegistry(&reg);
+        loader.setProjectRoot(root);
+        const std::string cooked = loader.cookedPathFor(src.string()).string();
+
+        // The params block's roughness and metallic of a mesh's material.
+        auto params = [](const AssetRegistry& meshes, const MaterialRegistry& mats, MeshHandle h,
+                         float& r, float& m) {
+            const Mesh* rec = meshes.meshRecord(h);
+            const Material* mat = rec ? mats.getMaterial(rec->material) : nullptr;
+            const float* p = mat ? mat->block(Material::kStdParamsBlock, 4) : nullptr;
+            if (!p) return false;
+            r = p[Material::kStdRoughness]; m = p[Material::kStdMetallic];
+            return true;
+        };
+        auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+
+        {   // the AsyncLoader
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetStorage storage{meshes, textures, materials, nullptr, nullptr};
+            AsyncLoadResult got; bool done = false;
+            loader.load(src.string(), "tri", [&](const AsyncLoadResult& r, const std::string&) { got = r; done = true; });
+            for (int i = 0; i < 5000 && !done; ++i) { loader.drainOne(storage); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+            float r = -1, m = -1;
+            CHECK(done && params(meshes, materials, got.mesh, r, m) && near(r, kR) && near(m, kM),
+                  "the AsyncLoader keeps the cooked roughness and metallic (%.3f, %.3f)", r, m);
+        }
+        {   // AssetService's sync load: cooked::buildMesh
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetService service(AssetService::Config{meshes, textures, materials, nullptr, {}, nullptr, nullptr});
+            const MeshHandle h = service.loadMesh(cooked.c_str());
+            float r = -1, m = -1;
+            CHECK(params(meshes, materials, h, r, m) && near(r, kR) && near(m, kM),
+                  "AssetService's load keeps them (%.3f, %.3f)", r, m);
+        }
+        {   // AssetService's async drain
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetService service(AssetService::Config{meshes, textures, materials, nullptr, {}, nullptr, nullptr});
+            service.loadMeshAsync(cooked.c_str());
+            uint32_t id = 0;
+            for (int i = 0; i < 5000 && !id; ++i) {
+                service.drainUploads();
+                id = service.queryMesh(cooked.c_str());
+                if (!id) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            MeshHandle h; h.id = id;
+            float r = -1, m = -1;
+            CHECK(id && params(meshes, materials, h, r, m) && near(r, kR) && near(m, kM),
+                  "AssetService's async load keeps them (%.3f, %.3f)", r, m);
+        }
         reg.close();
         { std::error_code ec; fs::remove_all(root, ec); }
     }

@@ -5,7 +5,6 @@ status: reference
 
 What is wrong, or is a cost we chose, and has no test. One bullet each. When one
 is fixed, delete it; if it was a defect, add its line to [bugs/FIXED.md](bugs/FIXED.md).
-An open defect with a record of its own: [BUG-0013](bugs/BUG-0013-the-source-import-upload-path-drops-cooked-roughness.md).
 A `- **where** <path>` line under a bullet links it to the work orders that touch
 that path: `work_orders.py brief` shows it to whoever starts one. A question
 that becomes planned work moves into its order and leaves this page.

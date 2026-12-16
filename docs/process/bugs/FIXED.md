@@ -18,6 +18,7 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0010 | coverage | kit_lifecycle_test could never pass in CI | tests/CMakeLists.txt |
 | BUG-0011 | logic | two material representations, and which one ran was incidental | tests/material_form_test.cpp |
 | BUG-0012 | logic | glTF's absent-factor default reaches a renderer that cannot use it | tests/cooked_format/tests/gltf_pbr_factors.rs |
+| BUG-0013 | logic | the AsyncLoader's upload dropped the cooked roughness and metallic | tests/async_loader_test.cpp |
 | BUG-0014 | logic | a behaviour change smuggled into a behaviour-preserving migration | src/assets/info.md |
 | BUG-0015 | memory | a bounds check that overflowed and accepted the worst input | tests/cooked_format/tests/cshader_ddc.rs |
 | BUG-0016 | coverage | four cooked-asset lanes that never ran and reported ok | tests/cooked_format/src/harness.rs |

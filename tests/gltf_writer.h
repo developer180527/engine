@@ -171,7 +171,7 @@ std::string write(const ImportedScene& s, Extras x = {}, Authoring au = {}) {
         const Float4 c = s.materials[i].baseColorFactor;
         char fc[160]; std::snprintf(fc, sizeof fc, "[%g,%g,%g,%g]", c.x, c.y, c.z, c.w);
         materials += (i ? "," : "") + std::string("{\"name\":\"") + s.materials[i].name +
-                     "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + fc + ",\"roughnessFactor\":0.7,\"metallicFactor\":0}}";
+                     "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":" + fc + ",\"roughnessFactor\":" + std::to_string(s.materials[i].roughness) + ",\"metallicFactor\":" + std::to_string(s.materials[i].metallic) + "}}";
     }
     auto matrix = [](const Float4x4& m) {
         std::string out = "[";
