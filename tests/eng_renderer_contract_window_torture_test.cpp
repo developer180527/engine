@@ -73,7 +73,21 @@ struct Torture {
     bool chance(uint32_t pct) { return rnd(100) < pct; }
     float rf(float a, float b) { return a + (b - a) * float(rnd(10001)) / 10000.0f; }
 
+    // A covered window (SDL3 reports it: another window on top, as other GUI
+    // tests' windows are in a parallel ctest run) is drawn into by nobody: the
+    // runtime skips its frame by design (WindowState::unseen, WO-061). A check
+    // that ran while it was, or a few steps after, says nothing about the
+    // renderer, so it is counted, not failed. A runtime that believed its
+    // window covered all the time would pass every check that way: more than
+    // a tenth of the steps covered fails the run (see the end).
+    int lastCovered = -1000;
+    uint64_t coveredSteps = 0, frames = 0;   // frames: engine steps taken
+    bool coveredNow() {
+        WindowState st;
+        return rt && rt->platform().windowState(st) && st.unseen();
+    }
     void fail(const std::string& what) {
+        if (step - lastCovered < 40) { ++g_counts["a check skipped: the window was covered"]; return; }
         if (g_failures < 30) std::printf("  FAIL  step %d: %s (last error: %s)\n", step, what.c_str(), engGetLastErrorMessage());
         ++g_failures;
     }
@@ -171,6 +185,8 @@ struct Torture {
         else engSetComponent(w, sun, cT, &t, sizeof t);
         EngStepInfo si = ENG_INIT(EngStepInfo);
         expect(engStepWithDelta(e, 1.0 / 60.0, &si), ENG_OK, "engStepWithDelta");
+        ++frames;
+        if (coveredNow()) { lastCovered = step; ++coveredSteps; }
         if (rt->contractFrameDropped()) fail("a frame dropped");
         ++step;
         // Atlases kept: the screen UI's and each built panel's, never more.
@@ -547,9 +563,15 @@ int main(int argc, char** argv) {
     const int began = t.beginEngine();
     if (began == 77) { if (t.e) engDestroyEngine(t.e); return 77; }
     if (began == 0) t.run(steps);
+    if (t.coveredSteps * 10 > t.frames) {
+        std::printf("  FAIL  the window was covered for %llu frames of %llu (more than a tenth)\n",
+                    (unsigned long long)t.coveredSteps, (unsigned long long)t.frames);
+        ++g_failures;
+    }
     if (t.w) t.endWorld(false);
     if (t.e) engDestroyEngine(t.e);
-    std::printf("eng_renderer_contract_window_torture_test: %d steps; calls made:\n", t.step);
+    std::printf("eng_renderer_contract_window_torture_test: %d steps; %llu frames, %llu with the window covered; calls made:\n",
+                t.step, (unsigned long long)t.frames, (unsigned long long)t.coveredSteps);
     for (auto& [what, n] : g_counts) std::printf("    %8llu  %s\n", (unsigned long long)n, what.c_str());
     if (g_failures) {
         std::printf("eng_renderer_contract_window_torture_test: %d FAILURE(S)\n", g_failures);
