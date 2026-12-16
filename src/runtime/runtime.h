@@ -541,7 +541,9 @@ public:
     // startTakeRecording: a SNAPSHOT session, before its first tick. Snapshot
     // because the take's start IS the snapshot Play loads; before the first
     // tick because a take that began mid-session would claim a start its first
-    // recorded tick did not come from.
+    // recorded tick did not come from. During a replay it records that: the same
+    // start, seed and intents with this build's results, for a take whose game
+    // has changed on purpose.
     bool       startTakeRecording();
     take::Take stopTakeRecording();          // valid after stopSimulation too
     bool       takeRecording() const { return m_takeRecording; }

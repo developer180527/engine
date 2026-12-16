@@ -680,10 +680,6 @@ bool EngineRuntime::startTakeRecording() {
                   (unsigned long long)m_simFrame);
         return false;
     }
-    if (m_replaying) {
-        LOG_ERROR("Take", "cannot record a take during a replay");
-        return false;
-    }
     // ── Take memory is Tag::Replay, and it is reserved HERE, not per tick ──
     // A minute of ticks up front, so a recording of that length makes no
     // allocation inside the fixed step at all; past it the arrays double.
@@ -780,8 +776,10 @@ void EngineRuntime::injectReplayIntents() {
     const uint64_t idx = m_simFrame - 1;          // ticks count from 1
     if (idx >= m_replayTake.ticks.size()) return; // past the end: no input
     for (const simintent::Intent& in :
-         take::intentsOf(m_replayTake, m_replayTake.ticks[idx]))
+         take::intentsOf(m_replayTake, m_replayTake.ticks[idx])) {
         m_intents.submit(in);
+        if (m_takeRecording) m_sampledThisTick.push_back(in);
+    }
 }
 
 void EngineRuntime::takeTick(flecs::world& w) {

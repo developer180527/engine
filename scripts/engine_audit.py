@@ -707,7 +707,7 @@ def rule_sim_order() -> Rule:
             return True
         if any_decl.search(texts[rel]):
             return False
-        head = str(Path(rel).with_suffix(".h"))
+        head = Path(rel).with_suffix(".h").as_posix()
         if head != rel and head in texts and any_decl.search(texts[head]):
             return name in declared[head].values()
         return (member or name.startswith("m_")) and name in shared

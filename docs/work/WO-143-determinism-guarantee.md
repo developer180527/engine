@@ -13,9 +13,7 @@ touches: [src/runtime/runtime.h, src/runtime/runtime_sim.cpp, src/runtime/take.h
 source: research 2026-12-08 (Box2D 3.1's three levels and its float rules; Jolt's cross-platform mode and its push_heap tie bug; Rapier's enhanced-determinism; Factorio FFF #415, a thread-order desync hidden since 2017; Frontier at GDC 2024, "protect the programmer"; Riot's record-and-replay); DR-0044
 ---
 ## Why
-Determinism cannot be added once games depend on iteration order, clocks or unseeded randomness; it can only be kept. The instrument exists and is ahead of most engines: `simhash::hashWorld` over classified components, `determinism_gate_test` (7 tiers, A vs A' and 1 vs 2 frames per tick, all 14 pairs gating), takes (`take.h`, replay R1, a command digest and world hash per tick), commands that record intent (`sim_command.h`), no clock in the step (DET-01), ids minted in the sim from the world (WO-097), sorted contacts (DR-0038), `-ffp-contract=off` everywhere, correctly rounded `sin` and `pow`.
-
-L1 replay, L2 threads, L3 platforms, L4 rollback (its own order once L1-L3 hold): [DR-0047](../process/decisions/DR-0047-determinism-in-four-levels.md).
+Determinism cannot be added once games depend on iteration order, clocks or unseeded randomness; it can only be kept. The instrument exists and is ahead of most engines: `simhash::hashWorld` over classified components, `determinism_gate_test` (7 tiers, A vs A' and 1 vs 2 frames per tick, all 14 pairs gating), takes (`take.h`, replay R1, a command digest and world hash per tick), commands that record intent (`sim_command.h`), no clock in the step (DET-01), ids minted in the sim from the world (WO-097), sorted contacts (DR-0038), `-ffp-contract=off` everywhere, correctly rounded `sin` and `pow`. L1 replay, L2 threads, L3 platforms, L4 rollback (its own order once L1-L3 hold): [DR-0047](../process/decisions/DR-0047-determinism-in-four-levels.md).
 
 ## Done when
 **L1**
@@ -34,7 +32,7 @@ L1 replay, L2 threads, L3 platforms, L4 rollback (its own order once L1-L3 hold)
 
 **Kept honest**
 - [x] the decision record states the four levels, what each excludes (Lua state, Jolt internals and kit members are outside the hash until L4) and which test holds each: DR-0047
-- [ ] a take attached to a bug report becomes a test that replays it; the Last Rotor's scripted run (WO-124) is the first
+- [x] a take attached to a bug report becomes a test that replays it (2026-12-16): `ENGINE_RECORD_TAKE=<file>` makes the editor save each Play at Stop, and every file in `samples/last_rotor/takes/` is replayed by `last_rotor_take_test`, whose head says how to fix a bug with one. The first is a bot's 20 s at the mouse and keyboard, made the same to the byte on arm64 and x86-64 (Rosetta); a zombie 0.0001 m/s faster fails it at step 2. Found by it: BUG-0310. A run started again from a menu is not an intent, so a take is good up to there
 
 ## Not in scope
 L4 rollback (needs Jolt `SaveState`, a Lua snapshot or a rule that Lua holds no simulation state, and kit save/load hooks). Networking (`networking-is-a-provider`).

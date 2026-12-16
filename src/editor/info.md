@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-15
+verified: 2026-12-16
 covers:
   - src/editor/
 tests:
@@ -14,7 +14,7 @@ tests:
   - tests/editor_layout_test.cpp  # laying out: pick, rest on a surface, grid snap, Duplicate in place and in a row
   - tests/editor_prefab_test.cpp  # prefabs: create, place, apply, revert, a duplicated instance, save and reopen
   - tests/editor_nav_test.cpp     # Bake Navigation: one undo step, stale, saved, loaded by Play
-  - tests/editor_play_from_test.cpp # Play from Here and from Selection, with the game's kit; Stop as it was
+  - tests/editor_play_from_test.cpp # Play from Here and from Selection, with the game's kit; Stop as it was; a take of Play
 ---
 # Editor
 
@@ -108,7 +108,8 @@ the editor world and simulates a fresh copy (`m_rt.simWorld()`). Per frame
 while Playing (not Paused) the editor calls `m_rt.tickSimulation(dt)`, which
 runs the plugin phases in order (script intent lands in the same physics
 step — no input-latency frame). Stop calls `m_rt.stopSimulation()`; the
-editor world is untouched. Pause is purely "don't call tickSimulation".
+editor world is untouched. Pause is purely "don't call tickSimulation". With
+`ENGINE_RECORD_TAKE=<file>`, Stop saves a plain Play as a take, for a bug report.
 
 Play from Here and Play from Selection (the Play menu, WO-126) set a play
 start before Play (`EngineRuntime::setPlayStart`): the camera's eye and the

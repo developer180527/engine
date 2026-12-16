@@ -191,6 +191,7 @@ struct Kit {
         g.player.yaw = g.player.spawnYaw;
         if (!bakeNav(g) || !spawnPlayer(g))
             return eng::Error{ENG_ERROR_INTERNAL, "the game could not start (see the log)"};
+        declareIntents(g);
         respawnZombies(g);
         addPlayerSystems(g);
         addZombieSystems(g);

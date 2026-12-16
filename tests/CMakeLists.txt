@@ -2300,10 +2300,18 @@ if(ENGINE_BUILD_SAMPLES AND TARGET engine_cooking)
     target_include_directories(last_rotor_kit_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
     target_compile_definitions(last_rotor_kit_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
     add_dependencies(last_rotor_kit_test last_rotor_kit)
+    # Recorded sessions of the game, replayed: a bug report's take becomes a
+    # test by being put in that folder (WO-143).
+    engine_test(last_rotor_take_test LIB engine_capi)
+    target_include_directories(last_rotor_take_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
+    target_compile_definitions(last_rotor_take_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>"
+        LAST_ROTOR_TAKES="${CMAKE_SOURCE_DIR}/samples/last_rotor/takes")
+    add_dependencies(last_rotor_take_test last_rotor_kit)
     # Play from Here and from Selection, through the editor's session (WO-126).
     engine_test(editor_play_from_test LIB engine_capi engine_cooking editor_core)
     target_include_directories(editor_play_from_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/last_rotor/src)
-    target_compile_definitions(editor_play_from_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>")
+    target_compile_definitions(editor_play_from_test PRIVATE LAST_ROTOR_KIT="$<TARGET_FILE:last_rotor_kit>"
+        LAST_ROTOR_PROJECT="${CMAKE_SOURCE_DIR}/samples/last_rotor/project")
     add_dependencies(editor_play_from_test last_rotor_kit)
 endif()
 

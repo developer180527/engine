@@ -38,6 +38,7 @@
 #include "runtime/input/input.h"
 #include "runtime/platform/window_ops.h"
 #include "runtime/runtime.h"
+#include "runtime/take.h"
 #include "runtime/services/async_loader.h"
 #include "runtime/services/scene_assets_host.h"
 #include "scene/scene_serializer.h"
@@ -53,6 +54,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 // What the front end's UI is doing this turn of the loop.
 struct UiActivity {
@@ -200,7 +202,9 @@ public:
     void playWith(const EngineRuntime::PlayStart& start) {
         if (m_editor.simState != SimState::Editing) return;
         m_rt.setPlayStart(&start);
+        m_playFrom = true;
         play();
+        m_playFrom = false;
         m_rt.setPlayStart(nullptr);   // taken by that session, or by none
     }
     void play() {
@@ -215,6 +219,12 @@ public:
         // world, so Stop returns to the edit untouched.
         if (m_rt.startSimulation(EngineRuntime::SimMode::Snapshot)) {
             m_editor.simState = SimState::Playing;
+            // ENGINE_RECORD_TAKE=<file>: this session goes there at Stop, to
+            // attach to a bug report (tests/last_rotor_take_test.cpp).
+            // Not from Here or Selection: a take holds no such start.
+            const char* take = std::getenv("ENGINE_RECORD_TAKE");
+            if (take && *take && m_playFrom) LOG_WARN("Take", "not recorded: press Play, not Play from Here or Selection");
+            else if (take && *take && m_rt.startTakeRecording()) m_takePath = take;
             if (m_rt.kits().anyFailed()) m_kitLoadFailed = true;   // a kit failed to load: the UI says which
         }
     }
@@ -226,6 +236,17 @@ public:
         if (m_editor.simState == SimState::Editing) return;
         m_rt.stopSimulation();
         m_editor.simState = SimState::Editing;
+        if (!m_takePath.empty()) saveTake();
+    }
+    void saveTake() {
+        const take::Take t = m_rt.stopTakeRecording();
+        const std::vector<uint8_t> bytes = take::encode(t);
+        std::ofstream f(m_takePath, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(bytes.data()), (std::streamsize)bytes.size());
+        f.close();
+        if (f.good()) LOG_SUCCESS("Take", "%zu steps recorded → %s", t.ticks.size(), m_takePath.c_str());
+        else          LOG_ERROR("Take", "%s could not be written", m_takePath.c_str());
+        m_takePath.clear();
     }
     void togglePlay() { m_editor.simState == SimState::Editing ? play() : pause(); }
     // Play with the player starting at the editor camera's eye, facing where
@@ -674,6 +695,8 @@ private:
     double m_cap = -1.0, m_unfocusedCap = -1.0;
     bool m_kitQuit = false;                   // a kit asked to quit: its Play stops between frames
     bool m_kitLoadFailed = false;
+    bool m_playFrom = false;  // this Play is from Here or from Selection
+    std::string m_takePath;   // where this Play's take goes at Stop; empty: none
     int m_desiredSceneW = 1280, m_desiredSceneH = 720;
     int m_lastDesiredW = 0, m_lastDesiredH = 0, m_desiredStableFrames = 0;
     lay::DuplicateRow m_duplicateRow;   // Duplicate's "in a row" (WO-126)

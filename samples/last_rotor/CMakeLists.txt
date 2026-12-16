@@ -23,6 +23,19 @@ target_compile_features(last_rotor_kit PRIVATE cxx_std_17)
 set_target_properties(last_rotor_kit PROPERTIES PREFIX ""
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
     LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/kits)
+# The same sin and atan2 as the engine's on every machine (DR-0044): alone, a
+# macOS kit calls Apple's, and a take of the game parts from Linux (BUG-0310).
+# Hidden, so engModuleEntry is still all the kit exports.
+add_dependencies(last_rotor_kit engine_crmath)
+if(APPLE)
+    target_link_options(last_rotor_kit PRIVATE "LINKER:-load_hidden,$<TARGET_FILE:engine_crmath>")
+else()
+    target_link_libraries(last_rotor_kit PRIVATE engine_crmath)
+    if(NOT MSVC)
+        target_link_options(last_rotor_kit PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
+endif()
+set_property(TARGET last_rotor_kit APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:engine_crmath>)
 # The title, HUD and menus are libgui's widgets (eng_ui.h), where the engine
 # has game UI; without it the game plays with no screens.
 if(ENGINE_GAME_UI)
@@ -49,9 +62,9 @@ set_target_properties(sample_last_rotor PROPERTIES
 
 # The bot's run, headless on a fixed clock (WO-124 "kept honest"): the engine,
 # physics, rays, characters and the game's systems, end to end. Alive with at
-# least 2 killed (3 on an M4 Pro), not the exact count: physics need not match
-# bit for bit across compilers, and the first kill comes within half a second,
-# so 1 would prove little. 600 frames is 10 s of game.
+# least 2 killed: the first kill comes within half a second, so 1 would prove
+# little. 600 frames is 10 s of game. That every step gives the same world on
+# every machine is last_rotor_take_test's to say.
 if(BUILD_TESTING)
     add_test(NAME last_rotor_autoplay
              COMMAND sample_last_rotor --headless --autoplay --frames 600 --expect-kills 2

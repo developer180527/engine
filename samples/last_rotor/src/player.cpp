@@ -12,10 +12,7 @@
 
 namespace rotor {
 
-namespace {
-
-// Intents are recorded from the world's start: declared on the first step,
-// the first moment a code-first program has a running simulation.
+// When the world starts: a recording keeps the list of actions as it was then.
 void declareIntents(Game& g) {
     EngWorld* w = g.world.get();
     ok(engDeclareIntentAction(w, "Fire", &g.fireBit), "declare Fire");
@@ -24,8 +21,9 @@ void declareIntents(Game& g) {
     ok(engDeclareIntentAction(w, "Reload", &g.reloadBit), "declare Reload");
     ok(engDeclareIntentAction(w, "Interact", &g.interactBit), "declare Interact");
     ok(engSetLocalController(w, g.player.body), "the player is this machine's");
-    g.intentsDeclared = true;
 }
+
+namespace {
 
 V3 position(Game& g, EngEntity e) {
     eng::Result<EngTransform> t = g.world.entity(e).get(g.transform);
@@ -156,7 +154,6 @@ std::string exitReached(Game& g) {
 }
 
 void playerStep(Game& g, const eng::Step& s) {
-    if (!g.intentsDeclared) declareIntents(g);
     takeSurvivor(g);
     struct Write { Game& g; ~Write() { writeSurvivor(g); } } write{g};
     Player& p = g.player;

@@ -326,7 +326,10 @@ void title(LibguiUi* ui, Game& g, float w, float h) {
     fullScreen(ui, "title.back", kBack, w, h, Backdrop{g.ui.titleImage, g.ui.titleAspect}, paintTitle);
     static const char* const kItems[] = {"PLAY", "QUIT"};
     const int taken = menu(ui, "title.menu", rect(w * 0.08f - 24, h * 0.22f + 258, 360, 2 * 56), kItems, 2, g.ui.sel, false);
-    if (taken == 0) g.ui.screen = Screen::Playing, g.restart = true;
+    if (taken == 0) {
+        g.ui.screen = Screen::Playing;
+        g.restart = g.played;   // the first Play starts the world as it is
+    }
     if (taken == 1) g.ui.quit = true;
 }
 
@@ -538,6 +541,7 @@ void uiFrame(Game& g) {
     u.lastHealth = g.player.health;
     u.hurt = std::max(0.0f, u.hurt - dt / 0.6f);
 
+    if (u.screen == Screen::Playing) g.played = true;
     // The player died: the game over. Alive again (Try again, or Space in the
     // simulation): back to play.
     if (u.screen == Screen::Playing && g.player.dead) u.screen = Screen::Dead;

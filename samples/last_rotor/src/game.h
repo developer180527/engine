@@ -140,9 +140,11 @@ struct UiState {
 struct Game {
     eng::World world;
     UiState ui;
-    // A new run asked for (Play, Try again): done in the next step, since a
-    // teleport is a step's command.
+    // A new run asked for (Try again, Restart, Play after Quit to title): done
+    // in the next step, since a teleport is a step's command. It is not an
+    // intent, so a take (the session recorded) replays up to it and no further.
     bool restart = false;
+    bool played = false;   // the game has been played: the world is no longer as it started
     Meshes mesh;
     Looks look;
     eng::Component<EngTransform> transform;
@@ -163,7 +165,6 @@ struct Game {
     std::vector<V3> zombieSpawns;   // one entry per zombie, read from the ZombieSpawns
     std::vector<EngEntity> zombies;   // the living, and some just killed
     uint32_t fireBit = 0, jumpBit = 0, sprintBit = 0, reloadBit = 0, interactBit = 0;
-    bool intentsDeclared = false;
     bool autoplay = false;   // --autoplay: a bot plays (smoke runs, the CI run)
     std::vector<eng::System> systems;
 };
@@ -186,6 +187,7 @@ bool changeArea(Game& g, const char* scene);
 
 // player.cpp
 bool spawnPlayer(Game& g);
+void declareIntents(Game& g);   // once he exists, at the world's start
 void addPlayerSystems(Game& g);
 void respawnPlayer(Game& g);
 // The player's state to and from his rotor.Survivor (taken at the start of his
