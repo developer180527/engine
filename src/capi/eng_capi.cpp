@@ -120,6 +120,7 @@ struct EngEngine : englive::Quarantined {
     const bool registered;
     std::string appName = "engine";
     std::string projectPath;
+    content::MountHold mount;   // the project's packs, while the engine lives
     std::string projectTitle;   // engGetProjectWindowDesc's title, kept while the engine lives
     std::vector<std::pair<std::string, std::string>> providerChoices;   // overrides of project.json
     EngPacing   pacing = ENG_PACING_ENGINE;
@@ -519,7 +520,7 @@ EngResult engCreateEngine(const EngEngineDesc* in, EngEngine** out) {
             // The project's packs, when it is a shipped game's content (WO-128):
             // mounted before anything reads, so the scene below is found in them.
             std::string mountWhy;
-            if (!content::mount().mountRoot(d.project_path, mountWhy))
+            if (!e->mount.take(d.project_path, mountWhy))
                 return fail(ENG_ERROR_INVALID_ARGUMENT, "the game's content is damaged: " + mountWhy);
             content::installAssetlibReader();
             const ProjectContext p = ProjectContext::load(d.project_path);
@@ -581,7 +582,6 @@ EngResult engDestroyEngine(EngEngine* e) {
             e->rt->shutdown();
         }
         unloadModules(e);
-        content::mount().clear();   // mounted in engCreateEngine, with or without a runtime
         delete e;
         return ENG_OK;
     });

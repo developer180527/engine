@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-10
+verified: 2026-12-16
 parses-external-input: true
 covers:
   - src/core/content/
@@ -22,7 +22,7 @@ before. A shipped game's root is `Contents/Resources` in a Mac bundle and
 the working folder (Finder starts a game in `/`). `EngineRuntime::openProject`
 and `engCreateEngine` mount it before any loader runs, and
 `installAssetlibReader()` routes assetlib's readers (`assetlib/file_io.h`)
-through it. Audio streams packed entries in place (`locate`, `readRange`).
+through it. Each holds a `MountHold`; the last released closes the packs (BUG-0304). Audio streams packed entries in place (`locate`, `readRange`).
 The file format, threading and errors: `docs/contracts/pack-format.md`.
 
 **The user folder.** `userFolder()` is where a game writes saves, settings,

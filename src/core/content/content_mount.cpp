@@ -20,6 +20,24 @@ Mount& mount() {
     return m;
 }
 
+static int g_holds = 0;   // MountHolds that hold mount()
+
+MountHold::MountHold() { mount(); }   // made first, so it outlives this one
+
+bool MountHold::take(const fs::path& root, std::string& why) {
+    std::error_code ec;
+    if (g_holds == 0 || mount().root() != fs::absolute(root, ec).lexically_normal())
+        if (!mount().mountRoot(root, why)) return false;
+    if (!m_held) { m_held = true; ++g_holds; }
+    return true;
+}
+
+void MountHold::release() {
+    if (!m_held) return;
+    m_held = false;
+    if (--g_holds == 0) mount().clear();
+}
+
 void Mount::clear() {
     m_index.clear();
     m_packs.clear();

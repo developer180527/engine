@@ -313,14 +313,10 @@ bool EngineRuntime::openProject(const std::filesystem::path& root) {
     // packs when it is a shipped game, its loose files otherwise. Mounted
     // again only for another folder, so the C API's early mount is kept.
     {
-        std::error_code mec;
-        const auto want = std::filesystem::absolute(root, mec).lexically_normal();
-        if (content::mount().root() != want) {
-            std::string why;
-            if (!content::mount().mountRoot(root, why)) {
-                LOG_ERROR("Project", "the content of %s is damaged: %s", root.string().c_str(), why.c_str());
-                return false;
-            }
+        std::string why;
+        if (!m_mount.take(root, why)) {
+            LOG_ERROR("Project", "the content of %s is damaged: %s", root.string().c_str(), why.c_str());
+            return false;
         }
         content::installAssetlibReader();
     }
@@ -439,6 +435,7 @@ void EngineRuntime::shutdown() {
     if (m_platform) { m_platform->shutdown(); m_platform.reset(); }
     // The project's packs, open since it was mounted: an engine that has shut
     // down holds no file of its project. Windows refuses to delete an open
-    // file, so a shipped game's folder could not be removed (WO-157).
-    content::mount().clear();
+    // file, so a shipped game's folder could not be removed (WO-157). Only this
+    // runtime's share: another engine may be reading them (BUG-0304).
+    m_mount.release();
 }

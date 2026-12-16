@@ -74,6 +74,25 @@ private:
 // The process's mount. A game is one process with one content root.
 Mount& mount();
 
+// One owner's share of mount(). An engine and its runtime each hold one, and
+// the packs are let go when the last owner releases: an engine that stopped
+// holds no file (Windows refuses to delete one), and never unmounts the game
+// another engine, or its own next start, still reads (BUG-0304). take() the
+// root already mounted shares it; another root replaces it, as there is one
+// content root a process. Main thread, like mountRoot.
+class MountHold {
+public:
+    MountHold();
+    ~MountHold() { release(); }
+    MountHold(const MountHold&) = delete;
+    MountHold& operator=(const MountHold&) = delete;
+    bool take(const std::filesystem::path& root, std::string& why);
+    void release();
+
+private:
+    bool m_held = false;
+};
+
 // Assetlib's file reads, routed through mount() (core/content wires this at
 // boot, so a cooked scene, mesh, texture or shader comes out of a pack).
 void installAssetlibReader();

@@ -7,8 +7,13 @@
 //   3. The same project shipped (a pack in packs/): the per-user folder under
 //      HOME, named by project.json's "build".appId, created; never inside the
 //      project.
+//   4. Still that folder after another engine is destroyed, and after a start
+//      that failed: each unmounted the game's packs, so it read as a project in
+//      development and its saves went inside the game (BUG-0304). With the last
+//      engine gone, no pack is held.
 #include <eng/engine.h>
 
+#include "core/content/content_mount.h"
 #include "tools/packaging/pack_writer.h"
 
 #include <cstdio>
@@ -128,7 +133,25 @@ int main() {
         CHECK(r == ENG_OK && fs::path(s) == want.lexically_normal(), "its folder is the per-user one (%s)", s.c_str());
         CHECK(fs::is_directory(want), "and it exists");
         CHECK(!fs::exists(project / ".cache" / "user"), "nothing new inside the project");
+        {   // 4
+            EngEngine* other = make({});
+            engDestroyEngine(other);
+            CHECK(dirOf(e) == s, "another engine (no project) destroyed: still the per-user folder (%s)", dirOf(e).c_str());
+            other = make(project);
+            engDestroyEngine(other);
+            CHECK(dirOf(e) == s, "another on the same game destroyed: the same (%s)", dirOf(e).c_str());
+        }
+        CHECK(content::mount().packed(), "the first engine still has its pack");
         engDestroyEngine(e);
+        CHECK(!content::mount().packed(), "the last engine destroyed: no pack is held open");
+        {   // its own start failing leaves it as it was, with no other engine holding it
+            EngEngine* f = make(project);
+            const EngResult started = engStep(f, nullptr);
+            CHECK(started != ENG_OK, "its scene is damaged: the start is refused (%d)", started);
+            CHECK(dirOf(f) == s, "a start that failed: still the per-user folder (%s)", dirOf(f).c_str());
+            engDestroyEngine(f);
+        }
+        CHECK(!content::mount().packed(), "and none after that one");
         setEnv(var, saved);
     }
 
