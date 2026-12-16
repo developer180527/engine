@@ -28,7 +28,7 @@
 // and adds them one tier at a time — a divergence is attributed to a subsystem
 // instead of reported as "the world differs".
 //
-// ── THREE COMPARISONS ───────────────────────────────────────────────────────
+// ── FIVE COMPARISONS ────────────────────────────────────────────────────────
 //   A vs A'  two sequential runs, same process. CHEAP SAME-PROCESS
 //            reproducibility. It does NOT cover process-level variation: ASLR
 //            context, allocator history and global state are shared between
@@ -36,6 +36,10 @@
 //   A vs X   the same run in another process (this binary, --child). Other
 //            addresses, another start time: anything keyed by a pointer or
 //            seeded from a clock shows here and may not above (WO-143).
+//   A vs 1   one job worker, and A vs 16, more than most machines have cores,
+//            so jobs finish in other orders. A result merged in the order the
+//            threads finished in shows here (WO-143 L2; Factorio hid one for
+//            years, FFF #415). A runs on the machine's own count.
 //   A vs B   1 frame/tick vs 2 frames/tick, same total simulated time.
 //            Catches RENDER-RATE COUPLING. The more valuable of the two: A/A'
 //            finds implementation accidents, A/B finds architectural coupling
@@ -100,6 +104,7 @@
 
 #include "animation/clip_registry.h"
 #include "capi/eng_internal.h"             // engInternalHostLua: `eng` in the tiers' script
+#include "core/jobs/jobs.h"                 // the worker count
 #include "core/os/os_system.h"             // the second process
 #include "animation/ozz_bridge.h"
 #include "animation/skeleton_registry.h"
@@ -521,10 +526,10 @@ static const std::vector<Known> kKnown = {
     // someone updates that number deliberately.
 };
 // How many (tier, comparison) pairs the gating lane is expected to cover. It is
-// kTiers x 3 minus kKnown's size, and it is written down rather than computed
+// kTiers x 5 minus kKnown's size, and it is written down rather than computed
 // so that SHRINKING the gating lane is a deliberate act. Without it, adding a
 // kKnown row would quietly demote a pair and every lane would still be green.
-static constexpr int kExpectGating = 21;   // 7 tiers x 3 comparisons, 0 known
+static constexpr int kExpectGating = 35;   // 7 tiers x 5 comparisons, 0 known
 
 static const Known* findKnown(const char* tier, const char* cmp) {
     for (const auto& k : kKnown)
@@ -564,6 +569,9 @@ static AnimClip makeClip(const Skeleton& skel, float duration) {
         built.release(), ozz::Deleter<ozz::animation::Animation>());
     return clip;
 }
+
+static constexpr int kGateBoxes = 120;
+static int g_workers = 0;   // of the next runOnce: 0 the machine's own count
 
 static void buildWorld(flecs::world& w, const Tier& t, EngineRuntime& engine) {
     for (int i = 0; i < 24; ++i) {
@@ -655,7 +663,11 @@ static void buildWorld(flecs::world& w, const Tier& t, EngineRuntime& engine) {
     // Dynamic boxes dropped in a tight cluster so they land ON EACH OTHER —
     // contact events are what arrive from Jolt's worker threads in thread-race
     // order and land in CollisionEvents, a hashed component.
-    for (int i = 0; i < 40; ++i) {
+    //
+    // 120, because Jolt steps a world of fewer than 64 awake bodies on the
+    // calling thread alone (jolt_provider.cpp kPoolBodies): with the 40 there
+    // were, this tier ran no job from 2026-12-06 on and could not see a race.
+    for (int i = 0; i < kGateBoxes; ++i) {
         RigidBody rb{};
         rb.bodyType   = PhysicsBodyType::Dynamic;
         rb.halfExtent = { 0.5f, 0.5f, 0.5f };
@@ -754,6 +766,8 @@ function M:onStart()
     self.queries = {}
     for i = 1, 12 do self.queries[assert(eng.createQuery{{"core.Transform"}})] = i end
     self.weak = setmetatable({}, { __mode = "v" })
+    self.moved = assert(eng.subscribeChanges(assert(eng.findComponent("core.Transform"))))
+    self.lists = 7
     for i = 1, 40 do
         self.names["key_" .. i] = i
         self.objects[{}] = i
@@ -775,6 +789,9 @@ function M:onUpdate(dt)
     for i = 1, 20 do self.weak[self.n * 20 + i] = { self.n } end
     local _, caught = pcall(error, "a message long enough to be a long string in Lua, number " .. self.n)
     local _, bad = pcall(function() local x = nil; return x.y end)
+    -- Lists the engine hands out: their order is the script's.
+    for _, c in ipairs(assert(eng.readChanges(self.moved))) do self.lists = fold(self.lists, c.entity % 1000003 + c.kind) end
+    for _, c in ipairs(assert(eng.getContacts())) do self.lists = fold(self.lists, (c.self + 7 * c.other) % 1000003 + c.kind) end
     local alive = 0
     for _ in pairs(self.weak) do alive = alive + 1 end
     self.heard = fold(fold(fold(self.heard or 7, alive), bytes(caught)), bytes(bad))
@@ -782,18 +799,19 @@ function M:onUpdate(dt)
         position = { x = order(self.names), y = order(self.objects), z = order(self.functions) },
         scale    = { x = math.random(0, 1000000), y = self.sorted, z = bytes(tostring({}) .. string.format("%p", print)) },
         rotation = { x = self.heard, y = fold(order(self.timers), order(self.queries)),
-                     z = eng.randomInteger("gate", 0, 1000000), w = 1 },
+                     z = eng.randomInteger("gate", 0, 1000000), w = self.lists },
     })
     if not ok then error("the gate's script wrote nothing: " .. tostring(why)) end
 end
 
 return M
 )lua";
-static const char* const kScriptFields[9] = {
+static const char* const kScriptFields[10] = {
     "pairs over string keys", "pairs over table and coroutine keys", "pairs over function keys",
     "math.random", "table.sort's order of ties", "tostring and %p",
     "the collector's timing and error messages",
-    "pairs over timer and query handles", "eng.randomInteger" };
+    "pairs over timer and query handles", "eng.randomInteger",
+    "the order of changes and contacts" };
 
 // A directory with the one script above and no other content — made once a
 // process, so every run of every tier sees the same content. Each process its
@@ -819,8 +837,10 @@ static const std::filesystem::path& hermeticRoot() {
 struct RunResult {
     std::vector<uint64_t> perTick;
     std::vector<std::string> unclassifiedStart, unclassifiedEnd;
-    std::array<float, 9> script{};   // what the script last wrote (kScriptFields)
+    std::array<float, 10> script{};   // what the script last wrote (kScriptFields)
     bool scriptRan = false;
+    uint64_t jobs = 0;               // what the pool ran between the first tick and the last
+    uint32_t threads = 0;
     bool ok = false;
 };
 
@@ -853,8 +873,10 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     // A determinism gate whose result depends on its CWD is not one.
     cfg.projectRoot = hermeticRoot();
 
+    if (g_workers) jobs::init((uint32_t)g_workers);   // the runtime's own init then finds a pool
     EngineRuntime engine;
     if (!engine.init(cfg, std::make_unique<HeadlessPlatform>())) return;
+    out.threads = jobs::workerCount();
 
     if (t.physics)   engine.plugins().add(std::make_shared<JoltPlugin>());
     if (t.scripting) engine.plugins().add(std::make_shared<LuaScriptPlugin>());
@@ -910,6 +932,7 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     const float dt = (1.0f / 60.0f) / (float)framesPerTick;
     out.perTick.reserve((size_t)nTicks);
     uint64_t evStamp = 1;
+    const uint64_t jobsBefore = jobs::stats().jobsRun;
     bool heldW = false, heldD = false;   // key edges, driven per tick below
     for (int tick = 0; tick < nTicks; ++tick) {
         // A deterministic "hand": a slow sweep with a reversal, so the heading
@@ -1008,6 +1031,8 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
         out.perTick.push_back(simhash::hashWorld(w, want ? detail : nullptr));
     }
 
+    out.jobs = jobs::stats().jobsRun - jobsBefore;
+
     // End-of-run audit: a component type instantiated mid-run (a script
     // spawning something) is absent at the start and present here.
     simhash::auditCoverage(w, out.unclassifiedEnd);
@@ -1015,7 +1040,7 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     w.query_builder<const Transform, const Name>().build()
         .each([&](const Transform& tr, const Name& n) {
             if (n.value != "[autorun] gate") return;
-            out.script = { tr.position.x, tr.position.y, tr.position.z, tr.scale.x, tr.scale.y, tr.scale.z, tr.rotation.x, tr.rotation.y, tr.rotation.z };
+            out.script = { tr.position.x, tr.position.y, tr.position.z, tr.scale.x, tr.scale.y, tr.scale.z, tr.rotation.x, tr.rotation.y, tr.rotation.z, tr.rotation.w };
             out.scriptRan = tr.position.x != 0.0f;
         });
 
@@ -1041,11 +1066,13 @@ static int firstDiff(const std::vector<uint64_t>& a,
 
 // Re-runs both shapes to the divergent tick with per-type/per-entity detail on.
 // Costs the extra work ONLY on failure.
-static void explain(const Tier& t, int fptA, int fptB, int tick) {
+static void explain(const Tier& t, int fptA, int fptB, int workersB, int tick) {
     simhash::HashReport ra, rb;
     RunResult a, b;
     runOnce(t, fptA, tick + 1, a, tick, &ra);
+    g_workers = workersB;
     runOnce(t, fptB, tick + 1, b, tick, &rb);
+    g_workers = 0;
 
     std::printf("       differing component types:\n");
     for (const auto& [name, ha] : ra.perType) {
@@ -1105,6 +1132,12 @@ static void runInAnotherProcess(const Tier& t, int nTicks, RunResult& out) {
 }
 
 // Each tier's run A, made once: every comparison is against it.
+struct Other {
+    int      framesPerTick = 1;
+    int      workers       = 0;       // 0: the machine's own count
+    bool     process       = false;   // run A again, in another process
+};
+
 static const RunResult& runA(const Tier& t, int nTicks) {
     static std::vector<std::pair<const Tier*, RunResult>> made;
     for (const auto& m : made) if (m.first == &t) return m.second;
@@ -1114,13 +1147,23 @@ static const RunResult& runA(const Tier& t, int nTicks) {
     return made.back().second;
 }
 
-// fptB 0: B is run A in another process.
-static void compare(const Tier& t, const char* cmp, int fptB, int nTicks) {
-    const int fptA = 1;
+static void compare(const Tier& t, const char* cmp, const Other& other, int nTicks) {
+    const int fptA = 1, fptB = other.framesPerTick;
     const RunResult& a = runA(t, nTicks);
     RunResult b;
-    if (fptB) runOnce(t, fptB, nTicks, b, -1, nullptr);
-    else      runInAnotherProcess(t, nTicks, b);
+    g_workers = other.workers;
+    if (other.process) runInAnotherProcess(t, nTicks, b);
+    else               runOnce(t, fptB, nTicks, b, -1, nullptr);
+    g_workers = 0;
+    if (other.workers && b.ok) {
+        CHECK(b.threads == (uint32_t)other.workers + 1, "tier=%s %s ran on %u threads", t.name, cmp, b.threads);
+        // A tier whose work all ran on the calling thread is the same on any
+        // count, and would say nothing. Jolt's step is some twenty jobs, the
+        // animator's one or two.
+        if (t.physics || t.animator)
+            CHECK(b.jobs > (uint64_t)nTicks * 10 / (t.physics ? 1 : 40), "tier=%s %s gave the pool work (%llu jobs)", t.name, cmp,
+                  (unsigned long long)b.jobs);
+    }
     if (t.scripting && a.ok)
         CHECK(a.scriptRan, "tier=%s %s its script ran: with none, scripting is reproducible because nothing ran", t.name, cmp);
     if (!a.ok || !b.ok) {
@@ -1176,7 +1219,7 @@ static void compare(const Tier& t, const char* cmp, int fptB, int nTicks) {
             if (a.script[i] != b.script[i])
                 std::printf("       the script's %s: A %.9g  B %.9g\n", kScriptFields[i],
                             (double)a.script[i], (double)b.script[i]);
-    if (fptB) explain(t, fptA, fptB, d);   // another process cannot be asked again per entity
+    if (!other.process) explain(t, fptA, fptB, other.workers, d);   // another process cannot be asked again per entity
 }
 
 // ── --gating ────────────────────────────────────────────────────────────────
@@ -1243,26 +1286,33 @@ int main(int argc, char** argv) {
     std::printf("\n-- 3. A vs A' (same process, two sequential runs) --\n");
     for (const auto& t : kTiers) {
         if (gating && findKnown(t.name, "A/A'")) continue;
-        compare(t, "A/A'", 1, kTicks);
+        compare(t, "A/A'", {}, kTicks);
     }
 
     std::printf("\n-- 4. A vs B (1 frame/tick vs 2 — render-rate coupling) --\n");
     for (const auto& t : kTiers) {
         if (gating && findKnown(t.name, "A/B")) continue;
-        compare(t, "A/B", 2, kTicks);
+        compare(t, "A/B", {.framesPerTick = 2}, kTicks);
     }
 
     std::printf("\n-- 5. A vs X (the same run in another process) --\n");
     for (const auto& t : kTiers) {
         if (gating && findKnown(t.name, "A/X")) continue;
-        compare(t, "A/X", 0, kTicks);
+        compare(t, "A/X", {.process = true}, kTicks);
     }
+
+    std::printf("\n-- 6. A vs 1 and A vs 16 (job workers) --\n");
+    for (const auto& t : kTiers)
+        for (const auto& [cmp, workers] : { std::pair{"A/1", 1}, std::pair{"A/16", 16} }) {
+            if (gating && findKnown(t.name, cmp)) continue;
+            compare(t, cmp, {.workers = workers}, kTicks);
+        }
 
     // ── The gating lane must not have shrunk ────────────────────────────────
     {
         int covered = 0;
         for (const auto& t : kTiers)
-            for (const char* c : { "A/A'", "A/B", "A/X" })
+            for (const char* c : { "A/A'", "A/B", "A/X", "A/1", "A/16" })
                 if (!findKnown(t.name, c)) ++covered;
         CHECK(covered == kExpectGating,
               "the gating lane covers %d of %d tier/comparison pairs "
@@ -1270,7 +1320,7 @@ int main(int argc, char** argv) {
               "quietly DEMOTED a pair that used to be gated. That is allowed, "
               "but it has to be a deliberate act: update kExpectGating in the "
               "same change and say why",
-              covered, (int)(sizeof(kTiers) / sizeof(kTiers[0])) * 3,
+              covered, (int)(sizeof(kTiers) / sizeof(kTiers[0])) * 5,
               kExpectGating);
     }
 

@@ -1117,6 +1117,7 @@ inline bool loadEntityCborMap(flecs::entity e, const uint8_t* data, std::size_t 
     if (parentAtOut) *parentAtOut = parentAt;
 
     // In the tree's order (sorted by key), as the JSON reader keeps them.
+    // total: a name, then where its value lies.
     std::sort(unknown.begin(), unknown.end());
     for (const auto& u : unknown)
         loadUnknownJson(e, std::string(u.first), jsonAt(data, size, u.second));

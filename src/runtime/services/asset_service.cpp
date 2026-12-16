@@ -539,7 +539,9 @@ std::vector<std::string> AssetService::materialNames() {
     buildMaterialIndex();
     std::vector<std::string> out;
     out.reserve(m_materialByName.size());
+    // order-free: sorted below.
     for (const auto& [n, _] : m_materialByName) out.push_back(n);
+    // total: names, each once.
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -665,6 +667,7 @@ bool AssetService::unloadMesh(MeshHandle h) {
     bool destroy = true;
     {
         std::lock_guard<std::mutex> lk(m_loadedMtx);
+        // order-free: one entry holds a handle.
         for (auto it = m_loadedMeshes.begin(); it != m_loadedMeshes.end(); ) {
             const bool isLevel0 = it->second.h.id == h.id;
             const bool isLevel  = std::find_if(it->second.lods.begin(),
@@ -751,6 +754,7 @@ bool AssetService::unloadTexture(TextureHandle h) {
 void AssetService::dropAsyncTexture(TextureHandle h) {
     if (!m_async) return;
     std::lock_guard<std::mutex> lk(m_loadedMtx);
+    // order-free: each is kept or dropped on its own.
     for (auto it = m_async->loadedTextures.begin();
          it != m_async->loadedTextures.end(); ) {
         it = (it->second.id == h.id) ? m_async->loadedTextures.erase(it)
@@ -1133,6 +1137,7 @@ uint64_t AssetService::residentBytes() const {
     if (!m_async) return 0;
     std::lock_guard<std::mutex> lk(m_loadedMtx);
     uint64_t sum = 0;
+    // order-free: a sum.
     for (const auto& [k, e] : m_loadedMeshes) sum += e.bytes;
     return sum;
 }
@@ -1145,6 +1150,7 @@ bool AssetService::residencySweepNeeded() const {
     if (!m_async || m_residencyBudget == 0) return false;
     std::lock_guard<std::mutex> lk(m_loadedMtx);
     uint64_t total = 0;
+    // order-free: a sum.
     for (const auto& [k, e] : m_loadedMeshes) total += e.bytes;
     return total > m_residencyBudget;
 }
@@ -1164,6 +1170,7 @@ size_t AssetService::evictOverBudget(const std::unordered_set<uint32_t>& inUse) 
     {
         std::lock_guard<std::mutex> lk(m_loadedMtx);
         uint64_t total = 0;
+        // order-free: a sum.
         for (const auto& [k, e] : m_loadedMeshes) total += e.bytes;
         if (total <= m_residencyBudget) return 0;
 
@@ -1171,7 +1178,9 @@ size_t AssetService::evictOverBudget(const std::unordered_set<uint32_t>& inUse) 
         std::vector<const std::pair<const std::string,
                                     AssetService::MeshResidency>*> byAge;
         byAge.reserve(m_loadedMeshes.size());
+        // order-free: sorted below.
         for (const auto& kv : m_loadedMeshes) byAge.push_back(&kv);
+        // total: no two uses share a stamp (m_useClock).
         std::sort(byAge.begin(), byAge.end(),
                   [](auto* a, auto* b) {
                       return a->second.lastUse < b->second.lastUse;

@@ -75,6 +75,7 @@ void Buffer::sortForExecution() {
     // same entity in either order execute identically; `seq` is only the final
     // tie-break, so it never lets submission order decide an outcome that
     // (entity, source, kind) has already settled.
+    // total: each command has its own seq.
     std::sort(m_cmds.begin(), m_cmds.end(),
         [](const SimCommand& x, const SimCommand& y) {
             if (x.entity != y.entity) return x.entity < y.entity;

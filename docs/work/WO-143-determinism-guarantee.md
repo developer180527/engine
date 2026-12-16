@@ -41,8 +41,8 @@ Each level is a promise in the decision this order writes, held by a test that f
 - [x] every component type is classified or the world refuses to start, naming it (2026-12-16): types, not what entities hold, so one first used mid-run and the world's singletons are covered; timers are hashed now. A type first registered mid-run is not caught until the next start
 
 **L2**
-- [ ] the gate runs each tier with 1 and N job threads and compares; job results merge in an order that does not depend on which thread finished first
-- [ ] every sort in simulation code orders totally (ties broken by stable id) or is the engine's own; the audit refuses a bare `std::sort` there; iteration over unordered or pointer-keyed containers in simulation code refused the same way
+- [x] the gate runs each tier with 1 and 16 job workers against the machine's own count (2026-12-16, 35 pairs gating) and nothing diverged: job results merge in an order that does not depend on which thread finished first. Its physics tier had run no job since 2026-12-06 (BUG-0307); it checks now that the pool got work. With both contact sorts taken out it diverges at tick 0
+- [x] every sort in simulation code orders totally, and no walk of an unordered container reaches the simulation (2026-12-16: all read, none was wrong). The audit's DET-02 refuses an unstable sort or heap, and a walk of an unordered or pointer-keyed container, without a `// total:` or `// order-free:` reason beside it. It reads text, so a walk through an iterator kept elsewhere or an algorithm gets past it. The reasons for `jolt_provider.cpp` and `input_manager.cpp` stand in the audit until WO-124 lets go of them
 
 **L3**
 - [ ] Jolt's `JPH_CROSS_PLATFORM_DETERMINISTIC` when a project asks for L3; its cost measured on the Last Rotor and written here

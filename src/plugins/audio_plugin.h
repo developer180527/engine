@@ -112,6 +112,7 @@ public:
         if (m_openJob.valid()) { jobs::wait(m_openJob); m_openJob = {}; }
         if (!m_self) { reset(); return; }
         m_ready.store(false, std::memory_order_release);
+        // order-free: every one is destroyed.
         for (auto& [path, s] : m_sounds) m_provider->destroySound(m_self, s);
         m_provider->destroy(m_self);
         reset();
@@ -290,12 +291,14 @@ private:
 
     void stopAll() {
         if (!live()) { m_voices.clear(); m_handleOrder.clear(); return; }
+        // order-free: every one is stopped.
         for (auto& [h, v] : m_voices) m_provider->stop(m_self, v, 0);
         m_voices.clear();
         m_handleOrder.clear();
     }
 
     void reset() {
+        // order-free: every one is closed.
         for (auto& [path, sf] : m_streams) if (sf && sf->fp) std::fclose(sf->fp);
         m_streams.clear();
         m_residentBytes.clear();

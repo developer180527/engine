@@ -84,6 +84,7 @@ struct Timers {
     // An owner stopping: its timers go. How many.
     uint32_t dropOwned(const void* owner) {
         uint32_t n = 0;
+        // order-free: each timer is kept or dropped on its own.
         for (auto it = live.begin(); it != live.end();)
             if (it->second.owner == owner) { it = live.erase(it); ++n; }
             else ++it;

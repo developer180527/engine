@@ -162,6 +162,7 @@ void RendererHost::reloaded(EngAsset a) {
 
 void RendererHost::fileChanged(const std::filesystem::path& p) {
     const std::string changed = p.lexically_normal().generic_string();
+    // order-free: which of a file's assets the renderer reloads first; nothing simulated reads it.
     for (auto& [a, e] : m_entries)
         if (e.path.lexically_normal().generic_string() == changed) reloaded(a);
 }
@@ -180,6 +181,7 @@ void RendererHost::untake() {
 
 int RendererHost::held() const {
     int n = 0;
+    // order-free: a count.
     for (const auto& [a, e] : m_entries) n += int(e.holds);
     return n;
 }

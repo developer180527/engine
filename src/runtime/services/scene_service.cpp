@@ -373,6 +373,7 @@ void SceneService::enterWorld(flecs::world& world) {
 void SceneService::leaveWorld() {
     if (!m_outer.active) return;
     // Its entities die with the world: only the assets the scenes took.
+    // order-free: every one is released; the order reaches only mesh handles, which belong to the session.
     for (auto& [h, loaded] : m_scenes)
         for (MeshHandle mesh : loaded.meshHandles) m_assets.unloadMesh(mesh);
     m_scenes.clear();
@@ -410,7 +411,9 @@ struct SceneService::Template {
 };
 
 void SceneService::dropTemplates() {
+    // order-free: as leaveWorld, here and in the walk inside.
     for (auto& [path, t] : m_templates)
+        // order-free: see above.
         for (auto& [name, m] : t->meshes) {
             if (m.mesh.valid()) m_assets.unloadMesh(m.mesh);
             for (MeshHandle h : m.lods) m_assets.unloadMesh(h);
@@ -612,7 +615,9 @@ uint32_t SceneService::adopt(const std::string& path, std::vector<uint64_t> enti
 std::vector<uint32_t> SceneService::handles() const {
     std::vector<uint32_t> out;
     out.reserve(m_scenes.size());
+    // order-free: sorted below.
     for (const auto& [h, loaded] : m_scenes) out.push_back(h);
+    // total: handles, each once.
     std::sort(out.begin(), out.end());
     return out;
 }

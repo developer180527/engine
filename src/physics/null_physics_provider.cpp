@@ -144,6 +144,7 @@ uint32_t readBodies(void* p, uint32_t flags, EnginePhysicsBodyState* out, uint32
     }
     // Moved: teleported dynamic bodies, each once, in body order.
     std::vector<EnginePhysicsBodyId>& m = w->moved;
+    // total: plain handles.
     std::sort(m.begin(), m.end());
     m.erase(std::unique(m.begin(), m.end()), m.end());
     uint32_t used = 0;

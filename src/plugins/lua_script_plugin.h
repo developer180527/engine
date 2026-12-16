@@ -233,6 +233,7 @@ private:
     // One script on many entities is stopped once, not once for each.
     void stopModule(int moduleRef) {
         for (auto& inst : m_instances) if (inst.moduleRef == moduleRef) inst.errored = true;
+        // order-free: fills a set that is only looked up.
         for (auto& kv : m_moduleRefs)  if (kv.second == moduleRef) m_stoppedPaths.insert(kv.first);
     }
 
@@ -561,6 +562,7 @@ private:
         m_instances.clear();
     }
     void clearModules() {
+        // order-free: the registry slots a script cannot see.
         if (m_L) for (auto& kv : m_moduleRefs) luaL_unref(m_L, LUA_REGISTRYINDEX, kv.second);
         m_moduleRefs.clear();
         m_stoppedPaths.clear();
@@ -570,6 +572,7 @@ private:
     // ── Live script reload ───────────────────────────────────────────────
     bool anyScriptChanged() const {
         namespace fs = std::filesystem;
+        // order-free: whether any changed.
         for (const auto& [path, seen] : m_moduleMtimes) {
             std::error_code ec;
             auto t = fs::last_write_time(m_projectRoot / path, ec);

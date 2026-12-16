@@ -31,6 +31,7 @@ double pct(const std::vector<double>& sorted, double q) {
 Stats statsOf(std::vector<double> ms) {   // by value: sorted in place
     Stats s;
     if (ms.empty()) return s;
+    // total: plain numbers.
     std::sort(ms.begin(), ms.end());
     double sum = 0.0;
     for (double v : ms) sum += v;
@@ -238,8 +239,9 @@ void FrameStatsChannel::logDistribution(const char* tag, uint32_t warmup) const 
     std::vector<size_t> idx(n);
     for (size_t i = 0; i < n; ++i) idx[i] = i;
     const size_t worstN = std::min<size_t>(8, n);
+    // total: equal frames by index.
     std::partial_sort(idx.begin(), idx.begin() + (long)worstN, idx.end(),
-                      [&](size_t a, size_t b) { return iv[a] > iv[b]; });
+                      [&](size_t a, size_t b) { return iv[a] != iv[b] ? iv[a] > iv[b] : a < b; });
     std::printf("\n             worst %zu frames (frame: cadence / work / present ms)\n",
                 worstN);
     for (size_t i = 0; i < worstN; ++i) {

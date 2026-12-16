@@ -44,6 +44,7 @@ bool Buffer::submit(const Intent& in) {
 }
 
 void Buffer::sortForExecution() {
+    // total: each intent has its own seq.
     std::sort(m_intents.begin(), m_intents.end(),
         [](const Intent& a, const Intent& b) {
             if (a.entity != b.entity) return a.entity < b.entity;

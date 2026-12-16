@@ -433,6 +433,7 @@ Shape checkShape(lua_State* L, int idx, EngWorld* w) {
         }
     const uint64_t flecsId = engInternalComponentId(w, sh.id);
     if (const auto* d = engInternalWorldFlecs(w)->try_get<EntitySerde::DynamicLayouts>())
+        // order-free: an id has one layout.
         for (const auto& [n, layout] : d->byName)
             if (layout->id == flecsId) {
                 sh.layout = layout.get();

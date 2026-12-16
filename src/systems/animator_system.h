@@ -214,6 +214,7 @@ public:
     // Across every world this system has animated.
     size_t contextCount() const {
         size_t n = 0;
+        // order-free: a count.
         for (const auto& [world, wc] : m_worlds) n += wc.map.size();
         return n;
     }
@@ -401,6 +402,7 @@ private:
             m_work.push_back({&anim, &skin, &ctx, e.id(), skin.paletteSlot, skin.hasSkinMatrices});
         });
         if (wc.map.size() > m_work.size()) {
+            // order-free: each is kept or dropped on its own.
             for (auto it = wc.map.begin(); it != wc.map.end();) {
                 if (it->second.seenEpoch != wc.epoch) it = wc.map.erase(it);
                 else ++it;

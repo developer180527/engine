@@ -619,6 +619,7 @@ private:
         // A body goes with its entity, and with its RigidBody: an entity that
         // lives on without one (a pickup, a kit's engRemoveComponent) must not
         // leave a collider behind.
+        // total: plain ids.
         std::sort(m_gone.begin(), m_gone.end());
         for (flecs::entity_t id : m_gone) {
             auto it = m_bodies.find(id);
@@ -628,6 +629,7 @@ private:
             m_bodyFrom.erase(id);
             ++m_bodySetVersion;
         }
+        // total: plain ids.
         std::sort(goneChars.begin(), goneChars.end());
         for (flecs::entity_t id : goneChars) {
             auto it = m_chars.find(id);
@@ -923,6 +925,7 @@ private:
             m_records.push_back({b, sc.step});
         }
         m_stepContacts.clear();
+        // total: two it leaves equal are the same record.
         std::sort(m_records.begin(), m_records.end(), [](const Record& x, const Record& y) {
             if (x.r.self != y.r.self) return x.r.self < y.r.self;
             if (x.step != y.step) return x.step < y.step;

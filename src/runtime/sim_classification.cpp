@@ -177,7 +177,9 @@ void hTimers(flecs::entity, const void* p, Digest& d) {
     const auto& t = *static_cast<const Timers*>(p);
     std::vector<uint32_t> ids;
     ids.reserve(t.live.size());
+    // order-free: sorted below.
     for (const auto& [id, timer] : t.live) ids.push_back(id);
+    // total: ids, each once.
     std::sort(ids.begin(), ids.end());
     d.u64(ids.size());
     for (const uint32_t id : ids) {

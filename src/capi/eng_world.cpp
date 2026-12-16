@@ -895,6 +895,7 @@ std::vector<uint32_t> sortPhase(EngWorld* w, EngPhase phase, int64_t extra, std:
     std::vector<uint32_t> nodes;
     for (uint32_t i = 0; i < w->systems.size(); ++i)
         if ((w->systems[i].live || (int64_t)i == extra) && w->systems[i].phase == phase) nodes.push_back(i);
+    // total: each system has its own seq.
     std::sort(nodes.begin(), nodes.end(), [&](uint32_t a, uint32_t b) { return w->systems[a].seq < w->systems[b].seq; });
     const size_t n = nodes.size();
     if (std::all_of(nodes.begin(), nodes.end(), [&](uint32_t i) { return w->systems[i].after.empty(); })) return nodes;

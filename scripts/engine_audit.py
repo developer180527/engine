@@ -604,7 +604,8 @@ SIM_CLOCK_OK = {
 NONDETERMINISM = (
     (re.compile(r'\bnowNs\s*\('), "wall-clock (hid::nowNs)"),
     (re.compile(r'\b(?:steady|system|high_resolution)_clock\b'), "wall-clock (std::chrono)"),
-    (re.compile(r'\b(?:rand|srand|random|arc4random\w*|drand48)\s*\(|\bmt19937|\brandom_device\b'), "RNG"),
+    (re.compile(r'\b(?:rand|srand|random|arc4random\w*|drand48)\s*\(|\bmt19937|\brandom_device\b'
+                r'|\bstd::(?:ranges::)?shuffle\b|\bstd::\w+_distribution\b'), "RNG"),
     (re.compile(r'(?<![\w.>:])(?:std::|::)?(?:time|clock|gettimeofday|clock_gettime)\s*\(\s*(?:\)|NULL|nullptr|0|&|CLOCK)'),
      "wall-clock (C time)"),
     (re.compile(r'\bSDL_(?:GetTicks|GetPerformanceCounter|rand)\w*\s*\('), "SDL's clock or RNG"),
@@ -631,6 +632,110 @@ def rule_sim_determinism() -> Rule:
             if rx.search(text):
                 r.findings.append(Finding(r.id, f"{rel}:{what}",
                                           f"{rel} reads {what} inside the simulation path"))
+    return r
+
+
+# What a library leaves open, and fills differently on a Mac and on Linux: which
+# of two equal elements an unstable sort or a heap puts first, and the order an
+# unordered container (or one ordered by a pointer) is walked in.
+UNSTABLE = re.compile(r'\bstd::(?:ranges::)?(sort|partial_sort|nth_element|make_heap|push_heap|pop_heap|sort_heap|'
+                      r'priority_queue)\b')
+UNORDERED_DECL = re.compile(r'\bstd::(?:unordered_(?:multi)?(?:map|set)\s*<|(?:multi)?(?:map|set)\s*<\s*(?:const\s+)?'
+                            r'[\w:]+\s*\*)')
+
+
+# The reasons for code whose file another order holds (WO-124): move each into
+# its file as a comment once that is done. (file, how the line starts) -> why.
+SIM_ORDER_OK = {
+    ("src/physics/jolt_provider.cpp", "std::sort(m_sensorNow.begin()"): "total: plain keys",
+    ("src/physics/jolt_provider.cpp", "std::sort(local.begin()"): "total: two it leaves equal are the same bytes",
+    ("src/runtime/input/input_manager.cpp", "for (auto it = m_elected.begin()"):
+        "order-free: each is kept or dropped on its own",
+}
+
+
+def declared_after(text: str, at: int) -> str | None:
+    """The name a declaration whose template list opens before `at` gives, or None."""
+    depth, i = 1, at
+    while i < len(text) and depth:
+        depth += {"<": 1, ">": -1}.get(text[i], 0)
+        i += 1
+    m = re.match(r'\s*[&*]?\s*(\w+)\s*(?:[;={(,)]|$)', text[i:i + 120])
+    return m.group(1) if m else None
+
+
+def said(lines: list[str], at: int, word: str) -> bool:
+    """`word` with a reason in the comment on line `at`, or in the comment block above it."""
+    rx = re.compile(rf'//.*\b{word}: \S')
+    if rx.search(lines[at]):
+        return True
+    while at > 0 and lines[at - 1].lstrip().startswith("//"):
+        at -= 1
+        if rx.search(lines[at]):
+            return True
+    return False
+
+
+def rule_sim_order() -> Rule:
+    r = Rule("DET-02", "simulation code leaves no order to the standard library",
+             "docs/work/WO-143-determinism-guarantee.md — the Mac's and Linux's libraries order equal "
+             "elements differently, as Jolt found with push_heap, and walk a hash map differently.",
+             "the same game, the same input, another world on another OS. Sort with std::stable_sort, or "
+             "say what makes the order total ('// total: ...'); walk a container with an order, or say why "
+             "this walk's does not matter ('// order-free: ...').")
+    sources = [f for f in tracked(*SIM_CODE) if f.endswith((".h", ".cpp", ".hpp")) and f.startswith("src/")]
+    def unordered(text: str) -> dict[int, str]:
+        """Where each unordered container is declared, and its name."""
+        hits = ((m.start(), text.index("<", m.start()) + 1) for m in UNORDERED_DECL.finditer(text))
+        return {start: name for start, at in hits if (name := declared_after(text, at))}
+
+    texts = {rel: "\n".join(line.split("//", 1)[0] for line in read(rel).split("\n")) for rel in sources}
+    declared = {rel: unordered(text) for rel, text in texts.items()}
+    shared = {name for rel, d in declared.items() if rel.endswith((".h", ".hpp")) for name in d.values()}
+
+    def is_unordered(rel: str, at: int, name: str, member: bool) -> bool:
+        # The nearest declaration above decides (a local vector may have a map's
+        # name), then any in the file (a class's members stand at its end), then
+        # the file's own header, then any header's, for what is reached through
+        # an object or named as a member.
+        any_decl = re.compile(rf'[\w>&*]\s+[&*]?{name}\s*(?:[;={{\[]|$)', re.M)
+        above = [m for m in any_decl.finditer(texts[rel], 0, at) if not texts[rel][:m.start() + 1].endswith("return")]
+        if above:
+            return any(n == name and above[-1].start() >= start
+                       and ";" not in texts[rel][start:above[-1].start()] for start, n in declared[rel].items())
+        if name in declared[rel].values():
+            return True
+        if any_decl.search(texts[rel]):
+            return False
+        head = str(Path(rel).with_suffix(".h"))
+        if head != rel and head in texts and any_decl.search(texts[head]):
+            return name in declared[head].values()
+        return (member or name.startswith("m_")) and name in shared
+
+    used = set()
+
+    def excused(rel: str, line: str) -> bool:
+        hit = {k for k in SIM_ORDER_OK if k[0] == rel and line.strip().startswith(k[1])}
+        used.update(hit)
+        return bool(hit)
+
+    walks = re.compile(r'\bfor\s*\([^;{}]*?[^:]:(?!:)\s*([\w.\->()*]*?)(\w+)(?:\(\))?\s*\)'
+                       r'|\bfor\s*\(\s*auto\s+\w+\s*=\s*([\w.\->]*?)(\w+)\.begin\(\)')
+    for rel in sources:
+        raw, text = read(rel).split("\n"), texts[rel]
+        for m in UNSTABLE.finditer(text):
+            n = text.count("\n", 0, m.start())
+            if not said(raw, n, "total") and not excused(rel, raw[n]):
+                r.findings.append(Finding(r.id, f"{rel}:{m.group(1)}:{raw[n].strip()[:60]}",
+                                          f"{rel}:{n + 1} std::{m.group(1)} with no '// total:' reason"))
+        for m in walks.finditer(text):
+            n, name = text.count("\n", 0, m.start()), m.group(2) or m.group(4)
+            if (is_unordered(rel, m.start(), name, bool(m.group(1) or m.group(3)))
+                    and not said(raw, n, "order-free") and not excused(rel, raw[n])):
+                r.findings.append(Finding(r.id, f"{rel}:walk:{raw[n].strip()[:60]}",
+                                          f"{rel}:{n + 1} walks '{name}', which has no order of its own"))
+    for rel, start in sorted(set(SIM_ORDER_OK) - used):
+        r.findings.append(Finding(r.id, f"{rel}:unused:{start}", f"{rel} has no line '{start}': drop it from SIM_ORDER_OK"))
     return r
 
 
@@ -1301,7 +1406,7 @@ def rule_editor_holds_no_gpu_handle() -> Rule:
 RULES = (rule_core_purity, rule_editor_isolation, rule_game_ui_is_not_the_editors, rule_one_editor_ui, rule_one_window_backend, rule_old_sdk_header, rule_editor_holds_no_gpu_handle, rule_declared_edges,
          rule_acyclic_modules, rule_render_world_purity, rule_import_format_purity, rule_abi_group_wiring, rule_abi_offsets_tile,
          rule_abi_compat_coverage, rule_component_hash_membership,
-         rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism,
+         rule_fuzz_corpus, rule_tests_registered, rule_sim_determinism, rule_sim_order,
          rule_c_abi_header_purity, rule_bx_creep, rule_unknown_os_is_an_error,
          rule_only_core_os_talks_to_the_os,
          rule_threads_start_in_one_place,

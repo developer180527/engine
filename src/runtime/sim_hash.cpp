@@ -141,6 +141,7 @@ uint64_t hashWorld(flecs::world& w, HashReport* detail) {
         while (ecs_each_next(&it))
             for (int32_t i = 0; i < it.count; ++i) ents.push_back(it.entities[i]);
     }
+    // total: plain ids.
     std::sort(ents.begin(), ents.end());
     ents.erase(std::unique(ents.begin(), ents.end()), ents.end());
 
@@ -181,6 +182,7 @@ uint64_t hashWorld(flecs::world& w, HashReport* detail) {
             if (ecs_has_id(w, raw, ecs_pair(staleRel, entry.comp)))
                 stale.push_back(entry.canonicalIndex);
         }
+        // total: plain indices.
         std::sort(stale.begin(), stale.end());
         ed.u64(stale.size());
         for (uint32_t i : stale) ed.u32(i);
@@ -242,6 +244,7 @@ bool auditCoverage(flecs::world& w, std::vector<std::string>& unclassified) {
                 unclassified.push_back(comp.path("::", "").c_str());
         }
 
+    // total: names.
     std::sort(unclassified.begin(), unclassified.end());
     return unclassified.empty();
 }

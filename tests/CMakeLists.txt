@@ -999,7 +999,7 @@ engine_test(mesh_ownership_test)
 engine_test(sim_command_test LIB engine_core)
 engine_test(move_composition_test LIB engine_core)
 
-engine_test(determinism_gate_test LIB engine_capi engine_runtime LABEL determinism TIMEOUT 300)
+engine_test(determinism_gate_test LIB engine_capi engine_runtime LABEL determinism TIMEOUT 600)
 
 # ── ...and the half of it that already holds, GATING ────────────────────────
 # Same binary, --gating: it runs only the (tier, comparison) pairs with no known
@@ -1027,7 +1027,7 @@ add_test(NAME determinism_gate_gating COMMAND determinism_gate_test --gating)
 # The FULL run stays in the non-gating `determinism` lane above: it reports
 # every tier including any future kKnown divergence, while this one fails on any
 # divergence in a pair that is supposed to hold.
-set_tests_properties(determinism_gate_gating PROPERTIES LABELS unit TIMEOUT 300)
+set_tests_properties(determinism_gate_gating PROPERTIES LABELS unit TIMEOUT 600)   # 2.5 times as long with the job-worker pairs (WO-143)
 # Hermetic: builds skeletons/clips through ozz's offline builders, so it needs
 # no Assimp and no asset files (unlike anim_pose_test/clip_binding_test).
 engine_test(animator_system_test)
@@ -2326,7 +2326,7 @@ endif()
 # only where it has no measured time of its own, as on CI.
 foreach(_costly IN ITEMS
         "script_torture_1of4:300" "script_torture_2of4:300" "script_torture_3of4:300"
-        "script_torture_4of4:300" "render_list_torture_test:230" "determinism_gate_gating:110"
+        "script_torture_4of4:300" "render_list_torture_test:230" "determinism_gate_gating:275"
         "native_torture:100" "player_has_no_cook_stack:70" "cli_bad_input_test:50"
         "eng_api_misuse_test:45" "jobs_native_torture:45" "jobs_native_torture_small_pool:45"
         "guide_kit_steps:40" "eng_renderer_contract_window_torture_test:30" "jobs_lifecycle_test:25")
