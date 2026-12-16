@@ -5,8 +5,9 @@ title: Determinism in levels — replay across processes, any thread count, Mac 
 program: providers
 priority: P1
 size: L
-state: active
-claimed: 2026-12-16
+state: done
+done: 2026-12-16
+evidence: determinism_gate_test (35 pairs gating), platform_take_test and last_rotor_take_test on the macOS arm64, Linux x86-64 (GCC, Clang) and Linux arm64 CI legs, run 49733252076 (7e9710e4)
 owner: claude
 depends: []
 touches: [src/runtime/runtime.h, src/runtime/runtime_sim.cpp, src/runtime/take.h, src/runtime/take.cpp, src/runtime/sim_hash.h, src/runtime/sim_classification.cpp, src/runtime/sim_command.cpp, src/runtime/scripting/script_host.h, src/plugins/lua_script_plugin.h, src/capi/eng_lua.cpp, src/capi/eng_play.cpp, src/capi/eng_world.cpp, src/components/sim_random.h, src/components/timers.h, src/physics/jolt_jobs_adapter.h, third_party/lua/src/, tests/determinism_gate_test.cpp, scripts/engine_audit.py]   # 2026-12-16: not include/eng nor jolt_provider.cpp while WO-124 holds them; engRandom and the cross-platform mode need them, agreed with its owner then
@@ -28,7 +29,7 @@ Determinism cannot be added once games depend on iteration order, clocks or unse
 
 **L3**
 - [x] Jolt's `JPH_CROSS_PLATFORM_DETERMINISTIC`, always on rather than when a project asks (DR-0047). Cost, Release on an M4 Pro (2026-12-16): the Last Rotor's bot, 6000 frames, 78.5 ms of CPU without and 78.4 with; 120 bodies awake, 593 ms and 605 (+2 %)
-- [ ] a committed take replays to the same hashes on the macOS and Linux CI legs (`platform_take_test`, `tests/fixtures/platform.take`, 2026-12-16: arm64 unoptimized, arm64 Release and x86-64 Release under Rosetta agree at all 300 ticks; without the mode, or before BUG-0308, they part at tick 1). Ticked when the Linux legs pass; the farm's long runs are WO-084's
+- [x] a committed take replays to the same hashes on the macOS and Linux CI legs (`platform_take_test`, `tests/fixtures/platform.take`, 2026-12-16: arm64 unoptimized, arm64 Release and x86-64 Release under Rosetta agree at all 300 ticks; without the mode, or before BUG-0308, they part at tick 1). The macOS leg and all three Linux legs pass it (runs 49730441212, 49733252076). The farm's long runs are WO-084's
 
 **Kept honest**
 - [x] the decision record states the four levels, what each excludes (Lua state, Jolt internals and kit members are outside the hash until L4) and which test holds each: DR-0047

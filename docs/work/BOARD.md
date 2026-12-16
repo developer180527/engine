@@ -19,8 +19,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
-- [WO-143](WO-143-determinism-guarantee.md) **Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof** — claude, since 2026-12-16; 9/10 done; systems: capi, components, physics, plugins, runtime, tests, third_party/lua, tooling. Still open:
-  - a committed take replays to the same hashes on the macOS and Linux CI legs (`platform_take_test`, `tests/fixtures/platform.take`, 2026-12-16: arm64 unoptimized, arm64 Release and x86-64 Release under Rosetta agree at all 300 ticks; without the mode, or before BUG-0308, they part at tick 1). Ticked when the Linux legs pass; the farm's long runs are WO-084's
 - [WO-157](WO-157-windows-port.md) **The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12** — claude, since 2026-12-12; 0/4 done; systems: .github, core, editor, render, runtime, src, tests. Still open:
   - both Windows legs pass the unit lane, with no test skipped for being on Windows. The first run's own failures, each fixed or explained here:
   - the libgui editor runs on Windows: `editor_smoke` on a Windows leg, and the title bar's drawn buttons (minimise, maximise and restore, close) work (from WO-105)
@@ -41,7 +39,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
 | [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125 | — |
 | [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **ready** | — |
-| [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | Providers & modules | capi, components, physics, plugins, runtime, tests, third_party/lua, tooling | L | **active** 9/10 | claude |
 | [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | Providers & modules | assets, contract prefab-format, modules/assetlib, scene | M | **ready** | — |
 | [WO-155](WO-155-frame-as-a-job-graph.md) | The frame as a job graph, and the renderer off the main thread — a design first | Providers & modules | core/jobs, public API (eng), render, runtime | L | **ready** | — |
 | [WO-157](WO-157-windows-port.md) | The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12 | Providers & modules | .github, core, editor, render, runtime, src, tests | L | **active** 0/4 | claude |
@@ -65,7 +62,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-081](WO-081-farm-phase-0.md) | The home server, phase 0 — pulls main, builds four trees, quiet enough to measure, noise floor known | Process & context | tests, tooling | M | blocked by WO-080 | — |
 | [WO-082](WO-082-farm-results-db.md) | The farm's results database, A/B statistics and nightly report | Process & context | tests | M | blocked by WO-081 | — |
 | [WO-083](WO-083-farm-engine-benchmarks.md) | Engine benchmarks and profiling on the farm — headless workloads through the C API, instructions retired, flame graphs | Process & context | capi | L | blocked by WO-082 | — |
-| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082, WO-143 | — |
+| [WO-084](WO-084-farm-soak-fuzz-determinism.md) | Days-long soak, fuzzing at scale and the determinism lane on the farm | Process & context | tests, tooling | L | blocked by WO-082 | — |
 | [WO-119](WO-119-every-vendored-library-on-the-engine-heap.md) | Every vendored library's allocations are proven to land on the engine's heap | Process & context | core/memory, tests | S | **ready** | — |
 | [WO-123](WO-123-kits-on-eng.md) | C kits on eng; the kit ABI table retired | Providers & modules | public API (engine), runtime | L | blocked by WO-099, WO-135 | — |
 | [WO-125](WO-125-navigation-mesh-baking.md) | Navigation meshes baked where they belong: in code, at cook time, in the editor, and again when a door opens | Asset import & cooking | capi, components, editor, public API (eng), runtime, tests | L | **ready** | — |
@@ -119,4 +116,5 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 
 | order | title | done | evidence |
 |---|---|---|---|
+| [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | 2026-12-16 | determinism_gate_test (35 pairs gating), platform_take_test and last_rotor_take_test on the macOS arm64, Linux x86-64 (GCC, Clang) and Linux arm64 CI legs, run 49733252076 (7e9710e4) |
 | [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | 2026-12-15 | local macOS build on SDL3 and the full suite; audit rule PLAT-01 shown failing on a planted name; CI's Linux, Windows and sanitizer legs on the next push |
