@@ -103,6 +103,8 @@ ScriptHost before anything starts; `setSimSeed` fixes it; a take records it. The
 each tier with the same run in another process, under another project path. In the world it is
 `SimRandom` (`components/sim_random.h`): `engRandomFloat`'s streams, and where the world's handles
 are counted from. `startSimulation` refuses a world with a component type nobody classified.
+Entities count from a fixed id (`startGameIds`), so they do not depend on the engine's own types.
+What is promised, and which test holds it: DR-0047.
 
 The contact stream is classified too (WO-052): `ContactStream`, a world
 singleton, is hashed record by record in its stored order, and each body's

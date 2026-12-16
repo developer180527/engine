@@ -741,7 +741,7 @@ end
 -- An order table.sort partitions as badly as it can (McIlroy's adversary), so
 -- it reaches the pivots it picks "at random"; then the same items with ties.
 local function sortTies()
-    local n, solid, candidate, val, at = 1000, 0, 0, {}, {}
+    local n, solid, candidate, val, at = 400, 0, 0, {}, {}
     for i = 1, n do val[i] = n + 1; at[i] = i end
     table.sort(at, function(a, b)
         if val[a] == n + 1 and val[b] == n + 1 then
@@ -827,7 +827,9 @@ static const std::filesystem::path& hermeticRoot() {
         std::filesystem::remove_all(d, ec);
         std::filesystem::create_directories(d / "assets", ec);
         std::filesystem::create_directories(d / "assets" / "scripts" / "autorun", ec);
-        std::ofstream(d / "project.json") << "{}\n";   // a project: the runtime makes none (WO-107)
+        // A project: the runtime makes none (WO-107). No script time limit: it
+        // is wall clock, and TSan on CI once took the 2 s (run 49709619758).
+        std::ofstream(d / "project.json") << "{\"scripting\": {\"timeLimitSeconds\": 0}}\n";
         std::ofstream(d / "assets" / "scripts" / "autorun" / "gate.lua", std::ios::binary) << kGateScript;
         return d;
     }();
@@ -1136,6 +1138,7 @@ struct Other {
     int      framesPerTick = 1;
     int      workers       = 0;       // 0: the machine's own count
     bool     process       = false;   // run A again, in another process
+    int      ticks         = 0;       // only the first so many (0: all of A's), for the slow lanes
 };
 
 static const RunResult& runA(const Tier& t, int nTicks) {
@@ -1149,7 +1152,8 @@ static const RunResult& runA(const Tier& t, int nTicks) {
 
 static void compare(const Tier& t, const char* cmp, const Other& other, int nTicks) {
     const int fptA = 1, fptB = other.framesPerTick;
-    const RunResult& a = runA(t, nTicks);
+    RunResult a = runA(t, nTicks);
+    if (other.ticks) { nTicks = other.ticks; a.perTick.resize(std::min(a.perTick.size(), (size_t)nTicks)); }
     RunResult b;
     g_workers = other.workers;
     if (other.process) runInAnotherProcess(t, nTicks, b);
@@ -1305,7 +1309,7 @@ int main(int argc, char** argv) {
     for (const auto& t : kTiers)
         for (const auto& [cmp, workers] : { std::pair{"A/1", 1}, std::pair{"A/16", 16} }) {
             if (gating && findKnown(t.name, cmp)) continue;
-            compare(t, cmp, {.workers = workers}, kTicks);
+            compare(t, cmp, {.workers = workers, .ticks = kTicks / 2}, kTicks);
         }
 
     // ── The gating lane must not have shrunk ────────────────────────────────

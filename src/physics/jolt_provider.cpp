@@ -32,6 +32,9 @@
 #include <vector>
 
 #include <Jolt/Jolt.h>
+#ifndef JPH_CROSS_PLATFORM_DETERMINISTIC
+#error "Jolt is built without CROSS_PLATFORM_DETERMINISTIC: the simulation would differ by CPU (DR-0047)"
+#endif
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemSingleThreaded.h>

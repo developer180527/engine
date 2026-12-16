@@ -284,6 +284,11 @@ public:
     enum class SimMode { InPlace, Snapshot };
 
     bool startSimulation(SimMode mode = SimMode::InPlace);
+    // From here on `w`'s entities count from a fixed id, far above the engine's
+    // own types and systems. They used to follow on from those, so a build with
+    // another set (no game UI) gave every entity another id, which scripts see
+    // and contacts are ordered by (BUG-0308).
+    static void startGameIds(flecs::world& w);
     void stopSimulation();
     // The session's seed: what its random numbers come from (a script's
     // math.random). Not set, each session draws its own, logs it, and a take

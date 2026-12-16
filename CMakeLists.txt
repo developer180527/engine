@@ -498,6 +498,10 @@ set(JPH_USE_DX12         OFF CACHE BOOL "" FORCE)
 set(JPH_USE_VK           OFF CACHE BOOL "" FORCE)
 set(JPH_USE_MTL          OFF CACHE BOOL "" FORCE)
 set(JPH_USE_CPU_COMPUTE  OFF CACHE BOOL "" FORCE)
+# The same simulation on every CPU and compiler (WO-143 L3, DR-0047): no fused
+# multiply-add, no approximate reciprocals. Always on: the Last Rotor costs the
+# same with it, a pile of 120 bodies 2 to 3 % more (M4 Pro, 2026-12-16).
+set(CROSS_PLATFORM_DETERMINISTIC ON CACHE BOOL "" FORCE)
 add_subdirectory(third_party/JoltPhysics/Build)
 
 # ── recastnavigation — navmesh (Recast build + Detour runtime query) ──────

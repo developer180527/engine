@@ -999,7 +999,7 @@ engine_test(mesh_ownership_test)
 engine_test(sim_command_test LIB engine_core)
 engine_test(move_composition_test LIB engine_core)
 
-engine_test(determinism_gate_test LIB engine_capi engine_runtime LABEL determinism TIMEOUT 600)
+engine_test(determinism_gate_test LIB engine_capi engine_runtime LABEL determinism TIMEOUT 900)
 
 # ── ...and the half of it that already holds, GATING ────────────────────────
 # Same binary, --gating: it runs only the (tier, comparison) pairs with no known
@@ -1027,7 +1027,7 @@ add_test(NAME determinism_gate_gating COMMAND determinism_gate_test --gating)
 # The FULL run stays in the non-gating `determinism` lane above: it reports
 # every tier including any future kKnown divergence, while this one fails on any
 # divergence in a pair that is supposed to hold.
-set_tests_properties(determinism_gate_gating PROPERTIES LABELS unit TIMEOUT 600)   # 2.5 times as long with the job-worker pairs (WO-143)
+set_tests_properties(determinism_gate_gating PROPERTIES LABELS unit TIMEOUT 900)   # TSan on CI: 220 s before the job-worker pairs (WO-143)
 # Hermetic: builds skeletons/clips through ozz's offline builders, so it needs
 # no Assimp and no asset files (unlike anim_pose_test/clip_binding_test).
 engine_test(animator_system_test)
@@ -1203,6 +1203,10 @@ engine_test(snapshot_skinned_test)
 # command digests and world hashes — the test the command architecture has
 # named since its first stage.
 engine_test(sim_replay_test LIB engine_capi engine_runtime)
+# The same take on every platform (WO-143 L3): tests/fixtures/platform.take.
+engine_test(platform_take_test LIB engine_capi engine_runtime)
+target_compile_definitions(platform_take_test PRIVATE
+    PLATFORM_TAKE="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/platform.take")
 engine_test(keymap_test)
 engine_test(nav_test)
 # The PRIMITIVE tier of the engine API table (jobs / memory / drawSubmit) — the

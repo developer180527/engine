@@ -36,6 +36,11 @@
 #include "scene/entity_serializer.h"
 #include "scene/extensions.h"
 
+void EngineRuntime::startGameIds(flecs::world& w) {
+    constexpr uint32_t kFirst = 1u << 16;
+    ecs_entity_range_set(w, ecs_entity_range_new(w, kFirst, 0));
+}
+
 bool EngineRuntime::startSimulation(SimMode mode) {
     if (!m_initialized) {
         m_simError = "startSimulation() before init()";
@@ -86,6 +91,7 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         // entity — so installing it lazily at the first tick aborted Snapshot
         // Play of any scene with an animated character.
         m_animatorSystem.prepareWorld(*m_gameWorld);
+        startGameIds(*m_gameWorld);
         SceneSerializer::loadIntoWorld(m_simSnapshot, *m_gameWorld, storage);
         // Scenes loaded while it runs go into this world, not the edited one
         // (BUG-0265), and the snapshot is a loaded scene of its own, so a

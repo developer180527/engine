@@ -51,3 +51,4 @@ backfilled only when someone trips on them (WO-022).
 | [DR-0044](DR-0044-sin-and-pow-are-correctly-rounded.md) | sin, pow and the rest are CORE-MATH's, correctly rounded, in every program on every platform | 2026-12-04 | decided |
 | [DR-0045](DR-0045-the-editor-ui-is-libgui-only.md) | The editor's UI is libgui only; ImGui is deprecated, and no new editor UI is written in it | 2026-12-06 | decided |
 | [DR-0046](DR-0046-internal-until-games-prove-it.md) | The engine is internal until shipped games prove it; one boundary, one transition at a time | 2026-12-11 | decided |
+| [DR-0047](DR-0047-determinism-in-four-levels.md) | Determinism is promised in levels, each held by a test; every build simulates the same on every CPU | 2026-12-16 | decided |

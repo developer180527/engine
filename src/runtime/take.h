@@ -34,9 +34,10 @@
 //   * Simulation code reads INTENTS, not the device. During replay the sampler
 //     is off; a kit calling engineActionDown from onUpdate reads the live
 //     device instead of the recording, and its replay will diverge.
-//   * The same BINARY. worldHash is positional in the classification order
-//     (sim_hash.h's stated cost), so a take verifies only against the build
-//     that recorded it. The intents replay anywhere; the verdict does not.
+//   * The same SOURCE. worldHash is positional in the classification order
+//     (sim_hash.h's stated cost), so a take verifies only against builds of the
+//     code that recorded it, on macOS or Linux, arm64 or x86-64, optimized or
+//     not (platform_take_test, DR-0047). The intents replay anywhere.
 //
 // ── THE FORMAT ──────────────────────────────────────────────────────────────
 // Binary, little-endian host order (every target this engine builds for is

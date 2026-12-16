@@ -674,6 +674,7 @@ bool EngineRuntime::initSystems(const EngineConfig& cfg) {
     // Animation system — samples clips and writes bone palettes each frame.
     m_animatorSystem.init(m_ecs, m_skeletons, m_clips);
 
+    startGameIds(m_ecs);   // after the engine's own types, before any scene
     return true;
 }
 

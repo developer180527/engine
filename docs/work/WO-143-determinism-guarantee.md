@@ -15,23 +15,7 @@ source: research 2026-12-08 (Box2D 3.1's three levels and its float rules; Jolt'
 ## Why
 Determinism cannot be added once games depend on iteration order, clocks or unseeded randomness; it can only be kept. The instrument exists and is ahead of most engines: `simhash::hashWorld` over classified components, `determinism_gate_test` (7 tiers, A vs A' and 1 vs 2 frames per tick, all 14 pairs gating), takes (`take.h`, replay R1, a command digest and world hash per tick), commands that record intent (`sim_command.h`), no clock in the step (DET-01), ids minted in the sim from the world (WO-097), sorted contacts (DR-0038), `-ffp-contract=off` everywhere, correctly rounded `sin` and `pow`.
 
-What it does not cover, found 2026-12-08:
-1. **Lua differs per process.** Its string-hash seed is the time mixed with heap and code addresses (`lstate.c` `luai_makeseed`, not overridden), so `pairs` over string keys changes order run to run; `math.random` is seeded from `time(NULL)` and the sandbox opens it unseeded (`lua_script_plugin.h` `openSafeLibs`). A take replayed in another process diverges on either.
-2. **Nothing compares processes.** A vs A' shares the process (the test's header names this); anything keyed by address is invisible.
-3. **Nothing compares thread counts.** Box2D tests 1 to N; Factorio's 2017 bug was this.
-4. **Sort ties differ by library.** `std::sort` is unstable and libc++ (Mac) and libstdc++ (Linux) order equal keys differently, as Jolt found with `push_heap`; simulation code has 15 `std::sort` and 2 `std::stable_sort`.
-5. **Game code has no seeded randomness**, so kits will reach for `rand` or `std::random_device`.
-6. **Jolt runs without its cross-platform mode.**
-
-## The levels
-Each level is a promise in the decision this order writes, held by a test that fails when it breaks.
-
-| Level | Promise |
-|---|---|
-| **L1 Replay** | same binary, same machine, any process, any frame rate: the same hash every tick |
-| **L2 Threads** | L1 with any job thread count |
-| **L3 Platforms** | the same source built for macOS arm64 and Linux x86-64: the same hash every tick, when the project asks for it |
-| **L4 Rollback** | snapshot, restore and re-simulate: its own order once L1-L3 hold |
+L1 replay, L2 threads, L3 platforms, L4 rollback (its own order once L1-L3 hold): [DR-0047](../process/decisions/DR-0047-determinism-in-four-levels.md).
 
 ## Done when
 **L1**
@@ -45,12 +29,12 @@ Each level is a promise in the decision this order writes, held by a test that f
 - [x] every sort in simulation code orders totally, and no walk of an unordered container reaches the simulation (2026-12-16: all read, none was wrong). The audit's DET-02 refuses an unstable sort or heap, and a walk of an unordered or pointer-keyed container, without a `// total:` or `// order-free:` reason beside it. It reads text, so a walk through an iterator kept elsewhere or an algorithm gets past it. The reasons for `jolt_provider.cpp` and `input_manager.cpp` stand in the audit until WO-124 lets go of them
 
 **L3**
-- [ ] Jolt's `JPH_CROSS_PLATFORM_DETERMINISTIC` when a project asks for L3; its cost measured on the Last Rotor and written here
-- [ ] a committed take replays to the same hashes on the macOS and Linux CI legs; the farm's long runs are WO-084's
+- [x] Jolt's `JPH_CROSS_PLATFORM_DETERMINISTIC`, always on rather than when a project asks (DR-0047). Cost, Release on an M4 Pro (2026-12-16): the Last Rotor's bot, 6000 frames, 78.5 ms of CPU without and 78.4 with; 120 bodies awake, 593 ms and 605 (+2 %)
+- [ ] a committed take replays to the same hashes on the macOS and Linux CI legs (`platform_take_test`, `tests/fixtures/platform.take`, 2026-12-16: arm64 unoptimized, arm64 Release and x86-64 Release under Rosetta agree at all 300 ticks; without the mode, or before BUG-0308, they part at tick 1). Ticked when the Linux legs pass; the farm's long runs are WO-084's
 
 **Kept honest**
-- [ ] the decision record states the four levels, what each excludes (Lua state, Jolt internals and kit members are outside the hash until L4) and which test holds each
+- [x] the decision record states the four levels, what each excludes (Lua state, Jolt internals and kit members are outside the hash until L4) and which test holds each: DR-0047
 - [ ] a take attached to a bug report becomes a test that replays it; the Last Rotor's scripted run (WO-124) is the first
 
 ## Not in scope
-L4 rollback (needs Jolt `SaveState`, a Lua snapshot or a rule that Lua holds no simulation state, and kit save/load hooks). Networking (`networking-is-a-provider`). Fixed-point maths: Box2D, Jolt and Rapier reach L3 with IEEE floats.
+L4 rollback (needs Jolt `SaveState`, a Lua snapshot or a rule that Lua holds no simulation state, and kit save/load hooks). Networking (`networking-is-a-provider`).

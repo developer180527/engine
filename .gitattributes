@@ -1,3 +1,4 @@
 # Golden cooked scenes (scene_portability_test): compared byte for byte on
 # every platform, so git must never touch their line endings.
 *.cooked binary
+*.take binary
