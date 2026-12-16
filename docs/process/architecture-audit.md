@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-15
+verified: 2026-12-16
 covers:
   - scripts/engine_audit.py
   - scripts/audit_cron.sh
@@ -61,7 +61,7 @@ rule nobody agreed to.
 | `ABI-04` | every kit-visible component is in `componentLayoutHash` | `tests/component_abi_test.cpp` |
 | `TEST-01` | every fuzz target has a corpus with seeds, and vice versa | soak-fuzz plan §1.4 |
 | `TEST-02` | every test file is registered with ctest | `engineering-standards.md` §4.1 |
-| `DET-01` | the fixed step reads no clock and no RNG | `src/runtime/docs/info.md` |
+| `DET-01` | simulation code and our Lua read no clock and no RNG, but for the files it lists with a reason | `src/runtime/docs/info.md` |
 | `HDR-01` | the C ABI headers pull in nothing of ours | `extension-model.md` |
 | `RHI-01` | bgfx's math library (`bx/`) spreads no further outside the renderer | `docs/rhi/evidence-coupling.md` |
 | `IMP-01` | Assimp is included only by the Assimp front end (`src/assets/import/frontend_assimp*`); no debt since WO-018 deleted the two runtime importers | `docs/plans/imported-scene.md` §2 |

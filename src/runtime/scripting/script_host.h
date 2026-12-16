@@ -106,7 +106,9 @@ public:
         if (!w) return;
         // The world's timers (components/timers.h): made here, outside any
         // deferred scope, so a timer made inside one is there at once.
-        if (!w->has<Timers>()) w->set<Timers>({});
+        // New each Play, in place too: the last one's ended with it.
+        const SimRandom* random = w->try_get<SimRandom>();
+        w->set<Timers>(Timers(random ? random->seed : 0));
         std::weak_ptr<char> alive = m_aliveToken;
         m_nameObsSet = w->observer<const Name>().event(flecs::OnSet)
             .each([this, alive](flecs::entity e, const Name& n) {

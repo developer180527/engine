@@ -183,6 +183,8 @@ typedef EngResult (*EngClientFn_engSubscribeChanges)(EngWorld* world, EngCompone
 typedef EngResult (*EngClientFn_engUnsubscribeChanges)(EngWorld* world, EngChangeStream stream);
 typedef EngResult (*EngClientFn_engReadChanges)(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count);
 typedef EngResult (*EngClientFn_engGetTime)(EngWorld* world, EngTime* out);
+typedef EngResult (*EngClientFn_engRandomFloat)(EngWorld* world, const char* stream_or_null, float* out);
+typedef EngResult (*EngClientFn_engRandomInteger)(EngWorld* world, const char* stream_or_null, int64_t low, int64_t high, int64_t* out);
 typedef EngResult (*EngClientFn_engCreateTimer)(EngWorld* world, double seconds, EngBool repeat, EngTimer* out);
 typedef EngResult (*EngClientFn_engDestroyTimer)(EngWorld* world, EngTimer timer);
 typedef EngResult (*EngClientFn_engTakeTimerFires)(EngWorld* world, EngTimer timer, uint32_t* out_fires);
@@ -332,6 +334,8 @@ static struct {
     EngClientFn_engUnsubscribeChanges engUnsubscribeChanges;
     EngClientFn_engReadChanges engReadChanges;
     EngClientFn_engGetTime engGetTime;
+    EngClientFn_engRandomFloat engRandomFloat;
+    EngClientFn_engRandomInteger engRandomInteger;
     EngClientFn_engCreateTimer engCreateTimer;
     EngClientFn_engDestroyTimer engDestroyTimer;
     EngClientFn_engTakeTimerFires engTakeTimerFires;
@@ -539,6 +543,8 @@ ENG_API EngResult engSubscribeChanges(EngWorld* world, EngComponent component, E
 ENG_API EngResult engUnsubscribeChanges(EngWorld* world, EngChangeStream stream) { ENG_CLIENT_ABSENT(engUnsubscribeChanges, absent) return eng_client_procs.engUnsubscribeChanges(world, stream); }
 ENG_API EngResult engReadChanges(EngWorld* world, EngChangeStream stream, EngChange* out, uint32_t* count) { ENG_CLIENT_ABSENT(engReadChanges, absent) return eng_client_procs.engReadChanges(world, stream, out, count); }
 ENG_API EngResult engGetTime(EngWorld* world, EngTime* out) { ENG_CLIENT_ABSENT(engGetTime, absent) return eng_client_procs.engGetTime(world, out); }
+ENG_API EngResult engRandomFloat(EngWorld* world, const char* stream_or_null, float* out) { ENG_CLIENT_ABSENT(engRandomFloat, absent) return eng_client_procs.engRandomFloat(world, stream_or_null, out); }
+ENG_API EngResult engRandomInteger(EngWorld* world, const char* stream_or_null, int64_t low, int64_t high, int64_t* out) { ENG_CLIENT_ABSENT(engRandomInteger, absent) return eng_client_procs.engRandomInteger(world, stream_or_null, low, high, out); }
 ENG_API EngResult engCreateTimer(EngWorld* world, double seconds, EngBool repeat, EngTimer* out) { ENG_CLIENT_ABSENT(engCreateTimer, absent) return eng_client_procs.engCreateTimer(world, seconds, repeat, out); }
 ENG_API EngResult engDestroyTimer(EngWorld* world, EngTimer timer) { ENG_CLIENT_ABSENT(engDestroyTimer, absent) return eng_client_procs.engDestroyTimer(world, timer); }
 ENG_API EngResult engTakeTimerFires(EngWorld* world, EngTimer timer, uint32_t* out_fires) { ENG_CLIENT_ABSENT(engTakeTimerFires, absent) return eng_client_procs.engTakeTimerFires(world, timer, out_fires); }
@@ -696,6 +702,8 @@ ENG_API EngResult engClientLoad(EngGetProcFn get_proc, const char** missing_or_n
     ENG_CLIENT_LOAD(engUnsubscribeChanges)
     ENG_CLIENT_LOAD(engReadChanges)
     ENG_CLIENT_LOAD(engGetTime)
+    ENG_CLIENT_LOAD(engRandomFloat)
+    ENG_CLIENT_LOAD(engRandomInteger)
     ENG_CLIENT_LOAD(engCreateTimer)
     ENG_CLIENT_LOAD(engDestroyTimer)
     ENG_CLIENT_LOAD(engTakeTimerFires)

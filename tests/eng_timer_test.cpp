@@ -87,7 +87,7 @@ int main() {
 
     // The table itself: owners, reclaiming, ids.
     {
-        Timers t;
+        Timers t(1);
         int kitA = 0, kitB = 0;
         const uint32_t a = t.create(&kitA, 0.0, 1.0, true), b = t.create(&kitB, 0.0, 1.0, true),
                        s = t.create(nullptr, 0.0, 1.0, false);
@@ -108,10 +108,12 @@ int main() {
             t.take(nullptr, id, (double)i, &n);
         }
         CHECK(t.live.size() == 1, "ten thousand one-shots taken leave nothing behind (%zu)", t.live.size());
-        Timers other;   // another world (a later Play): its ids are never an earlier one's
+        Timers other(2), again(1);   // another Play's world, and a replay of the first
         const uint32_t later = other.create(nullptr, 0.0, 1.0, false);
-        CHECK(later > s && !other.take(nullptr, s, 0.0, &n), "a later world's ids are new; an old handle is stale");
-        Timers::useIdsUpTo(0xFFFFFFFFu);
+        CHECK(later != s && !other.take(nullptr, s, 0.0, &n), "another Play's ids are its own; an old handle is stale");
+        CHECK(again.create(&kitA, 0.0, 1.0, true) == a && again.create(&kitB, 0.0, 1.0, true) == b,
+              "with the same seed they are the same: a replay's script sees the numbers the take's did");
+        other.nextId = 0xFFFFFFFFu;
         const uint32_t last = other.create(nullptr, 0.0, 1.0, false);
         CHECK(last == 0xFFFFFFFFu && other.create(nullptr, 0.0, 1.0, false) == 0,
               "the last id is handed out once, then creating is refused, never wrapped");

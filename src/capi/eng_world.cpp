@@ -30,6 +30,7 @@
 #include "capi/eng_live.h"
 #include "components/camera.h"
 #include "components/change_stream.h"
+#include "components/sim_random.h"
 #include "components/timers.h"
 #include "components/character_controller.h"
 #include "components/character_state.h"
@@ -61,6 +62,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <type_traits>
@@ -168,12 +170,26 @@ constexpr uint32_t kMaxTerms = 16;
 // name whatever another has in the same place (BUG-0151). So a world mixes its
 // own mark into the top half of the handles it gives out, and takes it off
 // again on the way in: another world's is then no handle of this one. 65 535
-// marks, spread so that two worlds' differ in their high bits, which a
-// generation or an index does not reach in practice.
-uint32_t newMark() {
-    static std::atomic<uint32_t> serial{0};
-    for (;;)
-        if (const uint32_t m = (serial.fetch_add(1) + 1) * 40503u & 0xFFFFu) return m << 16;
+// marks, in the high bits, which a generation or an index does not reach in
+// practice.
+//
+// A simulation's world has its seed's (WO-143): a replay, in any process, gives
+// the numbers the take's game saw, and a table keyed by them goes through in
+// the same order. The next free mark if another seed's world has had it, so two
+// worlds' differ until all are used. A world not simulating has its own.
+uint32_t newMark(const flecs::world& w, const char* what) {
+    static std::mutex mutex;
+    static std::unordered_map<uint32_t, uint64_t> had;   // mark -> whose
+    static uint64_t serial = 0;
+    const SimRandom* r = w.try_get<SimRandom>();
+    const std::lock_guard<std::mutex> lock(mutex);
+    const uint64_t who = SimRandom::derive(r ? r->seed : ++serial, r ? what : "no simulation");
+    const uint32_t first = (uint32_t)(who % 0xFFFFu);
+    for (uint32_t i = 0; i < 0xFFFFu; ++i) {
+        const uint32_t m = (first + i) % 0xFFFFu + 1;
+        if (had.try_emplace(m, who).first->second == who) return m << 16;
+    }
+    return (first + 1) << 16;
 }
 
 // One component the C API can name. Engine ones ("core.Transform") have no
@@ -215,7 +231,7 @@ constexpr uint32_t kMaxBlobBytes = 16u << 20;
 
 class BlobStore final : public EntitySerde::DynamicBlobStore {
 public:
-    BlobStore() : m_firstGen(newMark() >> 1) {}   // where generations start: the world's mark
+    explicit BlobStore(uint32_t mark) : m_firstGen(mark >> 1) {}   // where generations start: the world's mark
     struct Slot {
         std::vector<uint8_t> bytes;
         uint32_t gen = 0;
@@ -341,7 +357,7 @@ std::shared_ptr<BlobStore> blobsOf(flecs::world& w) {
     const Undeferred undeferred(w.c_ptr());   // the first blob of a script's or system's scope is kept
     simhash::exemptId(w, w.component<EntitySerde::DynamicBlobsRef>(),
                       "C API bookkeeping — where blob bytes live; each blob is hashed through the field that holds it");
-    auto store = std::make_shared<BlobStore>();
+    auto store = std::make_shared<BlobStore>(newMark(w, "blobs"));
     w.set<EntitySerde::DynamicBlobsRef>({store});
     return store;
 }
@@ -466,7 +482,7 @@ struct EngWorld : englive::Quarantined {
     // them (BUG-0236). Dropped once nothing is deferred.
     PendingParents  pendingParents;
     CapiComponents* table = nullptr;
-    const uint32_t  mark = newMark();   // in each query, system and stream handle
+    uint32_t        mark = 0;   // newMark (makeWorld): in each query, system and stream handle
     std::vector<QueryEntry> queries;
     std::vector<changes::StreamId> streams;
     std::vector<EngQueryIter*> open;        // iterations between Begin and End, in that order
@@ -616,7 +632,7 @@ CapiComponents* tableOf(flecs::world& w) {
     if (!w.has<CapiComponents>()) {
         simhash::exemptId(w, w.component<CapiComponents>(),
                           "C API bookkeeping — which component ids the C API names; never simulated");
-        w.set<CapiComponents>({newMark(), {}});
+        w.set<CapiComponents>({newMark(w, "components"), {}});
         // The engine components this version exposes as bytes
         // (eng_components.h). Defaults are each type's own.
         auto& comps = w.get_mut<CapiComponents>().comps;
@@ -1149,6 +1165,7 @@ EngWorld* makeWorld(EngineRuntime* rt, flecs::world& fw) {
     auto w = std::make_unique<EngWorld>();
     w->rt = rt;
     w->w = &fw;
+    w->mark = newMark(fw, "world");
     w->table = tableOf(fw);
     w->first = std::make_unique<PhaseEdge>(w.get(), true);
     w->last = std::make_unique<PhaseEdge>(w.get(), false);

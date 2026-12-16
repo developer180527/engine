@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-11
+verified: 2026-12-16
 covers:
   - src/components/
 tests:
@@ -89,10 +89,13 @@ accumulate per frame and still feed movement and raycasts, which are simulation.
 Closing that needs the input layer named in `runtime/sim_command.h`.
 
 **Adding a component means classifying it.** `simhash::auditCoverage()` fails on
-any data component present in a world carrying neither tag, so the default is
-not "silently uncovered" but "the gate tells you to classify it". Every
+any component type in a world carrying neither tag, and `startSimulation`
+refuses such a world by the type's name (WO-143). Every
 exemption carries a written reason and the registry refuses one without it — an
 exemption with no reason is indistinguishable from an oversight.
+
+`Timers` (`timers.h`) and `SimRandom` (`sim_random.h`) are the simulation's own
+singletons: both start from the session's seed, and both are hashed.
 
 `PrefabInstance` and `PrefabPart` (`prefab_link.h`, WO-126) are exempt:
 they record where an instance came from, for the editor and the scene save,

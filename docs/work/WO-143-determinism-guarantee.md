@@ -9,7 +9,7 @@ state: active
 claimed: 2026-12-16
 owner: claude
 depends: []
-touches: [src/runtime/runtime.h, src/runtime/runtime_sim.cpp, src/runtime/take.h, src/runtime/take.cpp, src/runtime/sim_hash.h, src/runtime/sim_classification.cpp, src/runtime/sim_command.cpp, src/runtime/scripting/script_host.h, src/plugins/lua_script_plugin.h, src/capi/eng_lua.cpp, src/physics/jolt_jobs_adapter.h, third_party/lua/src/, tests/determinism_gate_test.cpp, scripts/engine_audit.py]   # 2026-12-16: not include/eng nor jolt_provider.cpp while WO-124 holds them; engRandom and the cross-platform mode need them, agreed with its owner then
+touches: [src/runtime/runtime.h, src/runtime/runtime_sim.cpp, src/runtime/take.h, src/runtime/take.cpp, src/runtime/sim_hash.h, src/runtime/sim_classification.cpp, src/runtime/sim_command.cpp, src/runtime/scripting/script_host.h, src/plugins/lua_script_plugin.h, src/capi/eng_lua.cpp, src/capi/eng_play.cpp, src/capi/eng_world.cpp, src/components/sim_random.h, src/components/timers.h, src/physics/jolt_jobs_adapter.h, third_party/lua/src/, tests/determinism_gate_test.cpp, scripts/engine_audit.py]   # 2026-12-16: not include/eng nor jolt_provider.cpp while WO-124 holds them; engRandom and the cross-platform mode need them, agreed with its owner then
 source: research 2026-12-08 (Box2D 3.1's three levels and its float rules; Jolt's cross-platform mode and its push_heap tie bug; Rapier's enhanced-determinism; Factorio FFF #415, a thread-order desync hidden since 2017; Frontier at GDC 2024, "protect the programmer"; Riot's record-and-replay); DR-0044
 ---
 ## Why
@@ -37,8 +37,8 @@ Each level is a promise in the decision this order writes, held by a test that f
 **L1**
 - [x] Lua seeded per world (2026-12-16): the state opens at Play with the session's seed, which a take records (version 2), and all its randomness comes from it: string hashes, `math.random`, `math.randomseed()`, `table.sort`'s pivots. Objects hash and print by an id, not an address; the collector's timing no longer depends on one, nor on where the project lies (`third_party/lua/ENGINE_CHANGES.md`). About 1 ns per object made. BUG-0305
 - [x] the gate compares run A with the same run in another process (A vs X, 21 pairs gating), and its script tiers run a script: before the fix all 12 script pairs diverged at tick 0, A vs A' in one process included, which had passed because no script ran
-- [ ] `engRandom` (C, Lua): streams seeded from the world and a name, recorded in takes; the audit refuses `rand`, `time`, `std::random_device` and clocks in simulation code
-- [ ] every component is classified (hashed, or exempt with its reason) or the world refuses to start, naming it
+- [x] `engRandomFloat`, `engRandomInteger` (C, Lua; 2026-12-16): a stream per name, from the session's seed, hashed. The numbers scripts and kits see for timers, queries, components, streams, blobs and scenes are counted from the seed too (BUG-0306). DET-01 refuses clocks and RNG in all simulation code and our Lua; the files that read one for something else are listed with what for. Left: asset handles are numbered by load order in the process, so a game must not order by them
+- [x] every component type is classified or the world refuses to start, naming it (2026-12-16): types, not what entities hold, so one first used mid-run and the world's singletons are covered; timers are hashed now. A type first registered mid-run is not caught until the next start
 
 **L2**
 - [ ] the gate runs each tier with 1 and N job threads and compares; job results merge in an order that does not depend on which thread finished first

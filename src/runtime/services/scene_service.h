@@ -142,6 +142,7 @@ private:
         bool active = false;
         flecs::world* world = nullptr;
         std::unordered_map<uint32_t, LoadedScene> scenes;
+        uint32_t nextHandle = 1;
     };
     PrimitiveLibrary* m_primitives  = nullptr;
     ClipLibrary*      m_clipLibrary = nullptr;   // optional skinned wiring

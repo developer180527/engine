@@ -53,6 +53,19 @@ bool EngineRuntime::startSimulation(SimMode mode) {
                  "will receive onSimulationStart without onAttach (lifecycle "
                  "violation; call attachPlugins() first)");
 
+    // Before anything is made in the world: its handles are counted from the
+    // seed, and a plugin, kit or script may draw a number as it starts. A
+    // replay's is the take's; a drawn one is said, so a run seen once can be
+    // asked for again (setSimSeed).
+    if (m_replaying)        m_simSeed = m_replayTake.seed;
+    else if (m_nextSimSeed) m_simSeed = m_nextSimSeed;
+    else {
+        m_simSeed = generateEntityId();   // 64 random bits, never 0
+        LOG_INFO("Sim", "seed %llu", (unsigned long long)m_simSeed);
+    }
+    m_scriptHost->setSimSeed(m_simSeed);
+    if (mode != SimMode::Snapshot) m_ecs.set<SimRandom>({m_simSeed, {}});
+
     if (mode == SimMode::Snapshot) {
         AssetStorage storage{m_assets, m_textures, m_materials,
                              &m_skeletons, &m_clips};
@@ -66,6 +79,7 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         // it, or engine reflected components would all land in Pending.
         MetaRegistry::registerAll(*m_gameWorld);
         simhash::registerClassification(*m_gameWorld);
+        m_gameWorld->set<SimRandom>({m_simSeed, {}});
         // BEFORE the snapshot is loaded (BUG-0062). The animator's palette
         // release hook is world state, flecs cannot set a hook on a component
         // already in use, and loadIntoWorld puts SkinnedMesh on every skinned
@@ -93,16 +107,6 @@ bool EngineRuntime::startSimulation(SimMode mode) {
         m_playStart.entity = copy ? copy.id() : 0;
     }
 
-    // Before any plugin, kit or script starts: one may draw a number at once.
-    // A replay's is the take's; a drawn one is said, so a run seen once can be
-    // asked for again (setSimSeed).
-    if (m_replaying)        m_simSeed = m_replayTake.seed;
-    else if (m_nextSimSeed) m_simSeed = m_nextSimSeed;
-    else {
-        m_simSeed = generateEntityId();   // 64 random bits, never 0
-        LOG_INFO("Sim", "seed %llu", (unsigned long long)m_simSeed);
-    }
-    m_scriptHost->setSimSeed(m_simSeed);
     m_simulating = true;
     m_simElapsed = 0.0;
     m_simFrame   = 0;
@@ -194,6 +198,18 @@ bool EngineRuntime::startSimulation(SimMode mode) {
             }
         }
     }
+    // Every component is classified (sim_hash.h), or the run is refused: one
+    // that is not is invisible to a take's world hash, so a replay would say
+    // "the same" without having looked at it (WO-143).
+    if (std::vector<std::string> unknown; !simhash::auditCoverage(simWorld(), unknown)) {
+        std::string names;
+        for (const std::string& u : unknown) names += (names.empty() ? "" : ", ") + u;
+        m_simError = "component(s) not classified as simulation state or exempt from it: " + names
+                   + " (simhash::declare or simhash::exempt, runtime/sim_hash.h)";
+        LOG_ERROR("Sim", "simulation refused: %s", m_simError.c_str());
+        stopSimulation();
+        return false;
+    }
     // Scripts last: their onStart may use any kit's components, and the scene's
     // data for them. A refused session, above, never starts one.
     try {
@@ -267,7 +283,10 @@ void EngineRuntime::stopSimulation() {
     m_scriptHost->setCommandBuffer(nullptr);   // no fixed step, no composition
     m_scriptHost->setIntentSource(nullptr, nullptr, nullptr);
     m_stableIdCache.clear();                   // entries point into a dead world
-    if (!m_gameWorld) m_ecs.remove<StableIdSequence>();   // in place: back to random ids for editing
+    if (!m_gameWorld) {                        // in place: back to random ids for editing
+        m_ecs.remove<StableIdSequence>();
+        m_ecs.remove<SimRandom>();
+    }
     m_authority.reset();                       // its query outlives the world otherwise
     if (m_gameWorld) m_sceneService->leaveWorld();   // its scenes' assets; the edited world's scenes back
     // The renderer back on the attached world while the snapshot still lives:

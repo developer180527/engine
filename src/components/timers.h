@@ -12,14 +12,17 @@
 // is not one of yours (stale), and an owner's timers go with its systems and
 // queries when it stops or reloads (engInternalDropOwned).
 //
-// Ids are never reused in the process, so a handle from an earlier Play, or
-// one already reclaimed, is refused, not aliased. A one-shot is reclaimed when
+// Ids are never reused in a world, and each world counts from a number of its
+// seed's (WO-143): the same in a replay, so a script may key a table by them,
+// and another in another Play, so a handle kept from an earlier one is refused
+// (but for a Play given the same seed on purpose). A one-shot is reclaimed when
 // its fire is taken: its handle is then stale.
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <unordered_map>
+
+#include "components/sim_random.h"
 
 struct Timers {
     // The shortest repeating period: a millisecond, far under a step and far
@@ -38,13 +41,16 @@ struct Timers {
         const void* owner = nullptr;
     };
     std::unordered_map<uint32_t, Timer> live;
+    uint32_t nextId = 1;   // 0: every id has been handed out
+
+    Timers() = default;
+    // In the lower half: two thousand million are left to hand out.
+    explicit Timers(uint64_t seed) : nextId((uint32_t)(SimRandom::derive(seed, "timers") >> 33) | 1u) {}
 
     // 0 when every id has been handed out: refused from then on, never wrapped.
     uint32_t create(const void* owner, double now, double seconds, bool repeat) {
-        uint32_t id = nextId().load(std::memory_order_relaxed);
-        do {
-            if (id == 0) return 0;
-        } while (!nextId().compare_exchange_weak(id, id + 1, std::memory_order_relaxed));
+        if (nextId == 0) return 0;
+        const uint32_t id = nextId++;
         live[id] = Timer{now, seconds, repeat, 0, owner};
         return id;
     }
@@ -91,16 +97,10 @@ struct Timers {
         const double n = (since + kSlack) / t.period;
         return n < 1.8e19 ? (uint64_t)n : UINT64_MAX;   // a cast past uint64_t is undefined
     }
-    // For tests: as if this many ids had been handed out.
-    static void useIdsUpTo(uint32_t next) { nextId().store(next, std::memory_order_relaxed); }
 
 private:
     std::unordered_map<uint32_t, Timer>::iterator find(const void* owner, uint32_t id) {
         auto it = live.find(id);
         return it != live.end() && it->second.owner == owner ? it : live.end();
-    }
-    static std::atomic<uint32_t>& nextId() {
-        static std::atomic<uint32_t> next{1};
-        return next;
     }
 };

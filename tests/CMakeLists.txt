@@ -406,6 +406,8 @@ set_tests_properties(cli_contract_test PROPERTIES LABELS unit TIMEOUT 300)
 engine_test(eng_play_test LIB engine_capi)
 # Timers (WO-110): counted in simulation time, asked not called back.
 engine_test(eng_timer_test LIB engine_capi)
+# Random numbers from the session's seed, by stream (WO-143).
+engine_test(eng_random_test LIB engine_capi)
 # Many entities read in one call (WO-099): what a renderer's copy reads a frame.
 engine_test(eng_batch_read_test LIB engine_capi)
 target_include_directories(eng_play_test PRIVATE ${CMAKE_SOURCE_DIR}/src)

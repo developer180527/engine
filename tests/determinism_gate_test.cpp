@@ -749,6 +749,10 @@ end
 
 function M:onStart()
     self.names, self.objects, self.functions = {}, {}, {}
+    self.timers = {}
+    for i = 1, 30 do self.timers[assert(eng.createTimer(i * 0.1, true))] = i end
+    self.queries = {}
+    for i = 1, 12 do self.queries[assert(eng.createQuery{{"core.Transform"}})] = i end
     self.weak = setmetatable({}, { __mode = "v" })
     for i = 1, 40 do
         self.names["key_" .. i] = i
@@ -777,17 +781,19 @@ function M:onUpdate(dt)
     local ok, why = eng.setComponent(self.entity, "core.Transform", {
         position = { x = order(self.names), y = order(self.objects), z = order(self.functions) },
         scale    = { x = math.random(0, 1000000), y = self.sorted, z = bytes(tostring({}) .. string.format("%p", print)) },
-        rotation = { x = self.heard, y = 0, z = 0, w = 1 },
+        rotation = { x = self.heard, y = fold(order(self.timers), order(self.queries)),
+                     z = eng.randomInteger("gate", 0, 1000000), w = 1 },
     })
     if not ok then error("the gate's script wrote nothing: " .. tostring(why)) end
 end
 
 return M
 )lua";
-static const char* const kScriptFields[7] = {
+static const char* const kScriptFields[9] = {
     "pairs over string keys", "pairs over table and coroutine keys", "pairs over function keys",
     "math.random", "table.sort's order of ties", "tostring and %p",
-    "the collector's timing and error messages" };
+    "the collector's timing and error messages",
+    "pairs over timer and query handles", "eng.randomInteger" };
 
 // A directory with the one script above and no other content — made once a
 // process, so every run of every tier sees the same content. Each process its
@@ -813,7 +819,7 @@ static const std::filesystem::path& hermeticRoot() {
 struct RunResult {
     std::vector<uint64_t> perTick;
     std::vector<std::string> unclassifiedStart, unclassifiedEnd;
-    std::array<float, 7> script{};   // what the script last wrote (kScriptFields)
+    std::array<float, 9> script{};   // what the script last wrote (kScriptFields)
     bool scriptRan = false;
     bool ok = false;
 };
@@ -1009,7 +1015,7 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     w.query_builder<const Transform, const Name>().build()
         .each([&](const Transform& tr, const Name& n) {
             if (n.value != "[autorun] gate") return;
-            out.script = { tr.position.x, tr.position.y, tr.position.z, tr.scale.x, tr.scale.y, tr.scale.z, tr.rotation.x };
+            out.script = { tr.position.x, tr.position.y, tr.position.z, tr.scale.x, tr.scale.y, tr.scale.z, tr.rotation.x, tr.rotation.y, tr.rotation.z };
             out.scriptRan = tr.position.x != 0.0f;
         });
 

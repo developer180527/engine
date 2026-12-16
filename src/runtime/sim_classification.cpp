@@ -20,6 +20,9 @@
 // indistinguishable from an oversight, and the registry refuses it.
 #include "runtime/sim_classification.h"
 
+#include <algorithm>
+#include <vector>
+
 #include <bx/math.h>
 
 #include "components/animator.h"
@@ -31,6 +34,12 @@
 #include "components/collision_events.h"
 #include "components/entity_id.h"
 #include "components/entity_id_util.h"   // StableIdSequence, StableIdIndex
+#include "components/event_component.h"  // EventRegistry
+#include "components/sim_random.h"
+#include "components/timers.h"
+#include "runtime/scripting/script_services.h"   // PhysicsServiceRef, AudioServiceRef
+#include "runtime/sim_hash.h"
+#include "scene/unknown_components.h"
 #include "components/light.h"
 #include "components/lod_mesh.h"
 #include "components/mesh_renderer.h"
@@ -154,6 +163,29 @@ void hStableIdSequence(flecs::entity, const void* p, Digest& d) {
     d.u64(static_cast<const StableIdSequence*>(p)->next);
 }
 
+// A stream not drawn from yet is as the seed makes it, and two sessions that
+// draw nothing are the same whatever their seeds: the seed itself is not hashed.
+void hSimRandom(flecs::entity, const void* p, Digest& d) {
+    const auto& r = *static_cast<const SimRandom*>(p);
+    d.u64(r.streams.size());
+    for (const auto& [name, state] : r.streams) { d.str(name); d.u64(state); }
+}
+
+// What each will do, in the order they were made. Not the ids (the seed's, see
+// hSimRandom) nor the owner, a pointer.
+void hTimers(flecs::entity, const void* p, Digest& d) {
+    const auto& t = *static_cast<const Timers*>(p);
+    std::vector<uint32_t> ids;
+    ids.reserve(t.live.size());
+    for (const auto& [id, timer] : t.live) ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    d.u64(ids.size());
+    for (const uint32_t id : ids) {
+        const Timers::Timer& timer = t.live.at(id);
+        d.f64(timer.start); d.f64(timer.period); d.boolean(timer.repeat); d.u64(timer.taken);
+    }
+}
+
 void hSpinner(flecs::entity, const void* p, Digest& d) {
     const auto& s = *static_cast<const Spinner*>(p);
     d.f32(s.speedYaw); d.f32(s.speedPitch);
@@ -178,10 +210,21 @@ void registerClassification(flecs::world& w) {
     declare<Spinner>(w,             hSpinner);
     declare<StableIdSequence>(w,    hStableIdSequence);
     declare<NavMesh>(w,             hNavMesh);
+    declare<SimRandom>(w,           hSimRandom);
+    declare<Timers>(w,              hTimers);
 
     // ── Not simulation state, each with its reason ──────────────────────────
     exempt<StableIdIndex>(w,
         "an index of who holds which stable id — derived from EntityId, which is hashed");
+    exempt<EventRegistry>(w,
+        "which component types are events — made by code at start; an event's age is hashed "
+        "with the entity that holds it");
+    exempt<PhysicsServiceRef>(w, "a pointer to the provider; what physics does reaches hashed components");
+    exempt<AudioServiceRef>(w,   "a pointer to the provider; sound is presentation");
+    exempt<UnknownComponents>(w,
+        "load-time bookkeeping — components of a kit that is not loaded, kept for the save; never simulated");
+    exempt<bx::Vec3>(w,       "a type fields are made of, registered for reflection; hashed inside what holds it");
+    exempt<bx::Quaternion>(w, "a type fields are made of, registered for reflection; hashed inside what holds it");
     exempt<PrevTransform>(w,
         "render interpolation snapshot — derived from Transform every tick, "
         "never read by the simulation");

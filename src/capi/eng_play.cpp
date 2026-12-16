@@ -15,6 +15,7 @@
 #include "components/character_controller.h"
 #include "components/entity_id_util.h"
 #include "components/collision_events.h"
+#include "components/sim_random.h"
 #include "core/debug_draw.h"
 #include "core/jobs/jobs.h"
 #include "core/logger.h"
@@ -815,6 +816,40 @@ EngResult engGetTime(EngWorld* w, EngTime* out) {
         t.elapsed_seconds = h->elapsed();
         t.frame = h->frame();
         return writeOut(out, t);
+    });
+}
+
+// ── Random numbers (eng_world.h, WO-143; components/sim_random.h) ────────────
+namespace {
+EngResult randomOf(EngWorld* w, SimRandom** out) {
+    ScriptHost* h = nullptr;
+    if (EngResult r = running(w, &h); r != ENG_OK) return r;
+    flecs::world* fw = engInternalWorldFlecs(w);
+    *out = fw ? fw->try_get_mut<SimRandom>() : nullptr;
+    return *out ? ENG_OK : fail(ENG_ERROR_INTERNAL, "this simulation's world has no random streams");
+}
+}  // namespace
+EngResult engRandomFloat(EngWorld* w, const char* stream, float* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        SimRandom* r = nullptr;
+        if (EngResult e = randomOf(w, &r); e != ENG_OK) return e;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        *out = r->unit(stream ? stream : "");
+        return ENG_OK;
+    });
+}
+EngResult engRandomInteger(EngWorld* w, const char* stream, int64_t low, int64_t high, int64_t* out) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        if (out) *out = 0;
+        SimRandom* r = nullptr;
+        if (EngResult e = randomOf(w, &r); e != ENG_OK) return e;
+        if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
+        if (low > high)
+            return fail(ENG_ERROR_INVALID_ARGUMENT, "low is " + std::to_string(low) + ", above high, " +
+                        std::to_string(high));
+        *out = r->range(stream ? stream : "", low, high);
+        return ENG_OK;
     });
 }
 

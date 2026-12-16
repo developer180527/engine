@@ -11,6 +11,7 @@
 #include "components/transform_hierarchy.h"   // safeReparent (depth/cycle-guarded)
 #include "components/entity_id_util.h"
 #include "components/name.h"
+#include "components/sim_random.h"
 #include "components/mesh_renderer.h"
 #include "components/camera.h"
 #include "components/rigid_body.h"
@@ -361,7 +362,12 @@ void SceneService::enterWorld(flecs::world& world) {
     m_outer.active = true;
     m_outer.world = m_world;
     m_outer.scenes.swap(m_scenes);
+    m_outer.nextHandle = m_nextHandle;
     m_world = &world;
+    // Counted from the session's seed, not on from what the editor has loaded:
+    // a replay in another process gives the numbers the take's game saw.
+    if (const SimRandom* r = world.try_get<SimRandom>())
+        m_nextHandle = (uint32_t)(SimRandom::derive(r->seed, "scenes") >> 34) | 1u;
 }
 
 void SceneService::leaveWorld() {
@@ -373,6 +379,7 @@ void SceneService::leaveWorld() {
     dropTemplates();
     m_world = m_outer.world;
     m_scenes.swap(m_outer.scenes);
+    m_nextHandle = m_outer.nextHandle;
     m_outer = {};
 }
 

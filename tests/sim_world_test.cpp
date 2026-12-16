@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "runtime/runtime.h"
+#include "runtime/sim_hash.h"
 #include "runtime/platform/headless_platform.h"
 
 namespace { int g_failures = 0; }
@@ -75,6 +76,21 @@ int main() {
         flecs::entity s = spawnSpinner(engine.simWorld());
         for (int i = 0; i < 30; ++i) { engine.tick(dt); engine.tickSimulation(dt); }
         CHECK(rotated(s), "second session spins too (cache rebound after stop)");
+        engine.stopSimulation();
+    }
+
+    // ── 4. A component nobody classified refuses the run, by name (WO-143) ──
+    // Declared only, on no entity yet: a kit that first uses it an hour in is
+    // told at Play, not by a replay that silently did not look.
+    {
+        struct Unclassified { int v = 0; };
+        engine.simWorld().component<Unclassified>();
+        CHECK(!engine.startSimulation(EngineRuntime::SimMode::InPlace) && !engine.simulating() &&
+              engine.simulationError().find("Unclassified") != std::string::npos,
+              "a world with an unclassified component refuses to start, naming it");
+        std::printf("        %s\n", engine.simulationError().c_str());
+        simhash::exempt<Unclassified>(engine.simWorld(), "a test's");
+        CHECK(engine.startSimulation(EngineRuntime::SimMode::InPlace), "classified, it starts");
         engine.stopSimulation();
     }
 

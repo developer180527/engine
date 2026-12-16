@@ -230,34 +230,17 @@ bool auditCoverage(flecs::world& w, std::vector<std::string>& unclassified) {
     const SimStateRegistry& reg = registryOf(w);
     unclassified.clear();
 
-    ecs_query_desc_t qd = {};
-    qd.terms[0].id = EcsAny;
-    ecs_query_t* q = ecs_query_init(w, &qd);
-    if (!q) {
-        LOG_ERROR("SimHash", "auditCoverage could not build its query");
-        return false;
-    }
-
-    ecs_iter_t it = ecs_query_iter(w, q);
-    while (ecs_query_next(&it)) {
+    // Component TYPES, not what entities hold now: one first put on an entity
+    // (or set as the world's singleton) in the middle of a run is caught at its
+    // start, and nothing is paid per entity.
+    ecs_iter_t it = ecs_each_id(w, ecs_id(EcsComponent));
+    while (ecs_each_next(&it))
         for (int32_t i = 0; i < it.count; ++i) {
-            flecs::entity e(w, it.entities[i]);
-            // A component TYPE entity is a declaration, not simulation data —
-            // and it carries the SimState/SimExempt tags themselves, which
-            // would otherwise audit as unclassified components.
-            if (e.has<flecs::Component>()) continue;
-
-            e.each([&](flecs::id id) {
-                if (!isAuditableComponent(w, id)) return;
-                if (findEntry(reg, id.entity().id())) return;
-                std::string path = id.entity().path("::", "").c_str();
-                if (std::find(unclassified.begin(), unclassified.end(), path)
-                    == unclassified.end())
-                    unclassified.push_back(std::move(path));
-            });
+            const flecs::entity comp(w, it.entities[i]);
+            if (comp == w.component<SimStateRegistry>()) continue;   // the classification itself
+            if (isAuditableComponent(w, flecs::id(w, comp.id())) && !findEntry(reg, comp.id()))
+                unclassified.push_back(comp.path("::", "").c_str());
         }
-    }
-    ecs_query_fini(q);
 
     std::sort(unclassified.begin(), unclassified.end());
     return unclassified.empty();

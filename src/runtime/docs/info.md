@@ -100,7 +100,9 @@ not "the simulation is bit-identical". That window is real; see the test header.
 
 **The session's seed (WO-143).** `startSimulation` draws one, logs it and gives it to the
 ScriptHost before anything starts; `setSimSeed` fixes it; a take records it. The gate compares
-each tier with the same run in another process, under another project path.
+each tier with the same run in another process, under another project path. In the world it is
+`SimRandom` (`components/sim_random.h`): `engRandomFloat`'s streams, and where the world's handles
+are counted from. `startSimulation` refuses a world with a component type nobody classified.
 
 The contact stream is classified too (WO-052): `ContactStream`, a world
 singleton, is hashed record by record in its stored order, and each body's

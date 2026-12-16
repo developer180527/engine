@@ -573,29 +573,59 @@ def rule_tests_registered() -> Rule:
 
 
 # ── Determinism + header hygiene ─────────────────────────────────────────────
-# The TUs that run inside the fixed step. Wall-clock and RNG here decide
-# simulation state, and the determinism gate can only catch that when a tier
-# happens to exercise the path — which is how hid::nowNs() survived in the tick.
-SIM_TUS = ("src/runtime/runtime_sim.cpp", "src/runtime/sim_command.cpp",
-           "src/runtime/sim_intent.cpp", "src/runtime/move_compose.cpp",
-           "src/runtime/take.cpp", "src/runtime/sim_hash.h",
-           "src/runtime/sim_command.h", "src/runtime/sim_intent.h")
+# Simulation code: everything that can run inside the fixed step, and Lua, whose
+# clock and addresses were in every script's world until BUG-0305. Wall-clock and
+# RNG here decide simulation state, and the determinism gate can only catch that
+# when a tier happens to exercise the path, which is how hid::nowNs() survived in
+# the tick. A file that reads one for something else is named below with what for.
+SIM_CODE = ("src/animation/*", "src/capi/*", "src/components/*", "src/physics/*",
+            "src/plugins/*", "src/runtime/*", "src/scene/*", "src/systems/*",
+            "third_party/lua/src/*")
+SIM_CLOCK_OK = {
+    "src/animation/clip_library.h": "logs how long a clip took to load",
+    "src/capi/eng_capi.cpp": "the frame's length and an event's time stamp, outside the step",
+    "src/components/entity_id_util.h": "ids for EDITING, which must differ between scenes; a "
+                                       "simulation's come from StableIdSequence. Also the session's seed",
+    "src/physics/jolt_jobs_adapter.h": "how long a start waits for the last session's jobs before giving up",
+    "src/runtime/frame_pacer.cpp": "sleeps until the next frame",
+    "src/runtime/frame_stats_channel.cpp": "measures frames",
+    "src/runtime/input/input_manager.cpp": "stamps the frame's pump, outside the step; a step's window is "
+                                           "that stamp and the accumulator (sim_clock.h), and a take holds the intents",
+    "src/runtime/input/input_sources.h": "stamps device events as they arrive, outside the step",
+    "src/runtime/runtime.h": "the last frame's time, for the next one's length",
+    "src/runtime/runtime_frame.cpp": "the frame's length, which the accumulator turns into whole steps",
+    "src/runtime/scripting/script_host.h": "how long an answer about a file on disk is kept",
+    "src/runtime/scripting/script_watchdog.h": "stops a script that runs too long: that run is not "
+                                               "reproducible, and it is said",
+    "src/runtime/ui/game_ui.cpp": "presentation: the UI animates with the frame",
+    "src/runtime/ui/game_ui.h": "presentation: the UI animates with the frame",
+    "third_party/lua/src/loslib.c": "os.*: never opened in a game (openSafeLibs)",
+}
 NONDETERMINISM = (
     (re.compile(r'\bnowNs\s*\('), "wall-clock (hid::nowNs)"),
-    (re.compile(r'std::chrono::[a-z_]*clock'), "wall-clock (std::chrono)"),
-    (re.compile(r'\brand\s*\(\)|\bmt19937\b|\brandom_device\b'), "RNG"),
-    (re.compile(r'\bstd::time\s*\('), "wall-clock (std::time)"),
+    (re.compile(r'\b(?:steady|system|high_resolution)_clock\b'), "wall-clock (std::chrono)"),
+    (re.compile(r'\b(?:rand|srand|random|arc4random\w*|drand48)\s*\(|\bmt19937|\brandom_device\b'), "RNG"),
+    (re.compile(r'(?<![\w.>:])(?:std::|::)?(?:time|clock|gettimeofday|clock_gettime)\s*\(\s*(?:\)|NULL|nullptr|0|&|CLOCK)'),
+     "wall-clock (C time)"),
+    (re.compile(r'\bSDL_(?:GetTicks|GetPerformanceCounter|rand)\w*\s*\('), "SDL's clock or RNG"),
 )
 
 
 def rule_sim_determinism() -> Rule:
-    r = Rule("DET-01", "the fixed step reads no clock and no RNG",
+    r = Rule("DET-01", "simulation code reads no clock and no RNG",
              "src/runtime/docs/info.md — the gate's own limits table lists "
              "\"hid::nowNs() inside the fixed step\" as an open hazard.",
              "anything the tick reads that is not in the recorded input makes "
              "a replay, a rollback and a lockstep peer disagree — and the "
              "determinism gate only sees it if a tier happens to drive it.")
-    for rel in SIM_TUS:
+    sources = [f for f in tracked(*SIM_CODE) if f.endswith((".h", ".cpp", ".hpp", ".c"))]
+    for rel in SIM_CLOCK_OK:          # an entry outliving its reason would let the next one in
+        if rel not in sources or not any(rx.search(_STRIP.sub("", read(rel))) for rx, _ in NONDETERMINISM):
+            r.findings.append(Finding(r.id, f"{rel}:unused",
+                                      f"{rel} reads no clock or RNG: take it out of SIM_CLOCK_OK"))
+    for rel in sources:
+        if rel in SIM_CLOCK_OK:
+            continue
         text = _STRIP.sub("", read(rel))
         for rx, what in NONDETERMINISM:
             if rx.search(text):

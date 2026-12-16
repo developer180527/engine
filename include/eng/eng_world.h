@@ -386,6 +386,20 @@ typedef struct EngTime {
 } EngTime;
 ENG_API EngResult engGetTime(EngWorld* world, EngTime* out);
 
+/* ── Random numbers ── the simulation's own: from the seed it was started
+ * with, which a take records, so a replay draws the same ones. rand, the
+ * clock and std::random_device would make it another game. Each name is a
+ * stream of its own, made at its first draw: what one part of a game draws
+ * does not change what another gets, so name one per system ("loot",
+ * "spawns"). A stream is the world's: whoever gives the name draws from the
+ * same one. NULL is a stream too, the one with no name. They end with the
+ * simulation. ENG_ERROR_UNSUPPORTED with none running. Not for secrets. */
+/* 0 or more and less than 1. */
+ENG_API EngResult engRandomFloat(EngWorld* world, const char* stream_or_null, float* out);
+/* low to high, both included, each as likely; low is not above high. */
+ENG_API EngResult engRandomInteger(EngWorld* world, const char* stream_or_null, int64_t low, int64_t high,
+                                   int64_t* out);
+
 /* ── Timers ── seconds of simulation time, which is fixed-step: a timer
  * fires on the same step on every machine, and not while the simulation is
  * paused. Asked, not called back: engTakeTimerFires says how many times it
