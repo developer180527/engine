@@ -23,6 +23,7 @@ struct ProjectContext {
     struct Kit {
         std::string name;
         std::string module;
+        std::string editor;   // the kit's editor part (eng_editor.h, WO-137); empty: none. Never shipped.
         bool        enabled = true;
         std::vector<std::string> requiresKits;
     };
@@ -199,6 +200,7 @@ struct ProjectContext {
             nlohmann::json e = {{"name", k.name}, {"module", k.module},
                                 {"enabled", k.enabled}};
             if (!k.requiresKits.empty()) e["requires"] = k.requiresKits;
+            if (!k.editor.empty()) e["editor"] = k.editor;
             jk.push_back(std::move(e));
         }
         j["kits"] = std::move(jk);
@@ -371,11 +373,12 @@ struct ProjectContext {
                                     ", and it is a kit's object");
                             continue;
                         }
-                        r.known(jk, where, {"name", "module", "enabled", "requires"});
+                        r.known(jk, where, {"name", "module", "editor", "enabled", "requires"});
                         Kit k;
                         const size_t before = ctx.errors.size();
                         k.name    = r.str(jk, where, "name", "");
                         k.module  = r.str(jk, where, "module", "");
+                        k.editor  = r.str(jk, where, "editor", "");
                         k.enabled = r.boolean(jk, where, "enabled", true);
                         if (auto q = jk.find("requires"); q != jk.end()) {
                             if (!q->is_array()) {

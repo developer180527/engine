@@ -39,6 +39,7 @@
 #include "editor/libgui/panels/tool_views.h"
 #include "editor/libgui/panels/build_view.h"
 #include "editor/core/editor_menus.h"
+#include "editor/core/editor_modules.h"
 #include "editor/libgui/menu_bar_view.h"
 #include "runtime/platform/native_menu.h"
 #include "editor/panels/asset_browser/spawn.h"
@@ -103,6 +104,10 @@ public:
             return false;
         }
         if (!makeUi()) return false;
+        // Kits' editor parts (eng_editor.h, WO-137): before the dock, so a
+        // saved layout finds their windows.
+        m_parts.load(m_rt.project());
+        for (const edmod::Window& w : m_parts.windows()) m_toolTabs[libgui_id_from_name(w.key.c_str())] = w.key;
         makeDock();
         m_inspector.setAssetPaths(&m_assets.paths());
         edlg::pluginui::installBackend();   // kits' and plugins' onEditorUI, on libgui
@@ -588,6 +593,24 @@ public:
               "Keyboard Shortcuts and the Profiler open as tabs");
         check(alive && !m_poisoned, "the editor keeps running");
         // Very last: it ends the run (main.cpp opens the hub, outside a smoke).
+        if (!m_parts.menuItems().empty() && !m_parts.windows().empty()) {   // a kit's editor part (WO-137); last: its tab
+            // joins the top-left pane, where the tear-off above drags the Hierarchy's
+            const edmod::Window w = m_parts.windows().front();
+            const uint64_t tab = libgui_id_from_name(w.key.c_str());
+            const std::vector<platwin::Menu> ms = menus();
+            bool listed = false;
+            for (const platwin::Menu& m : ms)
+                if (m.title == "Tools")
+                    for (const platwin::MenuItem& i : m.items) listed |= i.label == m_parts.menuItems().front().label;
+            check(listed, "a kit's editor part: its item is in the Tools menu");
+            runMenuCommand(std::string(cmd::ToolItemPrefix) + "0");
+            frames(3);
+            check(m_docked.count(tab) && tabTitle(tab).find(w.title) != std::string::npos,
+                  "its item opens its window, a tab titled by the part");
+            check(layoutToml().find("# tool ") != std::string::npos && applyLayout(layoutToml()) && m_toolTabs.count(tab) &&
+                      m_docked.count(tab),
+                  "and the saved layout keeps it");
+        }
         runMenuCommand(cmd::CloseProject);
         check(closeProjectAsked() && m_rt.platform().shouldClose(), "File > Close Project ends the editor's run, for the hub");
         return failures;
@@ -755,6 +778,10 @@ private:
             return std::string(ICON_FA_CODE "  ") + std::filesystem::path(it->second).filename().string();
         if (const auto it = m_pluginTabs.find(tab); it != m_pluginTabs.end())
             return std::string(ICON_FA_SCREWDRIVER_WRENCH "  ") + it->second;
+        if (const auto it = m_toolTabs.find(tab); it != m_toolTabs.end()) {
+            const edmod::Window* w = m_parts.window(it->second);
+            return std::string(ICON_FA_SCREWDRIVER_WRENCH "  ") + (w ? w->title : it->second);
+        }
         return "?";
     }
 
@@ -783,6 +810,11 @@ private:
             char hex[24];
             std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)id);
             if (m_docked.count(id)) head += std::string("# plugin ") + hex + " " + name + "\n";
+        }
+        for (const auto& [id, key] : m_toolTabs) {
+            char hex[24];
+            std::snprintf(hex, sizeof hex, "0x%016llx", (unsigned long long)id);
+            if (m_docked.count(id)) head += std::string("# tool ") + hex + " " + key + "\n";
         }
         return head + text;
     }
@@ -824,6 +856,13 @@ private:
             if (has(t.id)) m_docked.insert(t.id);
         std::istringstream lines(text);
         for (std::string line; std::getline(lines, line);) {
+            if (line.rfind("# tool 0x", 0) == 0 && line.size() >= 27) {
+                const uint64_t id = std::strtoull(line.c_str() + 7, nullptr, 16);
+                if (!has(id)) continue;
+                m_toolTabs[id] = line.substr(26);   // drawn as not loaded until a part adds it
+                m_docked.insert(id);
+                continue;
+            }
             if (line.rfind("# plugin 0x", 0) == 0 && line.size() >= 29) {
                 const uint64_t id = std::strtoull(line.c_str() + 9, nullptr, 16);
                 if (!has(id)) continue;
@@ -1388,6 +1427,11 @@ private:
             if (const size_t at = title.find("  "); at != std::string::npos) title = title.substr(at + 2);
             st.panels.push_back({std::to_string(t.id), title, m_docked.count(t.id) != 0});
         }
+        for (const edmod::Window& w : m_parts.windows()) {
+            const uint64_t id = libgui_id_from_name(w.key.c_str());
+            st.panels.push_back({std::to_string(id), w.title, m_docked.count(id) != 0});
+        }
+        for (const edmod::MenuItem& m : m_parts.menuItems()) st.toolItems.push_back(m.label);
         return st;
     }
     std::vector<platwin::Menu> menus() { return edmenu::editorMenus(menuState(), m_s.shortcuts()); }
@@ -1397,6 +1441,10 @@ private:
         if (id == cmd::Quit) { m_rt.platform().requestClose(); return; }
         if (id.substr(0, cmd::WindowTabPrefix.size()) == cmd::WindowTabPrefix) {
             addTab(std::strtoull(std::string(id.substr(cmd::WindowTabPrefix.size())).c_str(), nullptr, 10));
+            return;
+        }
+        if (id.substr(0, cmd::ToolItemPrefix.size()) == cmd::ToolItemPrefix) {
+            m_parts.run(std::strtoull(std::string(id.substr(cmd::ToolItemPrefix.size())).c_str(), nullptr, 10));
             return;
         }
         if (id == cmd::ResetLayout) { m_resetLayout = true; return; }
@@ -1585,6 +1633,12 @@ private:
                 if (d.path == it->second) edlg::drawCodeDoc(u, d);
         } else if (const auto pt = m_pluginTabs.find(tab); pt != m_pluginTabs.end()) {
             edlg::drawPluginWindow(u, pt->second, findPlugin(pt->second), m_rt.simulating());
+        } else if (const auto tt = m_toolTabs.find(tab); tt != m_toolTabs.end()) {
+            auto _c = u.container(libgui::id(tt->second.c_str()), edlg::tv::col(), libgui::Frame::none().clip());
+            auto _s = u.scroll_area(("scroll:" + tt->second).c_str());
+            if (!m_parts.draw(tt->second, u.raw()))
+                u.label_muted((tt->second.substr(5) + " is not loaded: its kit's editor part is not in this project, "
+                               "or did not load (see the console).").c_str());
         }
     }
 
@@ -1689,6 +1743,12 @@ private:
 
     void openRequested() {
         if (const std::string plugin = m_plugins.takeOpen(); !plugin.empty()) openPluginWindow(plugin);
+        for (const std::string& key : m_parts.takeOpenRequests()) {   // engEditorOpenWindow
+            const uint64_t tab = libgui_id_from_name(key.c_str());
+            m_toolTabs[tab] = key;
+            addTab(tab);
+            libgui_dock_focus_tab(m_dock, tab);
+        }
         const ab::OpenRequest req = m_open;
         m_open = {};
         if (req.kind == ab::OpenKind::ViewText) {
@@ -1735,6 +1795,8 @@ private:
     code::DocSet m_codeDocs;                    // scripts opened from Assets
     std::map<uint64_t, std::string> m_codeTabs;   // their tabs, to their paths
     std::map<uint64_t, std::string> m_pluginTabs; // plugins' own windows, to the plugins' names
+    edmod::Host m_parts;                          // kits' editor parts (eng_editor.h, WO-137)
+    std::map<uint64_t, std::string> m_toolTabs;   // their windows' tabs, to their keys
     std::set<uint64_t> m_docked;                // every tab in the dock
     ab::OpenRequest m_open;                     // what Assets resolved this frame
     float m_frameMs = 0;

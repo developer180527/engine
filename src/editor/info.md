@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-16
+verified: 2026-12-17
 covers:
   - src/editor/
 tests:
@@ -75,8 +75,10 @@ it sets it, Clear empties it, each one undo step (`core/entity_link.h`). The
 reference is saved by the target's stable id, so it holds through save and
 load; Duplicate and prefabs point one inside the copied tree at the copy and
 keep one outside (`editor_link_test`, and the drop in
-`editor_libgui_panels_test`). A kit's components appear once it has run in a
-Play. RigidBody's Sensor box makes a trigger volume.
+`editor_libgui_panels_test`). A kit's declared components (`EngModuleDesc.components`)
+are there from the project's open. RigidBody's Sensor box makes a trigger volume.
+**Kits' editor parts** (WO-137, DR-0048): `core/editor_modules.h` loads a kit's `"editor"` library at the project's open;
+its windows are dock tabs saved in the layout, its items end the Tools menu (`editor_modules_test`, `editor_smoke`).
 
 ## Prefabs (WO-126)
 `core/prefab_tools.h` runs the commands, which the Edit menu lists:

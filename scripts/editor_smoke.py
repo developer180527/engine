@@ -13,7 +13,10 @@ It needs a display and a GPU, which CI runners do not reliably have, so ctest
 labels it `gui`, not `unit`: run it locally with `ctest -L gui`. Exit 77
 (skip) where there is plainly no display.
 
-Run: python3 scripts/editor_smoke.py <editor> <engine_project>
+With a kit's editor part (eng_editor.h, WO-137) and a C module to stand as
+its kit, the project names them, and the editor checks the part's window and
+Tools item as well.
+Run: python3 scripts/editor_smoke.py <editor> <engine_project> [<editor part> <kit module>]
 """
 from __future__ import annotations
 
@@ -25,10 +28,11 @@ import tempfile
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 5):
         print(__doc__.strip().splitlines()[-1], file=sys.stderr)
         return 2
     editor, engine_project = sys.argv[1], sys.argv[2]
+    part = sys.argv[3:5]
     if sys.platform.startswith("linux") and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         print("SKIP no display")
@@ -42,6 +46,13 @@ def main() -> int:
         if made.returncode != 0:
             print("FAIL engine_project could not create the project")
             return 1
+        if part:
+            path = os.path.join(project, "project.json")
+            with open(path, encoding="utf-8") as f:
+                proj = json.load(f)
+            proj.setdefault("kits", []).append({"name": "smoke_part", "module": part[1], "editor": part[0]})
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(proj, f, indent=2)
         env = dict(os.environ, HOME=home, USERPROFILE=home)
         run = subprocess.run([editor, project, "--smoke"], env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

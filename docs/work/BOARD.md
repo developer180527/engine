@@ -24,6 +24,13 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - the libgui editor runs on Windows: `editor_smoke` on a Windows leg, and the title bar's drawn buttons (minimise, maximise and restore, close) work (from WO-105)
   - a game packaged by `engine_build` runs from a folder outside the repository
   - the known blockers from the first port attempt (July 2026) checked: Slang's HLSL for shadow sampling in a loop, `dlopen` left in samples, the memory manager's aligned reservations
+- [WO-137](WO-137-editor-tools-for-plugins.md) **Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo** — claude, since 2026-12-17; 2/8 done; systems: capi, editor, project, public API (eng_editor), tools. Still open:
+  - **Hooks:** menu items and shortcuts; an inspector section for a component it owns; viewport overlays and gizmos; actions on an asset's context menu
+  - **Assets** (needs WO-144): write a mesh, texture or prefab into the project as a source asset (assetlib gives it its UUID; the cooker cooks it like any other), and re-generate it in place, keeping its UUID so scenes that use it follow
+  - **Scene** (needs WO-142): create, change and delete entities in the open scene inside one undo step; what a tool places is **authored** (saved, with a stable id, like a hand-placed entity), which is WO-142's rule, not a generated entity that is rebuilt every run and never saved
+  - re-generating replaces what the tool placed before (found by the ids it recorded), not a second copy; asset references survive a cache wipe because identity is in the sidecar (WO-144)
+  - **Out of process:** a generator that may crash runs as an add-on (`addon_protocol.h`), its result applied as one undo step
+  - **Proof:** a house generator sample: a window with parameters, "Generate" writes meshes and a prefab and places it; undo removes all of it; the built game contains the house and none of the generator
 
 ## Next up
 
@@ -71,6 +78,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-133](WO-133-render-graph-games-extend.md) | The render graph, and a public pass API — a kit adds or replaces a pass on any renderer that has the graph | Renderer & RHI | public API (eng), render, tests | L | blocked by WO-099 | — |
 | [WO-134](WO-134-renderer-features-required-and-fallbacks.md) | A project names the renderer features it needs; a renderer without one is refused at boot, and every optional feature has a written fallback | Providers & modules | contract renderer-provider, project, public API (eng), tests | M | blocked by WO-099 | — |
 | [WO-135](WO-135-game-code-owns-its-memory.md) | Game code's memory in the eng API — its own tags, level arenas, pools and budgets; GPU memory visible | Providers & modules | capi, core/memory, plugins, public API (eng) | M | **ready** | — |
+| [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | Providers & modules | capi, editor, project, public API (eng_editor), tools | L | **active** 2/8 | claude |
 | [WO-138](WO-138-runtime-meshes-and-colliders.md) | Meshes made at run time — create and update from vertex data, with a collider from the same data | Providers & modules | capi, public API (eng) | M | **ready** | — |
 | [WO-139](WO-139-custom-shaders-in-materials.md) | A project's or plugin's own shader in a material — Slang source with declared parameters, cooked per renderer | Renderer & RHI | assets/cookers/material, assets/cookers/shader, public API (eng), render | L | **ready** | — |
 | [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
@@ -105,7 +113,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-026](WO-026-rhi-g0a-spike.md) | RHI G0a baseline — what the bgfx path costs at 50 000 objects, so the RHI has a number to beat | S | a game needs a second renderer (DR-0046) |
 | [WO-102](WO-102-sdl3-is-the-default-window-backend.md) | SDL3 is the default window and input backend, proven on every CI leg first | M | a real Windows and a real Linux machine are available for the raw-mouse measurement (input_ab accel), the one open item |
 | [WO-136](WO-136-plugin-package.md) | A plugin is one folder with a manifest — runtime, editor and developer parts, prebuilt or source; linked into the shipped game, its editor part never shipped, its version locked | L | the first public 1.0, after 3 to 5 shipped games (DR-0046) |
-| [WO-137](WO-137-editor-tools-for-plugins.md) | Editor tools for plugins — their own windows, menus, inspectors and gizmos on libgui, and assets and entities made with undo | L | the first public 1.0, after 3 to 5 shipped games (DR-0046) |
 | [WO-149](WO-149-wgpu-behind-renderer-contract.md) | The wgpu renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx | L | a game needs a second renderer (DR-0046) |
 | [WO-152](WO-152-librhi-behind-renderer-contract.md) | The librhi renderer behind `EngRendererProvider` — both parts of `renderer_conformance` passed beside bgfx and wgpu | L | a game needs a second renderer (DR-0046) |
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |

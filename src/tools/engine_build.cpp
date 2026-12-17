@@ -1586,6 +1586,8 @@ static int toolMain(int argc, char** argv) {
     shipped["build"] = {{"appId", c.settings.appId}, {"name", c.settings.name}, {"version", c.settings.version},
                         {"executable", c.settings.executable}, {"company", c.settings.company}};
     for (const Kit& k : c.kits) shipped["kits"][k.index]["module"] = pkg::kitModulePath(c.layout, k.built.filename().string());
+    // A kit's editor part never ships (eng_editor.h, DR-0032).
+    for (auto& kit : shipped["kits"]) if (kit.is_object()) kit.erase("editor");
     const std::string projectText = shipped.dump(2) + "\n";
     const std::string lockText = providersLock(c).dump(2) + "\n";
     const std::string key = outputsKey(c, projectText, lockText);

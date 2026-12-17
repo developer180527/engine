@@ -77,6 +77,8 @@ inline constexpr const char* HelpShortcuts = "help.shortcuts";
 inline constexpr const char* ReportBug     = "help.report_bug";
 // "window.tab:<tab id>": a panel, from the Window menu.
 inline constexpr std::string_view WindowTabPrefix = "window.tab:";
+// "tool.item:<index>": a kit's editor part's Tools item (eng_editor.h, WO-137).
+inline constexpr std::string_view ToolItemPrefix = "tool.item:";
 
 inline bool isGizmoCommand(std::string_view id) {
     return id == GizmoTranslate || id == GizmoRotate || id == GizmoScale || id == GizmoSpace;

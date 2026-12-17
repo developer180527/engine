@@ -58,6 +58,12 @@ std::string engInternalThrown(F&& f) {
     }
 }
 
+// ── Functions a host adds to engGetProc ──────────────────────────────────────
+// The editor's (eng_editor.h, WO-137): engGetProc asks this after its own
+// table, so a player, which sets none, has no engEditor* function. Main
+// thread, before any module loads.
+EngProc (*&engInternalExtraProcs())(const char* name);
+
 // ── Modules (eng_module.h, WO-073 part 3) ────────────────────────────────────
 // Reads and checks a module's description; at names it in the message.
 EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, EngModuleDesc& out, std::string& why);

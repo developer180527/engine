@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-10
+verified: 2026-12-17
 covers:
   - src/tools/engine_build.cpp
   - src/tools/packaging/

@@ -950,9 +950,13 @@ endif()
 # Run it locally with `ctest -L gui`.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(TARGET editor AND TARGET engine_project AND Python3_EXECUTABLE)
+    set(_smoke_part "")
+    if(ENGINE_GAME_UI)   # a kit's editor part too (WO-137): editor_part_fixture, defined below
+        set(_smoke_part $<TARGET_FILE:editor_part_fixture> $<TARGET_FILE:c_module_declares>)
+    endif()
     add_test(NAME editor_smoke
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/editor_smoke.py
-                     $<TARGET_FILE:editor> $<TARGET_FILE:engine_project>)
+                     $<TARGET_FILE:editor> $<TARGET_FILE:engine_project> ${_smoke_part})
     set_tests_properties(editor_smoke PROPERTIES LABELS gui TIMEOUT 300 SKIP_RETURN_CODE 77)
 endif()
 # The null renderer's BEHAVIOUR. Its completeness is already the compiler's job —
@@ -1515,6 +1519,16 @@ engine_test(editor_nav_test LIB engine_capi engine_cooking editor_core)
 engine_test(scene_change_test LIB engine_capi engine_cooking)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
+# A kit's editor part (eng_editor.h, WO-137): loaded, its window drawn on a
+# real libgui Ui through the kit's own libgui stubs, its Tools item run.
+if(ENGINE_GAME_UI)
+    eng_c_module(editor_part_fixture fixtures/editor_part_fixture.c)
+    target_include_directories(editor_part_fixture PRIVATE $<TARGET_PROPERTY:engine::libgui,INTERFACE_INCLUDE_DIRECTORIES>)
+    engine_test(editor_modules_test LIB engine_capi editor_core engine::libgui)
+    target_compile_definitions(editor_modules_test PRIVATE
+        EDITOR_PART_FIXTURE="$<TARGET_FILE:editor_part_fixture>" NOT_AN_EDITOR_PART="$<TARGET_FILE:c_module_counter>")
+    add_dependencies(editor_modules_test editor_part_fixture c_module_counter)
+endif()
 if(ENGINE_GAME_UI)
     engine_test(editor_libgui_panels_test LIB engine_capi engine_cooking editor_core)
     if(TARGET engine_build)   # Build Game lists the targets of the engine_build beside it

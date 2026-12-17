@@ -52,3 +52,4 @@ backfilled only when someone trips on them (WO-022).
 | [DR-0045](DR-0045-the-editor-ui-is-libgui-only.md) | The editor's UI is libgui only; ImGui is deprecated, and no new editor UI is written in it | 2026-12-06 | decided |
 | [DR-0046](DR-0046-internal-until-games-prove-it.md) | The engine is internal until shipped games prove it; one boundary, one transition at a time | 2026-12-11 | decided |
 | [DR-0047](DR-0047-determinism-in-four-levels.md) | Determinism is promised in levels, each held by a test; every build simulates the same on every CPU | 2026-12-16 | decided |
+| [DR-0048](DR-0048-editor-tools-as-internal-tooling.md) | Editor tools for plugins are built now, as internal tooling; the plugin ecosystem stays parked | 2026-12-17 | decided |

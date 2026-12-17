@@ -52,6 +52,7 @@ struct MenuState {
     bool localSpace = true;
     bool snap = false;
     std::vector<Panel> panels;
+    std::vector<std::string> toolItems;   // kits' editor parts' Tools items, in order (eng_editor.h)
 };
 
 // Commands the editor runs today; anything else in the menus is WIP.
@@ -69,6 +70,7 @@ inline bool builtCommand(std::string_view id) {
         cmd::NewScene, cmd::OpenScene, cmd::OpenRecent, cmd::SaveAs, cmd::CloseProject,
     };
     if (id.substr(0, cmd::WindowTabPrefix.size()) == cmd::WindowTabPrefix) return true;
+    if (id.substr(0, cmd::ToolItemPrefix.size()) == cmd::ToolItemPrefix) return true;
     for (std::string_view b : kBuilt)
         if (b == id) return true;
     return false;
@@ -246,12 +248,19 @@ inline std::vector<platwin::Menu> editorMenus(const MenuState& s, const shortcut
         item(cmd::PlayFromSelection, s.editing && s.hasSelection),
     }, Menu::Kind::Plain});
 
-    out.push_back({"Tools", {
-        item(cmd::BakeNavigation, s.editing),
-        item(cmd::RecookAll),
-        rule,
-        item(cmd::Profiler),
-    }, Menu::Kind::Plain});
+    {
+        Menu tools{"Tools", {
+            item(cmd::BakeNavigation, s.editing),
+            item(cmd::RecookAll),
+            rule,
+            item(cmd::Profiler),
+        }, Menu::Kind::Plain};
+        // Kits' editor parts, below the editor's own.
+        if (!s.toolItems.empty()) tools.items.push_back(rule);
+        for (size_t i = 0; i < s.toolItems.size(); ++i)
+            tools.items.push_back(item(std::string(cmd::ToolItemPrefix) + std::to_string(i), true, s.toolItems[i]));
+        out.push_back(std::move(tools));
+    }
 
     {
         Menu window{"Window", {}, s.apple ? Menu::Kind::Window : Menu::Kind::Plain};

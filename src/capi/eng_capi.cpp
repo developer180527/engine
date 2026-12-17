@@ -453,8 +453,10 @@ EngProc engGetProc(const char* name) {
     if (!name || engInternalCheckText(name, "function_name") != ENG_OK) return nullptr;
     for (const Proc& p : procs)
         if (std::strcmp(p.name, name) == 0) return p.fn;
+    if (EngProc (*more)(const char*) = engInternalExtraProcs()) return more(name);
     return nullptr;
 }
+
 uint32_t engGetApiVersion(void) { return ENG_API_VERSION; }
 
 // ── Engine ──────────────────────────────────────────────────────────────────
@@ -1116,6 +1118,11 @@ EngBool engNextEvent(EngEngine* e, EngEvent* out) {
 }
 
 } // extern "C"
+
+EngProc (*&engInternalExtraProcs())(const char*) {
+    static EngProc (*fn)(const char*) = nullptr;
+    return fn;
+}
 
 #include "capi/eng_internal.h"
 
