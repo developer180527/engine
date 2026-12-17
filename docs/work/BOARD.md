@@ -76,7 +76,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
 | [WO-156](WO-156-cpp-sdk-header-retired.md) | The C++ SDK header retired — samples on the C API, tools on the engine's own headers | Providers & modules | public API (engine), samples/minimal_game, tools | M | blocked by WO-123 | — |
 | [WO-158](WO-158-async-loader-keeps-roughness-and-metallic.md) | One cooked material, one look — the AsyncLoader's upload keeps roughness and metallic (BUG-0013) | Asset import & cooking | docs, runtime, tests | S | **ready** | — |
-| [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | Process & context | .github, CMakeLists.txt | M | **ready** | — |
+| [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | Process & context | .github, CMakeLists.txt, docs, tooling | M | **ready** | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
 
@@ -110,11 +110,10 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-93 older finished orders are listed in [DONE.md](DONE.md).
+94 older finished orders are listed in [DONE.md](DONE.md).
 
 ## Done
 
 | order | title | done | evidence |
 |---|---|---|---|
 | [WO-143](WO-143-determinism-guarantee.md) | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | 2026-12-16 | determinism_gate_test (35 pairs gating), platform_take_test and last_rotor_take_test on the macOS arm64, Linux x86-64 (GCC, Clang) and Linux arm64 CI legs, run 49733252076 (7e9710e4) |
-| [WO-103](WO-103-glfw-removed.md) | GLFW removed — one window backend | 2026-12-15 | local macOS build on SDL3 and the full suite; audit rule PLAT-01 shown failing on a planted name; CI's Linux, Windows and sanitizer legs on the next push |

@@ -16,6 +16,7 @@ status: reference
 | What may two parts expect of each other? | [contracts/](contracts/README.md) |
 | What is wrong and not fixed? | [process/open-questions.md](process/open-questions.md) |
 | What broke before? | [process/bugs/FIXED.md](process/bugs/FIXED.md) |
+| What do the tests run? | [process/coverage.md](process/coverage.md) |
 | How does this folder of code work? | the `info.md` beside the code |
 
 ## Keeping it small

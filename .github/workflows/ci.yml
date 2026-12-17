@@ -865,6 +865,95 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/ci_cache_prune.py --leg "shipping-macos"
 
+  # ── Coverage (WO-159) ───────────────────────────────────────────────────────
+  # What the unit lane runs, measured: Clang's source-based coverage of src/
+  # and include/eng, per folder, as this job's summary, and the line-by-line
+  # report as an artifact. Nightly and on demand: it is a second build. It
+  # reports, it does not gate: a threshold is the owner's call once numbers
+  # exist. The same command locally: docs/process/coverage.md.
+  coverage:
+    name: Coverage (Linux x64, Clang)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
+          fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
+      - name: Apply third-party patches
+        if: hashFiles('third_party/patches/*.patch') != ''
+        shell: bash
+        run: ./scripts/apply_third_party_patches.sh
+      # The build leg's packages, and llvm: llvm-profdata and llvm-cov of the
+      # same version as the runner's clang (a profile is read by its own).
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config \
+            xorg-dev libx11-dev libgl1-mesa-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
+            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            libsqlite3-dev \
+            libvulkan1 mesa-vulkan-drivers
+          v=$(clang --version | sed -nE 's/.*clang version ([0-9]+).*/\1/p' | head -1)
+          sudo apt-get install -y --no-install-recommends "llvm-$v"
+          echo "LLVM_PROFDATA=$(command -v llvm-profdata-$v)" >> "$GITHUB_ENV"
+          echo "LLVM_COV=$(command -v llvm-cov-$v)" >> "$GITHUB_ENV"
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Tool cache location
+        shell: bash
+        run: echo "ENGINE_TOOLS_CACHE=$RUNNER_TEMP/engine-tools" >> "$GITHUB_ENV"
+      - name: Tool cache (slangc)
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/engine-tools
+          key: engine-tools-linux-x64-clang-${{ hashFiles('cmake/EngineSlang.cmake') }}
+      - uses: hendrikmuhs/ccache-action@v1.2
+        continue-on-error: true
+        with:
+          key: coverage-linux-clang
+          max-size: 1G
+          evict-old-files: job
+      - name: Configure (coverage)
+        run: |
+          cmake -B build-cov -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENGINE_COVERAGE=ON \
+            -DCMAKE_CXX_FLAGS_DEBUG=-g0 -DCMAKE_C_FLAGS_DEBUG=-g0 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      - name: Build
+        run: cmake --build build-cov --parallel
+      # Test failures do not fail this job: the unit lane on every push says
+      # whether the tests pass; this says what they ran.
+      - name: Unit lane, measured
+        run: python3 scripts/coverage.py build-cov --label unit -j 4
+      - name: Coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: |
+            build-cov/coverage/summary.md
+            build-cov/coverage/html
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ── The no-editor path ──────────────────────────────────────────────────────
   # Every tool in this engine is a CLI and every source format is text, so a
   # complete game can be built with the SDK, a text editor and a Makefile — no

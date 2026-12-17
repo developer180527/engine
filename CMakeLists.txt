@@ -564,6 +564,24 @@ find_package(Threads REQUIRED)
 #                     (alias: engine::runtime). API: include/engine/*.h
 #   editor          — executable: the editor, on libgui, on top of the SDK.
 #   engine_cook     — CLI asset cooker.
+
+# ── Coverage (WO-159) ───────────────────────────────────────────────────────
+#   cmake -B <dir> -G Ninja -DCMAKE_BUILD_TYPE=Debug -DENGINE_COVERAGE=ON
+#   python3 scripts/coverage.py <dir>       (docs/process/coverage.md)
+# Clang's source-based coverage. Set here, after every vendored library, so
+# only the engine's own code (src/, the tests) is instrumented: CMake gives a
+# directory's compile options to the directories added after it.
+option(ENGINE_COVERAGE "Instrument the engine for source-based coverage (Clang)" OFF)
+if(ENGINE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "ENGINE_COVERAGE needs Clang (source-based coverage); "
+                            "this is ${CMAKE_CXX_COMPILER_ID}")
+    endif()
+    add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+    add_link_options(-fprofile-instr-generate)
+    message(STATUS "engine: coverage lane active (src/ and the tests instrumented)")
+endif()
+
 add_subdirectory(src)
 
 # ── Experiment: libgui front end (off by default) ────────────────────────────

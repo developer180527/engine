@@ -19,6 +19,10 @@ that becomes planned work moves into its order and leaves this page.
 - **Building the tests is mostly linking.** About 85 test programs each link the
   whole engine, and the compiler cache does not cache links.
   - **where** tests/CMakeLists.txt
+- **`jobs_fuzz_test` hangs in a coverage build, not in a normal one.** 2 runs of
+  30 (a submitted job never ran; a wait never returned), 0 of 40 normal. Likely
+  a wake-up race that the extra instructions widen (WO-159's first run).
+  - **where** src/core/jobs/jobs_native.cpp
 
 ## Platforms
 

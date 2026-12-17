@@ -102,3 +102,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-110 | The API grows where games need it | 2026-12-12 |
 | WO-105 | The editor on libgui — every panel at parity, then the default | 2026-12-12 |
 | WO-106 | ImGui and ImGuizmo removed — one editor UI | 2026-12-12 |
+| WO-103 | GLFW removed — one window backend | 2026-12-15 |
