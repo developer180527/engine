@@ -247,14 +247,16 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                         // Once per material. The difference between "the
                         // .cmat loaded" and "the .cmat is what you are looking
                         // at" is exactly this branch being taken.
-                        if (m_boundDataDriven.insert(mat->shaderName + "/"
-                                + std::to_string(mh.id)).second)
+                        uint8_t& reported = matReported(mh.id);
+                        if (!(reported & kBindLogged)) {
+                            reported |= kBindLogged;
                             LOG_INFO("Renderer",
                                      "data-driven bind: material %u on shader "
                                      "\"%s\" (%zu block(s), %zu texture(s))",
                                      mh.id, mat->shaderName.c_str(),
                                      mat->blocks.size(),
                                      mat->textureBinds.size());
+                        }
                         // A skinned draw keeps the skinned program. The material
                         // decides uniforms and textures, never the vertex stage:
                         // a material's program (the built-in one for a material
@@ -263,12 +265,15 @@ void ForwardPipeline::render(const RenderView& v, RenderContext& ctx) {
                         // palette uploaded and ignored. No cooked shader has a
                         // skinned variant yet; a named one on a skinned mesh is
                         // reported once and drawn with the built-in skinning.
-                        if (skinned && mat->shaderName.size()
-                            && m_skinnedOwnShader.insert(mat->shaderName).second)
-                            LOG_WARN("Renderer",
-                                     "shader \"%s\" has no skinned variant; skinned "
-                                     "meshes using it draw with the built-in program",
-                                     mat->shaderName.c_str());
+                        if (skinned && !(reported & kSkinChecked)) {
+                            reported |= kSkinChecked;
+                            if (!mat->shaderName.empty()
+                                && m_skinnedOwnShader.insert(mat->shaderName).second)
+                                LOG_WARN("Renderer",
+                                         "shader \"%s\" has no skinned variant; skinned "
+                                         "meshes using it draw with the built-in program",
+                                         mat->shaderName.c_str());
+                        }
                         // The same for an instanced run (BUG-0256): taking the
                         // material's program drew the run's first object
                         // alone, at its own transform, and none of the rest.

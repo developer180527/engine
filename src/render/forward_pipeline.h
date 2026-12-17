@@ -241,8 +241,18 @@ private:
     // one frame at a time. Past it, lines are dropped, counted (SubmitStats::
     // debugLineVerticesDropped) and reported once per frame (WO-062).
     uint64_t m_debugLinesReportedFrame = ~0ull;
-    // Materials already reported as bound through the data-driven path.
-    std::set<std::string> m_boundDataDriven;
+    // Per material id: kBindLogged once its data-driven bind was reported,
+    // kSkinChecked once a skinned draw checked its shader for a skinned
+    // variant. A bit test on every draw; it was a string built and looked up
+    // in a std::set on every draw, for a line logged once (17 % of
+    // render_submit_bench's samples). A freed id reused by a new material is
+    // not reported again: the bind line is a diagnostic.
+    static constexpr uint8_t kBindLogged = 1, kSkinChecked = 2;
+    std::vector<uint8_t> m_matReported;
+    uint8_t& matReported(uint32_t id) {
+        if (id >= m_matReported.size()) m_matReported.resize(size_t(id) + 1, 0);
+        return m_matReported[id];
+    }
     bgfx::UniformHandle m_uColorFactor = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uLightParams = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle m_uCamPos      = BGFX_INVALID_HANDLE;

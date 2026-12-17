@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-16
+verified: 2026-12-17
 covers:
   - src/systems/
 tests:

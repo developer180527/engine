@@ -53,6 +53,23 @@
 #include "core/logger.h"
 #include <algorithm>
 
+// skin = ibm * model in bx's row-vector convention: bx::mtxMul's result, bit
+// for bit, the same products added in the same order (no fused multiply-add:
+// the engine builds -ffp-contract=off). bx's own reloads every input for each
+// of the 16 outputs, scalar, because its output may overlap them; on local
+// copies the compiler makes each output row four lanes wide (skinned_bench:
+// the palette was 17 % of its samples).
+inline void paletteMul(float* out, const float* ibm, const float* model) {
+    float a[16], b[16], r[16];
+    std::memcpy(a, ibm, sizeof a);
+    std::memcpy(b, model, sizeof b);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            r[i * 4 + j] = a[i * 4 + 0] * b[j] + a[i * 4 + 1] * b[4 + j]
+                         + a[i * 4 + 2] * b[8 + j] + a[i * 4 + 3] * b[12 + j];
+    std::memcpy(out, r, sizeof r);
+}
+
 class AnimatorSystem {
 public:
     // Which half of a tick's work to do. Declared here because run() names it
@@ -589,8 +606,7 @@ private:
             const ozz::math::Float4x4& m = ctx.models[(size_t)skel->ozzJointOf[i]];
             for (int c = 0; c < 4; ++c)
                 ozz::math::StorePtrU(m.cols[c], &model[c * 4]);
-            bx::mtxMul(&palette[i * 16],
-                       skel->bones[i].inverseBindMatrix, model);
+            paletteMul(&palette[i * 16], skel->bones[i].inverseBindMatrix, model);
         }
         skin.hasSkinMatrices = true;
     }

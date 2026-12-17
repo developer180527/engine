@@ -17,7 +17,9 @@
 // Hermetic: builds skeletons and clips directly through ozz's offline builders,
 // so it needs no Assimp, no asset files, and no GPU. Unit lane.
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -588,6 +590,28 @@ int main() {
               "is animated (t=%.4f) instead of aborting in flecs",
               e3.get<Animator>().time);
         f.sys.resetWorldCache();
+    }
+
+    // ── The palette multiply is bx::mtxMul, bit for bit ─────────────────────
+    // paletteMul replaced bx::mtxMul for speed (vectorised); the skinning a
+    // character gets must not move by one ulp. Random matrices over a wide
+    // range, negative zero and a denormal included, compared as bits.
+    {
+        uint32_t seed = 0x2545F491u;
+        auto rnd = [&seed]() {
+            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+            return (float)((int32_t)seed) / 2147483648.0f * 1000.0f;
+        };
+        int differ = 0;
+        for (int k = 0; k < 20000; ++k) {
+            float a[16], b[16], want[16], got[16];
+            for (int i = 0; i < 16; ++i) { a[i] = rnd(); b[i] = rnd(); }
+            if (k == 0) { a[0] = -0.0f; b[5] = 1e-40f; }
+            bx::mtxMul(want, a, b);
+            paletteMul(got, a, b);
+            if (std::memcmp(want, got, sizeof want) != 0) ++differ;
+        }
+        CHECK(differ == 0, "paletteMul equals bx::mtxMul bit for bit (%d of 20000 differ)", differ);
     }
 
     jobs::shutdown();
