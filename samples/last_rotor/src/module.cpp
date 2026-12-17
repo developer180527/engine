@@ -178,6 +178,12 @@ namespace {
 
 struct Kit {
     using PerWorld = Game;
+    // All of the game's components, so the ones a designer places (the spawns,
+    // the exit) are in the editor's world from the kit's load, before a first
+    // Play (WO-126). IN THE ORDER components() registers them: the world hash
+    // numbers components by registration order (sim_hash.h), and a committed
+    // take (takes/bot.take) holds hashes, so another order is another world.
+    using Components = eng::Components<Zombie, PlayerSpawn, ZombieSpawn, Exit, Survivor>;
 
     eng::Result<void> start(eng::World w, Game& g) {
         g.world = w;

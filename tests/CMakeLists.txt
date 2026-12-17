@@ -523,11 +523,13 @@ function(eng_c_module name)
 endfunction()
 eng_c_module(combat_c_module ${CMAKE_SOURCE_DIR}/samples/combat_c/combat.c ${CMAKE_SOURCE_DIR}/samples/combat_c/combat_module.c)
 eng_c_module(c_module_counter fixtures/c_module_counter.c)
+eng_c_module(c_module_declares fixtures/c_module_declares.c)
 engine_test(c_kit_host_test LIB engine_capi)
 target_include_directories(c_kit_host_test PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/samples/combat_c)
 target_compile_definitions(c_kit_host_test PRIVATE
-    C_KIT_COMBAT="$<TARGET_FILE:combat_c_module>" C_KIT_COUNTER="$<TARGET_FILE:c_module_counter>")
-add_dependencies(c_kit_host_test combat_c_module c_module_counter)
+    C_KIT_COMBAT="$<TARGET_FILE:combat_c_module>" C_KIT_COUNTER="$<TARGET_FILE:c_module_counter>"
+    C_KIT_DECLARES="$<TARGET_FILE:c_module_declares>")
+add_dependencies(c_kit_host_test combat_c_module c_module_counter c_module_declares)
 # The C++ wrapper over the C world (WO-095): eng.hpp, header-only. Its test and
 # its kit are built with no exceptions and no RTTI, as a game may be. The kit
 # is a shared library like the C ones, with only include/ on its path: a flecs

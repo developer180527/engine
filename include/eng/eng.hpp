@@ -345,7 +345,32 @@ template <class T> Result<void> checkSize(EngWorld* w, EngComponent c) {
     uint32_t size = 0;   // a real component of another size is refused; else the call's own error
     return Error{engGetComponentSize(w, c, &size) == ENG_OK ? (EngResult)ENG_ERROR_REFUSED : r, why.message};
 }
+// T's description, built once (ComponentInfo<T>, ENG_COMPONENT): what
+// World::component<T>() registers, and what a module declares
+// (eng::Components, EngModuleDesc.components).
+template <class T> const EngComponentDesc& componentDesc() {
+    static const EngComponentDesc d = [] {
+        const auto& fields = ComponentInfo<T>::fields();
+        EngComponentDesc c = ENG_INIT(EngComponentDesc);
+        c.revision    = ComponentInfo<T>::revision;
+        c.name        = ComponentInfo<T>::name;
+        c.size        = (uint32_t)sizeof(T);
+        c.align       = (uint32_t)alignof(T);
+        c.fields      = fields.data();
+        c.field_count = (uint32_t)fields.size();
+        c.defaults    = &prototype<T>();
+        c.flags       = ComponentInfo<T>::flags;
+        return c;
+    }();
+    return d;
+}
 }  // namespace detail
+
+// The components a Kit declares (eng::module): `using Components =
+// eng::Components<Door, Key>;` in the Kit. They are in each world before its
+// start, and in the editor's edited world from the kit's load, so a designer
+// can add them before a first Play. start() finds them with component<T>().
+template <class... T> struct Components {};
 
 // ── The world, and its entities ─────────────────────────────────────────────
 class World;
@@ -462,17 +487,8 @@ private:
             if (f.type == detail::kWrongField)
                 return Error{ENG_ERROR_INVALID_ARGUMENT, std::string(ComponentInfo<T>::name) + ": field '" +
                              (f.name ? f.name : "") + "': its C++ member does not hold the type stated for it"};
-        EngComponentDesc d = ENG_INIT(EngComponentDesc);
-        d.revision    = ComponentInfo<T>::revision;
-        d.name        = ComponentInfo<T>::name;
-        d.size        = (uint32_t)sizeof(T);
-        d.align       = (uint32_t)alignof(T);
-        d.fields      = fields.data();
-        d.field_count = (uint32_t)fields.size();
-        d.defaults    = &detail::prototype<T>();
-        d.flags       = ComponentInfo<T>::flags;
         EngComponent id = 0;
-        const EngResult r = engRegisterComponent(m_w, &d, &id);
+        const EngResult r = engRegisterComponent(m_w, &detail::componentDesc<T>(), &id);
         if (r != ENG_OK) return lastError(r);
         return Component<T>{id};
     }
@@ -1091,6 +1107,20 @@ private:
 namespace detail {
 template <class Kit, class = void> struct HasPerWorld : std::false_type {};
 template <class Kit> struct HasPerWorld<Kit, std::void_t<typename Kit::PerWorld>> : std::true_type {};
+// Kit::Components as the description's list; none without it.
+template <class List> struct Declared;
+template <class... T> struct Declared<Components<T...>> {
+    static const EngComponentDesc* const* list(uint32_t& n) {
+        (checkComponentType<T>(), ...);
+        static const EngComponentDesc* const all[sizeof...(T) + 1] = {&componentDesc<T>()..., nullptr};
+        n = (uint32_t)sizeof...(T);
+        return n ? all : nullptr;
+    }
+};
+template <class Kit, class = void> struct KitDeclares {
+    static const EngComponentDesc* const* list(uint32_t& n) { n = 0; return nullptr; }
+};
+template <class Kit> struct KitDeclares<Kit, std::void_t<typename Kit::Components>> : Declared<typename Kit::Components> {};
 }  // namespace detail
 template <class Kit>
 const EngModuleDesc* module(const char* name, const char* version = nullptr) {
@@ -1142,6 +1172,7 @@ const EngModuleDesc* module(const char* name, const char* version = nullptr) {
         m.on_unload = &Glue::unload;
         m.on_world_start = &Glue::start;
         m.on_world_stop = &Glue::stop;
+        m.components = detail::KitDeclares<Kit>::list(m.component_count);
         return m;
     }();
     static std::string ownName, ownVersion;

@@ -4,8 +4,10 @@
 // what the C API gives it to run one: the entry is called with engGetProc,
 // the description checked, on_load run, and the module wrapped as a plugin:
 //
+//   onAttach           its declared components, in the edited world
 //   onSimulationStart  the simulation world's C world (shared by every C kit
-//                      and the program's handle) + on_world_start; then the
+//                      and the program's handle), its declared components,
+//                      on_world_start; then the
 //                      components it registered, in the edited world too
 //                      (a snapshot Play's world is not the edited one)
 //   onSimulationStop   on_world_stop, then whatever systems and queries the
@@ -38,7 +40,13 @@ public:
     const char* name() const override { return m_name.c_str(); }
     const char* version() const override { return m_version.c_str(); }
 
-    void onAttach(RuntimeContext&) override {}
+    // Loaded with the project: its declared components go into the edited
+    // world now, so a designer can add them before a first Play (eng_module.h).
+    void onAttach(RuntimeContext& ctx) override {
+        if (!m_d.component_count) return;
+        if (engInternalRegisterDeclared(ctx.ecs, m_d) != ENG_OK)
+            LOG_WARN("Kit", "%s (the edited world)", engGetLastErrorMessage());
+    }
     void onDetach() override {
         if (!m_loaded) return;
         m_loaded = false;
@@ -61,6 +69,13 @@ public:
         engInternalRetainKitWorld(m_world);
         m_seen.push_back(m_world);
         engInternalNameOwner(m_world, this, "kit '" + m_name + "'");   // a system of its that throws names it
+        if (m_d.component_count && engInternalRegisterDeclared(w, m_d) != ENG_OK) {
+            const std::string why = engGetLastErrorMessage();
+            LOG_ERROR("Kit", "%s", why.c_str());
+            m_rt->kits().startFailed(this, why);
+            release();
+            return;
+        }
         if (!m_d.on_world_start) return;
         engInternalSetError("");
         const void* was = engInternalSetOwner(m_world, this);
@@ -122,6 +137,57 @@ private:
 
 } // namespace
 
+namespace {
+// What a peek builds instead of a kit: nothing runs, nothing is attached.
+class DeclarationsOnly final : public IEnginePlugin {
+public:
+    const char* name() const override { return "declarations"; }
+    const char* version() const override { return ""; }
+    void onAttach(RuntimeContext&) override {}
+    void onDetach() override {}
+    void onSimulationStart(flecs::world&) override {}
+    void onSimulationStop() override {}
+};
+}  // namespace
+
+// The editor edits before any Play, and a project's C kits load only at Play
+// (and unload at Stop). Their declared components (EngModuleDesc.components)
+// are data, so they are read now: each kit's library is loaded as Play would
+// load it (a copy, never unmapped: module_loader.h), its description read
+// and checked, the components registered in the edited world (everything is
+// copied out of the library), and the library let go. No on_load, no
+// on_world_start: none of the kit's own code runs but engModuleEntry.
+static void declareKitComponents(EngineRuntime* rt) {
+    if (!rt->hasProject()) return;
+    flecs::world& edited = rt->ctx().ecs;
+    const ProjectContext& project = rt->project();
+    for (const ProjectContext::Kit& k : project.kits) {
+        if (!k.enabled) continue;
+        std::filesystem::path path(k.module);
+        if (!path.is_absolute()) path = project.projectRoot / path;
+        if (!std::filesystem::exists(path)) continue;   // Play says so, by name
+        const modload::CModuleFactory peek = [&](void* entry, std::string& why) -> std::shared_ptr<IEnginePlugin> {
+            const auto fn = reinterpret_cast<EngModuleEntryFn>(entry);
+            const EngModuleDesc* desc = nullptr;
+            if (const std::string threw = engInternalThrown([&] { desc = fn(&engGetProc); }); !threw.empty() || !desc) {
+                why = "engModuleEntry gave no description";
+                return nullptr;
+            }
+            EngModuleDesc d{};
+            if (engInternalReadModule(desc, "its description", d, why) != ENG_OK) return nullptr;
+            if (d.component_count && engInternalRegisterDeclared(edited, d) != ENG_OK)
+                LOG_WARN("Kit", "%s (the edited world)", engGetLastErrorMessage());
+            else if (d.component_count)
+                LOG_INFO("Kit", "'%s': %u declared component(s) in the edited world", k.name.c_str(), d.component_count);
+            return std::make_shared<DeclarationsOnly>();
+        };
+        modload::ModuleLibrary lib;
+        lib.setCModules(&peek);
+        if (lib.load(path, modload::ModuleLibrary::Reload::Allowed))
+            lib.unload();   // the image is kept (never unmapped); only the stand-in goes
+    }
+}
+
 void engInternalHostCModules(EngineRuntime* rt, EngEngine* program, std::function<void()> onQuit) {
     if (!rt) return;
     std::shared_ptr<EngEngine> engine = program ? std::shared_ptr<EngEngine>(program, [](EngEngine*) {})
@@ -154,4 +220,5 @@ void engInternalHostCModules(EngineRuntime* rt, EngEngine* program, std::functio
         }
         return std::make_shared<CModulePlugin>(rt, engine, d, state);
     });
+    declareKitComponents(rt);
 }

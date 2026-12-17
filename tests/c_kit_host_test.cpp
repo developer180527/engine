@@ -411,6 +411,39 @@ int main() {
         CHECK(!boot(same, dup) && same.bootError().find("kits[1].name") != std::string::npos,
               "two manifest kits of one name refuse the project, naming the key (%s)", same.bootError().c_str());
     }
+    std::printf("\n-- a kit's declared components, in the edited world before any Play --\n");
+    {
+        const fs::path droot = fs::temp_directory_path() / "engine_c_kit_host_declares";
+        fs::remove_all(droot);
+        fs::create_directories(droot / "assets");
+        { std::ofstream(droot / "project.json") << "{\"name\":\"decl\",\"assetRoot\":\"assets\",\"kits\":["
+                                                << "{\"name\":\"declares\",\"module\":\"" << C_KIT_DECLARES << "\"}]}"; }
+        EngineRuntime ed;
+        CHECK(boot(ed, droot), "a project with a kit that declares its component opens");
+        engInternalHostCModules(&ed);
+        flecs::world& edit = ed.ctx().ecs;
+        const EngInternalKitComponent* marker = nullptr;
+        std::vector<EngInternalKitComponent> listed = engInternalKitComponents(edit);
+        for (const EngInternalKitComponent& k : listed) if (std::string(k.name) == "declares.Marker") marker = &k;
+        CHECK(marker && (marker->flags & ENG_COMPONENT_EDITOR_ADDABLE),
+              "the kit loaded: declares.Marker is in the edited world, addable, before any Play");
+        const uint64_t id = marker ? marker->id : 0;
+        flecs::entity box = edit.entity().set<Name>({"box"}).set<Transform>({});
+        CHECK(id && engInternalAddKitComponent(edit, box, id), "Add Component works on it at once");
+        struct M { float weight; uint32_t kind; } m{};
+        const void* p = id ? ecs_get_id(edit.c_ptr(), box, id) : nullptr;
+        if (p) std::memcpy(&m, p, sizeof m);
+        CHECK(p && m.weight == 2.5f && m.kind == 7, "with the declared defaults (%g, %u)", m.weight, m.kind);
+        CHECK(ed.startSimulation(EngineRuntime::SimMode::Snapshot) && ed.kits().isLoaded("declares"),
+              "Play: on_world_start found it declared in the simulation's world");
+        ed.stopSimulation();
+        listed = engInternalKitComponents(edit);
+        uint32_t n = 0;
+        for (const EngInternalKitComponent& k : listed) if (std::string(k.name) == "declares.Marker") { ++n; CHECK(k.id == id, "after Play: the same component, not a second"); }
+        CHECK(n == 1, "listed once");
+        ed.shutdown();
+    }
+
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

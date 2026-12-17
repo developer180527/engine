@@ -1552,81 +1552,109 @@ EngEntity engFindEntityByStableId(EngWorld* w, const uint64_t id[2]) {
 }
 
 // ── Components ───────────────────────────────────────────────────────────────
+// engRegisterComponent on a flecs world: the C API's world, or one with no
+// EngWorld (the edited world a project kit's declared components go into,
+// eng_module.h). *index: the component's row in the world's table.
+static EngResult registerIn(flecs::world& fw, const EngComponentDesc* in, size_t* index) {
+    CapiComponents* table = tableOf(fw);
+    const Undeferred undeferred(fw.c_ptr());
+    if (!in || in->struct_size < sizeof(uint32_t)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size (start it with ENG_INIT)");
+    EngComponentDesc d{};
+    std::memcpy(&d, in, std::min<size_t>(in->struct_size, sizeof d));
+    if (!d.name || !*d.name) return fail(ENG_ERROR_INVALID_ARGUMENT, "the component has no name");
+    if (EngResult r = engInternalCheckText(d.name, "the component's name"); r != ENG_OK) return r;
+    const std::string name = d.name;
+    if (name.find('.') == std::string::npos || name.front() == '.' || name.back() == '.')
+        return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.Name\")");
+    if (name.rfind("core.", 0) == 0)
+        return fail(ENG_ERROR_REFUSED, "'" + name + "' is the engine's namespace: use engFindComponent");
+    if (d.flags & ~uint32_t(ENG_COMPONENT_TRANSIENT | ENG_COMPONENT_EDITOR_ADDABLE))
+        return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": flags has bits this version does not know (" +
+                                                std::to_string(d.flags) + ")");
+    if ((d.flags & ENG_COMPONENT_TRANSIENT) && (d.flags & ENG_COMPONENT_EDITOR_ADDABLE))
+        return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": ENG_COMPONENT_EDITOR_ADDABLE with ENG_COMPONENT_TRANSIENT "
+                                                "(a component never saved cannot be authored)");
+    if (d.migrate) return fail(ENG_ERROR_UNSUPPORTED, name + ": migrate is not in this version");
+    if (!d.size) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size is 0 (a tag is not a component here)");
+    if (d.size > kMaxComponentBytes)   // BUG-0116: flecs sizes are int32; 2 GiB aborted it
+        return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size " + std::to_string(d.size) +
+                                                " is over the limit of 16 MiB a component");
+    if (!d.align || (d.align & (d.align - 1)) || d.align > 64 || d.size % d.align)
+        return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": align " + std::to_string(d.align) +
+                                                " is not a power of two up to 64 that divides size " + std::to_string(d.size));
+    std::vector<EntitySerde::DynamicField> fields;
+    if (EngResult r = checkFields(d, fields); r != ENG_OK) return r;
+    std::vector<uint8_t> defaults(d.size, 0);
+    if (d.defaults) std::memcpy(defaults.data(), d.defaults, d.size);
+    std::vector<uint32_t> blobOffsets, textFields;
+    for (uint32_t i = 0; i < fields.size(); ++i)
+        if (fields[i].type == ENG_FIELD_FIXED_STRING) textFields.push_back(i);
+    for (const auto& f : fields) {
+        if (f.type != ENG_FIELD_BLOB) continue;
+        uint64_t h; std::memcpy(&h, defaults.data() + f.offset, 8);
+        if (h) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": the default of BLOB field '" + f.name +
+                                                       "' must be 0 (a default cannot hold bytes)");
+        blobOffsets.push_back(f.offset);
+    }
+
+    for (size_t i = 0; i < table->comps.size(); ++i) {
+        const CompEntry& c = table->comps[i];
+        if (c.name != name) continue;
+        std::string why;
+        if (!sameSchema(c, d, fields, defaults, why))
+            return fail(ENG_ERROR_REFUSED, "'" + name + "' is already registered differently: " + why);
+        table->comps[i].flags |= d.flags & ENG_COMPONENT_EDITOR_ADDABLE;
+        *index = i;
+        return ENG_OK;
+    }
+    if (const auto* s = EntitySerde::schemas().byName(name); s && s->key != name)
+        return fail(ENG_ERROR_REFUSED, "'" + name + "' is already a scene schema of the engine's");
+
+    CompEntry c;
+    c.name = name;
+    c.size = d.size;
+    c.align = d.align;
+    c.revision = d.revision;
+    c.flags = d.flags;
+    c.fields = fields;
+    c.defaults = defaults;
+    c.blobOffsets = blobOffsets;
+    c.textFields = textFields;
+    if (EngResult r = checkTextFields(c, defaults.data(), c.size); r != ENG_OK) return r;   // the defaults too
+    std::string why;
+    if (!installComponent(fw, std::move(c), why)) return fail(ENG_ERROR_REFUSED, "'" + name + "' " + why);
+    *index = table->comps.size() - 1;
+    return ENG_OK;
+}
+
 EngResult engRegisterComponent(EngWorld* w, const EngComponentDesc* in, EngComponent* out) {
     return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
         if (EngResult r = checkWorld(w); r != ENG_OK) return r;
         if (!out) return fail(ENG_ERROR_INVALID_ARGUMENT, "out is NULL");
         *out = 0;
-        const Undeferred undeferred(raw(w));
-        if (!in || in->struct_size < sizeof(uint32_t)) return fail(ENG_ERROR_INVALID_ARGUMENT, "desc is NULL or has no struct_size (start it with ENG_INIT)");
-        EngComponentDesc d{};
-        std::memcpy(&d, in, std::min<size_t>(in->struct_size, sizeof d));
-        if (!d.name || !*d.name) return fail(ENG_ERROR_INVALID_ARGUMENT, "the component has no name");
-        if (EngResult r = engInternalCheckText(d.name, "the component's name"); r != ENG_OK) return r;
-        const std::string name = d.name;
-        if (name.find('.') == std::string::npos || name.front() == '.' || name.back() == '.')
-            return fail(ENG_ERROR_INVALID_ARGUMENT, "'" + name + "' is not namespaced (\"kit.Name\")");
-        if (name.rfind("core.", 0) == 0)
-            return fail(ENG_ERROR_REFUSED, "'" + name + "' is the engine's namespace: use engFindComponent");
-        if (d.flags & ~uint32_t(ENG_COMPONENT_TRANSIENT | ENG_COMPONENT_EDITOR_ADDABLE))
-            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": flags has bits this version does not know (" +
-                                                    std::to_string(d.flags) + ")");
-        if ((d.flags & ENG_COMPONENT_TRANSIENT) && (d.flags & ENG_COMPONENT_EDITOR_ADDABLE))
-            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": ENG_COMPONENT_EDITOR_ADDABLE with ENG_COMPONENT_TRANSIENT "
-                                                    "(a component never saved cannot be authored)");
-        if (d.migrate) return fail(ENG_ERROR_UNSUPPORTED, name + ": migrate is not in this version");
-        if (!d.size) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size is 0 (a tag is not a component here)");
-        if (d.size > kMaxComponentBytes)   // BUG-0116: flecs sizes are int32; 2 GiB aborted it
-            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": size " + std::to_string(d.size) +
-                                                    " is over the limit of 16 MiB a component");
-        if (!d.align || (d.align & (d.align - 1)) || d.align > 64 || d.size % d.align)
-            return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": align " + std::to_string(d.align) +
-                                                    " is not a power of two up to 64 that divides size " + std::to_string(d.size));
-        std::vector<EntitySerde::DynamicField> fields;
-        if (EngResult r = checkFields(d, fields); r != ENG_OK) return r;
-        std::vector<uint8_t> defaults(d.size, 0);
-        if (d.defaults) std::memcpy(defaults.data(), d.defaults, d.size);
-        std::vector<uint32_t> blobOffsets, textFields;
-        for (uint32_t i = 0; i < fields.size(); ++i)
-            if (fields[i].type == ENG_FIELD_FIXED_STRING) textFields.push_back(i);
-        for (const auto& f : fields) {
-            if (f.type != ENG_FIELD_BLOB) continue;
-            uint64_t h; std::memcpy(&h, defaults.data() + f.offset, 8);
-            if (h) return fail(ENG_ERROR_INVALID_ARGUMENT, name + ": the default of BLOB field '" + f.name +
-                                                           "' must be 0 (a default cannot hold bytes)");
-            blobOffsets.push_back(f.offset);
-        }
-
-        for (size_t i = 0; i < w->table->comps.size(); ++i) {
-            const CompEntry& c = w->table->comps[i];
-            if (c.name != name) continue;
-            std::string why;
-            if (!sameSchema(c, d, fields, defaults, why))
-                return fail(ENG_ERROR_REFUSED, "'" + name + "' is already registered differently: " + why);
-            w->table->comps[i].flags |= d.flags & ENG_COMPONENT_EDITOR_ADDABLE;
-            *out = compHandle(w, i);
-            return ENG_OK;
-        }
-        if (const auto* s = EntitySerde::schemas().byName(name); s && s->key != name)
-            return fail(ENG_ERROR_REFUSED, "'" + name + "' is already a scene schema of the engine's");
-
-        CompEntry c;
-        c.name = name;
-        c.size = d.size;
-        c.align = d.align;
-        c.revision = d.revision;
-        c.flags = d.flags;
-        c.fields = fields;
-        c.defaults = defaults;
-        c.blobOffsets = blobOffsets;
-        c.textFields = textFields;
-        if (EngResult r = checkTextFields(c, defaults.data(), c.size); r != ENG_OK) return r;   // the defaults too
-        std::string why;
-        if (!installComponent(*w->w, std::move(c), why)) return fail(ENG_ERROR_REFUSED, "'" + name + "' " + why);
-        *out = compHandle(w, w->table->comps.size() - 1);
+        size_t i = 0;
+        if (EngResult r = registerIn(*w->w, in, &i); r != ENG_OK) return r;
+        *out = compHandle(w, i);
         return ENG_OK;
     });
 }
+
+} // extern "C": an engine-internal call, C++ (eng_internal.h)
+
+EngResult engInternalRegisterDeclared(flecs::world& fw, const EngModuleDesc& m) {
+    return guard<EngResult>(ENG_ERROR_INTERNAL, [&]() -> EngResult {
+        for (uint32_t k = 0; k < m.component_count; ++k) {
+            size_t i = 0;
+            if (EngResult r = registerIn(fw, m.components[k], &i); r != ENG_OK) {
+                const std::string why = engGetLastErrorMessage();
+                return fail(r, "module '" + std::string(m.name) + "': declared component " + std::to_string(k) + ": " + why);
+            }
+        }
+        return ENG_OK;
+    });
+}
+
+extern "C" {
 
 EngComponent engFindComponent(EngWorld* w, const char* name) {
     return guard<EngComponent>(0, [&]() -> EngComponent {

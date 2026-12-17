@@ -63,6 +63,10 @@ std::string engInternalThrown(F&& f) {
 EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, EngModuleDesc& out, std::string& why);
 // True while a module's callback runs: no world is created or destroyed then.
 bool engInternalInModuleCall(EngEngine* engine);
+// A module's declared components (EngModuleDesc.components) registered in fw:
+// before its on_world_start, and in the edited world when a project kit loads.
+// One refused: its error, naming the module and the component.
+EngResult engInternalRegisterDeclared(flecs::world& fw, const EngModuleDesc& m);
 // on_world_start for every module, in order. One failing stops the ones
 // started, in reverse, and the error names it.
 EngResult engInternalStartModules(EngEngine* engine, EngWorld* world);

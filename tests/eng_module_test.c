@@ -90,6 +90,23 @@ static const EngModuleDesc g_modB = { sizeof(EngModuleDesc), ENG_API_VERSION, "b
 static const EngModuleDesc g_bare = { sizeof(EngModuleDesc), ENG_API_VERSION, "bare", NULL, NULL, 0, 0,
                                       NULL, NULL, NULL, NULL };
 
+/* Declared components (EngModuleDesc.components): in the world before its
+ * on_world_start, which finds them by name. */
+typedef struct { float spin; } DeclThing;
+static const EngFieldDesc g_thingFields[] = { { "spin", ENG_FIELD_F32, 0, 0, 0 } };
+static const EngComponentDesc g_thing = { sizeof(EngComponentDesc), 0, "decl.Thing", sizeof(DeclThing),
+                                          _Alignof(DeclThing), g_thingFields, 1, ENG_COMPONENT_EDITOR_ADDABLE,
+                                          NULL, NULL };
+static const EngComponentDesc* const g_declared[] = { &g_thing };
+static EngComponent g_foundAtStart = 0;
+static EngResult declStart(EngWorld* w, void* state, void** world_state) {
+    (void)state; (void)world_state;
+    g_foundAtStart = engFindComponent(w, "decl.Thing");
+    return ENG_OK;
+}
+static const EngModuleDesc g_decl = { sizeof(EngModuleDesc), ENG_API_VERSION, "decl", NULL, NULL, 0, 0,
+                                      NULL, NULL, declStart, NULL, g_declared, 1, 0 };
+
 static EngEngineDesc engineDesc(const EngModuleDesc* const* mods, uint32_t n) {
     EngEngineDesc d = ENG_INIT(EngEngineDesc);
     d.api_version = ENG_API_VERSION;
@@ -218,6 +235,15 @@ int main(void) {
         m.reserved = 1;
         CHECK(engCreateEngine(&d, &engine) == ENG_ERROR_INVALID_ARGUMENT && HAS("reserved"), "reserved not zero");
         m = g_bare;
+        m.component_count = 1;
+        CHECK(engCreateEngine(&d, &engine) == ENG_ERROR_INVALID_ARGUMENT && HAS("components is NULL"), "declared components: a count with no array");
+        static const EngComponentDesc* const hole[] = { NULL };
+        m.components = hole;
+        CHECK(engCreateEngine(&d, &engine) == ENG_ERROR_INVALID_ARGUMENT && HAS("components[0]"), "declared components: a NULL entry, by index");
+        m = g_bare;
+        m.reserved1 = 1;
+        CHECK(engCreateEngine(&d, &engine) == ENG_ERROR_INVALID_ARGUMENT && HAS("reserved1"), "reserved1 not zero");
+        m = g_bare;
         m.name = "";
         CHECK(engCreateEngine(&d, &engine) == ENG_ERROR_INVALID_ARGUMENT && HAS("no name"), "a module with no name");
         CHECK(engine == NULL, "and no engine from any of them");
@@ -281,6 +307,35 @@ int main(void) {
               "a second module's system deals damage through combat.h: 3 x 10 off 100");
 
         engDestroyWorld(world);
+        engDestroyEngine(engine);
+    }
+
+    /* ── Declared components ── */
+    {
+        const EngModuleDesc* one[] = { &g_decl };
+        EngEngineDesc d = engineDesc(one, 1);
+        CHECK(engCreateEngine(&d, &engine) == ENG_OK, "a module that declares a component");
+        CHECK(engCreateWorld(engine, NULL, &world) == ENG_OK, "its world");
+        CHECK(g_foundAtStart != 0, "on_world_start finds the declared component: registered before it");
+        CHECK(engFindComponent(world, "decl.Thing") == g_foundAtStart, "and it stays the world's");
+        engDestroyWorld(world);
+        engDestroyEngine(engine);
+
+        /* One the engine refuses fails the world's start, naming both. */
+        static const EngComponentDesc bad = { sizeof(EngComponentDesc), 0, "core.Thing", sizeof(DeclThing),
+                                              _Alignof(DeclThing), g_thingFields, 1, 0, NULL, NULL };
+        static const EngComponentDesc* const badList[] = { &bad };
+        EngModuleDesc m = g_decl;
+        m.components = badList;
+        const EngModuleDesc* refused[] = { &m };
+        d = engineDesc(refused, 1);
+        g_foundAtStart = 0;
+        CHECK(engCreateEngine(&d, &engine) == ENG_OK, "an engine whose module declares a core. name");
+        world = NULL;
+        CHECK(engCreateWorld(engine, NULL, &world) == ENG_ERROR_REFUSED && world == NULL &&
+              HAS("module 'decl'") && HAS("declared component 0") && HAS("core.Thing"),
+              "its world is refused, naming the module and the component");
+        CHECK(g_foundAtStart == 0, "and on_world_start never ran");
         engDestroyEngine(engine);
     }
 

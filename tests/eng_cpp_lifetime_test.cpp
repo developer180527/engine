@@ -55,6 +55,14 @@ ENG_COMPONENT(Right, "life.Right", eng::field("target", &Right::target, ENG_FIEL
               eng::field("pad", &Right::pad, ENG_FIELD_U8))
 
 struct ModKit { eng::Result<void> start(eng::World) { return {}; } void stop(eng::World) {} };
+// A Kit that declares its components (eng::Components): they are in each
+// world before start(), which finds them by name.
+static EngComponent g_declaredAtStart = 0;
+struct DeclKit {
+    using Components = eng::Components<Score, Big>;
+    eng::Result<void> start(eng::World w) { g_declaredAtStart = engFindComponent(w.get(), "life.Big"); return {}; }
+    void stop(eng::World) {}
+};
 
 struct Setup {
     eng::Result<eng::Engine> engine = eng::Engine::create({"eng_cpp_lifetime_test"});
@@ -313,6 +321,22 @@ int main() {
         CHECK(eng::module<ModKit>("life.kit", "1.2") == d, "asked again the same, it is the same description");
         CHECK(eng::module<ModKit>("life.other", "1.0") == nullptr && std::strcmp(d->name, "life.kit") == 0,
               "a second name for the same Kit is refused, and the first is unchanged");
+    }
+    std::printf("-- 10. a Kit's declared components --\n");
+    {
+        const EngModuleDesc* d = eng::module<DeclKit>("life.decl", "1.0");
+        CHECK(d && d->component_count == 2 && d->components && d->components[0] && d->components[1] &&
+                  std::strcmp(d->components[0]->name, "life.Score") == 0 && std::strcmp(d->components[1]->name, "life.Big") == 0,
+              "eng::Components<Score, Big> fills the description (%u)", d ? d->component_count : 0);
+        CHECK(eng::module<ModKit>("life.kit", "1.2")->component_count == 0, "a Kit with none declares none");
+        eng::EngineOptions o;
+        o.appName = "eng_cpp_lifetime_test decl";
+        o.modules = {d};
+        eng::Result<eng::Engine> e = eng::Engine::create(o);
+        eng::Result<eng::OwnedWorld> w = e ? eng::OwnedWorld::create(*e) : eng::Result<eng::OwnedWorld>(eng::Error{ENG_ERROR_INTERNAL, "no engine"});
+        CHECK(e && w && g_declaredAtStart != 0, "start() finds life.Big: declared, so registered before it");
+        CHECK(w && (**w).component<Big>() && (**w).component<Big>()->id == g_declaredAtStart,
+              "and component<Big>() is the same id: an identical schema registers once");
     }
     std::printf(g_failures ? "FAILED: %d\n" : "all passed\n", g_failures);
     return g_failures ? 1 : 0;

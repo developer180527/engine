@@ -103,3 +103,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-105 | The editor on libgui — every panel at parity, then the default | 2026-12-12 |
 | WO-106 | ImGui and ImGuizmo removed — one editor UI | 2026-12-12 |
 | WO-103 | GLFW removed — one window backend | 2026-12-15 |
+| WO-143 | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | 2026-12-16 |

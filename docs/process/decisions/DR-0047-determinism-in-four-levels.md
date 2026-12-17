@@ -4,7 +4,7 @@ id: DR-0047
 title: Determinism is promised in levels, each held by a test; every build simulates the same on every CPU
 date: 2026-12-16
 source:
-  - docs/work/WO-143-determinism-guarantee.md
+  - archive:docs/work/WO-143-determinism-guarantee.md
 ---
 
 ## Decided

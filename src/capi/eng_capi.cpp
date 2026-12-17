@@ -1153,6 +1153,11 @@ EngResult engInternalReadModule(const EngModuleDesc* in, const std::string& at, 
     if (const char* v = versionMismatch(d.api_version)) { why = who + ": " + v; return ENG_ERROR_ABI_MISMATCH; }
     if (d.reserved) { why = who + ": reserved must be zero"; return ENG_ERROR_INVALID_ARGUMENT; }
     if (d.requires_service_count) { why = who + " requires services, which are not in this version"; return ENG_ERROR_UNSUPPORTED; }
+    if (d.reserved1) { why = who + ": reserved1 must be zero"; return ENG_ERROR_INVALID_ARGUMENT; }
+    if (d.component_count > 1024) { why = who + ": component_count " + std::to_string(d.component_count) + " is over 1024"; return ENG_ERROR_INVALID_ARGUMENT; }
+    if (d.component_count && !d.components) { why = who + ": component_count is " + std::to_string(d.component_count) + " and components is NULL"; return ENG_ERROR_INVALID_ARGUMENT; }
+    for (uint32_t k = 0; k < d.component_count; ++k)
+        if (!d.components[k]) { why = who + ": components[" + std::to_string(k) + "] is NULL"; return ENG_ERROR_INVALID_ARGUMENT; }
     return ENG_OK;
 }
 
@@ -1160,6 +1165,15 @@ bool engInternalInModuleCall(EngEngine* e) { return e && e->inModuleCall; }
 
 EngResult engInternalStartModules(EngEngine* e, EngWorld* w) {
     for (EngEngine::Module& m : e->modules) {
+        // Its declared components first: on_world_start finds them by name.
+        if (m.d.component_count) {
+            t_lastError.clear();
+            if (EngResult r = engInternalRegisterDeclared(*engInternalWorldFlecs(w), m.d); r != ENG_OK) {
+                const std::string why = t_lastError;
+                engInternalStopModules(e, w);
+                return fail(r, why);
+            }
+        }
         if (m.d.on_world_start) {
             t_lastError.clear();
             e->inModuleCall = true;

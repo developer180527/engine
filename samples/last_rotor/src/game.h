@@ -216,9 +216,9 @@ template <class T> bool ok(const eng::Result<T>& r, const char* what) { return o
 
 }  // namespace rotor
 
-ENG_COMPONENT(rotor::PlayerSpawn, "rotor.PlayerSpawn",
+ENG_EDITOR_COMPONENT(rotor::PlayerSpawn, "rotor.PlayerSpawn",
               eng::field("yaw_degrees", &rotor::PlayerSpawn::yaw_degrees))
-ENG_COMPONENT(rotor::ZombieSpawn, "rotor.ZombieSpawn",
+ENG_EDITOR_COMPONENT(rotor::ZombieSpawn, "rotor.ZombieSpawn",
               eng::field("count", &rotor::ZombieSpawn::count))
 ENG_EDITOR_COMPONENT(rotor::Exit, "rotor.Exit",
                      eng::field("scene", &rotor::Exit::scene))

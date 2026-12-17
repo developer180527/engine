@@ -9,8 +9,9 @@
  *
  *   on_load         at engCreateEngine, in list order. Write *state; the
  *                   engine only passes it back.
- *   on_world_start  at engCreateWorld, in list order, once the world exists.
- *                   Register components and create systems here. Write
+ *   on_world_start  at engCreateWorld, in list order, once the world exists
+ *                   and the module's declared components are in it. Create
+ *                   systems here (and register others, if any). Write
  *                   *world_state: what the module keeps for THIS world, given
  *                   back to on_world_stop, and to a system as its `user`.
  *   on_world_stop   at engDestroyWorld (and engDestroyEngine, if a world is
@@ -68,6 +69,17 @@ struct EngModuleDesc {
     /* *world_state is NULL on the way in. */
     EngResult (*on_world_start)(EngWorld* world, void* state, void** world_state);
     void (*on_world_stop)(EngWorld* world, void* state, void* world_state);
+    /* The components the module registers, as data. The engine registers them
+     * in each world before on_world_start, which finds them by name (or
+     * registers them again: an identical schema returns the same id). The
+     * editor registers a project kit's in the world it edits when the kit
+     * loads, so a designer can add them before a first Play. One refused
+     * fails the world's start as on_world_start failing would, naming it.
+     * NULL with component_count 0: none declared (a module built before
+     * this field reads so). At most 1024. */
+    const struct EngComponentDesc* const* components;
+    uint32_t component_count;
+    uint32_t reserved1;       /* must be zero */
 };
 
 /* ── Functions by name ──
