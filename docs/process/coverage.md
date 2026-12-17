@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-16
+verified: 2026-12-17
 covers:
   - scripts/coverage.py
 ---

@@ -71,22 +71,31 @@ static lua_State* globalsState(bool lock) {
 // The best of nine runs of `src` in each state, the two taking turns, so a
 // busy machine (CI runs tests side by side) slows both alike rather than one
 // state's block of runs. {open, locked} seconds; a failed run: {-1, -1}.
-static std::pair<double, double> globalWrites(const char* src) {
+// The open and the locked state run the same source in turns, 15 pairs; the
+// ratio is the smallest of the pairs' (locked / open). Each pair runs within a
+// few milliseconds, so a slow patch of the machine slows both halves of one
+// pair, not one side of the comparison: the best of each side alone, kept
+// apart, read 3.7 on a Windows runner where it is 2.1 to 2.2 (2026-12-16).
+// A lock that cost three lookups would be slower in every pair.
+static double globalWrites(const char* src) {
     lua_State* S[2] = {globalsState(false), globalsState(true)};
-    double best[2] = {1e9, 1e9};
-    for (int k = 0; k < 18; ++k) {
-        lua_State* L = S[k & 1];
-        const auto a = std::chrono::steady_clock::now();
-        if (luaL_dostring(L, src) != 0) {
-            std::printf("  lua: %s\n", lua_tostring(L, -1));
-            best[0] = best[1] = -1;
-            break;
+    double ratio = 1e9;
+    for (int k = 0; k < 15 && ratio > 0; ++k) {
+        double t[2];
+        for (int i = 0; i < 2; ++i) {
+            const auto a = std::chrono::steady_clock::now();
+            if (luaL_dostring(S[i], src) != 0) {
+                std::printf("  lua: %s\n", lua_tostring(S[i], -1));
+                ratio = -1;
+                break;
+            }
+            t[i] = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
         }
-        best[k & 1] = std::min(best[k & 1], std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+        if (ratio > 0 && t[0] > 0) ratio = std::min(ratio, t[1] / t[0]);
     }
     lua_close(S[0]);
     lua_close(S[1]);
-    return {best[0], best[1]};
+    return ratio;
 }
 
 static void write(const fs::path& p, const std::string& s) {
@@ -241,11 +250,11 @@ int main() {
 #if !defined(SANDBOX_SANITIZED)
     {
         const char* loop = "for i = 1, 3e6 do own_global = i end";
-        const auto [open, locked] = globalWrites(loop);
+        const double ratio = globalWrites(loop);
         // Fixed, 2.1 to 2.2 times; three lookups, 4.3 unoptimised and 5.6 at -O2.
-        CHECK(open > 0 && locked > 0 && locked < open * 3.2,
+        CHECK(ratio > 0 && ratio < 3.2,
               "a script's own global costs one check more to write under the lock: %.1f times as long",
-              locked / open);
+              ratio);
     }
 #endif
 
