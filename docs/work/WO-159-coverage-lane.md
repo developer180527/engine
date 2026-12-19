@@ -5,14 +5,12 @@ title: A coverage lane — what the unit lane runs, measured, per folder, on one
 program: process
 priority: P2
 size: M
-state: todo
+state: done
+done: 2026-12-19
+evidence: "CI nightlies 50252616808 and 50461128688: the Coverage (Linux x64, Clang) job green; scripts/coverage.py; docs/process/coverage.md"
 transition: false
 depends: []
-touches:
-  - .github/workflows/ci.yml
-  - CMakeLists.txt
-  - scripts/coverage.py
-  - docs/process/coverage.md
+touches: [.github/workflows/ci.yml, CMakeLists.txt, scripts/coverage.py, docs/process/coverage.md]
 source: the engine audit of 2026-12-15 (no lane measures coverage; WO-122's promotion bar names it)
 ---
 ## Why

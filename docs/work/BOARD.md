@@ -84,7 +84,6 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-154](WO-154-cooked-files-carry-a-checksum.md) | Cooked files carry a checksum, checked on load — scenes, meshes, textures and shaders | Process & context | modules/assetlib, tests | M | **ready** | — |
 | [WO-156](WO-156-cpp-sdk-header-retired.md) | The C++ SDK header retired — samples on the C API, tools on the engine's own headers | Providers & modules | public API (engine), samples/minimal_game, tools | M | blocked by WO-123 | — |
 | [WO-158](WO-158-async-loader-keeps-roughness-and-metallic.md) | One cooked material, one look — the AsyncLoader's upload keeps roughness and metallic (BUG-0013) | Asset import & cooking | docs, runtime, tests | S | **ready** | — |
-| [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | Process & context | .github, CMakeLists.txt, docs, tooling | M | **ready** | — |
 | [WO-160](WO-160-engine-math.md) | The engine's own maths — Vec3, Quat and Mat4 laid out as bx's, and bx gone from outside the renderer | Portability | animation, components, core, physics, systems | L | blocked by WO-099, WO-156, WO-021 | — |
 
 ## P3 — later. Real, but nothing is waiting on it.
@@ -119,3 +118,9 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
 95 older finished orders are listed in [DONE.md](DONE.md).
+
+## Done
+
+| order | title | done | evidence |
+|---|---|---|---|
+| [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | 2026-12-19 | CI nightlies 50252616808 and 50461128688: the Coverage (Linux x64, Clang) job green; scripts/coverage.py; docs/process/coverage.md |
