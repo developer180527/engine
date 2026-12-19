@@ -5,7 +5,9 @@ title: Canonical scene files — only what was authored, in a stable order, a re
 program: providers
 priority: P1
 size: M
-state: todo
+state: active
+claimed: 2026-12-19
+owner: claude
 depends: []
 contracts: [scene-service]
 touches:

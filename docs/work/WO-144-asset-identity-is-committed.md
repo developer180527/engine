@@ -5,16 +5,12 @@ title: An asset's identity travels with it — a committed sidecar holds its UUI
 program: providers
 priority: P1
 size: M
-state: active
-claimed: 2026-12-19
-owner: claude
+state: done
+done: 2026-12-19
+evidence: "asset_clone_proof (two clones, same uuids and cooked bytes), asset_identity_test, prefab_test 10, engine_asset_sidecars; DR-0049"
 depends: []
 contracts: [prefab-format]
-touches:
-  - modules/assetlib/
-  - src/scene/entity_serializer.h
-  - src/assets/prefab.h
-  - docs/contracts/prefab-format.md
+touches: [modules/assetlib/, src/scene/entity_serializer.h, src/assets/prefab.h, docs/contracts/prefab-format.md]
 source: research 2026-12-08 (Unity's committed .meta guid; Godot 4.4's .uid sidecars, a retrofit after path references broke on moves; Unreal's path references and redirectors, its longest-running regret)
 ---
 ## Why
