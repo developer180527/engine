@@ -232,11 +232,59 @@ struct ProjectContext {
         if (scripting.timeLimitSeconds != Scripting{}.timeLimitSeconds)
             j["scripting"] = {{"timeLimitSeconds", scripting.timeLimitSeconds}};
 
+        // Only what changed is written (WO-142). The file as it is read again
+        // says what each key means now; a key whose meaning did not change keeps
+        // its text, absent or hand-formatted. Nothing changed: the file is not
+        // touched, so a save without an edit is no diff. A key that changed is
+        // written in place, the file's own key order kept (ordered_json).
+        const std::filesystem::path path = projectRoot / "project.json";
+        nlohmann::ordered_json out = nlohmann::ordered_json::object();
+        std::vector<std::string> changed;
+        if (std::error_code ec; std::filesystem::exists(path, ec)) {
+            const ProjectContext was = load(projectRoot);
+            std::ifstream in(path);
+            out = nlohmann::ordered_json::parse(in, nullptr, false);
+            if (!was.errors.empty() || !out.is_object()) out = nlohmann::ordered_json::object();
+            auto sameKits = [](const std::vector<Kit>& a, const std::vector<Kit>& b) {
+                if (a.size() != b.size()) return false;
+                for (size_t i = 0; i < a.size(); ++i)
+                    if (a[i].name != b[i].name || a[i].module != b[i].module || a[i].editor != b[i].editor ||
+                        a[i].enabled != b[i].enabled || a[i].requiresKits != b[i].requiresKits) return false;
+                return true;
+            };
+            auto differs = [&](const char* key, bool d) { if (d) changed.push_back(key); };
+            differs("name", was.name != name);
+            differs("version", was.version != version);
+            differs("assetRoot", was.assetsRoot.lexically_normal() != std::filesystem::weakly_canonical(assetsRoot).lexically_normal());
+            differs("lastScene", was.lastScene != lastScene);
+            differs("kits", !sameKits(was.kits, kits));
+            differs("extensions", was.extensions.raw != extensions.raw);
+            differs("providers", was.providers.raw != providers.raw ||
+                                 (providers.raw.is_null() && (was.providers.physics != providers.physics ||
+                                                              was.providers.scripting != providers.scripting ||
+                                                              was.providers.audio != providers.audio)));
+            differs("rhi", was.rhi != rhi);
+            differs("window", was.window.mode != window.mode || was.window.width != window.width ||
+                              was.window.height != window.height || was.window.resizable != window.resizable ||
+                              was.window.userModeChange != window.userModeChange);
+            differs("graphics", was.graphics.shadowResolution != graphics.shadowResolution ||
+                                was.graphics.maxFps != graphics.maxFps || was.graphics.vsync != graphics.vsync ||
+                                was.graphics.unfocusedMaxFps != graphics.unfocusedMaxFps);
+            differs("scripting", was.scripting.timeLimitSeconds != scripting.timeLimitSeconds);
+            if (changed.empty() && was.errors.empty()) return true;
+        } else {
+            for (auto it = j.begin(); it != j.end(); ++it) changed.push_back(it.key());
+        }
+        for (const std::string& key : changed) {
+            if (j.contains(key)) out[key] = nlohmann::ordered_json::parse(j[key].dump());
+            else out.erase(key);
+        }
+
         // Folders only for a save that happens: a refused one leaves nothing.
         std::filesystem::create_directories(projectRoot);
         std::filesystem::create_directories(projectRoot / "scenes");
-        std::ofstream f(projectRoot / "project.json");
-        f << j.dump(2);
+        std::ofstream f(path);
+        f << out.dump(2);
         return f.good();
     }
 

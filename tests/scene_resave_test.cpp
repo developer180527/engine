@@ -3,7 +3,8 @@
 // Every scene committed in the repository's sample projects, opened as the
 // editor opens it (a copy of the project, no .cache, its kits' declared
 // components registered) and saved with no edit, must come back as the same
-// bytes. Each difference is reported by line, so the failure says what moved.
+// bytes; and every project.json, saved with no edit, untouched. Each
+// difference is reported by line, so the failure says what moved.
 // First the two rules that make a file canonical: a float saved as the
 // shortest decimal that reads back to the same bits, and entities sorted by
 // id with each after its parent.
@@ -15,6 +16,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -141,6 +143,61 @@ static void rules() {
     else std::printf("  ok    canonicalOrder: by id, each after its parent (3 50 90 7 60)\n");
 }
 
+// project.json: loaded and saved with no edit, untouched; one edit rewrites
+// its own key alone, in place, and the rest keep their text (hand-formatted
+// lines too); saved again, nothing more changes.
+static void projectFile(const fs::path& project) {
+    const fs::path copy = fs::temp_directory_path() / ("engine_resave_pj_" + project.filename().string());
+    fs::remove_all(copy);
+    fs::create_directories(copy);
+    fs::copy_file(project / "project.json", copy / "project.json");
+    if (fs::exists(project / "assets")) fs::create_directories(copy / "assets");
+    const std::string name = project.filename().string() + "/project.json";
+    const std::string before = readFile(copy / "project.json");
+    ProjectContext pc = ProjectContext::load(copy);
+    const bool saved = pc.save();
+    const std::string after = readFile(copy / "project.json");
+    if (saved && after == before) std::printf("  ok    %s: a save with no edit leaves it as it was\n", name.c_str());
+    else { std::printf("  FAIL  %s: a save with no edit changed it\n", name.c_str()); ++g_failures; }
+
+    // The first edit writes the file in the saved form (two-space JSON, the
+    // file's own key order); a hand-formatted file is reformatted once, as a
+    // scene's first save in layout 2 is. Its values and order are kept.
+    const nlohmann::ordered_json firstJson = nlohmann::ordered_json::parse(before);
+    pc.graphics.shadowResolution = pc.graphics.shadowResolution == 1024 ? 2048 : 1024;
+    pc.save();
+    nlohmann::ordered_json once = nlohmann::ordered_json::parse(readFile(copy / "project.json"));
+    std::vector<std::string> keysA, keysB;
+    // A key the file did not have (the edited one) goes at the end.
+    for (auto it = firstJson.begin(); it != firstJson.end(); ++it) if (it.key() != "graphics") keysA.push_back(it.key());
+    for (auto it = once.begin(); it != once.end(); ++it) if (it.key() != "graphics") keysB.push_back(it.key());
+    bool othersKept = keysA == keysB;
+    for (auto it = firstJson.begin(); it != firstJson.end(); ++it)
+        if (it.key() != "graphics" && once[it.key()] != it.value()) othersKept = false;
+    if (othersKept) std::printf("  ok    %s: an edit keeps every other key's value, and the keys' order\n", name.c_str());
+    else { std::printf("  FAIL  %s: an edit of graphics changed another key or the order\n", name.c_str()); ++g_failures; }
+    // From then on an edit changes its own lines and no other.
+    const std::string saved1 = readFile(copy / "project.json");
+    ProjectContext pc2 = ProjectContext::load(copy);
+    pc2.scripting.timeLimitSeconds = pc2.scripting.timeLimitSeconds + 1.0;
+    pc2.save();
+    const std::string edited = readFile(copy / "project.json");
+    const auto x = lines(saved1), y = lines(edited);
+    // A line may gain the comma JSON wants before a key appended after it.
+    auto bare = [](std::string l) { while (!l.empty() && (l.back() == ',' || l.back() == ' ')) l.pop_back(); return l; };
+    std::vector<std::string> yb;
+    for (const auto& l : y) yb.push_back(bare(l));
+    size_t other = 0;
+    for (const auto& l : x) if (l.find("timeLimitSeconds") == std::string::npos && l.find("scripting") == std::string::npos &&
+                                std::find(yb.begin(), yb.end(), bare(l)) == yb.end()) ++other;
+    if (other == 0) std::printf("  ok    %s: then an edit rewrites only its own key's lines\n", name.c_str());
+    else { std::printf("  FAIL  %s: an edit of scripting changed %zu other line(s)\n", name.c_str(), other); ++g_failures; }
+    ProjectContext::load(copy).save();
+    if (readFile(copy / "project.json") == edited) std::printf("  ok    %s: saved again, nothing more changes\n", name.c_str());
+    else { std::printf("  FAIL  %s: a second save changed it again\n", name.c_str()); ++g_failures; }
+    fs::remove_all(copy);
+}
+
 int main(int argc, char** argv) {
     const bool keep = argc > 1 && std::strcmp(argv[1], "--keep") == 0;
     rules();
@@ -149,6 +206,7 @@ int main(int argc, char** argv) {
     for (const auto& pj : fs::recursive_directory_iterator(repo / "samples")) {
         if (pj.path().filename() != "project.json") continue;
         const fs::path project = pj.path().parent_path();
+        projectFile(project);
         for (const auto& e : fs::recursive_directory_iterator(project)) {
             const fs::path rel = e.path().lexically_relative(project);
             if (*rel.begin() == ".cache" || e.path().extension() != ".scene") continue;

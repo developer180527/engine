@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: working
-verified: 2026-12-17
+verified: 2026-12-19
 parses-external-input: true
 covers:
   - src/project/
@@ -60,7 +60,8 @@ is a string, and it is a number"); the keys after it are still read, so every
 error is said at once. Any error refuses the start (`EngineRuntime::init`,
 `openProject`, `engCreateEngine`, engine_cook), and `save()` refuses too, as it
 does over a file it cannot parse: it never writes defaults over a hand-edited
-one. An unknown key, a clamped value (`maxFps`, `shadowResolution` to a power
+one. It writes only the keys whose meaning changed, in place, the file's key order kept; with
+none, it does not touch the file (WO-142, `scene_resave_test`). An unknown key, a clamped value (`maxFps`, `shadowResolution` to a power
 of two in 256..8192) and an `assetRoot` that is no directory are warnings. A
 directory with no project.json is an error: nothing scaffolds but
 `engine_project create`.
