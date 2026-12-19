@@ -15,6 +15,8 @@
 
 #include <flecs.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -63,30 +65,44 @@ inline void geometry(flecs::world& world, std::vector<float>& verts, std::vector
     tris.clear();
     // A box's 8 corners in the body's frame (center offset, unscaled), through
     // the entity's world matrix: scale, rotation and place, as physics has it.
-    auto box = [&](const float wm[16], bx::Vec3 c, bx::Vec3 h) {
-        const int base = (int)(verts.size() / 3);
+    using Box = std::array<float, 24>;
+    auto corners = [](const float wm[16], bx::Vec3 c, bx::Vec3 h) {
+        Box out{};
         for (int i = 0; i < 8; ++i) {
             const bx::Vec3 local = {c.x + (i & 1 ? h.x : -h.x), c.y + (i & 2 ? h.y : -h.y), c.z + (i & 4 ? h.z : -h.z)};
             const bx::Vec3 p = bx::mul(local, wm);
-            verts.insert(verts.end(), {p.x, p.y, p.z});
+            out[i * 3 + 0] = p.x; out[i * 3 + 1] = p.y; out[i * 3 + 2] = p.z;
         }
-        // Wound counter-clockwise seen from outside (Recast keeps the faces
-        // that point up as walkable, the rest as walls).
-        static const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6},   // -z, +z
-                                         {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7},   // -y, +y
-                                         {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};  // -x, +x
-        for (const auto& f : faces) tris.insert(tris.end(), {base + f[0], base + f[1], base + f[2]});
+        return out;
     };
+    std::vector<Box> boxes;
     world.query_builder<const RigidBody>().build().each([&](flecs::entity e, const RigidBody& rb) {
         if (rb.bodyType != PhysicsBodyType::Static || rb.sensor || e.target(flecs::ChildOf)) return;
         float wm[16];
         getWorldMatrix(e, wm);
         switch (rb.shape) {
-        case PhysicsShape::Sphere: box(wm, rb.center, {rb.radius, rb.radius, rb.radius}); break;
-        case PhysicsShape::Capsule: box(wm, rb.center, {rb.radius, rb.halfHeight + rb.radius, rb.radius}); break;
-        default: box(wm, rb.center, rb.halfExtent); break;
+        case PhysicsShape::Sphere: boxes.push_back(corners(wm, rb.center, {rb.radius, rb.radius, rb.radius})); break;
+        case PhysicsShape::Capsule: boxes.push_back(corners(wm, rb.center, {rb.radius, rb.halfHeight + rb.radius, rb.radius})); break;
+        default: boxes.push_back(corners(wm, rb.center, rb.halfExtent)); break;
         }
     });
+    // In an order the geometry itself gives, not the world's: flecs's follows
+    // how a scene was loaded, and a stale hash or a bake that followed it read
+    // an unchanged scene as changed (a scene saved sorted by id, WO-142, loads
+    // in another order; ids are random, so they cannot order it either).
+    // total: equal boxes are equal bytes, so their order cannot show.
+    std::sort(boxes.begin(), boxes.end(),
+              [](const Box& x, const Box& y) { return std::memcmp(x.data(), y.data(), sizeof(Box)) < 0; });
+    // Wound counter-clockwise seen from outside (Recast keeps the faces that
+    // point up as walkable, the rest as walls).
+    static const int faces[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6},   // -z, +z
+                                     {0, 1, 4}, {1, 5, 4}, {2, 6, 3}, {3, 6, 7},   // -y, +y
+                                     {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};  // -x, +x
+    for (const Box& box : boxes) {
+        const int base = (int)(verts.size() / 3);
+        verts.insert(verts.end(), box.begin(), box.end());
+        for (const auto& f : faces) tris.insert(tris.end(), {base + f[0], base + f[1], base + f[2]});
+    }
 }
 
 // A scene NavMesh's settings as a bake's.

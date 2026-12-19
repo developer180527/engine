@@ -59,7 +59,8 @@ int main() {
     // the shapes only the registry carries.
     json source;
     {
-        std::ifstream f(std::string(ENGINE_SOURCE_DIR) + "/tests/fixtures/scenes/every_component.disk.json");
+        // In today's file layout (WO-142), so "saved back, it is the source" holds.
+        std::ifstream f(std::string(ENGINE_SOURCE_DIR) + "/tests/fixtures/scenes/every_component.v2.disk.json");
         source = json::parse(f);
         json& first = source["entities"][0];
         first["sprite"] = { {"atlas", "ui/icons.png"}, {"frame", 3} };      // nothing registers it

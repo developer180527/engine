@@ -29,9 +29,9 @@ What is missing is a scene file that changes only when the user changes somethin
 - [ ] the 0.003 m found: what moves a body outside Play, fixed, and the save never writes a value a simulation produced
 
 **Canonical**
-- [ ] entities written sorted by id, parents before children; components and fields in a fixed order; floats in the shortest form that reads back to the same bits (`std::to_chars`)
+- [x] entities written sorted by id, parents before children; components and fields in a fixed order; floats in the shortest form that reads back to the same bits (`std::to_chars`)
 - [ ] **a resave changes nothing:** every committed scene, prefab and `project.json` loaded and saved gives identical bytes, a test over the repository's samples
-- [ ] the file's `"version"` names the file's own layout (order, float form), read on load; component revisions stay per component
+- [x] the file's `"version"` names the file's own layout (order, float form), read on load; component revisions stay per component
 
 **Upgrades**
 - [ ] **renames:** a component schema lists the field names and keys it was saved under before (Unity's `FormerlySerializedAs`); a rename needs no migration
@@ -47,3 +47,6 @@ Nothing: a scene saved today loads unchanged; its first save in the new order is
 
 ## Not in scope
 Asset identity (WO-144). Binary scene formats (the cooked file stays the cooker's).
+
+## Log
+- 2026-12-19 slice 1. Measured first: `town_square.scene` opened in the editor and saved with no edit was already the same bytes (the 12-08 noise was the export rebuilding the town). It was not canonical: entities in table order, 103 widened floats. Now layout 2 (`SceneSerializer::kFileVersion`, read on load): sorted by id, each after its parent (`canonicalOrder`); floats through `jsonread::savedFloat` (snprintf and strtod: a double's from_chars needs macOS 26), 200 000 bit patterns read back exact. Keys were already sorted (nlohmann's map). `scene_resave_test` resaves every committed sample scene; the town recommitted in layout 2, its last large diff. Fixtures by the corpus rule: layout 1's kept, `every_component.v2.*` added, layout 1 must save as exactly its twin. Found: the navigation bake and its stale hash took static bodies in world order, so an unchanged scene loaded in another order read as stale; now ordered by their own geometry (takes unchanged). `last_rotor_export_town --check` compared entities by position; now by name and place. Not yet: `project.json` (rewritten whole by its save), the authored mark, renames, the merge driver.

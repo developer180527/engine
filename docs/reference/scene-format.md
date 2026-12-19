@@ -79,8 +79,8 @@ Subdirectories are **not** scanned: the walk is one level deep.
 }
 ```
 
-`entities` is the only key read (`version` is written, and is 1). Anything else in
-the object is ignored, so comments-by-convention (`"_note": "..."`) are harmless.
+`version` is the layout (WO-142): 2 sorts entities by id, parents first, floats shortest (`0.12`); 1 did
+not. Both load alike; a newer one warns. Other keys are ignored, so `"_note": "..."` is harmless.
 
 If `entities` is missing, or present but not an array, the file cooks to an
 **empty scene** rather than failing. That is deliberate: an empty, inspectable

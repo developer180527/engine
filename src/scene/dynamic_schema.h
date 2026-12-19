@@ -201,10 +201,10 @@ inline nlohmann::json saveValue(uint32_t t, const uint8_t* p) {
         case I32: return readInt<int32_t>(p);  case U32: return readInt<uint32_t>(p);
         case I64: return readInt<int64_t>(p);  case U64: return readInt<uint64_t>(p);
         case F64: { double d; std::memcpy(&d, p, 8); return d; }
-        case F32: { float f; std::memcpy(&f, p, 4); return f; }
+        case F32: { float f; std::memcpy(&f, p, 4); return jsonread::savedFloat(f); }
         default: {
             nlohmann::json a = nlohmann::json::array();
-            for (uint32_t i = 0; i < floatsOf(t); ++i) { float f; std::memcpy(&f, p + 4 * i, 4); a.push_back(f); }
+            for (uint32_t i = 0; i < floatsOf(t); ++i) { float f; std::memcpy(&f, p + 4 * i, 4); a.push_back(jsonread::savedFloat(f)); }
             return a;
         }
     }

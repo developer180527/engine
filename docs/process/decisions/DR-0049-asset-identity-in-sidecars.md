@@ -4,7 +4,7 @@ id: DR-0049
 title: An asset's identity is a committed sidecar beside it; the database is a cache
 date: 2026-12-19
 source:
-  - docs/work/WO-144-asset-identity-is-committed.md
+  - archive:docs/work/WO-144-asset-identity-is-committed.md
 ---
 
 ## Decided

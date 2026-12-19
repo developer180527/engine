@@ -15,6 +15,13 @@
 //   every_component.memory.json  the same through the in-memory snapshot (Play,
 //                                undo), which carries live handle ids
 //
+// Those two are file layout 1 (SceneSerializer::kFileVersion). Layout 2
+// (WO-142: floats as the shortest decimal that reads back to the same bits) is
+// every_component.v2.disk.json and .v2.memory.json, written once by
+// `--write-fixtures` when layout 2 came, and held byte for byte from then on.
+// A layout-1 file must load and save as exactly its layout-2 twin: a new layout
+// keeps the old fixtures and adds its own, never rewrites them.
+//
 // Entities are saved one by one in file order, not through a world query, so
 // the comparison is of the serializer and not of flecs' table order.
 #include <cmath>
@@ -28,6 +35,7 @@
 #include <nlohmann/json.hpp>
 
 #include "components/meta_registry.h"
+#include "scene/scene_serializer.h"   // kFileVersion
 #include "components/spinner.h"
 #include "scene/entity_serializer.h"
 #include "scene/extensions.h"
@@ -147,7 +155,7 @@ void populate(flecs::world& w, SerdeMode mode) {
 
 std::string saveAll(flecs::world& w, const SerdeContext& ctx) {
     json scene;
-    scene["version"]  = 1;
+    scene["version"]  = SceneSerializer::kFileVersion;
     scene["entities"] = json::array();
     for (uint64_t id : {1001ull, 1002ull})
         scene["entities"].push_back(saveEntity(findById(w, id), ctx));
@@ -155,13 +163,15 @@ std::string saveAll(flecs::world& w, const SerdeContext& ctx) {
 }
 
 // Load every entity of `text` into a fresh world, save them back in file order.
+// `asToday`: written with today's file layout version (an older file saved
+// again); else with the version it came with.
 std::string roundTrip(const std::string& text, SerdeMode mode,
-                      const SchemaRegistry* schemas = nullptr) {
+                      const SchemaRegistry* schemas = nullptr, bool asToday = false) {
     flecs::world w = makeWorld();
     SerdeContext ctx; ctx.mode = mode; ctx.schemas = schemas;
     const json scene = json::parse(text);
     json out;
-    out["version"]  = scene["version"];
+    out["version"]  = asToday ? json(SceneSerializer::kFileVersion) : scene["version"];
     out["entities"] = json::array();
     std::vector<flecs::entity> made;
     std::vector<SerdeContext::EntityRef> refs;   // as the scene loader does
@@ -340,9 +350,10 @@ SchemaRegistry registryWithProbe() {
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::strcmp(argv[1], "--write-fixtures") == 0) {
-        writeFile(kFixtures + "every_component.disk.json",   writeDiskFixture());
-        writeFile(kFixtures + "every_component.memory.json", writeMemoryFixture());
-        writeFile(kFixtures + "thruster_rev0.json",          writeThrusterFixture());
+        // Today's layout only: the layout-1 fixtures and the rev-0 thruster are
+        // what older engines wrote, and are never written again.
+        writeFile(kFixtures + "every_component.v2.disk.json",   writeDiskFixture());
+        writeFile(kFixtures + "every_component.v2.memory.json", writeMemoryFixture());
         std::printf("wrote the fixtures to %s\n", kFixtures.c_str());
         return 0;
     }
@@ -356,9 +367,11 @@ int main(int argc, char** argv) {
     }
     std::printf("scene_schema_test: the scene format, byte for byte\n");
 
-    const std::string disk   = readFile(kFixtures + "every_component.disk.json");
-    const std::string memory = readFile(kFixtures + "every_component.memory.json");
-    CHECK(!disk.empty() && !memory.empty(), "both fixtures are present");
+    const std::string disk   = readFile(kFixtures + "every_component.v2.disk.json");
+    const std::string memory = readFile(kFixtures + "every_component.v2.memory.json");
+    const std::string disk1   = readFile(kFixtures + "every_component.disk.json");
+    const std::string memory1 = readFile(kFixtures + "every_component.memory.json");
+    CHECK(!disk.empty() && !memory.empty() && !disk1.empty() && !memory1.empty(), "the fixtures of both layouts are present");
 
     std::printf("\n-- what the serializer writes today equals what it wrote then --\n");
     CHECK(writeDiskFixture() == disk, "a disk save of every component is the fixture");
@@ -367,6 +380,17 @@ int main(int argc, char** argv) {
     std::printf("\n-- a saved scene loads and saves back unchanged --\n");
     CHECK(roundTrip(disk, SerdeMode::Disk) == disk, "disk: load then save is byte-identical");
     CHECK(roundTrip(memory, SerdeMode::Memory) == memory, "memory: load then save is byte-identical");
+
+    std::printf("\n-- a layout-1 scene loads, and saves as layout 2 (WO-142) --\n");
+    CHECK(roundTrip(disk1, SerdeMode::Disk, nullptr, true) == disk, "disk: layout 1 saves as exactly its layout-2 twin");
+    CHECK(roundTrip(memory1, SerdeMode::Memory, nullptr, true) == memory, "memory: layout 1 saves as exactly its layout-2 twin");
+    // A widened float has 17 significant digits; a float's shortest has at most 9.
+    auto widened = [](const std::string& t) {
+        int n = 0, run = 0;
+        for (char c : t) { run = (c >= '0' && c <= '9') ? run + 1 : 0; n += run == 12; }
+        return n;
+    };
+    CHECK(widened(disk) == 0 && widened(disk1) > 0, "layout 2 holds no widened float (layout 1 held %d)", widened(disk1));
 
 
     std::printf("\n-- no GPU or session handle is ever saved to disk --\n");

@@ -34,7 +34,9 @@
 //      differs, named by the entity and record it falls in.
 //   2. READ: the golden files load here, through every reader the player uses
 //      (packed, CBOR in place, CBOR through the tree), and every entity saves
-//      back as the fixture has it.
+//      back as the fixture has it, in today's file layout: its layout-2 twin,
+//      every_component.v2.disk.json (WO-142; scene_schema_test holds that the
+//      fixture saves as exactly it).
 // BUG-0082 (a check MSVC could not compile) is the class of defect this exists
 // to catch before a player does.
 #include <cstdio>
@@ -70,6 +72,7 @@ namespace {
 
 const fs::path kFixtures = fs::path(ENGINE_SOURCE_DIR) / "tests" / "fixtures" / "scenes";
 const fs::path kSource   = kFixtures / "every_component.disk.json";
+const fs::path kSavedNow = kFixtures / "every_component.v2.disk.json";   // kSource as saved today
 const fs::path kPacked   = kFixtures / "every_component.packed.cooked";
 const fs::path kCbor     = kFixtures / "every_component.cbor.cooked";
 // The packed golden as cooked before core.Spinner was registered (2026-11-28).
@@ -104,6 +107,10 @@ flecs::world makeWorld() {
 
 json sourceScene() {
     std::ifstream f(kSource);
+    return json::parse(f);
+}
+json savedNow() {
+    std::ifstream f(kSavedNow);
     return json::parse(f);
 }
 
@@ -240,7 +247,7 @@ void checkRead(const char* what, const fs::path& golden, std::initializer_list<c
     const bool loaded = assetlib::loadScene(file, golden, &why);
     CHECK(loaded, "%s: the golden file loads here (%s)", what, loaded ? "header and size agree" : why.c_str());
     if (!loaded) return;
-    const json want = sourceScene()["entities"];
+    const json want = savedNow()["entities"];
     for (const char* reader : readers) {
         const json got = loadAndSave(file, reader);
         if (got == want) {

@@ -19,13 +19,11 @@ this directory; how they work is in [README.md](README.md). In a terminal,
   - **Art and sound:** models, textures and sounds swapped in; zombies switch clips (walk, attack, die) with no blending; the game's own theme for its UI (built here, or handed to libgui as an order, with the reason)
   - **Shipped:** `title.jpg` is replaced (it is a copyrighted placeholder, `assets/LICENSES.md`); `engine_build` packages it, and the package runs from a folder outside the repository
   - **Kept honest:** a headless test plays a scripted run (spawn, shoot a zombie, open a door, load the next level) on every CI leg
-- [WO-142](WO-142-scene-identity-and-upgrades.md) **Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats** — claude, since 2026-12-19; 0/11 done; systems: docs, project, scene, tests. Still open:
+- [WO-142](WO-142-scene-identity-and-upgrades.md) **Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats** — claude, since 2026-12-19; 2/11 done; systems: docs, project, scene, tests. Still open:
   - **authored or made, one rule:** an entity made by code that runs again every time the scene loads (`level.cpp`'s Zombie Spawns, `DemoGrid`, a kit's `on_world_start`) is marked as made and never saved (Unity's `DontSave`, Unreal's transient); an entity an editor tool places once is authored and saved like a hand-placed one (WO-137), with an id that does not change when it is placed again
   - the mark is a flag on the entity, set by the API that creates it (made by default from game code, authored from `eng_editor.h`), not a list of names; the inspector shows it
   - the 0.003 m found: what moves a body outside Play, fixed, and the save never writes a value a simulation produced
-  - entities written sorted by id, parents before children; components and fields in a fixed order; floats in the shortest form that reads back to the same bits (`std::to_chars`)
   - **a resave changes nothing:** every committed scene, prefab and `project.json` loaded and saved gives identical bytes, a test over the repository's samples
-  - the file's `"version"` names the file's own layout (order, float form), read on load; component revisions stay per component
   - **renames:** a component schema lists the field names and keys it was saved under before (Unity's `FormerlySerializedAs`); a rename needs no migration
   - **the corpus is a rule:** a change to a schema's revision, the file layout or the prefab format adds a fixture under `tests/fixtures/scenes/`, checked by the doctor; a whole sample project is kept as a fixture too
   - **retirement written into DR-0034:** how long a migration is kept and what converts after (Blender keeps two years, then its last LTS converts), or that it is kept for ever, with the reason
@@ -50,7 +48,7 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-099](WO-099-bgfx-renderer-behind-the-contract.md) | The bgfx renderer behind EngRendererProvider, as renderer | Renderer & RHI | render, runtime | L | **ready** | — |
 | [WO-124](WO-124-the-last-rotor.md) | The Last Rotor — a first-person zombie escape, three levels to a helicopter, on the public C API alone | Process & context | physics, public API (eng), runtime, samples/last_rotor | L | **active** 1/7 | developer180527 |
 | [WO-126](WO-126-editor-builds-a-game-area.md) | The editor builds a game's area — pieces, prefabs, triggers and links, nav, an exit to the next area, and Play from there | Process & context | assets, editor, public API (eng), samples/last_rotor, src | L | blocked by WO-124, WO-125 | — |
-| [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **active** 0/11 | claude |
+| [WO-142](WO-142-scene-identity-and-upgrades.md) | Canonical scene files — only what was authored, in a stable order, a resave that changes nothing; renames without migrations, and a rule for keeping old formats | Providers & modules | docs, project, scene, tests | M | **active** 2/11 | claude |
 | [WO-155](WO-155-frame-as-a-job-graph.md) | The frame as a job graph, and the renderer off the main thread — a design first | Providers & modules | core/jobs, public API (eng), render, runtime | L | **ready** | — |
 | [WO-157](WO-157-windows-port.md) | The Windows port — every test on both Windows legs, the editor, and forward-bgfx on Direct3D 12 | Providers & modules | .github, core, editor, render, runtime, src, tests | L | **active** 0/4 | claude |
 
@@ -121,10 +119,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-96 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-144](WO-144-asset-identity-is-committed.md) | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | 2026-12-19 | asset_clone_proof (two clones, same uuids and cooked bytes), asset_identity_test, prefab_test 10, engine_asset_sidecars; DR-0049 |
+97 older finished orders are listed in [DONE.md](DONE.md).

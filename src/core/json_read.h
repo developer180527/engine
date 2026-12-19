@@ -36,6 +36,8 @@
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 
@@ -66,6 +68,24 @@ inline std::string dumpSaved(const nlohmann::json& j, int indent, const std::str
                  what.c_str(), e.what());
         return j.dump(indent, ' ', false, nlohmann::json::error_handler_t::replace);
     }
+}
+
+// A float as JSON stores it: the double whose shortest decimal reads back as
+// the same float, so 0.12f saves as 0.12, not 0.11999999731779099 (the float
+// widened). Read back with get<float>(), it is the same bits (checked here: a
+// decimal a hair from the midpoint of two floats keeps the widened form).
+// snprintf and strtod, not from_chars: a double's from_chars needs macOS 26.
+// Scenes and prefabs save floats through this (WO-142).
+inline double savedFloat(float f) {
+    if (!std::isfinite(f)) return f;
+    char buf[32];
+    for (int digits = 1; digits <= 9; ++digits) {
+        std::snprintf(buf, sizeof buf, "%.*g", digits, (double)f);
+        if (std::strtof(buf, nullptr) != f) continue;
+        const double d = std::strtod(buf, nullptr);
+        return (float)d == f ? d : (double)f;
+    }
+    return f;
 }
 
 // True (and writes `out`) only for a real, finite number.

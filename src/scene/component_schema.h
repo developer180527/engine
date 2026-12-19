@@ -424,7 +424,7 @@ public:
     // default, so they save back to the same bytes.
     SchemaBuilder& f32Added(const char* key, float T::*m) {
         return add(key, FieldType::F32, 1,
-            [key, m](const T& t, nlohmann::json& j, flecs::entity) { if (t.*m != T{}.*m) j[key] = t.*m; },
+            [key, m](const T& t, nlohmann::json& j, flecs::entity) { if (t.*m != T{}.*m) j[key] = jsonread::savedFloat(t.*m); },
             ENGINE_FIELD_READ {
                 (void)owner; (void)ctx;
                 if (!v.isNumber()) return;
@@ -448,12 +448,13 @@ public:
         vec3(key, m);
         m_fields.back().save = [key, m](const T& t, nlohmann::json& j, flecs::entity) {
             const float* f = reinterpret_cast<const float*>(&(t.*m));
-            if (f[0] != 0.0f || f[1] != 0.0f || f[2] != 0.0f) j[key] = nlohmann::json::array({f[0], f[1], f[2]}); };
+            if (f[0] != 0.0f || f[1] != 0.0f || f[2] != 0.0f)
+                j[key] = nlohmann::json::array({jsonread::savedFloat(f[0]), jsonread::savedFloat(f[1]), jsonread::savedFloat(f[2])}); };
         return *this;
     }
     SchemaBuilder& f32(const char* key, float T::*m) {
         return add(key, FieldType::F32, 1,
-            [key, m](const T& t, nlohmann::json& j, flecs::entity) { j[key] = t.*m; },
+            [key, m](const T& t, nlohmann::json& j, flecs::entity) { j[key] = jsonread::savedFloat(t.*m); },
             ENGINE_FIELD_READ {
                 (void)owner; (void)ctx;
                 if (!v.isNumber()) return;
@@ -696,7 +697,7 @@ private:
             [key, m](const T& t, nlohmann::json& j, flecs::entity) {
                 const float* f = reinterpret_cast<const float*>(&(t.*m));
                 nlohmann::json a = nlohmann::json::array();
-                for (std::size_t i = 0; i < N; ++i) a.push_back(f[i]);
+                for (std::size_t i = 0; i < N; ++i) a.push_back(jsonread::savedFloat(f[i]));
                 j[key] = std::move(a); },
             ENGINE_FIELD_READ {
                 // As jsonread::readFloats: an array; as many as it has, up to N;

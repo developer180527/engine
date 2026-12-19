@@ -105,3 +105,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-103 | GLFW removed — one window backend | 2026-12-15 |
 | WO-143 | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | 2026-12-16 |
 | WO-159 | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | 2026-12-19 |
+| WO-144 | An asset's identity travels with it — a committed sidecar holds its UUID, the database is a cache, prefabs referenced by UUID | 2026-12-19 |

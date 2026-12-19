@@ -206,6 +206,21 @@ nlohmann::json comparable(const fs::path& root, std::string& why) {
     nlohmann::json scene = nlohmann::json::parse(sf, nullptr, false);
     if (scene.is_discarded()) { why = "the scene does not parse"; return out; }
     for (auto& e : scene["entities"]) e.erase("id");
+    // In a fixed order of their own: a saved scene is sorted by id (WO-142),
+    // and an export makes new ids, so its order is not the committed one.
+    // The town has no parent links to keep (an entity's parentId would need
+    // mapping, not erasing). By the rounded text, so a float's last bit
+    // (another C library's sin) cannot reorder them.
+    if (scene["entities"].is_array()) {
+        auto key = [](const nlohmann::json& e) {
+            std::string k = e.value("name", std::string()) + "|";
+            if (const auto t = e.find("transform"); t != e.end() && t->contains("position"))
+                for (const auto& v : (*t)["position"]) k += std::to_string((long long)std::llround(v.get<double>() * 100)) + ",";
+            return k;
+        };
+        std::stable_sort(scene["entities"].begin(), scene["entities"].end(),
+                         [&](const nlohmann::json& a, const nlohmann::json& b) { return key(a) < key(b); });
+    }
     out["scene"] = scene;
     const fs::path mats = root / "assets" / "materials";
     std::error_code ec;

@@ -1518,6 +1518,10 @@ engine_test(editor_prefs_test)
 # libgui front ends: project, scene, Play, Pause, Stop, Save, the commands and
 # the reasons to draw, headless. Links no GUI toolkit.
 engine_test(editor_session_test LIB engine_capi engine_cooking editor_core)
+# WO-142: every committed sample scene, opened as the editor opens it and
+# saved with no edit, is the same bytes.
+engine_test(scene_resave_test LIB engine_capi engine_cooking editor_core)
+target_compile_definitions(scene_resave_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # WO-105: the transform gizmo without a UI (editor/core/transform_gizmo.h):
 # picking and dragging each handle from a camera, local and world space,
 # snapping, a parented entity, undo, and nothing while playing.

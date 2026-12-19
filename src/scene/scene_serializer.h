@@ -9,6 +9,8 @@
 #include <vector>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
+#include <set>
+#include <map>
 #include <flecs.h>
 
 #include "core/transform.h"
@@ -133,6 +135,58 @@ inline SerdeContext diskSaveContext(AssetRegistry& assets, assetlib::AssetRegist
     return ctx;
 }
 
+// The layout of a saved scene file, its "version" (WO-142). Component data
+// has revisions of its own ("$rev", per component); this is the file's:
+//   1  entities in flecs's table order, floats widened to double
+//      (0.11999999731779099 for 0.12f)
+//   2  entities sorted by id, each after its parent; every float the shortest
+//      decimal that reads back to the same bits (jsonread::savedFloat)
+// Both load, to the same values. A newer one loads as far as this engine can
+// read it, said once (its unknown components are kept, DR-0034).
+inline constexpr int kFileVersion = 2;
+inline void checkFileVersion(const nlohmann::json& scene, const std::string& what) {
+    const auto v = scene.find("version");
+    if (v != scene.end() && v->is_number_integer() && v->get<int64_t>() > kFileVersion)
+        LOG_WARN("Scene", "%s is layout version %lld, and this engine knows up to %d: read as far as it can",
+                 what.c_str(), (long long)v->get<int64_t>(), kFileVersion);
+}
+
+// ── Canonical order (WO-142) ─────────────────────────────────────────────────
+// Entities in a saved file sorted by id, each after its parent: the smallest
+// id whose parent is written (or not in the file) comes next. flecs's table
+// order made a component added to one entity move it, a diff that was not an
+// edit. An entity with no id keeps its place among the ones before it.
+inline void canonicalOrder(nlohmann::json& entities) {
+    if (!entities.is_array() || entities.size() < 2) return;
+    auto idOf = [](const nlohmann::json& e, const char* k) -> uint64_t {
+        const auto it = e.find(k);
+        return it != e.end() && it->is_number_unsigned() ? it->get<uint64_t>() : 0;
+    };
+    std::map<uint64_t, std::vector<size_t>> byParent;   // parent id -> its children, by index
+    std::unordered_map<uint64_t, size_t> index;
+    for (size_t i = 0; i < entities.size(); ++i)
+        if (const uint64_t id = idOf(entities[i], "id")) index.emplace(id, i);
+    std::set<std::pair<uint64_t, size_t>> ready;       // (id, index), smallest first
+    for (size_t i = 0; i < entities.size(); ++i) {
+        const uint64_t parent = idOf(entities[i], "parentId");
+        if (parent && index.count(parent) && parent != idOf(entities[i], "id")) byParent[parent].push_back(i);
+        else ready.emplace(idOf(entities[i], "id"), i);
+    }
+    nlohmann::json out = nlohmann::json::array();
+    std::vector<bool> placed(entities.size(), false);
+    while (!ready.empty()) {
+        const auto [id, i] = *ready.begin();
+        ready.erase(ready.begin());
+        placed[i] = true;
+        out.push_back(std::move(entities[i]));
+        if (const auto c = byParent.find(id); id && c != byParent.end())
+            for (size_t k : c->second) ready.emplace(idOf(entities[k], "id"), k);
+    }
+    for (size_t i = 0; i < entities.size(); ++i)   // a cycle of parents: kept, after the rest, as found
+        if (!placed[i]) out.push_back(std::move(entities[i]));
+    entities = std::move(out);
+}
+
 inline bool save(const std::filesystem::path& path,
                  flecs::world& ecs, AssetRegistry& assets,
                  assetlib::AssetRegistry* assetLib = nullptr,
@@ -143,7 +197,7 @@ inline bool save(const std::filesystem::path& path,
     const SerdeContext ctx = diskSaveContext(assets, assetLib, projectRoot, sceneAssets);
 
     nlohmann::json scene;
-    scene["version"]  = 1;
+    scene["version"]  = kFileVersion;
     scene["entities"] = nlohmann::json::array();
     ecs.query_builder<const Name, const Transform>().build()
         .each([&](flecs::entity e, const Name&, const Transform&) {
@@ -157,6 +211,7 @@ inline bool save(const std::filesystem::path& path,
         prefab::collapse(scene, prefabs.loader());
         prefab::stampFiles(scene, projectRoot);   // each file by its uuid too (WO-144)
     }
+    canonicalOrder(scene["entities"]);
 
     std::ofstream f(path);
     f << jsonread::dumpSaved(scene, 2, path.string());
@@ -195,6 +250,7 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
         LOG_ERROR("Scene", "Parse error: %s", e.what());
         return false;
     }
+    checkFileVersion(scene, scenePath.filename().string());
     // Prefab instances become their entities (assets/prefab.h).
     if (!projectRoot.empty()) {
         prefab::resolveFiles(scene, projectRoot);   // a prefab moved with its sidecar (WO-144)
@@ -307,7 +363,7 @@ inline std::string saveToString(flecs::world& ecs, AssetStorage& assets) {
     ctx.meshLookup = [&assets](MeshHandle h) -> const Mesh* { return assets.meshes.getMesh(h); };
 
     nlohmann::json scene;
-    scene["version"]  = 1;
+    scene["version"]  = kFileVersion;
     scene["entities"] = nlohmann::json::array();
     ecs.query_builder<const Name, const Transform>().build()
         .each([&](flecs::entity e, const Name&, const Transform&) {
