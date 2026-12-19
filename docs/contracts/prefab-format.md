@@ -11,10 +11,11 @@ implementations:
 tests:
   - tests/prefab_test.cpp
   - tests/editor_prefab_test.cpp
+  - tests/asset_identity_test.cpp
 covers:
   - src/assets/prefab.h
   - src/components/prefab_link.h
-verified: 2026-12-07
+verified: 2026-12-19
 ---
 
 # prefab-format: a tree of entities placed many times (WO-126)
@@ -34,10 +35,14 @@ under itself, there are no cycles, and the root reaches every entity).
 A **saved instance** is one entry in a scene's `entities`:
 
 ```json
-{"id": 123, "parentId": 7, "prefab": {"path": "assets/prefabs/Door.prefab"},
+{"id": 123, "parentId": 7, "prefab": {"uuid": "4c0ffee0-...", "path": "assets/prefabs/Door.prefab"},
  "prefabOverrides": {"entities": {"<prefab id>": {"set": {...}, "remove": [...]}},
                      "removed": [<prefab id>, ...]}}
 ```
+
+`uuid` is the file's sidecar's (`Door.prefab.asset`, WO-144): a load or cook whose `path` no longer holds it
+finds the prefab with it among the project's sidecars (`prefab::resolveFiles`); a save writes it
+(`prefab::stampFiles`). An instance with `path` alone, or a uuid no prefab has, is read by its path.
 
 **What a copy keeps of its own**, per entity of the prefab:
 - `set`: the components it changes, keyed as in a scene, a kit's as

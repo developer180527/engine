@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-14
+verified: 2026-12-19
 covers:
   - modules/assetlib/src/cook/*.cpp
   - modules/assetlib/src/ddc/*.cpp

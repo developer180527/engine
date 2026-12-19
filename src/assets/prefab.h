@@ -35,6 +35,7 @@
 // here. A prefab inside a prefab is not supported: making a prefab writes
 // plain entities. prefab_test pins the round trips.
 #include "core/json_read.h"
+#include <assetlib/sidecar.h>   // an instance's file by its uuid (WO-144)
 #include "core/logger.h"
 
 #include <nlohmann/json.hpp>
@@ -455,6 +456,86 @@ private:
     std::filesystem::path m_root;
     std::map<std::string, std::optional<nlohmann::json>> m_files;
 };
+
+// ── Identity: an instance names its file by uuid and path (WO-144) ─────────
+// Saved as {"uuid": "...", "path": "assets/prefabs/Door.prefab"}. The uuid is
+// the file's sidecar's (assetlib/sidecar.h), so a prefab moved or renamed
+// with its sidecar is still found; the path is what it was last seen as, and
+// what an instance saved before uuids has alone.
+
+// The uuid in the sidecar of `rel` (project-relative), or "".
+inline std::string fileUuid(const std::filesystem::path& projectRoot, const std::string& rel) {
+    std::string u;
+    return assetlib::readSidecarText(projectRoot / rel, u) == assetlib::SidecarRead::Ok ? u : std::string{};
+}
+
+// Before expand: each saved instance whose path no longer holds its uuid is
+// pointed at the prefab that does, found among the project's sidecars (the
+// project is walked once, and only when one is needed). An instance whose
+// uuid is nowhere keeps its path, said. How many were re-pointed.
+inline int resolveFiles(nlohmann::json& scene, const std::filesystem::path& projectRoot) {
+    if (!scene.is_object() || projectRoot.empty()) return 0;
+    const auto it = scene.find("entities");
+    if (it == scene.end() || !it->is_array()) return 0;
+    std::optional<std::map<std::string, std::string>> byUuid;   // uuid -> path, when first needed
+    auto index = [&]() -> const std::map<std::string, std::string>& {
+        if (byUuid) return *byUuid;
+        byUuid.emplace();
+        const std::string suffix = std::string(kExtension) + assetlib::kSidecarSuffix;
+        std::error_code ec;
+        std::filesystem::recursive_directory_iterator walk(
+            projectRoot, std::filesystem::directory_options::skip_permission_denied, ec);
+        for (; !ec && walk != std::filesystem::recursive_directory_iterator(); walk.increment(ec)) {
+            const std::string name = walk->path().filename().string();
+            if (walk->is_directory(ec)) {   // the cache and hidden folders (.git) hold no project prefab
+                if (!name.empty() && name[0] == '.') walk.disable_recursion_pending();
+                continue;
+            }
+            if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+                continue;
+            std::filesystem::path file = walk->path();
+            file.replace_extension();   // the prefab beside it
+            const std::string rel = file.lexically_relative(projectRoot).generic_string();
+            if (const std::string u = fileUuid(projectRoot, rel); !u.empty() && std::filesystem::exists(file))
+                byUuid->emplace(u, rel);
+        }
+        return *byUuid;
+    };
+    int moved = 0;
+    for (nlohmann::json& je : *it) {
+        if (!je.is_object() || je.contains(kPart)) continue;
+        const auto f = je.find(kFile);
+        if (f == je.end() || !f->is_object()) continue;
+        const std::string uuid = jsonread::readString(*f, "uuid");
+        const std::string path = jsonread::readString(*f, "path");
+        if (uuid.empty() || fileUuid(projectRoot, path) == uuid) continue;
+        const auto& idx = index();
+        if (const auto at = idx.find(uuid); at != idx.end()) {
+            LOG_INFO("Prefab", "'%s' is now '%s' (its uuid %s)", path.c_str(), at->second.c_str(), uuid.c_str());
+            (*f)["path"] = at->second;
+            ++moved;
+        } else {
+            LOG_WARN("Prefab", "no prefab in the project has uuid %s; instance %llu is read from '%s'",
+                     uuid.c_str(), (unsigned long long)idOf(je, "id"), path.c_str());
+        }
+    }
+    return moved;
+}
+
+// After collapse: each saved instance written with its file's uuid, where the
+// file has a sidecar (a prefab not scanned yet has none until it is).
+inline void stampFiles(nlohmann::json& scene, const std::filesystem::path& projectRoot) {
+    if (!scene.is_object() || projectRoot.empty()) return;
+    const auto it = scene.find("entities");
+    if (it == scene.end() || !it->is_array()) return;
+    for (nlohmann::json& je : *it) {
+        if (!je.is_object() || je.contains(kPart)) continue;
+        const auto f = je.find(kFile);
+        if (f == je.end() || !f->is_object()) continue;
+        if (const std::string u = fileUuid(projectRoot, jsonread::readString(*f, "path")); !u.empty())
+            *f = {{"uuid", u}, {"path", (*f)["path"]}};
+    }
+}
 
 // Every prefab file a scene's instances name (for a cook's staleness).
 inline std::vector<std::string> pathsIn(const nlohmann::json& scene) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "sidecar.h"   // kSidecarSuffix: an asset's identity beside it (WO-144)
 #include "uuid.h"
 #include <string>
 #include <vector>
@@ -27,10 +28,6 @@ struct ImportSettings {
     bool empty() const { return json.empty(); }
 };
 
-// An asset's committed identity sits beside it in `<file>.asset` (WO-144,
-// DR-0049): scan() reads it, writes one where there is none, never deletes one.
-inline constexpr const char* kSidecarSuffix = ".asset";
-
 struct AssetRecord {
     UUID          uuid;
     AssetType     type            = AssetType::Unknown;
@@ -50,6 +47,10 @@ struct AssetRecord {
     // "stored key != current key"; a Failed record with a matching key means
     // "these exact inputs already failed, don't retry until they change".
     std::string   ddcKey;
+    // The sidecar's {mtime, size} as last read or written, folded into one
+    // number; 0 when there was none. A warm scan opens a sidecar only when
+    // its stamp moved (WO-144): reading every one cost 2.4x a warm scan.
+    int64_t       sidecarStamp    = 0;
 };
 
 class AssetRegistry {

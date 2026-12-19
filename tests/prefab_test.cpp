@@ -12,6 +12,9 @@
 //   9. a file that is not a tree with its parents first (self-parented, a
 //      cycle, a child before its parent) is refused, so the instance is kept
 //      as saved and a deletion cannot leave an entity behind (BUG-0271)
+//  10. by uuid (WO-144): a save writes each instance's file uuid beside its
+//      path; the prefab moved and renamed with its sidecar outside the editor
+//      still loads and cooks; a uuid no prefab has falls back to the path
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -310,6 +313,75 @@ int main() {
         fs::last_write_time(root / "assets" / "prefabs" / "Door.prefab", cookedAt + std::chrono::seconds(5));
         CHECK(sceneDependsOnNewerAssets(scenePath, cookedAt, nullptr, root, root / ".cache"),
               "the prefab edited since: stale, so it cooks again");
+    }
+
+    std::printf("10. instances by their file's uuid (WO-144)\n");
+    {
+        const std::string doorUuid = "4c0ffee0-1234-4abc-8def-0123456789ab";
+        std::ofstream(root / "assets" / "prefabs" / "Door.prefab.asset") << "uuid = \"" << doorUuid << "\"\n";
+        {
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetStorage storage{meshes, textures, materials};
+            flecs::world w;
+            SceneSerializer::loadAsync(scenePath, w, storage, SceneAssets{}, nullptr, root);
+            CHECK(SceneSerializer::save(scenePath, w, meshes, nullptr, root), "a scene saved before uuids, saved again");
+        }
+        {
+            std::ifstream f(scenePath);
+            const json s = json::parse(f);
+            const json* e = byId(s, b);
+            CHECK(e && (*e)["prefab"] == json({{"uuid", doorUuid}, {"path", "assets/prefabs/Door.prefab"}}),
+                  "each instance names its file by uuid and path");
+        }
+        // Moved and renamed outside the editor, with its sidecar.
+        fs::create_directories(root / "assets" / "props");
+        fs::rename(root / "assets" / "prefabs" / "Door.prefab", root / "assets" / "props" / "FrontDoor.prefab");
+        fs::rename(root / "assets" / "prefabs" / "Door.prefab.asset", root / "assets" / "props" / "FrontDoor.prefab.asset");
+        {
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetStorage storage{meshes, textures, materials};
+            flecs::world w;
+            SceneSerializer::loadAsync(scenePath, w, storage, SceneAssets{}, nullptr, root);
+            int parts = 0;
+            w.each([&](flecs::entity, const PrefabPart&) { ++parts; });
+            const flecs::entity bRoot = findById(w, b);
+            CHECK(parts == 8 && bRoot.is_alive() && bRoot.get<PrefabInstance>().path == "assets/props/FrontDoor.prefab",
+                  "the prefab moved and renamed: both doors load whole, from its new path (%d parts)", parts);
+            CHECK(SceneSerializer::save(scenePath, w, meshes, nullptr, root), "saved");
+        }
+        {
+            std::ifstream f(scenePath);
+            const json s = json::parse(f);
+            const json* e = byId(s, a);
+            CHECK(e && (*e)["prefab"] == json({{"uuid", doorUuid}, {"path", "assets/props/FrontDoor.prefab"}}),
+                  "and written back with its new path, the same uuid");
+        }
+        // The cook finds it too, from a scene still naming the old path.
+        {
+            json s;
+            { std::ifstream f(scenePath); s = json::parse(f); }
+            for (json& e : s["entities"]) e["prefab"]["path"] = "assets/prefabs/Door.prefab";
+            { std::ofstream f(scenePath); f << s.dump(2); }
+            const fs::path cooked = root / ".cache" / "scenes" / "main.cooked";
+            const cooked_scene::Packer packer = EntitySerde::scenePacker();
+            CHECK(cookSceneFile(scenePath, cooked, nullptr, root, &packer), "a scene naming the old path cooks");
+            flecs::world world;
+            MetaRegistry::registerAll(world);
+            AssetRegistry meshes; TextureRegistry textures; MaterialRegistry materials;
+            AssetService assets({meshes, textures, materials});
+            assets.setProjectRoot(root);
+            SceneService svc({assets, meshes, textures, materials, world});
+            svc.setCacheRoot(root / ".cache");
+            const uint32_t h = svc.loadScene("scenes/main.cooked");
+            CHECK(h && svc.sceneEntityCount(h) == 8, "and the game loads both doors whole (%u)", h ? svc.sceneEntityCount(h) : 0);
+        }
+        // A uuid no prefab has: read by its path, as before uuids.
+        {
+            json s = {{"entities", json::array({{{"id", 77}, {"prefab", {{"uuid", "0badc0de-0000-4000-8000-000000000000"},
+                                                                       {"path", "assets/props/FrontDoor.prefab"}}}}})}};
+            CHECK(prefab::resolveFiles(s, root) == 0 && s["entities"][0]["prefab"]["path"] == "assets/props/FrontDoor.prefab",
+                  "a uuid no prefab has keeps its path");
+        }
     }
 
     std::printf("9. a file that is not a tree, parents first\n");

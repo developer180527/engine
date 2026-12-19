@@ -155,6 +155,7 @@ inline bool save(const std::filesystem::path& path,
     if (!projectRoot.empty()) {
         prefab::FileLoader prefabs(projectRoot);
         prefab::collapse(scene, prefabs.loader());
+        prefab::stampFiles(scene, projectRoot);   // each file by its uuid too (WO-144)
     }
 
     std::ofstream f(path);
@@ -196,6 +197,7 @@ inline bool loadAsync(const std::filesystem::path& scenePath,
     }
     // Prefab instances become their entities (assets/prefab.h).
     if (!projectRoot.empty()) {
+        prefab::resolveFiles(scene, projectRoot);   // a prefab moved with its sidecar (WO-144)
         prefab::FileLoader prefabs(projectRoot);
         prefab::expand(scene, prefabs.loader());
     }

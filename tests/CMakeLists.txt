@@ -2179,6 +2179,10 @@ endif()
 
 # What recording the colour pass costs on the CPU, headless (Noop backend). Not a
 # test: numbers to compare one change to the renderer's submission against the last.
+# WO-144: a scan's cost, cold and warm, with sidecars (asset_scan_bench.cpp).
+add_executable(asset_scan_bench asset_scan_bench.cpp)
+target_link_libraries(asset_scan_bench PRIVATE engine_core)
+set_target_properties(asset_scan_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_executable(render_submit_bench render_submit_bench.cpp)
 target_link_libraries(render_submit_bench PRIVATE engine_runtime)
 set_target_properties(render_submit_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

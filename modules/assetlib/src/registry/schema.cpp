@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS assets (
     import_settings  TEXT    NOT NULL DEFAULT '',
     error_message    TEXT    NOT NULL DEFAULT '',
     cooked_at        INTEGER NOT NULL DEFAULT 0,
-    ddc_key          TEXT    NOT NULL DEFAULT ''
+    ddc_key          TEXT    NOT NULL DEFAULT '',
+    sidecar_stamp    INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS dependencies (
     asset_uuid      TEXT NOT NULL,
@@ -45,7 +46,7 @@ CREATE INDEX IF NOT EXISTS idx_dep_on      ON dependencies(depends_on_uuid);
 
 // Bump when kMigrations grows. Stored in PRAGMA user_version so a database
 // written by a NEWER build can be refused instead of silently downgraded.
-static constexpr int kSchemaVersion = 2;
+static constexpr int kSchemaVersion = 3;
 
 static const char* kMigrations[] = {
     "ALTER TABLE assets ADD COLUMN state            INTEGER NOT NULL DEFAULT 0;",
@@ -55,6 +56,7 @@ static const char* kMigrations[] = {
     "ALTER TABLE assets ADD COLUMN import_settings  TEXT    NOT NULL DEFAULT '';",
     "ALTER TABLE assets ADD COLUMN error_message    TEXT    NOT NULL DEFAULT '';",
     "ALTER TABLE assets ADD COLUMN ddc_key          TEXT    NOT NULL DEFAULT '';",
+    "ALTER TABLE assets ADD COLUMN sidecar_stamp    INTEGER NOT NULL DEFAULT 0;",
 };
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────

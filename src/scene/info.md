@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-16
+verified: 2026-12-19
 parses-external-input: true
 covers:
   - src/scene/
@@ -89,7 +89,7 @@ load, the play-mode snapshot, and the undo stack all share.
 Prefabs (WO-126): the format is `assets/prefab.h` (contract:
 `docs/contracts/prefab-format.md`), so the cooker can read it too.
 `loadAsync` expands a saved instance into its entities; `save` collapses each
-instance back into one entry, the prefab's path plus what its copy changed.
+instance back into one entry, the prefab's uuid and path plus what its copy changed.
 `loadEntities` (the body of `loadAsync`) is also how the editor places an
 instance. `diskSaveContext` is how a save writes entities, and the editor
 writes a prefab file through it too. In memory, instances stay expanded with

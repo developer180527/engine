@@ -16,7 +16,7 @@ namespace assetlib {
 static const char* kCols =
     "uuid,type,state,source_path,cooked_path,source_hash,"
     "source_mtime,source_size,cook_version,importer_version,"
-    "import_settings,error_message,cooked_at,ddc_key";
+    "import_settings,error_message,cooked_at,ddc_key,sidecar_stamp";
 
 static AssetRecord rowToRecord(sqlite3_stmt* s) {
     AssetRecord r;
@@ -38,6 +38,7 @@ static AssetRecord rowToRecord(sqlite3_stmt* s) {
     r.errorMessage      = txt(11);
     r.cookedAt          = sqlite3_column_int64(s,12);
     r.ddcKey            = txt(13);
+    r.sidecarStamp      = sqlite3_column_int64(s,14);
     return r;
 }
 
@@ -47,8 +48,8 @@ bool AssetRegistry::insert(const AssetRecord& r) {
         "INSERT INTO assets"
         "(uuid,type,state,source_path,cooked_path,source_hash,"
         " source_mtime,source_size,cook_version,importer_version,"
-        " import_settings,error_message,cooked_at,ddc_key)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        " import_settings,error_message,cooked_at,ddc_key,sidecar_stamp)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         " ON CONFLICT(uuid) DO UPDATE SET"
         "  type=excluded.type, state=excluded.state,"
         "  source_path=excluded.source_path,"
@@ -61,7 +62,8 @@ bool AssetRegistry::insert(const AssetRecord& r) {
         "  import_settings=excluded.import_settings,"
         "  error_message=excluded.error_message,"
         "  cooked_at=excluded.cooked_at,"
-        "  ddc_key=excluded.ddc_key;";
+        "  ddc_key=excluded.ddc_key,"
+        "  sidecar_stamp=excluded.sidecar_stamp;";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db(m_db),sql,-1,&stmt,nullptr)!=SQLITE_OK) return false;
     auto us = r.uuid.toString();
@@ -79,6 +81,7 @@ bool AssetRegistry::insert(const AssetRecord& r) {
     sqlite3_bind_text (stmt,12, r.errorMessage.c_str(),        -1,SQLITE_TRANSIENT);
     sqlite3_bind_int64(stmt,13, r.cookedAt);
     sqlite3_bind_text (stmt,14, r.ddcKey.c_str(),              -1,SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt,15, r.sidecarStamp);
     bool ok = sqlite3_step(stmt)==SQLITE_DONE;
     sqlite3_finalize(stmt);
     return ok;

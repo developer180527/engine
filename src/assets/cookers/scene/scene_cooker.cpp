@@ -21,6 +21,7 @@
 // the project: what the cook writes, and what its references are.
 static void expandPrefabs(nlohmann::json& scene, const std::filesystem::path& projectRoot) {
     if (projectRoot.empty()) return;
+    prefab::resolveFiles(scene, projectRoot);   // a prefab moved with its sidecar (WO-144)
     prefab::FileLoader prefabs(projectRoot);
     prefab::expand(scene, prefabs.loader());
 }
@@ -269,6 +270,8 @@ bool sceneDependsOnNewerAssets(const std::filesystem::path& jsonPath,
         return false;   // broken scene: surfaced by the cook itself, not here
     }
     // A prefab it places, edited since: its instances in the cook are old.
+    // Where they are now: one moved with its sidecar is read at its new path.
+    if (!projectRoot.empty()) prefab::resolveFiles(scene, projectRoot);
     if (!projectRoot.empty())
         for (const std::string& p : prefab::pathsIn(scene)) {
             std::error_code ec;

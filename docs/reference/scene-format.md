@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-16
+verified: 2026-12-19
 covers:
   - src/assets/cookers/scene/scene_cooker.cpp
   - src/core/json_read.h
@@ -145,7 +145,7 @@ Cycles and excessive depth are guarded at load: a looping file will not hang.
 An entity with a `"prefab"` key is a placed copy of a prefab file:
 
 ```json
-{"id": 123, "prefab": {"path": "assets/prefabs/Door.prefab"}, "prefabOverrides": {...}}
+{"id": 123, "prefab": {"uuid": "4c0ffee0-...", "path": "assets/prefabs/Door.prefab"}, "prefabOverrides": {...}}
 ```
 
 Loading and cooking turn it into the prefab's entities with the copy's changes
