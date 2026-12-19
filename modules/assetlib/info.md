@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-14
+verified: 2026-12-19
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -71,8 +71,11 @@ cannot see, and writing would discard them on every `update()`. That matters
 specifically when a cache is shared between machines on different builds.
 
 ## Consumers
-A new asset's UUID is derived from its project-relative path (BLAKE3, RFC 9562 version 8), so every
-registry names it alike; a uuid already taken (a moved file kept it) derives again with a counter.
+An asset's UUID is in `<file>.asset` beside it, committed with it (WO-144, DR-0049); the database is a
+cache of the sidecars. `scan()` writes a sidecar where there is none (a new asset's uuid derived from its
+project-relative path, BLAKE3, RFC 9562 version 8; an older cache's as it is), lets a sidecar that differs
+from the cache win, gives a copied pair's copy its own, and reports orphaned and malformed sidecars
+without touching them; never for an asset outside the project (`../`). `asset_identity_test`.
 Paths it stores (`sourcePath`, `cookedPath`) are written with `/` on every OS: a cooked scene copies
 `cookedPath`, and Windows' `\` made its scenes differ from every other machine's (WO-157).
 

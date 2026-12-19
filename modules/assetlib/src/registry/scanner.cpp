@@ -9,6 +9,7 @@
 #include "registry/internal.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -48,6 +49,56 @@ static UUID uuidFromPath(const std::string& rel, int salt) {
     return u;
 }
 static bool isLegacyHash(const std::string& h) { return h.size() != 64; }
+
+// ── The sidecar: an asset's committed identity (WO-144, DR-0049) ─────────────
+// `barrel.glb` has `barrel.glb.asset` beside it, committed with it:
+//     # The asset's identity (engine, WO-144): commit it with the asset and move them together.
+//     uuid = "3f2c...-...."
+// It, not the database under .cache/, says which asset a file is: the
+// database is a cache rebuilt from the sidecars. A scan writes one for an
+// asset that has none; it never deletes one.
+static std::filesystem::path sidecarOf(const std::filesystem::path& file) {
+    std::filesystem::path s = file;
+    s += kSidecarSuffix;
+    return s;
+}
+enum class SidecarRead { None, Ok, Malformed };
+static SidecarRead readSidecar(const std::filesystem::path& file, UUID& out) {
+    std::FILE* f = std::fopen(sidecarOf(file).string().c_str(), "rb");
+    if (!f) return SidecarRead::None;
+    char buf[512];
+    const size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+    std::fclose(f);
+    buf[n] = 0;
+    for (const char* line = buf; *line;) {
+        const char* end = std::strchr(line, '\n');
+        std::string l(line, end ? size_t(end - line) : std::strlen(line));
+        line = end ? end + 1 : line + l.size();
+        size_t a = l.find_first_not_of(" \t");
+        if (a == std::string::npos || l[a] == '#') continue;
+        if (l.compare(a, 4, "uuid") != 0) continue;
+        const size_t q1 = l.find('"', a), q2 = q1 == std::string::npos ? q1 : l.find('"', q1 + 1);
+        if (q2 == std::string::npos) return SidecarRead::Malformed;
+        const std::string text = l.substr(q1 + 1, q2 - q1 - 1);
+        out = UUID::fromString(text);
+        return !out.isNull() && out.toString() == text ? SidecarRead::Ok : SidecarRead::Malformed;
+    }
+    return SidecarRead::Malformed;
+}
+static bool writeSidecar(const std::filesystem::path& file, const UUID& u) {
+    const std::filesystem::path side = sidecarOf(file);
+    const std::filesystem::path tmp = side.string() + ".tmp";
+    std::FILE* f = std::fopen(tmp.string().c_str(), "wb");
+    if (!f) return false;
+    const std::string text = "# The asset's identity (engine, WO-144): commit it with the asset and move them together.\n"
+                             "uuid = \"" + u.toString() + "\"\n";
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (std::fclose(f) != 0 || !ok) { std::error_code ec; std::filesystem::remove(tmp, ec); return false; }
+    std::error_code ec;
+    std::filesystem::rename(tmp, side, ec);
+    if (ec) std::filesystem::remove(tmp, ec);
+    return !ec;
+}
 
 // ── Stat helpers ─────────────────────────────────────────────────────────────
 // std::filesystem, NOT ::stat(p.string().c_str()). `path::string()` renders the
@@ -203,6 +254,36 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     // PATH_MAX threw out of scan() and took the tool, player or editor with it
     // (BUG-0118). The ec constructor above was never enough on its own.
     std::vector<std::string> unreadableDirs;   // project-relative, with a trailing '/'
+    std::vector<std::filesystem::path> sidecars;   // every *.asset seen, for the orphan report
+    // An asset outside the project (an engine root scanned against it, "../")
+    // gets no sidecar written from here: its identity is its own tree's.
+    auto ownSidecar = [](const std::string& rel) { return rel.rfind("../", 0) != 0; };
+    auto saySidecar = [&](const std::filesystem::path& file, const std::string& rel, const UUID& u) {
+        if (!ownSidecar(rel)) return;
+        if (!writeSidecar(file, u))
+            log(LogLevel::Warning, "AssetLib", "scan: cannot write %s%s; its identity stays in this machine's cache only",
+                rel.c_str(), kSidecarSuffix);
+    };
+    // A new uuid for `rel`: path-derived, salted past any taken one.
+    auto freshUuid = [&](const std::string& rel) {
+        UUID u;
+        for (int salt = 0;; ++salt) {
+            u = uuidFromPath(rel, salt);
+            if (!claimed.count(u.toString()) && !findByUUID(u)) return u;
+        }
+    };
+    // A record that must take the sidecar's uuid: the row is keyed by uuid,
+    // so it is written again under the new one. Its cooked output was named
+    // for the old uuid, so it cooks again.
+    auto rekey = [&](AssetRecord rec, const UUID& to) {
+        remove(rec.uuid);
+        rec.uuid = to;
+        rec.cookedPath.clear();
+        rec.ddcKey.clear();
+        if (rec.state != AssetState::Missing) rec.state = AssetState::Registered;
+        insert(rec);
+        return rec;
+    };
     std::error_code walkEc;
     std::filesystem::recursive_directory_iterator walk(
         assetsRoot, std::filesystem::directory_options::skip_permission_denied, walkEc);
@@ -233,6 +314,10 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         }
         auto ext=entry.path().extension().string();
         for (auto& c:ext) c=static_cast<char>(std::tolower(c));
+        if (ext == kSidecarSuffix) {   // checked for an asset after the walk
+            sidecars.push_back(entry.path());
+            continue;
+        }
         if (assetTypeFromExtension(ext)==AssetType::Unknown) continue;
 
         ++scanned;
@@ -254,7 +339,40 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         if (auto it = bySourcePath.find(rel); it != bySourcePath.end())
             existing = it->second;
 
+        UUID side;
+        const SidecarRead sr = readSidecar(entry.path(), side);
+        if (sr == SidecarRead::Malformed)
+            log(LogLevel::Warning, "AssetLib", "scan: %s%s is not an asset sidecar (no uuid = \"...\"); left as it is",
+                rel.c_str(), kSidecarSuffix);
+        const bool hasSide = sr == SidecarRead::Ok;
+
         if (existing) {
+            if (!hasSide) {
+                // An asset this cache knew before sidecars (or whose sidecar
+                // was deleted): its identity is written down now, as is.
+                if (sr == SidecarRead::None) saySidecar(entry.path(), rel, existing->uuid);
+            } else if (side != existing->uuid) {
+                // The committed identity wins over this machine's cache (a
+                // teammate's asset pulled over a path this cache named itself),
+                // unless another file here already holds it: then this one is
+                // a copy, and keeps the cache's, written into its sidecar.
+                const std::optional<AssetRecord> holder = findByUUID(side);
+                const bool heldElsewhere = claimed.count(side.toString()) ||
+                    (holder && holder->sourcePath != rel && std::filesystem::exists(projectRoot / holder->sourcePath));
+                if (heldElsewhere) {
+                    log(LogLevel::Warning, "AssetLib", "Copied: %s carried %s's identity (%s); it keeps its own, %s",
+                        rel.c_str(), holder ? holder->sourcePath.c_str() : "another asset", side.toString().c_str(),
+                        existing->uuid.toString().c_str());
+                    saySidecar(entry.path(), rel, existing->uuid);
+                } else {
+                    if (holder) remove(holder->uuid);   // a stale row for a file that is gone
+                    log(LogLevel::Info, "AssetLib", "Identity: %s is %s, as its sidecar says (this cache had %s)",
+                        rel.c_str(), side.toString().c_str(), existing->uuid.toString().c_str());
+                    existing = rekey(*existing, side);
+                    ++changed;
+                }
+            }
+            claimed.insert(existing->uuid.toString());
             // The file is here, so a Missing state is wrong — either it came
             // back, or an older build's unscoped sweep mis-marked it (see the
             // sweep below). Clear it and let cookAll promote to Ready once it
@@ -289,6 +407,60 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             if (newHash.empty())
                 log(LogLevel::Warning, "AssetLib", "scan: cannot read %s; its cook will fail, saying why", rel.c_str());
 
+            if (hasSide) {
+                const std::optional<AssetRecord> holder = findByUUID(side);
+                const bool taken = claimed.count(side.toString()) != 0;
+                const bool originalHere = holder && holder->sourcePath != rel &&
+                    (seen.count(holder->sourcePath) || std::filesystem::exists(projectRoot / holder->sourcePath));
+                if (taken || originalHere) {
+                    // Two files, one identity: the one at the asset's recorded
+                    // path keeps it; this copy gets its own, and is told so.
+                    AssetRecord rec;
+                    rec.uuid = freshUuid(rel);
+                    rec.type = assetTypeFromExtension(ext);
+                    rec.state = AssetState::Registered; rec.sourcePath = rel;
+                    rec.sourceHash = newHash;
+                    fillStat(rec, entry);
+                    insert(rec);
+                    claimed.insert(rec.uuid.toString());
+                    log(LogLevel::Warning, "AssetLib", "Copied: %s carried %s's identity (%s); it is given its own, %s",
+                        rel.c_str(), holder ? holder->sourcePath.c_str() : "another asset", side.toString().c_str(),
+                        rec.uuid.toString().c_str());
+                    saySidecar(entry.path(), rel, rec.uuid);
+                    ++changed;
+                    continue;
+                }
+                if (holder) {
+                    // Moved with its sidecar: the record follows the file,
+                    // whatever its content did meanwhile.
+                    AssetRecord moved = *holder;
+                    claimed.insert(side.toString());
+                    log(LogLevel::Info, "AssetLib", "Moved: %s -> %s (%s, by its sidecar)",
+                        moved.sourcePath.c_str(), rel.c_str(), side.toString().c_str());
+                    moved.sourcePath = rel;
+                    if (moved.sourceHash != newHash) { moved.sourceHash = newHash; moved.state = AssetState::Stale; }
+                    else if (moved.state == AssetState::Missing)
+                        moved.state = moved.cookedPath.empty() ? AssetState::Registered : AssetState::Ready;
+                    fillStat(moved, entry);
+                    update(moved);
+                    ++changed;
+                    continue;
+                }
+                // A clone with no cache, or an asset added elsewhere: the
+                // sidecar's identity, as it was committed.
+                AssetRecord rec;
+                rec.uuid = side;
+                rec.type = assetTypeFromExtension(ext);
+                rec.state = AssetState::Registered; rec.sourcePath = rel;
+                rec.sourceHash = newHash;
+                fillStat(rec, entry);
+                insert(rec);
+                claimed.insert(side.toString());
+                log(LogLevel::Info, "AssetLib", "New: %s -> %s (from its sidecar)", rel.c_str(), side.toString().c_str());
+                ++changed;
+                continue;
+            }
+
             // Moved/renamed file? Same content hash as a record whose source
             // file is gone — re-point that record instead of minting a new
             // UUID, so scene references (which key on UUID) survive renames.
@@ -317,21 +489,21 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
                         ? AssetState::Registered : AssetState::Ready;
                 fillStat(*moved,entry);
                 update(*moved);
+                if (sr == SidecarRead::None) saySidecar(entry.path(), rel, moved->uuid);
                 ++changed;
                 continue;
             }
 
             AssetRecord rec;
-            for (int salt = 0;; ++salt) {
-                rec.uuid = uuidFromPath(rel, salt);
-                if (!claimed.count(rec.uuid.toString()) && !findByUUID(rec.uuid)) break;
-            }
+            rec.uuid = freshUuid(rel);
+            claimed.insert(rec.uuid.toString());
             rec.type=assetTypeFromExtension(ext);
             rec.state=AssetState::Registered; rec.sourcePath=rel;
             rec.sourceHash=newHash;
             fillStat(rec,entry);
             insert(rec);
             log(LogLevel::Info, "AssetLib", "New: %s -> %s",rel.c_str(),rec.uuid.toString().c_str());
+            if (sr == SidecarRead::None) saySidecar(entry.path(), rel, rec.uuid);
             ++changed;
         }
     }
@@ -364,6 +536,16 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         setState(rec.uuid,AssetState::Missing);
         log(LogLevel::Info, "AssetLib", "Missing: %s",rec.sourcePath.c_str());
         ++changed;
+    }
+    // A sidecar with no asset beside it: said, never deleted. Its asset was
+    // removed or renamed without it, and the identity may still be wanted.
+    for (const std::filesystem::path& sc : sidecars) {
+        std::filesystem::path asset = sc;
+        asset.replace_extension();   // drops ".asset"
+        std::error_code ec;
+        if (!std::filesystem::exists(asset, ec))
+            log(LogLevel::Warning, "AssetLib", "scan: %s has no asset beside it (moved or deleted without it?); left as it is",
+                sc.lexically_relative(rootNorm).generic_string().c_str());
     }
     txn.commit();
     if (walkEc)

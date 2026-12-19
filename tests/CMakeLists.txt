@@ -1283,6 +1283,7 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # Cook infrastructure (scheduler / DDC / manifest / scanner) — needs only
     # the GPU-free core, no game assets.
     engine_test(cook_infra_test LIB engine_core)
+    engine_test(asset_identity_test LIB engine_core)   # WO-144: identity in committed sidecars
     # ENGINE_COOK_DETERMINISM_CHECK: cook twice, compare, fail on a difference.
     # A non-deterministic cooker makes the content-addressed cache serve bytes
     # recooking would not reproduce — and it travels to everyone pulling from the

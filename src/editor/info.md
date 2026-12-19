@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: prototype
-verified: 2026-12-17
+verified: 2026-12-19
 covers:
   - src/editor/
 tests:
@@ -79,6 +79,7 @@ keep one outside (`editor_link_test`, and the drop in
 are there from the project's open. RigidBody's Sensor box makes a trigger volume.
 **Kits' editor parts** (WO-137, DR-0048): `core/editor_modules.h` loads a kit's `"editor"` library at the project's open;
 its windows are dock tabs saved in the layout, its items end the Tools menu (`editor_modules_test`, `editor_smoke`).
+Assets hides `*.asset` sidecars; Rename and Delete take an asset's along (WO-144, `asset_identity_test`).
 
 ## Prefabs (WO-126)
 `core/prefab_tools.h` runs the commands, which the Edit menu lists:

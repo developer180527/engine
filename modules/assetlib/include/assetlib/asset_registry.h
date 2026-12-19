@@ -27,6 +27,10 @@ struct ImportSettings {
     bool empty() const { return json.empty(); }
 };
 
+// An asset's committed identity sits beside it in `<file>.asset` (WO-144,
+// DR-0049): scan() reads it, writes one where there is none, never deletes one.
+inline constexpr const char* kSidecarSuffix = ".asset";
+
 struct AssetRecord {
     UUID          uuid;
     AssetType     type            = AssetType::Unknown;

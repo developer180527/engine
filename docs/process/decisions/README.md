@@ -53,3 +53,4 @@ backfilled only when someone trips on them (WO-022).
 | [DR-0046](DR-0046-internal-until-games-prove-it.md) | The engine is internal until shipped games prove it; one boundary, one transition at a time | 2026-12-11 | decided |
 | [DR-0047](DR-0047-determinism-in-four-levels.md) | Determinism is promised in levels, each held by a test; every build simulates the same on every CPU | 2026-12-16 | decided |
 | [DR-0048](DR-0048-editor-tools-as-internal-tooling.md) | Editor tools for plugins are built now, as internal tooling; the plugin ecosystem stays parked | 2026-12-17 | decided |
+| [DR-0049](DR-0049-asset-identity-in-sidecars.md) | An asset's identity is a committed sidecar beside it; the database is a cache | 2026-12-19 | decided |

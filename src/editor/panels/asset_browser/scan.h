@@ -42,6 +42,7 @@ inline std::vector<FileEntry> scanDir(const std::filesystem::path& dir,
     if (!std::filesystem::is_directory(dir)) return out;
     for (const auto& de : std::filesystem::directory_iterator(dir)) {
         if (isOsJunk(de.path().filename().string())) continue;
+        if (de.path().extension() == ".asset") continue;   // an asset's identity, moved with it (WO-144)
         FileEntry e;
         e.name     = de.path().filename().string();
         e.fullPath = de.path().string();

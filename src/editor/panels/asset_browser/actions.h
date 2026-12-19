@@ -68,17 +68,32 @@ inline std::string createScript(const std::filesystem::path& dir,
     return full.string();
 }
 
+// An asset's identity lives in `<file>.asset` beside it (WO-144): a rename
+// takes it along, a delete removes it with its asset, a duplicate leaves it
+// behind (the copy is a new asset, and the next scan names it).
+inline std::filesystem::path sidecarPath(const std::filesystem::path& p) {
+    std::filesystem::path s = p;
+    s += ".asset";
+    return s;
+}
+
 inline bool renamePath(const std::filesystem::path& oldPath, const std::string& newName) {
     std::error_code ec;
-    std::filesystem::rename(oldPath, oldPath.parent_path() / newName, ec);
-    return !ec;
+    const std::filesystem::path to = oldPath.parent_path() / newName;
+    std::filesystem::rename(oldPath, to, ec);
+    if (ec) return false;
+    if (!std::filesystem::is_directory(to) && std::filesystem::exists(sidecarPath(oldPath)))
+        std::filesystem::rename(sidecarPath(oldPath), sidecarPath(to), ec);
+    return true;   // a sidecar that would not move: the next scan finds the asset by it as an orphan, and says so
 }
 
 inline bool deletePath(const std::filesystem::path& p) {
     std::error_code ec;
     if (std::filesystem::is_directory(p)) { std::filesystem::remove_all(p, ec); return !ec; }
     std::filesystem::remove(p, ec);
-    return !ec;
+    if (ec) return false;
+    std::filesystem::remove(sidecarPath(p), ec);
+    return true;
 }
 
 inline std::string duplicatePath(const std::filesystem::path& p) {

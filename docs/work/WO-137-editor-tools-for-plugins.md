@@ -5,9 +5,7 @@ title: Editor tools for plugins — their own windows, menus, inspectors and giz
 program: providers
 priority: P2
 size: L
-state: active
-claimed: 2026-12-17
-owner: claude
+state: todo
 depends: []
 touches: [include/eng_editor/eng_editor.h, src/capi/eng_capi.cpp, src/project/project_context.h, src/tools/engine_build.cpp, src/editor/]
 source: owner 2026-12-08 ("how a plugin would create windows and GUI, then create assets or load them into a scene"); unparked as internal tooling 2026-12-17 (DR-0048)
