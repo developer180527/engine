@@ -117,10 +117,4 @@ this directory; how they work is in [README.md](README.md). In a terminal,
 | [WO-030](WO-030-retire-compiled-in-standard-program.md) | Retire the compiled-in standard program | M | we decide that a cooked shader cache is a hard prerequisite of running at all (a deployment decision) |
 | [WO-054](WO-054-gpu-bone-buffer.md) | One GPU bone buffer per frame — no per-draw palette upload | L | the RHI reaches G4 (per-draw data in a structured buffer, WO-027); building it on bgfx means building it twice |
 
-95 older finished orders are listed in [DONE.md](DONE.md).
-
-## Done
-
-| order | title | done | evidence |
-|---|---|---|---|
-| [WO-159](WO-159-coverage-lane.md) | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | 2026-12-19 | CI nightlies 50252616808 and 50461128688: the Coverage (Linux x64, Clang) job green; scripts/coverage.py; docs/process/coverage.md |
+96 older finished orders are listed in [DONE.md](DONE.md).

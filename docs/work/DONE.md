@@ -104,3 +104,4 @@ here and deletes their files. To read an old order, see "Old pages" in
 | WO-106 | ImGui and ImGuizmo removed — one editor UI | 2026-12-12 |
 | WO-103 | GLFW removed — one window backend | 2026-12-15 |
 | WO-143 | Determinism in levels — replay across processes, any thread count, Mac equals Linux; each level a guarantee with its proof | 2026-12-16 |
+| WO-159 | A coverage lane — what the unit lane runs, measured, per folder, on one Linux leg | 2026-12-19 |
