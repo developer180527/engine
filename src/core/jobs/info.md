@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-07
+verified: 2026-12-19
 covers:
   - src/core/jobs/
 tests:
@@ -31,7 +31,7 @@ case 2 holds the promise that any thread may call `jobs::run`.
 ## `run()` is not always asynchronous
 
 A full queue, or a heap with no room for the job, and the submitter runs it
-itself (`Stats::inlineRuns`; `runIo` likewise); with no pool (headless tools, early boot, or once
+itself (`Stats::inlineRuns`; `runIo` likewise; what did go in a queue is `Stats::queued`, run by whoever took it); with no pool (headless tools, early boot, or once
 `shutdown()` has begun) everything runs inline, as a job: its own scratch scope,
 and a throw ends the process with or without a pool. A caller that must not re-enter itself defers around it, as
 `JoltJobsAdapter` does (BUG-0055).

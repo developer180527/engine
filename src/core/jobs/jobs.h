@@ -262,6 +262,11 @@ private:
 // ── What the scheduler has done since the last init (tests, the profiler) ───
 struct Stats {
     uint64_t jobsRun;       // run() bodies and parallelFor tickets executed
+    uint64_t queued;        // run() jobs and parallelFor tickets put in a queue, for any
+                            // thread to take: what was given to the pool, whoever ran
+                            // it. A ticket its caller took back before a worker started
+                            // it is queued and not run, so jobsRun alone depends on how
+                            // fast a worker woke.
     uint64_t steals;        // jobs taken from another thread's queue
     uint64_t parks;         // times a worker went to sleep
     uint64_t wakes;         // wake-ups asked of the OS

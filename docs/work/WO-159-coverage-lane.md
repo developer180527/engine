@@ -20,7 +20,7 @@ Nothing measures which code the tests run. WO-122's promotion bar asks for "tort
 
 ## Done when
 - [x] a CMake option (`ENGINE_COVERAGE`) builds with Clang's source-based coverage (`-fprofile-instr-generate -fcoverage-mapping`), each test writing its own profile (`LLVM_PROFILE_FILE` with `%p`), merged by `llvm-profdata`
-- [ ] one CI job, Linux x64 Clang, scheduled and on demand (not every push: it is a second build), runs the unit lane under it and publishes a per-folder table (lines and functions) as the job summary and the HTML report as an artifact
+- [x] one CI job, Linux x64 Clang, scheduled and on demand (not every push: it is a second build), runs the unit lane under it and publishes a per-folder table (lines and functions) as the job summary and the HTML report as an artifact (green on the nightlies of 2026-12-18 and 12-19)
 - [x] the report covers `src/` and `include/eng`, not `third_party/` or the tests themselves
 - [x] the first report read and recorded in the log: the five least-covered folders, each with what reaches it today; no gate yet — a threshold is the owner's decision once numbers exist
 - [x] the local way written in `docs/process/` (one command, the report path), so a change's coverage can be read before a push

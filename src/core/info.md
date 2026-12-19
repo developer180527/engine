@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-16
+verified: 2026-12-19
 covers:
   - src/core/
 tests:

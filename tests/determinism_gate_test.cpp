@@ -841,7 +841,7 @@ struct RunResult {
     std::vector<std::string> unclassifiedStart, unclassifiedEnd;
     std::array<float, 10> script{};   // what the script last wrote (kScriptFields)
     bool scriptRan = false;
-    uint64_t jobs = 0;               // what the pool ran between the first tick and the last
+    uint64_t jobs = 0;               // what was given to the pool (queued) between the first tick and the last
     uint32_t threads = 0;
     bool ok = false;
 };
@@ -934,7 +934,7 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
     const float dt = (1.0f / 60.0f) / (float)framesPerTick;
     out.perTick.reserve((size_t)nTicks);
     uint64_t evStamp = 1;
-    const uint64_t jobsBefore = jobs::stats().jobsRun;
+    const uint64_t jobsBefore = jobs::stats().queued;
     bool heldW = false, heldD = false;   // key edges, driven per tick below
     for (int tick = 0; tick < nTicks; ++tick) {
         // A deterministic "hand": a slow sweep with a reversal, so the heading
@@ -1033,7 +1033,10 @@ static void runOnce(const Tier& t, int framesPerTick, int nTicks,
         out.perTick.push_back(simhash::hashWorld(w, want ? detail : nullptr));
     }
 
-    out.jobs = jobs::stats().jobsRun - jobsBefore;
+    // Queued, not run: with one worker the caller takes back a parallelFor's
+    // ticket the worker has not started, so what the pool RAN was whether a
+    // sleeping worker woke in time (4 to 201 for the same run on CI).
+    out.jobs = jobs::stats().queued - jobsBefore;
 
     // End-of-run audit: a component type instantiated mid-run (a script
     // spawning something) is absent at the start and present here.
@@ -1161,8 +1164,8 @@ static void compare(const Tier& t, const char* cmp, const Other& other, int nTic
     g_workers = 0;
     if (other.workers && b.ok) {
         CHECK(b.threads == (uint32_t)other.workers + 1, "tier=%s %s ran on %u threads", t.name, cmp, b.threads);
-        // A tier whose work all ran on the calling thread is the same on any
-        // count, and would say nothing. Jolt's step is some twenty jobs, the
+        // A tier that never gives the pool work is the same on any count,
+        // and would say nothing. Jolt's step is some twenty jobs, the
         // animator's one or two.
         if (t.physics || t.animator)
             CHECK(b.jobs > (uint64_t)nTicks * 10 / (t.physics ? 1 : 40), "tier=%s %s gave the pool work (%llu jobs)", t.name, cmp,

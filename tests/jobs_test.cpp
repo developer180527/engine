@@ -94,6 +94,22 @@ int main() {
         CHECK(jobs::stats().wakes == w0, "frameBegin after job-free frames asks the OS for no wake-up");
     }
 
+    // ── 2d. queued counts what was given to the pool, whoever ran it ──────
+    // A parallelFor's tickets are queued even when its caller takes them all
+    // back before a worker wakes; jobsRun then misses them (the determinism
+    // gate's "gave the pool work" read 4 to 201 for one run on CI).
+    {
+        const jobs::Stats s0 = jobs::stats();
+        jobs::JobHandle h = jobs::run("queued.one", [] {});
+        jobs::wait(h);
+        CHECK(jobs::stats().queued == s0.queued + 1, "run(): one job queued");
+        const uint64_t q1 = jobs::stats().queued;
+        std::atomic<uint32_t> sum{0};
+        jobs::parallelFor("queued.for", 4096, 1, [&](uint32_t b, uint32_t e) { sum += e - b; });
+        CHECK(sum == 4096 && jobs::stats().queued > q1, "parallelFor: its tickets queued (%llu), whoever ran them",
+              (unsigned long long)(jobs::stats().queued - q1));
+    }
+
     // ── 3. Default handle is 'already complete' ──────────────────────────
     {
         jobs::JobHandle none;

@@ -185,7 +185,7 @@ constexpr uint32_t kInjectStripes = 4;   // injection queues per priority, picke
 struct alignas(64) Slot {
     Deque    deques[kPriorities];
     // Counters: written by the owning thread only, read by stats().
-    std::atomic<uint64_t> jobsRun{0}, steals{0}, parks{0}, inlineRuns{0}, spinNanos{0};
+    std::atomic<uint64_t> jobsRun{0}, steals{0}, parks{0}, inlineRuns{0}, spinNanos{0}, queued{0};
     uint64_t              lastFrameRun = 0;   // jobsRun at the last frameBegin (main thread only)
     uint32_t rng = 0x9E3779B9u;
 };
@@ -230,7 +230,7 @@ detail::Immortal<std::condition_variable> g_sleepCvStore;
 std::mutex&              g_sleepMu = g_sleepMuStore.v;
 std::condition_variable& g_sleepCv = g_sleepCvStore.v;
 std::atomic<uint64_t>    g_wakes{0};
-std::atomic<uint64_t>    g_foreignRun{0}, g_foreignSteals{0}, g_foreignInline{0};
+std::atomic<uint64_t>    g_foreignRun{0}, g_foreignSteals{0}, g_foreignInline{0}, g_foreignQueued{0};
 
 // A generation, so a thread that had a slot in an earlier init() does not use
 // that slot number against a new pool (init, shutdown, init in one process).
@@ -733,7 +733,7 @@ void init(uint32_t numWorkers, int spinMicros) {
     g_sleepers.store(0);
     // Stats count from this init (BUG-0215); the slot counters are new below.
     g_wakes.store(0);
-    g_foreignRun.store(0); g_foreignSteals.store(0); g_foreignInline.store(0);
+    g_foreignRun.store(0); g_foreignSteals.store(0); g_foreignInline.store(0); g_foreignQueued.store(0);
 
     uint32_t hw = std::thread::hardware_concurrency();
     if (hw == 0) hw = 2;
@@ -894,6 +894,8 @@ JobHandle detail::runErased(const char* /*name*/, void* callable, size_t size, s
     JobHandle h(job, 0);
 
     if (push(job, priority, slot)) {
+        if (slot >= 0) g_slots[slot].queued.fetch_add(1, std::memory_order_relaxed);
+        else           g_foreignQueued.fetch_add(1, std::memory_order_relaxed);
         wake(1);
     } else {
         // The queue is full: the submitter runs it. The work still happens, and
@@ -962,7 +964,11 @@ void parallelFor(const char* name, uint32_t count, uint32_t grain,
         }
     }
     if (pushed < (int)want) job.tickets.fetch_sub((int)want - pushed, std::memory_order_relaxed);
-    if (pushed > 0) wake(pushed);
+    if (pushed > 0) {
+        if (slot >= 0) g_slots[slot].queued.fetch_add((uint64_t)pushed, std::memory_order_relaxed);
+        else           g_foreignQueued.fetch_add((uint64_t)pushed, std::memory_order_relaxed);
+        wake(pushed);
+    }
     // A thread with no slot is done with the queues: its tickets are in them,
     // and shutdown() runs everything queued before it frees anything. Its own
     // ranges are pool work too, so shutdown() waits for them (BUG-0218), all
@@ -1053,7 +1059,9 @@ Stats stats() {
         s.parks      += g_slots[i].parks.load(std::memory_order_relaxed);
         s.inlineRuns += g_slots[i].inlineRuns.load(std::memory_order_relaxed);
         s.spinNanos  += g_slots[i].spinNanos.load(std::memory_order_relaxed);
+        s.queued     += g_slots[i].queued.load(std::memory_order_relaxed);
     }
+    s.queued     += g_foreignQueued.load(std::memory_order_relaxed);
     s.jobsRun    += g_foreignRun.load(std::memory_order_relaxed);
     s.steals     += g_foreignSteals.load(std::memory_order_relaxed);
     s.inlineRuns += g_foreignInline.load(std::memory_order_relaxed);
