@@ -1284,6 +1284,17 @@ if(ENGINE_WITH_SOURCE_IMPORTERS)
     # the GPU-free core, no game assets.
     engine_test(cook_infra_test LIB engine_core)
     engine_test(asset_identity_test LIB engine_core)   # WO-144: identity in committed sidecars
+    # The engine's own assets each carry a committed sidecar: no scan writes
+    # theirs (they sit outside every project), so a new one without is caught.
+    add_test(NAME engine_asset_sidecars COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/asset_sidecars.py --check)
+    set_tests_properties(engine_asset_sidecars PROPERTIES LABELS unit TIMEOUT 60)
+    # WO-144's proof: the Last Rotor cloned into two folders with no cache
+    # cooks to the same uuids (its sidecars') and the same scene bytes.
+    if(TARGET engine_cook)
+        add_test(NAME asset_clone_proof
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/clone_proof.py $<TARGET_FILE:engine_cook>)
+        set_tests_properties(asset_clone_proof PROPERTIES LABELS unit TIMEOUT 600)
+    endif()
     # ENGINE_COOK_DETERMINISM_CHECK: cook twice, compare, fail on a difference.
     # A non-deterministic cooker makes the content-addressed cache serve bytes
     # recooking would not reproduce — and it travels to everyone pulling from the

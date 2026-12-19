@@ -210,6 +210,7 @@ nlohmann::json comparable(const fs::path& root, std::string& why) {
     const fs::path mats = root / "assets" / "materials";
     std::error_code ec;
     for (const auto& f : fs::directory_iterator(mats, ec)) {
+        if (f.path().extension() != ".material") continue;   // a sidecar (.material.asset) is identity, not a look
         std::ifstream mf(f.path());
         nlohmann::json m = nlohmann::json::parse(mf, nullptr, false);
         if (m.is_discarded()) { why = f.path().filename().string() + " does not parse"; return out; }
