@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-19
+verified: 2026-12-22
 parses-external-input: true
 covers:
   - modules/assetlib/
@@ -75,7 +75,8 @@ An asset's UUID is in `<file>.asset` beside it, committed with it (WO-144, DR-00
 cache of the sidecars. `scan()` writes a sidecar where there is none (a new asset's uuid derived from its
 project-relative path, BLAKE3, RFC 9562 version 8; an older cache's as it is), lets a sidecar that differs
 from the cache win, gives a copied pair's copy its own, and reports orphaned and malformed sidecars
-without touching them; never for an asset outside the project (`../`): the engine's own are committed
+without touching them; never for an asset outside the project (`../`, or a full path when it is on
+another Windows drive): the engine's own are committed
 (`scripts/asset_sidecars.py`). `asset_identity_test`, `asset_clone_proof`.
 Paths it stores (`sourcePath`, `cookedPath`) are written with `/` on every OS: a cooked scene copies
 `cookedPath`, and Windows' `\` made its scenes differ from every other machine's (WO-157).

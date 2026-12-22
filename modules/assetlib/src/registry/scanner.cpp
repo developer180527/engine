@@ -133,6 +133,15 @@ bool underScannedRoot(const std::string& sourcePath, const std::string& prefix) 
     return sep == '/' || sep == '\\';
 }
 
+// `p` as the registry keys it: relative to the project, "../" for the engine's
+// own assets. On Windows nothing is relative between two drives (the project
+// on C:, the engine on D:) and lexically_relative answers "", one key for every
+// such file: then the full path, which projectRoot / key still opens.
+std::string keyUnder(const std::filesystem::path& p, const std::filesystem::path& rootNorm) {
+    const std::filesystem::path rel = p.lexically_relative(rootNorm);
+    return (rel.empty() ? p.lexically_normal() : rel).generic_string();
+}
+
 } // namespace
 
 bool AssetRegistry::statChanged(const AssetRecord& rec,
@@ -231,8 +240,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     // on every platform (see AssetRegistry::sourcePathKey), so the prefix this is
     // compared against must be in the same dialect or every Windows record reads
     // as out of scope.
-    std::string scanPrefix =
-        assetsRoot.lexically_normal().lexically_relative(rootNorm).generic_string();
+    std::string scanPrefix = keyUnder(assetsRoot.lexically_normal(), rootNorm);
     if (scanPrefix == ".") scanPrefix.clear();
     // A walked path's project-relative key. The walk builds every path from
     // the root it was given, so on POSIX the key is the text after the root's
@@ -250,7 +258,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             t.find("/./") == std::string::npos && t.find("/../") == std::string::npos)
             return t.substr(rootText.size() + (rootText.back() == '/' ? 0 : 1));
 #endif
-        return p.lexically_relative(rootNorm).generic_string();
+        return keyUnder(p, rootNorm);
     };
 
     // Walked with increment(ec), not a range-for: the range-for's ++ is the
@@ -265,7 +273,8 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
     auto stampOf = [](const std::filesystem::directory_entry& e) -> int64_t {
         const auto st = fileStamp(e);
         if (!st) return 1;
-        const int64_t v = st->first * 1000003 + st->second;
+        // Unsigned: nanoseconds times this wrap, which signed is undefined.
+        const int64_t v = int64_t(uint64_t(st->first) * 1000003u + uint64_t(st->second));
         return v ? v : 1;
     };
     auto stampAt = [&](const std::filesystem::path& p) -> int64_t {
@@ -273,9 +282,12 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
         std::filesystem::directory_entry e(p, ec);
         return ec ? 0 : stampOf(e);
     };
-    // An asset outside the project (an engine root scanned against it, "../")
+    // An asset outside the project (an engine root scanned against it: "../",
+    // or a full path on another drive)
     // gets no sidecar written from here: its identity is its own tree's.
-    auto ownSidecar = [](const std::string& rel) { return rel.rfind("../", 0) != 0; };
+    auto ownSidecar = [](const std::string& rel) {
+        return rel.rfind("../", 0) != 0 && !std::filesystem::path(rel).is_absolute();
+    };
     // Writes it; the stamp it then has, or 0 when none could be written.
     auto saySidecar = [&](const std::filesystem::path& file, const std::string& rel, const UUID& u) -> int64_t {
         if (!ownSidecar(rel)) return 0;
@@ -320,7 +332,7 @@ int AssetRegistry::scan(const std::filesystem::path& assetsRoot,
             std::error_code dirEc;
             std::filesystem::directory_iterator probe(entry.path(), dirEc);
             if (dirEc) {
-                const std::string rel = entry.path().lexically_relative(rootNorm).generic_string();
+                const std::string rel = relOf(entry.path());
                 log(LogLevel::Warning, "AssetLib", "scan: cannot read folder %s: %s; the assets in it keep their records",
                             rel.c_str(), dirEc.message().c_str());
                 unreadableDirs.push_back(rel + "/");

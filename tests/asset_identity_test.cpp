@@ -187,6 +187,7 @@ int main() {
     }
 
     assetlib::setLogSink(nullptr);
+    reg.close();   // Windows deletes no open file
     fs::remove_all(proj);
     std::printf(g_failures ? "\nFAILED: %d\n" : "\nall passed\n", g_failures);
     return g_failures ? 1 : 0;

@@ -158,7 +158,7 @@ public:
         if (!sceneFor(name, rel, error)) return false;
         if (m_editor.simState != SimState::Editing) { error = "stop Play first"; return false; }
         std::filesystem::create_directories((m_projectRoot / rel).parent_path());
-        if (!(std::ofstream(m_projectRoot / rel) << "{\n  \"entities\": []\n}\n")) {
+        if (!(std::ofstream(m_projectRoot / rel, std::ios::binary) << "{\n  \"entities\": []\n}\n")) {
             error = "could not write " + rel;
             return false;
         }

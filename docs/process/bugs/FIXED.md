@@ -317,3 +317,7 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0309 | coverage | The determinism gate failed on CI now and then: its script ran into the 2 s script time limit under TSan and was stopped. Its project has no limit | tests/determinism_gate_test.cpp |
 | BUG-0310 | numeric | A game built as a kit called the system's `sinf` and `atan2f` on macOS, where a program linking the engine gets CORE-MATH's, so a take of the Last Rotor parted at step 1 between the two. Its kit links `engine_crmath` | tests/last_rotor_take_test.cpp |
 | BUG-0311 | coverage | Audit rule DET-02 failed both Windows legs on four harmless loops: it looked for a file's own header by a path with backslashes | scripts/engine_audit.py |
+| BUG-0312 | logic | On Windows a project on another drive than the engine lost all the engine's shaders and its cook exited 1: no path is relative between two drives, so each got the empty key. Such an asset is keyed by its full path | scripts/clone_proof.py, tests/sdk_only_game_test.cpp |
+| BUG-0313 | numeric | The scan's stamp of a sidecar multiplied nanoseconds as a signed number, which overflowed on every file (undefined) | tests/cli_bad_input_test.cmake |
+| BUG-0314 | parse | Windows saved scenes, prefabs and `project.json` with CRLF, so a resave there changed every line of a committed file | tests/scene_resave_test.cpp |
+| BUG-0315 | coverage | `asset_identity_test` failed on Windows: it deleted its folder with the registry in it still open | tests/asset_identity_test.cpp |

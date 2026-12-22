@@ -67,6 +67,8 @@ def main() -> int:
             run = subprocess.run([cook, str(c)], capture_output=True, text=True, env=env, timeout=600)
             logs.append(run.stdout + run.stderr)
             check(run.returncode == 0, f"{c.relative_to(tmp)}: cooks (exit {run.returncode})")
+            if run.returncode != 0:
+                print(logs[-1][-4000:])
             check(files_outside_cache(c) == before,
                   f"{c.relative_to(tmp)}: the cook wrote nothing outside .cache: every sidecar was committed")
             db = sqlite3.connect(c / ".cache" / "registry.db")
@@ -77,7 +79,8 @@ def main() -> int:
                 want = sidecar((c / src).resolve())
                 if want != uuid:
                     wrong.append(f"{src} is {uuid}, its sidecar says {want}")
-            engine = [r for r in rows if r[1].startswith("../")]
+            # On Windows a clone may be on another drive: the full path then.
+            engine = [r for r in rows if r[1].startswith("../") or Path(r[1]).is_absolute()]
             check(not wrong and len(rows) > 0 and len(engine) > 0,
                   f"{c.relative_to(tmp)}: all {len(rows)} assets ({len(engine)} of the engine's) have their sidecar's uuid"
                   + ("" if not wrong else ": " + "; ".join(wrong[:4])))

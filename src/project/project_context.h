@@ -283,7 +283,7 @@ struct ProjectContext {
         // Folders only for a save that happens: a refused one leaves nothing.
         std::filesystem::create_directories(projectRoot);
         std::filesystem::create_directories(projectRoot / "scenes");
-        std::ofstream f(path);
+        std::ofstream f(path, std::ios::binary);   // committed: the same bytes on Windows
         f << out.dump(2);
         return f.good();
     }
