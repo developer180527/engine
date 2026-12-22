@@ -11,12 +11,12 @@ that becomes planned work moves into its order and leaves this page.
 
 ## CI
 
-- **A bug on Linux or Windows can sit on main for a day.** Those four legs run
-  nightly; only macOS runs on every push (every-push legs: WO-080).
+- **A bug on Linux or Windows can sit on main for a day.** Those legs run when a
+  push touches `PORTABILITY_PATHS`, and nightly; otherwise only macOS runs.
   - **where** .github/workflows/ci.yml
-- **Pushes wait for the TSan lane (about 7 minutes).** Kept on purpose: the
-  sanitizer lanes find the most bugs.
-- **Building the tests is mostly linking.** About 85 test programs each link the
+- **A race only `script_torture` reaches can sit for a day.** Under TSan it runs
+  nightly; pushes run it under ASan and on every build leg.
+- **Building the tests is mostly linking.** About 325 programs, most of them the
   whole engine, and the compiler cache does not cache links.
   - **where** tests/CMakeLists.txt
 - **`jobs_fuzz_test` failed 3 of ~50 runs, only while the machine was starved.**

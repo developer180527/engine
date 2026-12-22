@@ -123,6 +123,7 @@ jobs:
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
       full: ${{ steps.pick.outputs.full }}
+      shipped: ${{ steps.pick.outputs.shipped }}
     steps:
       - id: pick
         shell: bash
@@ -132,7 +133,7 @@ jobs:
           AFTER: ${{ github.sha }}
           # ERE over repository paths. Keep it to what decides bytes on disk,
           # what MSVC/libstdc++ see differently, and the build itself.
-          PORTABILITY_PATHS: '^(src/(assets|scene|project|plugins|capi)/|src/runtime/(provider_registry|runtime_boot)|modules/assetlib/|cmake/|include/|tests/fixtures/|tests/(scene_|provider|cooked_scene|fuzz_scene)|third_party/patches/|\.github/workflows/ci\.yml$|CMakeLists\.txt$|src/CMakeLists\.txt$)'
+          PORTABILITY_PATHS: '^(src/(assets|scene|project|plugins|capi)/|src/runtime/(provider_registry|runtime_boot)|modules/assetlib/|cmake/|include/|tests/fixtures/|tests/(scene_|provider|cooked_scene|fuzz_scene)|third_party/patches/|\.github/workflows/ci\.yml$|\.github/actions/|CMakeLists\.txt$|src/CMakeLists\.txt$)'
         run: |
           # on_push marks the gating leg. Everything else waits for the nightly.
           cat > all.json <<'JSON'
@@ -192,6 +193,13 @@ jobs:
           echo "selected $n leg(s) for event '${{ github.event_name }}':"
           printf '%s' "$sel" | jq -r '.[].name | "  " + .'
           echo "matrix={\"include\":$sel}" >> "$GITHUB_OUTPUT"
+          # The shipped player (its own job below): one leg per OS on a push,
+          # every leg on the schedule and on demand.
+          ship='.'
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "pull_request" ]; then
+            ship='[.[] | select(.slug == "macos-appleclang" or .slug == "linux-x64-gcc" or .slug == "windows-x64-msvc")]'
+          fi
+          echo "shipped={\"include\":$(jq -c "$ship" all.json)}" >> "$GITHUB_OUTPUT"
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
   build:
@@ -255,7 +263,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ninja-build pkg-config \
+            ninja-build pkg-config mold \
             xorg-dev libx11-dev libgl1-mesa-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols libdecor-0-dev \
             libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
@@ -307,7 +315,8 @@ jobs:
         with:
           key: ${{ matrix.slug }}
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
-          max-size: 1G
+          # Windows sat at the 1 GB limit, evicting what the next run needed.
+          max-size: ${{ runner.os == 'Windows' && '2G' || '1G' }}
           evict-old-files: job
 
       # Resolve the launcher ONCE, from what exists, and pass it (or nothing) to
@@ -391,12 +400,29 @@ jobs:
           key: libgui-cargo-${{ matrix.slug }}-${{ hashFiles('third_party/libgui/Cargo.lock') }}
           restore-keys: libgui-cargo-${{ matrix.slug }}-
 
+      # Linking about 325 programs, most of them the whole engine, was 8 to 9
+      # minutes of a Windows leg and 3 of a Linux one (run 51060306804), and no
+      # cache covers a link. Linux links with mold; the shipped player's job
+      # keeps the system's linker. Windows writes no debug information: no
+      # step here reads a .pdb, and in the objects (/Z7) it filled the compiler
+      # cache. Its flags start with '-', which cl and link take too: Git's bash
+      # turns '/Od' into a path. NOREF, NOICF: what /DEBUG had implied.
       - name: Configure
         shell: bash
         run: |
+          case "$RUNNER_OS" in
+            Linux)   link="-fuse-ld=mold"
+                     fast=("-DCMAKE_EXE_LINKER_FLAGS=$link" "-DCMAKE_SHARED_LINKER_FLAGS=$link" "-DCMAKE_MODULE_LINKER_FLAGS=$link") ;;
+            Windows) link="-INCREMENTAL:NO -OPT:NOREF -OPT:NOICF"
+                     fast=("-DCMAKE_C_FLAGS_DEBUG=-Ob0 -Od -RTC1" "-DCMAKE_CXX_FLAGS_DEBUG=-Ob0 -Od -RTC1"
+                           "-DCMAKE_EXE_LINKER_FLAGS_DEBUG=$link" "-DCMAKE_SHARED_LINKER_FLAGS_DEBUG=$link"
+                           "-DCMAKE_MODULE_LINKER_FLAGS_DEBUG=$link") ;;
+            *)       fast=() ;;
+          esac
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            ${fast[@]+"${fast[@]}"} \
             ${{ steps.launcher.outputs.flags }}
 
       # Tee'd so a failing leg can publish the actual errors to the job SUMMARY.
@@ -596,35 +622,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # ── The shipped player (WO-088) ──────────────────────────────────────
-      # The build players get links its providers statically, chosen by
-      # engine_build; the tests above run the development build, which has them
-      # all. So package a game twice (the engine's default choices, and a
-      # headless one with no renderer or audio), check each player's symbols
-      # against its providers.lock.json, run the headless one for 120 frames and
-      # check the default one refuses, by name, with no display.
-      # scripts/shipped_player_check.py. Two Release builds of the engine, so
-      # only when every leg runs (nightly, on demand, portability-sensitive
-      # pushes); its step summary records how long each took.
-      # One leg per OS on a push; every leg on the schedule and on demand.
-      # It builds a second, Release engine: 5 to 9 minutes a leg.
-      - name: Shipped player (WO-088)
-        if: >-
-          needs.plan.outputs.full == '1' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-           contains(fromJSON('["macos-appleclang","linux-x64-gcc","windows-x64-msvc"]'), matrix.slug))
-        shell: bash
-        env:
-          ENGINE_BUILD_JOBS: '4'
-        run: |
-          set -e
-          if [ -n "${{ steps.launcher.outputs.tool }}" ]; then
-            export CMAKE_C_COMPILER_LAUNCHER="${{ steps.launcher.outputs.tool }}"
-            export CMAKE_CXX_COMPILER_LAUNCHER="${{ steps.launcher.outputs.tool }}"
-          fi
-          PY=$(command -v python3 || command -v python)
-          "$PY" scripts/shipped_player_check.py --build build --work build/shipped
-
       # ── The determinism gate — the FULL run reports, --gating GATES ───────
       # The --gating half now runs in the `unit` step above, so a regression in
       # any tier that is supposed to hold fails the build. This step is the full
@@ -706,6 +703,75 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/ci_cache_prune.py --leg "${{ matrix.slug }}"
 
+  # ── The shipped player (WO-088) ─────────────────────────────────────────────
+  # Packages a game with engine_build twice (the default providers, and a
+  # headless one with no renderer or audio), checks each player's symbols
+  # against its providers.lock.json, runs the headless one for 120 frames and
+  # checks the default one refuses, by name, with no display:
+  # scripts/shipped_player_check.py, whose step summary says how long each took.
+  # Two Release builds of the engine, 4 to 8 minutes, so only when every leg
+  # runs. A job of its own beside the build legs, not a step after their tests:
+  # it needs four of the tools, not the tests. Linux links with the system's
+  # linker here, as a developer's machine does.
+  shipped-player:
+    name: Shipped player (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.full == '1'
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.shipped) }}
+    steps:
+      - name: Disable git line-ending conversion (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
+          fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          slug: ${{ matrix.slug }}
+          cache-key: shipped-${{ matrix.slug }}
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          rust-target: ${{ matrix.rust_target || '' }}
+          msvc-arch: ${{ matrix.msvc_arch || '' }}
+          cc: ${{ matrix.cc || '' }}
+          cxx: ${{ matrix.cxx || '' }}
+      - name: Build the tools
+        shell: bash
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build --parallel --target engine_project engine_build engine_cook engine_cook_worker
+      - name: Package two games and check them
+        shell: bash
+        env:
+          ENGINE_BUILD_JOBS: '4'
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/shipped_player_check.py --build build --work build/shipped
+      # Just before the cache is saved (the action's post step): the old copy
+      # goes first. See scripts/ci_cache_prune.py.
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" scripts/ci_cache_prune.py --leg "shipped-${{ matrix.slug }}"
+
   # The RHI is a library of its own (DR-0012, WO-057), and this is the build
   # fact that keeps it one: modules/rhi configured ALONE, from a checkout with
   # NO submodules, so an engine, bgfx or third_party dependency fails here at
@@ -753,11 +819,25 @@ jobs:
         with:
           submodules: false
           fetch-depth: 1
+      # Kept between runs: a slow mirror once took 9 minutes over these 32 MB.
+      # apt checks what is there against its index and fetches only the rest.
+      - name: Package cache
+        id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ~/debs
+          key: vulkan-debs-${{ steps.week.outputs.week }}
+          restore-keys: vulkan-debs-
       - name: Install lavapipe, the loader and the validation layer
         run: |
+          mkdir -p ~/debs/partial
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/debs" \
             mesa-vulkan-drivers libvulkan-dev vulkan-validationlayers
+          sudo apt-get autoclean -o Dir::Cache::archives="$HOME/debs" > /dev/null
+          sudo rm -rf ~/debs/partial ~/debs/lock && sudo chown -R "$USER" ~/debs
       - name: Point the loader at lavapipe alone
         run: |
           # Mesa names it lvp_icd.<arch>.json up to 24.x and lvp_icd.json since
@@ -1176,7 +1256,12 @@ jobs:
           TSAN_OPTIONS: halt_on_error=0:second_deadlock_stack=1
         # All three of the macOS runner's cores; script_torture is four tests
         # of two, so they overlap with the rest (WO-157's CI speed round).
-        run: ctest -L unit --output-on-failure --timeout 600 --parallel 3
+        # Under TSan script_torture is the nightly's: a third of this lane's
+        # test time, and every push runs it under ASan and on every build leg.
+        # So a race only those scripts reach may sit for a day.
+        run: >
+          ctest -L unit --output-on-failure --timeout 600 --parallel 3
+          ${{ matrix.slug == 'tsan' && (github.event_name == 'push' || github.event_name == 'pull_request') && '-E ^script_torture_' || '' }}
 
       # The committed fuzz corpora, instrumented. Hostile-input parsers are
       # where sanitizers find the most, and this job ran the unit lane only:
@@ -1213,6 +1298,115 @@ jobs:
           PY=$(command -v python3 || command -v python)
           "$PY" scripts/ci_cache_prune.py --leg "san-${{ matrix.slug }}-macos"
 
+  # ── The sanitizers on Linux, beside the Macs' for now ───────────────────────
+  # To take over from the job above on pushes: the Linux runners have 4 cores to
+  # the Mac's 3, and three jobs waited for Macs (10 minutes, run 51060306804).
+  # Not gating until its results have been read next to the Macs': then this one
+  # gates, and the Macs' go to the nightly (its Metal and CoreAudio paths are
+  # only there). No Vulkan driver here, so the renderer's device tests skip: a
+  # driver is not instrumented, and TSan reports what it cannot see into.
+  sanitizers-linux:
+    name: Sanitizers on Linux (${{ matrix.san }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # deletes its own old cache
+    timeout-minutes: 90
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { san: "address,undefined", slug: asan }
+          - { san: thread, slug: tsan }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false   # .github/actions/submodules fetches them, librhi apart
+          fetch-depth: 1
+      - name: Submodules
+        uses: ./.github/actions/submodules
+        with:
+          librhi-token: ${{ secrets.LIBRHI_TOKEN }}
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          slug: linux-x64-clang
+          cache-key: san-${{ matrix.slug }}-linux
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          cc: clang
+          cxx: clang++
+      # Ubuntu's 32 bits of mmap randomness can put a mapping where TSan's
+      # shadow has to be: the program then stops before main.
+      - name: Address space the sanitizers can use
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      # A planted fault must be reported, so a runtime that stopped working
+      # cannot pass for a clean lane.
+      - name: The sanitizer finds a planted fault
+        run: |
+          cat > fault.cpp <<'CPP'
+          #include <thread>
+          #include <vector>
+          int main() {
+          #if defined(__SANITIZE_THREAD__) || __has_feature(thread_sanitizer)
+              int x = 0;
+              std::thread a([&] { for (int i = 0; i < 100000; ++i) ++x; }), b([&] { for (int i = 0; i < 100000; ++i) ++x; });
+              a.join(); b.join();
+              return 0;
+          #else
+              std::vector<int> v(4);
+              return v.data()[4] & 0;
+          #endif
+          }
+          CPP
+          clang++ -std=c++17 -g -pthread -fsanitize=${{ matrix.san }} fault.cpp -o fault
+          if ./fault 2> fault.log; then echo "::error::the planted fault was not reported"; exit 1; fi
+          grep -E "data race|heap-buffer-overflow" fault.log
+          rm -f fault fault.cpp fault.log
+      - name: Configure
+        run: |
+          cmake -B build-${{ matrix.slug }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENGINE_SANITIZE=${{ matrix.san }} \
+            -DENGINE_BUILD_EDITOR=OFF \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=mold \
+            -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=mold
+      - name: Build
+        run: cmake --build build-${{ matrix.slug }} --parallel -- -k 0
+      - name: Test (unit lane)
+        working-directory: build-${{ matrix.slug }}
+        env:
+          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          TSAN_OPTIONS: halt_on_error=0:second_deadlock_stack=1
+        run: >
+          ctest -L unit --output-on-failure --timeout 600 --parallel 4
+          ${{ matrix.slug == 'tsan' && (github.event_name == 'push' || github.event_name == 'pull_request') && '-E ^script_torture_' || '' }}
+      - name: Test (fuzz-regress lane)
+        if: ${{ !cancelled() && matrix.slug != 'tsan' }}
+        working-directory: build-${{ matrix.slug }}
+        env:
+          ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest -L fuzz-regress --output-on-failure --timeout 600
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizer-${{ matrix.slug }}-linux-logs
+          path: build-${{ matrix.slug }}/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Drop this leg's old compiler cache
+        if: ${{ success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/ci_cache_prune.py --leg "san-${{ matrix.slug }}-linux"
+
   # ── One compiler cache per leg (WO-038) ──────────────────────────────────
   # Every leg saves a new cache each run (the key carries a timestamp), about
   # 8 GB a run against the repository's 10 GB, so GitHub evicted the oldest:
@@ -1223,7 +1417,7 @@ jobs:
   # main only: a pull request's token cannot delete caches.
   cache-prune:
     name: Prune old compiler caches
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers]
+    needs: [plan, build, shipped-player, shipping-runtime, sdk-only-game, sanitizers, sanitizers-linux]
     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1272,7 +1466,7 @@ jobs:
   # test_alarm checks the path itself, with the issue titled as a test.
   nightly-alarm:
     name: Nightly alarm
-    needs: [plan, build, shipping-runtime, sdk-only-game, sanitizers, cook-compare]
+    needs: [plan, build, shipped-player, shipping-runtime, sdk-only-game, sanitizers, sanitizers-linux, cook-compare]
     if: always() && (github.event_name == 'schedule' || inputs.test_alarm)
     runs-on: ubuntu-latest
     timeout-minutes: 5
