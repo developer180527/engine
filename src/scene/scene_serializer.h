@@ -15,7 +15,7 @@
 
 #include "core/transform.h"
 #include "components/name.h"
-#include "components/demo_grid.h"
+#include "components/made.h"
 #include "components/camera.h"
 #include "components/rigid_body.h"
 #include "components/script_component.h"
@@ -201,7 +201,7 @@ inline bool save(const std::filesystem::path& path,
     scene["entities"] = nlohmann::json::array();
     ecs.query_builder<const Name, const Transform>().build()
         .each([&](flecs::entity e, const Name&, const Transform&) {
-            if (e.has<DemoGrid>()) return;              // made by code — not persisted
+            if (isMade(e)) return;                      // made by code each load: not saved (made.h)
             scene["entities"].push_back(EntitySerde::saveEntity(e, ctx));
         });
 
@@ -213,7 +213,7 @@ inline bool save(const std::filesystem::path& path,
     }
     canonicalOrder(scene["entities"]);
 
-    std::ofstream f(path);
+    std::ofstream f(path, std::ios::binary);   // the same bytes on Windows: no \r\n
     f << jsonread::dumpSaved(scene, 2, path.string());
     LOG_SUCCESS("Scene", "Saved %zu entities → %s",
                 scene["entities"].size(), path.filename().string().c_str());
@@ -367,7 +367,7 @@ inline std::string saveToString(flecs::world& ecs, AssetStorage& assets) {
     scene["entities"] = nlohmann::json::array();
     ecs.query_builder<const Name, const Transform>().build()
         .each([&](flecs::entity e, const Name&, const Transform&) {
-            if (e.has<DemoGrid>()) return;
+            if (isMade(e)) return;                      // its code makes it again in the game's world
             scene["entities"].push_back(EntitySerde::saveEntity(e, ctx));
         });
     return jsonread::dumpSaved(scene, -1, "the Play snapshot");

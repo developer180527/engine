@@ -60,6 +60,7 @@
 
 #include "animation/clip_library.h"
 #include "components/demo_grid.h"
+#include "components/made.h"
 #include "components/meta_registry.h"
 #include "components/name.h"
 #include "components/mesh_renderer.h"
@@ -701,7 +702,8 @@ void EngineRuntime::buildDefaultScene() {
                 .set<MeshRenderer>({cubeHandle})
                 .set<Name>({name})
                 .set<Spinner>({0.3f, 0.1f})
-                .add<DemoGrid>();   // made by code: never saved, not listed
+                .add<DemoGrid>()    // not listed in the hierarchy
+                .add<Made>();       // made by code each boot: never saved (made.h)
         }
     }
 }

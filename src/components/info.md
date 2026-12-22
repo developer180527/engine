@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-16
+verified: 2026-12-22
 covers:
   - src/components/
 tests:
@@ -96,6 +96,10 @@ exemption with no reason is indistinguishable from an oversight.
 
 `Timers` (`timers.h`) and `SimRandom` (`sim_random.h`) are the simulation's own
 singletons: both start from the session's seed, and both are hashed.
+
+A tag carries no state and is not classified: `Made` (`made.h`, WO-142), on
+what game code made in a simulating world, which no save or Play snapshot
+writes, is no part of the hash, so a take recorded before it replays the same.
 
 `PrefabInstance` and `PrefabPart` (`prefab_link.h`, WO-126) are exempt:
 they record where an instance came from, for the editor and the scene save,

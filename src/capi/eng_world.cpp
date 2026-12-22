@@ -37,6 +37,7 @@
 #include "components/collision_events.h"
 #include "components/entity_id_util.h"
 #include "components/light.h"
+#include "components/made.h"
 #include "components/mesh_renderer.h"
 #include "components/name.h"
 #include "components/prev_transform.h"
@@ -1384,6 +1385,10 @@ EngResult engCreateEntity(EngWorld* w, const char* name, EngEntity* out) {
         if (EngResult r = engInternalCheckText(name, "name"); r != ENG_OK) return r;
         flecs::entity e = w->w->entity();
         if (name) e.set<Name>({name});
+        // In a world that simulates, game code makes it, and makes it again
+        // at the next Play: never saved (made.h). In the editor's world an
+        // editor tool places it: authored, saved.
+        if (makesMade(*w->w)) e.add<Made>();
         // Made while the world simulates: its stable id now, from the
         // simulation's sequence (the same on every replay). A command names
         // its target by that id, so a character a game spawns (its player, an
@@ -1438,6 +1443,8 @@ EngResult engCloneEntity(EngWorld* w, EngEntity src, const char* name, EngEntity
             else ecs_add_id(fw.c_ptr(), copy, id);
         }
         ensureEntityId(copy);
+        if (makesMade(fw)) copy.add<Made>();     // game code's copy: never saved (made.h)
+        else copy.remove<Made>();                // an editor tool's: authored, whatever it copied
         if (name) copy.set<Name>({name});
         *out = copy.id();
         return ENG_OK;

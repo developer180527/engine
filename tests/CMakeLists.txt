@@ -1533,6 +1533,8 @@ engine_test(editor_prefab_test LIB engine_capi engine_cooking editor_core)
 engine_test(editor_link_test LIB engine_capi engine_cooking editor_core)
 engine_test(editor_nav_test LIB engine_capi engine_cooking editor_core)
 engine_test(scene_change_test LIB engine_capi engine_cooking)
+# Made by code, never saved; authored, saved (WO-142): the C API's mark, saves, Play.
+engine_test(scene_made_test LIB engine_capi engine_cooking)
 # The libgui editor's panels, driven headless with a real libgui Ui (WO-105):
 # where libgui links (game UI: Rust, and not Apple TSan).
 # A kit's editor part (eng_editor.h, WO-137): loaded, its window drawn on a

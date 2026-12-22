@@ -16,12 +16,15 @@
 // a .material on the engine's standard shader ("standard.shader", found among
 // the engine's shaders when the project has none) with the game's values.
 // The scene carries the game's own markers, so Play on it starts "the scene's
-// area" and the town is never built twice.
+// area" and the town is never built twice. The game's code marks what it makes
+// as made (never saved); this program takes the mark off the town, which it
+// keeps, and drops the rest.
 //
 // Not the game: it links the engine and the editor's session (the scene saver
 // is theirs). The committed project (samples/last_rotor/project) is this
 // program's output, and last_rotor_town_export (--check) checks it still is.
 #include "assets/cookers/cook_service.h"
+#include "components/made.h"
 #include "editor/core/session.h"
 #include "render/material.h"
 #include "render/material_registry.h"
@@ -127,10 +130,11 @@ int exportTo(const fs::path& root) {
 
         // Name each look, and keep only the town.
         std::map<uint32_t, std::string> names;   // material handle -> look
-        std::vector<flecs::entity> drop;
+        std::vector<flecs::entity> drop, keep;
         w.each([&](flecs::entity e, const Name& n) {
             if (!e.has<Transform>()) return;
             if (!inTown(n.value)) { drop.push_back(e); return; }
+            keep.push_back(e);
             const MeshRenderer* mr = e.try_get<MeshRenderer>();
             if (!mr || !mr->materialOverride.valid()) return;
             const char* look = lookFor(n.value);
@@ -146,6 +150,9 @@ int exportTo(const fs::path& root) {
             }
         });
         for (flecs::entity e : drop) e.destruct();
+        // The game's code made the town (Made: a save leaves it out); written
+        // out, it is the scene's own from here on, authored.
+        for (flecs::entity e : keep) e.remove<Made>();
         if (names.empty()) {
             std::fprintf(stderr, "export_town: Play built no town (did the kit load? %s)\n", kit.string().c_str());
             status = 1;

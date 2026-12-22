@@ -14,6 +14,7 @@
 #include "capi/eng_internal.h"
 #include "components/character_controller.h"
 #include "components/entity_id_util.h"
+#include "components/made.h"
 #include "components/collision_events.h"
 #include "components/sim_random.h"
 #include "core/debug_draw.h"
@@ -753,6 +754,8 @@ EngResult engSpawnPrefab(EngWorld* w, const char* path, EngEntity* out) {
         std::string why;
         const uint64_t root = h->prefabSpawn(path, why);
         if (!root) return fail(ENG_ERROR_NOT_FOUND, why);
+        // Spawned by game code: the copy and its parts are never saved (made.h).
+        if (flecs::world* fw = engInternalWorldFlecs(w); fw && makesMade(*fw)) flecs::entity(*fw, root).add<Made>();
         *out = root;
         return ENG_OK;
     });

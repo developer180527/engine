@@ -31,6 +31,7 @@
 #include "components/editor_addable.h"
 #include "components/entity_id_util.h"
 #include "components/light.h"
+#include "components/made.h"
 #include "components/mesh_renderer.h"
 #include "components/name.h"
 #include "components/rigid_body.h"
@@ -217,6 +218,11 @@ private:
             if (r.cancelled && m_nameEdit.active()) {
                 m_nameEdit.commit(*m_ctx, "Rename");   // Escape: the field put back what was there
             }
+        }
+        // Game code made it (made.h): it is not saved, whatever is changed here.
+        if (isMade(e)) {
+            auto _r = row("made_row");
+            m_ui->label_muted(e.has<Made>() ? "Made by code: not saved" : "Under something made by code: not saved");
         }
         flecs::entity par = e.target(flecs::ChildOf);
         if (par && par.is_alive()) {

@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-19
+verified: 2026-12-22
 parses-external-input: true
 covers:
   - src/scene/
@@ -16,6 +16,7 @@ tests:
   - tests/scene_portability_test.cpp  # one cooked scene, byte for byte, on every platform
   - tests/cooked_scene_test.cpp       # the shipped player gets every component (WO-091)
   - tests/fuzz_scene_reader_parity_test.cpp  # the JSON and CBOR readers agree (WO-092)
+  - tests/scene_made_test.cpp         # made by code: never saved; authored: saved (WO-142)
 ---
 # Scene
 
@@ -120,10 +121,12 @@ on a context where nothing set it, so material overrides were never saved.
 
 ## Invariants
 - Caller runs `assignMissingIds()` before save (set<> is illegal mid-query).
-- The demo grid (`DemoGrid`, components/demo_grid.h) is never saved and never
-  copied into a Play snapshot. Until 2026-11-28 that rule was "has a Spinner",
-  which also dropped a user's spinning entity on save; Spinner is now an
-  ordinary schema (`core.Spinner`).
+- A made entity (`Made`, components/made.h), or one under it, is never saved
+  and never copied into a Play snapshot: game code makes it again. The C API
+  marks what it creates in a world that simulates; in the editor's world it
+  creates authored entities (an editor tool's). The demo grid is made too.
+  Before 2026-12-19 the rule was the grid's own tag, and before 2026-11-28
+  "has a Spinner", which dropped a user's spinning entity on save.
 - Parent links restore in a post-pass (all entities must exist first).
 - Scene saves auto-cook the binary twin (editor keeps both in sync).
 
