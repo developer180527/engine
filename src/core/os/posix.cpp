@@ -90,7 +90,7 @@ bool userAndGroupIds(uint32_t& uid, uint32_t& gid) noexcept {
 // RLIMIT_AS is a no-op on macOS and RLIMIT_DATA works there (and on Linux
 // covers the heap): both, best effort.
 bool limitThisProcessMemory(uint64_t bytes) noexcept {
-    if (bytes == 0) return false;
+    if (bytes == 0 || !kCanLimitMemory) return false;
     const rlimit rl{(rlim_t)bytes, (rlim_t)bytes};
     const bool data = ::setrlimit(RLIMIT_DATA, &rl) == 0;
     const bool as   = ::setrlimit(RLIMIT_AS, &rl) == 0;

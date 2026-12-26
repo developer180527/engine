@@ -179,6 +179,7 @@ int main(int argc, char** argv) {
         toHub = editor.closeProjectAsked() && !smoke;
         editor.shutdown();
     }
+    cookService.stop();   // its cooks read through the mount runtime.shutdown() lets go of
     renderer.detach();
     runtime.shutdown();
     if (toHub && !relaunchToHub()) return 1;

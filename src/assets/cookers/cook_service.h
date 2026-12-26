@@ -36,6 +36,10 @@ public:
 
     // Launch background cook thread — call once after editor opens
     void start();
+    // Stops the cook thread and waits for it (a cook in progress finishes).
+    // Before the runtime shuts down: a cook reads through the content mount
+    // the runtime lets go of (as AssetService::stopWorker). Not restartable.
+    void stop();
 
     // Cumulative result of a whole cookOnce() run, summed across its passes.
     // NOT the same as stats(), which is a live per-pass snapshot for UI polling.

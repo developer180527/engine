@@ -1,7 +1,7 @@
 ---
 status: as-built
 tier: hardened
-verified: 2026-12-19
+verified: 2026-12-26
 parses-external-input: true
 covers:
   - src/assets/
@@ -166,3 +166,7 @@ moment they were written.
 
 **2026-11-11.** `CookService`'s cook thread starts through `engine::threads::start`
 (`src/core/thread_start.h`), like every engine thread; nothing else about it changed.
+
+**2026-12-26.** `CookService::stop()` joins it, and the editor calls it before
+`runtime.shutdown()`: a cook reads through the content mount the runtime lets go
+of (BUG-0316). The stop flag is set under the thread's lock (BUG-0317).

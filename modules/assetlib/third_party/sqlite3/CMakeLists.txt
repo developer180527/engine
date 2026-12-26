@@ -9,9 +9,11 @@
 # makes every registry scan and DDC lookup crawl in Debug, so it gets the same
 # "vendored hot path always builds optimized" policy as the BC codecs.
 
+# Either spelling: cl takes -RTC1 as /RTC1, and CI passes its Debug flags
+# with dashes (2026-12-22: missed here, both Windows legs failed on D8016).
 if(MSVC)
-    string(REPLACE "/RTC1" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
-    string(REPLACE "/Od"   "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+    string(REGEX REPLACE "[-/]RTC[1csu]+" "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+    string(REGEX REPLACE "[-/]Od( |$)"    "" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 endif()
 
 add_library(assetlib_sqlite3 STATIC sqlite3.c)

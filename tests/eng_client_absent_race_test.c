@@ -37,10 +37,13 @@ static void logged(EngLogLevel level, const char* category, const char* message)
 }
 static const char* lastError(void) { return ""; }
 /* An engine with three functions: everything else is absent. */
-static void* proc(const char* name) {
-    if (!strcmp(name, "engGetApiVersion")) return (void*)ver;
-    if (!strcmp(name, "engLog")) return (void*)logged;
-    if (!strcmp(name, "engGetLastErrorMessage")) return (void*)lastError;
+/* An EngGetProcFn in its own type: called through a pointer of another type
+ * (it returned void*, cast at the call) is undefined, and Linux's UBSan stops
+ * there (-fsanitize=function). */
+static EngProc proc(const char* name) {
+    if (!strcmp(name, "engGetApiVersion")) return (EngProc)ver;
+    if (!strcmp(name, "engLog")) return (EngProc)logged;
+    if (!strcmp(name, "engGetLastErrorMessage")) return (EngProc)lastError;
     return NULL;
 }
 static THREAD_FN caller(void* unused) {
@@ -53,7 +56,7 @@ static THREAD_FN caller(void* unused) {
 int main(void) {
     Thread a, b;
     int bad = 0;
-    if (engClientLoad((EngGetProcFn)proc, NULL) != ENG_OK) { printf("FAIL  the client did not load\n"); return 1; }
+    if (engClientLoad(proc, NULL) != ENG_OK) { printf("FAIL  the client did not load\n"); return 1; }
     START(a, caller);
     START(b, caller);
     JOIN(a);

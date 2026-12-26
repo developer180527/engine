@@ -57,7 +57,7 @@ static int child(int argc, char** argv) {
 #if defined(_WIN32)
         return applied ? 4 : 0;    // a Windows process cannot cap itself
 #else
-        return applied ? 0 : 4;
+        return applied == os::kCanLimitMemory ? 0 : 4;   // nor a sanitized one
 #endif
     }
     if (mode == "cwd") {

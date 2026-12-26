@@ -1,6 +1,6 @@
 ---
 status: as-built
-verified: 2026-12-19
+verified: 2026-12-26
 covers:
   - modules/assetlib/src/cook/*.cpp
   - modules/assetlib/src/ddc/*.cpp
@@ -137,7 +137,7 @@ These are load-bearing. Breaking one is usually silent.
 | `ENGINE_DDC_SHARED` | Shared DDC root. Unset = local only. |
 | `COOK_THREADS` | Worker count (default cores − 2). |
 | `COOK_MEM_BUDGET_MB` | Admission budget (default 60% RAM). |
-| `COOK_TASK_MEM_CAP_MB` | Hard per-child cap (default 2× estimate, ≥ 1 GB). |
+| `COOK_TASK_MEM_CAP_MB` | Hard per-child cap (default 2× estimate, ≥ 1 GB). None in an ASan, TSan or MSan build: the sanitizer's shadow does not fit under it on Linux (BUG-0321). |
 | `COOK_TASK_TIMEOUT_SEC` | Per-task kill deadline (default 3600). |
 | `COOK_INPROC=1` | Force in-process cooking (no crash isolation). |
 | `COOK_TEX_HQ=1` | BC7 final-bake quality. Part of the cache key. |

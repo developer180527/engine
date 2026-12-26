@@ -1237,6 +1237,9 @@ target_compile_definitions(device_select_test PRIVATE ENGINE_SOURCE_DIR="${CMAKE
 # Physics draws debug shapes through the engine's collector, whichever renderer
 # runs (WO-087).
 engine_test(provider_debug_draw_test)
+# The asset loads' own thread stops before the content mount is let go; a stop
+# never misses its wake-up (TSan found the first, 2026-12-22).
+engine_test(asset_worker_shutdown_test LIB engine_runtime)
 # Importer-dependent tests — dev posture only (the shipping build compiles
 # the source-import stack out; these have nothing to exercise there).
 if(ENGINE_WITH_SOURCE_IMPORTERS)

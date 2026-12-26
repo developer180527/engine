@@ -1,0 +1,24 @@
+diff --git a/src/base/io/stream.cc b/src/base/io/stream.cc
+index 414b0a40..e9a3aae1 100644
+--- a/src/base/io/stream.cc
++++ b/src/base/io/stream.cc
+@@ -129,7 +129,7 @@ size_t MemoryStream::Read(void* _buffer, size_t _size) {
+   }
+ 
+   const int read_size = math::Min(end_ - tell_, static_cast<int>(_size));
+-  std::memcpy(_buffer, buffer_ + tell_, read_size);
++  if (read_size > 0) std::memcpy(_buffer, buffer_ + tell_, read_size);   // none from null (UB)
+   tell_ += read_size;
+   return read_size;
+ }
+@@ -157,7 +157,9 @@ size_t MemoryStream::Write(const void* _buffer, size_t _size) {
+   const int tell_end = tell_ + size;
+   if (Resize(tell_end)) {
+     end_ = math::Max(tell_end, end_);
+-    std::memcpy(buffer_ + tell_, _buffer, _size);
++    // memcpy's pointers must not be null even for 0 bytes (UB), and an empty
++    // archive writes 0 bytes from a null buffer: UBSan on Linux stops there.
++    if (_size) std::memcpy(buffer_ + tell_, _buffer, _size);
+     tell_ += size;
+     return _size;
+   }

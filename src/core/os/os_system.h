@@ -43,8 +43,24 @@ uint64_t physicalMemoryBytes() noexcept;
 bool backgroundThisProcess() noexcept;
 // A hard cap on this process's memory, best effort (RLIMIT_DATA and RLIMIT_AS
 // on POSIX). false where a process cannot cap itself: on Windows the parent
-// caps a child with a job object before it runs (assetlib's cook dispatch).
+// caps a child with a job object before it runs (assetlib's cook dispatch);
+// in a build with ASan, TSan or MSan (kCanLimitMemory).
 bool limitThisProcessMemory(uint64_t bytes) noexcept;
+// A sanitizer reserves terabytes of address space (its shadow), and Linux
+// counts that against both limits: a capped sanitized process dies at its
+// start (ASan: "Perhaps you're using ulimit -v"). macOS ignores RLIMIT_AS, so
+// only Linux showed it (2026-12-22). assetlib's cook dispatch asks the same.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+inline constexpr bool kCanLimitMemory = false;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+inline constexpr bool kCanLimitMemory = false;
+#else
+inline constexpr bool kCanLimitMemory = true;
+#endif
+#else
+inline constexpr bool kCanLimitMemory = true;
+#endif
 
 // ── Child processes ──────────────────────────────────────────────────────────
 // Runs `exe` with `args` (no shell: arguments are never split or expanded),

@@ -44,6 +44,19 @@
     #include <unistd.h>
 #endif
 
+
+// No cap on a sanitized worker: its shadow memory does not fit under one on
+// Linux (src/core/os/os_system.h, kCanLimitMemory, says why).
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define ENG_SANITIZED_ADDRESS_SPACE 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define ENG_SANITIZED_ADDRESS_SPACE 1
+#endif
+#endif
+#ifndef ENG_SANITIZED_ADDRESS_SPACE
+#define ENG_SANITIZED_ADDRESS_SPACE 0
+#endif
 namespace assetlib {
 
 
@@ -91,7 +104,7 @@ CookResult cookInWorkerProcess(const std::filesystem::path& workerExe,
                  .error=std::string("cannot fork cook worker: ")
                         + std::strerror(errno) };
     if (pid == 0) {
-        if (capMb > 0) {
+        if (capMb > 0 && !ENG_SANITIZED_ADDRESS_SPACE) {
             rlimit rl{ (rlim_t)capMb << 20, (rlim_t)capMb << 20 };
             ::setrlimit(RLIMIT_DATA, &rl);   // heap; the one that bites on macOS
             ::setrlimit(RLIMIT_AS,   &rl);   // address space; no-op on macOS

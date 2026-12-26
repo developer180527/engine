@@ -186,14 +186,21 @@ AssetService::AssetService(Config cfg)
       })
 {}
 
-AssetService::~AssetService() {
-    if (m_async) {
+AssetService::~AssetService() { stopWorker(); }
+
+void AssetService::stopWorker() {
+    if (!m_async) return;
+    {
+        // Under the lock: stored outside it, the worker could test the
+        // predicate, miss the notify, and wait for ever (and so this join).
+        std::lock_guard<std::mutex> lk(m_async->pendingMtx);
         m_async->running = false;
-        m_async->pendingCV.notify_all();
-        if (m_async->worker.joinable())
-            m_async->worker.join();
-        // Undrained staging blobs are freed by the backend at shutdown.
     }
+    m_async->pendingCV.notify_all();
+    if (m_async->worker.joinable())
+        m_async->worker.join();
+    // What was still queued is dropped; undrained staging blobs are freed by
+    // the backend at shutdown.
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

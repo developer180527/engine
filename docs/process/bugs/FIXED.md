@@ -321,3 +321,9 @@ refuses a line whose test is gone. To read an old record, see "Old pages" in
 | BUG-0313 | numeric | The scan's stamp of a sidecar multiplied nanoseconds as a signed number, which overflowed on every file (undefined) | tests/cli_bad_input_test.cmake |
 | BUG-0314 | parse | Windows saved scenes, prefabs and `project.json` with CRLF, so a resave there changed every line of a committed file | tests/scene_resave_test.cpp |
 | BUG-0315 | coverage | `asset_identity_test` failed on Windows: it deleted its folder with the registry in it still open | tests/asset_identity_test.cpp |
+| BUG-0316 | threading | The asset service's load thread was joined after the runtime let go of the content mount: a load in flight at shutdown read the mount's root and packs as they were cleared (TSan, Linux). It stops first now; the editor stops its cook thread before the runtime too | tests/asset_worker_shutdown_test.cpp |
+| BUG-0317 | threading | The asset service and the cook service set their stop flag outside the lock their thread waits under, so a stop could miss its wake-up and the join wait for ever | tests/asset_worker_shutdown_test.cpp |
+| BUG-0318 | build | Both Windows legs failed to compile: CI passes MSVC's Debug flags as `-RTC1`, and the two folders that drop it before `/O2` looked only for `/RTC1` (D8016) | tests/perf/CMakeLists.txt |
+| BUG-0319 | memory | Vendored ozz copied 0 bytes from a null pointer when an archive was empty (undefined; UBSan on Linux stopped the mesh, clip and skin tests). Patched in third_party/patches | tests/cooked_skin_truncation_test.cpp |
+| BUG-0320 | abi | `eng_client_absent_race_test` called its get_proc through a pointer of another type (it returned void*) | tests/eng_client_absent_race_test.c |
+| BUG-0321 | coverage | A sanitized process cannot run under the cook worker's memory cap on Linux (its shadow reservation): every sanitized cook failed there. No cap in ASan, TSan or MSan builds | tests/os_contract_test.cpp |

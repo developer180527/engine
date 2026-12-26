@@ -23,7 +23,8 @@
 # removed here, for these two targets and nothing else. Both Windows legs failed
 # on this from 2026-09-07 until WO-038.
 if(MSVC)
-    string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    # Either spelling: CI passes -RTC1 (2026-12-22, D8016 again).
+    string(REGEX REPLACE "[-/]RTC[1csu]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
     set(_seam_opt /O2)
 else()
     set(_seam_opt -O2)

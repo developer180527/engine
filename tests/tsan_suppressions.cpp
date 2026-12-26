@@ -21,6 +21,20 @@
 // The handler body's reads of its own captures are not suppressed either: the
 // patch annotates that ordering (__tsan_release when registering the handler,
 // __tsan_acquire when it starts running) instead.
+//
+// miniaudio's Linux backends (ALSA, PulseAudio, JACK), loaded with dlopen and
+// not built with TSan. With no audio device (CI) a device's init fails on an
+// I/O thread, miniaudio's context locks a mutex in the backend's data and
+// dlcloses it; a kit's library is then dlopened at the same address and its
+// client loader writes its globals there (engLibguiClientLoad,
+// editor_play_from_test, 2026-12-22). TSan never saw the loader unmap the
+// backend, so its record of that mutex is still there: two libraries, one
+// address, no shared data. `called_from_lib` ignores only what those
+// libraries call through TSan's interceptors (the mutex lock), not the
+// engine's code.
 extern "C" const char* __tsan_default_suppressions() {
-    return "race_top:std::__1::__function::__value_func<void (MTL::CommandBuffer*)>::operator()\n";
+    return "race_top:std::__1::__function::__value_func<void (MTL::CommandBuffer*)>::operator()\n"
+           "called_from_lib:libasound.so\n"
+           "called_from_lib:libpulse.so\n"
+           "called_from_lib:libjack.so\n";
 }

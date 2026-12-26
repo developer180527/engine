@@ -421,6 +421,9 @@ void EngineRuntime::shutdown() {
     jobs::drainMain();
     m_plugins.detachAll(); // plugins may hold services — detach before teardown
     jobs::shutdown();      // after plugins: Jolt's adapter schedules here
+    // The asset loads' own thread, which is not the pool's: it reads through
+    // the mount released below, so it stops here, not in ~AssetService.
+    if (m_assetService) m_assetService->stopWorker();
     mem::shutdown();       // report-only: final per-tag residency dump
     m_clips.clear();
     m_skeletons.clear();

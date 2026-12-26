@@ -47,8 +47,15 @@ CookService::CookService(const std::filesystem::path& dbPath,
     engine::routeAssetLibLog();
 }
 
-CookService::~CookService() {
-    m_running = false;
+CookService::~CookService() { stop(); }
+
+void CookService::stop() {
+    {
+        // Under the lock: stored outside it, the loop could test its
+        // predicate, miss the notify, and wait for ever (and so this join).
+        std::lock_guard<std::mutex> lk(m_requestMtx);
+        m_running = false;
+    }
     m_requestCV.notify_all();
     if (m_thread.joinable()) m_thread.join();
 }

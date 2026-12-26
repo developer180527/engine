@@ -71,6 +71,11 @@ public:
 
     explicit AssetService(Config cfg);
     ~AssetService();   // stops worker thread
+    // Stops the worker and waits for it. Its loads read files through the
+    // content mount, so EngineRuntime::shutdown stops it before letting the
+    // mount go: one in flight read the mount's root as it was cleared (TSan,
+    // script_torture, 2026-12-22). Nothing loads asynchronously after it.
+    void stopWorker();
 
     AssetService(const AssetService&)            = delete;
     AssetService& operator=(const AssetService&) = delete;
